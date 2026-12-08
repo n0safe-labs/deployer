@@ -122,6 +122,15 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                 // environment, disabled link, auto-deploy/webhook/auto-sync toggles, tracked
                 // branch and watch paths.
                 const environment = triggered ?? service.environment
+                // No environment on the service and no branch→environment trigger
+                // means there is nothing to name. Skip this service instead of
+                // deploying it to an assumed `production`.
+                if (environment === null || environment.trim() === '') {
+                    yield* Effect.logInfo(
+                        `Gitea push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: no environment is configured`
+                    )
+                    continue
+                }
                 const enforcement = yield* attempt(() =>
                     links.getDeploymentEnforcementSeed(
                         service.serviceId,
@@ -197,7 +206,7 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                     environment:
                         typeof config?.environment === 'string'
                             ? config.environment
-                            : 'production',
+                            : null,
                     providerConfig: isRecord(service.providerConfig)
                         ? service.providerConfig
                         : null,

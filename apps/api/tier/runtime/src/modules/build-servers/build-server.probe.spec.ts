@@ -28,8 +28,7 @@ function cacheFor(
 const provide = <A, E>(
     effect: Effect.Effect<A, E, RemoteBuildEngineCache>,
     cache: RemoteBuildEngineCacheShape
-) =>
-    effect.pipe(Effect.provideService(RemoteBuildEngineCache, cache as never))
+) => effect.pipe(Effect.provideService(RemoteBuildEngineCache, cache as never))
 
 describe('BuildServerProbe', () => {
     it('maps the daemon /info facts without inventing missing values', async () => {

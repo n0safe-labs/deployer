@@ -59,6 +59,7 @@ import {
     deploymentLogs,
     deploymentRollbacks,
     deploymentStreams,
+    environmentPromotions,
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
@@ -1584,6 +1585,41 @@ export class DeploymentRepository {
     }
 
     /**
+     * Record one promotion request in the `environment_promotions` ledger. The ledger
+     * captures the decision (pending while a production approval holds the promoted
+     * deployment, success once it is accepted) and the two deployments it links, so the
+     * promotion trail is readable without decoding deployment metadata.
+     */
+    async recordEnvironmentPromotion(input: {
+        sourceEnvironmentId: string
+        targetEnvironmentId: string
+        serviceId: string
+        status: 'pending' | 'success'
+        promotedBy: string
+        sourceDeploymentId: string
+        targetDeploymentId: string
+        metadata: {
+            reason?: string
+            approvalRequired: boolean
+        }
+    }): Promise<void> {
+        const db = this.databaseService.db
+        await db.insert(environmentPromotions).values({
+            sourceEnvironmentId: input.sourceEnvironmentId,
+            targetEnvironmentId: input.targetEnvironmentId,
+            serviceId: input.serviceId,
+            status: input.status,
+            promotedBy: input.promotedBy,
+            sourceDeploymentId: input.sourceDeploymentId,
+            targetDeploymentId: input.targetDeploymentId,
+            metadata: {
+                reason: input.metadata.reason,
+                approvalRequired: input.metadata.approvalRequired,
+            },
+        })
+    }
+
+    /**
      * DEPLOY-105: a preview's OWN variables. They live on the preview environment row
      * (`environment_variables`, encrypted at rest) and are the overlay a preview applies
      * over the service's environment. The codec decrypts here; plaintext never leaves.
@@ -2368,26 +2404,30 @@ export class DeploymentRepository {
         // DEPLOY-LOG-DRAIN: the row is committed above. This lookup only supplies the
         // project/service/environment filters, and only when a drain pipeline is wired;
         // a failed lookup or a throwing sink is swallowed so a drain can never roll back
-        // or fail the local write.
+        // or fail the local write. The sink requires a concrete environment, so a record
+        // whose deployment context cannot be read is skipped rather than labelled
+        // `production`: an unknown environment is not the same as the default one.
         if (this.logDrainSink !== undefined) {
             const context = await this.findLogDrainContext(deploymentId)
-            try {
-                this.logDrainSink.record({
-                    id: row.id,
-                    deploymentId,
-                    serviceId: context?.serviceId ?? null,
-                    projectId: context?.projectId ?? null,
-                    serviceName: context?.serviceName ?? row.service,
-                    environment: context?.environment ?? 'production',
-                    level: row.level,
-                    message: row.message,
-                    phase: row.phase,
-                    step: row.step,
-                    stage: row.stage,
-                    timestamp: row.timestamp,
-                })
-            } catch {
-                // Logging must never fail a deployment that otherwise succeeded.
+            if (context !== null) {
+                try {
+                    this.logDrainSink.record({
+                        id: row.id,
+                        deploymentId,
+                        serviceId: context.serviceId,
+                        projectId: context.projectId,
+                        serviceName: context.serviceName ?? row.service,
+                        environment: context.environment,
+                        level: row.level,
+                        message: row.message,
+                        phase: row.phase,
+                        step: row.step,
+                        stage: row.stage,
+                        timestamp: row.timestamp,
+                    })
+                } catch {
+                    // Logging must never fail a deployment that otherwise succeeded.
+                }
             }
         }
 

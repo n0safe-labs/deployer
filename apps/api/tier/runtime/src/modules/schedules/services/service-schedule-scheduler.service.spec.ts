@@ -1,5 +1,6 @@
-import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { Clock, Effect, Fiber, Queue } from 'effect'
+import { TestClock } from 'effect/testing'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
@@ -8,12 +9,17 @@ import {
     ServiceScheduleRepository,
     type ServiceSchedule,
     type ScheduleTickInput,
+    type ServiceScheduleRun,
 } from '../repositories/service-schedule.repository'
 
 import { ServiceScheduleRunner } from './service-schedule-runner.service'
 import { ServiceScheduleScheduler } from './service-schedule-scheduler.service'
+import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
 
 const MINUTE = 60_000
+/** Mirrors the scheduler's bounded safety wake. */
+const RECOVERY_DELAY_MS = 30_000
+const START = Date.UTC(2026, 0, 1, 0, 0, 0)
 
 const schedule = (
     overrides: Partial<ServiceSchedule> = {}
@@ -32,209 +38,663 @@ const schedule = (
     timeoutSeconds: 60,
     ttlSeconds: 600,
     rowVersion: 0,
-    createdAt: new Date(Date.now() - 5 * MINUTE),
-    updatedAt: new Date(Date.now() - 5 * MINUTE),
+    createdAt: new Date(START - 5 * MINUTE),
+    updatedAt: new Date(START - 5 * MINUTE),
     ...overrides,
 })
 
-function harness(input: {
-    readonly inputs: ScheduleTickInput[]
+const run = (id: string, scheduleId: string): ServiceScheduleRun => ({
+    id,
+    scheduleId,
+    status: 'queued',
+    trigger: 'clock',
+    startedAt: null,
+    finishedAt: null,
+    exitCode: null,
+    containerId: null,
+    error: null,
+    stepResults: null,
+    createdAt: new Date(START),
+})
+
+/**
+ * The shared worksheet two scheduler replicas act on.
+ *
+ * `lastRunAt` is the durable anchor the real repository derives from run rows; the fake runner and
+ * the fake skip writer move it from the TestClock, exactly as the repository's `created_at` does.
+ */
+function harness(options?: {
     readonly leader?: boolean
-    readonly configured?: boolean
+    readonly nodeConfigured?: boolean
 }) {
-    const runs: { scheduleId: string; trigger: string; status: string }[] = []
-    const finished: { id: string; status: string }[] = []
+    const lastRunAt = new Map<string, Date | null>()
+    const starts: string[] = []
+    const skips: string[] = []
+    let inputs: ScheduleTickInput[] = []
+    let holder: string | null = options?.leader === false ? 'other' : null
+    let nodeConfigured = options?.nodeConfigured !== false
 
     const repository = {
-        listTickInputs: () => Effect.succeed(input.inputs),
-        finishRun: vi.fn(
-            (
-                id: string,
-                patch: { readonly status: 'failed' | 'success' | 'skipped' }
-            ) => {
-                finished.push({ id, status: patch.status })
-                return Effect.succeed(null)
-            }
+        listTickInputs: vi.fn(() =>
+            Effect.succeed(
+                inputs.map((input) => ({
+                    ...input,
+                    lastRunAt: lastRunAt.has(input.schedule.id)
+                        ? (lastRunAt.get(input.schedule.id) ?? null)
+                        : input.lastRunAt,
+                }))
+            )
         ),
+        finishRun: vi.fn(() => Effect.succeed(null)),
         createRun: vi.fn(
-            (run: {
+            (input: {
                 readonly scheduleId: string
                 readonly trigger: string
                 readonly status: string
             }) => {
-                runs.push(run)
-                return Effect.succeed({
-                    id: `run-${String(runs.length)}`,
-                    scheduleId: run.scheduleId,
-                    status: run.status,
-                    trigger: run.trigger,
-                    startedAt: null,
-                    finishedAt: null,
-                    exitCode: null,
-                    containerId: null,
-                    error: null,
-                    createdAt: new Date(),
+                skips.push(input.scheduleId)
+                return Effect.gen(function* () {
+                    const now = yield* Clock.currentTimeMillis
+                    lastRunAt.set(input.scheduleId, new Date(now))
+                    return run(`skip-${String(skips.length)}`, input.scheduleId)
                 })
             }
         ),
     }
 
     const runner = {
-        startRun: vi.fn(() =>
-            Effect.succeed({
-                id: 'run-started',
-                scheduleId: 'schedule-1',
-                status: 'queued',
-                trigger: 'clock',
-                startedAt: null,
-                finishedAt: null,
-                exitCode: null,
-                containerId: null,
-                error: null,
-                createdAt: new Date(),
-            })
+        startRun: vi.fn(
+            (input: {
+                readonly scheduleId: string
+                readonly trigger: string
+                readonly replaceRunId?: string | null
+            }) => {
+                starts.push(input.scheduleId)
+                return Effect.gen(function* () {
+                    const now = yield* Clock.currentTimeMillis
+                    lastRunAt.set(input.scheduleId, new Date(now))
+                    return run(`run-${String(starts.length)}`, input.scheduleId)
+                })
+            }
         ),
         executeRun: vi.fn(() => Effect.void),
     }
 
-    const tick = () =>
-        Effect.runPromise(
-            new ServiceScheduleScheduler.live().runTick().pipe(
-                Effect.provideService(
-                    ServiceScheduleRepository,
-                    repository as never
-                ),
-                Effect.provideService(ServiceScheduleRunner, runner as never),
-                Effect.provideService(LocalNodeConfig, {
-                    find: () =>
-                        Effect.succeed(
-                            input.configured === false
-                                ? null
-                                : { setupState: 'setup_done' }
-                        ),
-                } as never),
-                Effect.provideService(ControlPlaneLeaderService, {
-                    isLeader: () => input.leader === true,
-                    tryAcquire: () => Effect.succeed(input.leader === true),
-                    release: () => Effect.void,
-                } as never)
-            ) as Effect.Effect<never>
-        )
+    /**
+     * One replica's view of the shared duty. Replicas share `holder`, but each only sees the lease
+     * as its own when it is the recorded owner — which is what makes an unconfigured replica that
+     * grabbed the lease able to starve a configured one.
+     */
+    const leaderFor = (owner: string) => ({
+        isLeader: vi.fn((_lease?: string) => holder === owner),
+        tryAcquire: vi.fn((_lease?: string) =>
+            Effect.sync(() => {
+                holder ??= owner
+                return holder === owner
+            })
+        ),
+        release: vi.fn((_lease?: string) =>
+            Effect.sync(() => {
+                if (holder === owner) holder = null
+            })
+        ),
+    })
 
-    return { tick, runs, finished, runner, repository }
+    const leader = leaderFor('me')
+
+    const node = {
+        find: () =>
+            Effect.succeed({
+                setupState: nodeConfigured ? 'setup_done' : 'setup_in_progress',
+            }),
+    }
+
+    const doorbell = Effect.runSync(Queue.sliding<undefined>(1))
+    const ring = () => Queue.offerUnsafe(doorbell, undefined)
+    const wakeup = {
+        queue: doorbell,
+        publish: () => Effect.sync(ring),
+        ring: () => Effect.sync(ring),
+        await: () => Queue.take(doorbell).pipe(Effect.asVoid),
+    }
+
+    const setInputs = (next: readonly ScheduleTickInput[]) => {
+        inputs = next.map((input) => ({ ...input }))
+    }
+
+    const setNodeConfigured = (next: boolean) => {
+        nodeConfigured = next
+    }
+
+    const current = (id: string): ScheduleTickInput | undefined =>
+        inputs.find((input) => input.schedule.id === id)
+
+    return {
+        repository,
+        runner,
+        leader,
+        leaderFor,
+        node,
+        wakeup,
+        starts,
+        skips,
+        setInputs,
+        setNodeConfigured,
+        current,
+        lastRunAt,
+    }
 }
 
-describe('ServiceScheduleScheduler tick', () => {
-    it('claims and starts a due schedule on the leader', async () => {
-        const h = harness({
-            inputs: [{ schedule: schedule(), lastRunAt: null, running: [] }],
-            leader: true,
-        })
+type Harness = ReturnType<typeof harness>
 
-        await h.tick()
+function provide<A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    h: Harness,
+    leader: Harness['leader'] = h.leader
+): Effect.Effect<A, E> {
+    return effect.pipe(
+        Effect.provideService(ServiceScheduleRepository, h.repository as never),
+        Effect.provideService(ServiceScheduleRunner, h.runner as never),
+        Effect.provideService(LocalNodeConfig, h.node as never),
+        Effect.provideService(ControlPlaneLeaderService, leader as never),
+        Effect.provideService(ServiceScheduleWakeup, h.wakeup as never)
+    ) as Effect.Effect<A, E>
+}
 
-        expect(h.runner.startRun).toHaveBeenCalledTimes(1)
-        expect(h.runner.startRun).toHaveBeenCalledWith({
-            scheduleId: 'schedule-1',
-            trigger: 'clock',
-        })
+/** Three turns are enough for the forked loop to run its synchronous first cycle and block. */
+const settle = Effect.gen(function* () {
+    yield* Effect.yieldNow
+    yield* Effect.yieldNow
+    yield* Effect.yieldNow
+})
+
+describe('ServiceScheduleScheduler — event-driven clock', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
     })
 
-    it('runs nothing when the node is not configured', async () => {
-        const h = harness({
-            inputs: [{ schedule: schedule(), lastRunAt: null, running: [] }],
-            leader: true,
-            configured: false,
-        })
-
-        await h.tick()
-
-        expect(h.runner.startRun).not.toHaveBeenCalled()
-        expect(h.runs).toEqual([])
-    })
-
-    it('runs nothing when another replica holds the advisory lease', async () => {
-        const h = harness({
-            inputs: [{ schedule: schedule(), lastRunAt: null, running: [] }],
-            leader: false,
-        })
-
-        await h.tick()
-
-        expect(h.runner.startRun).not.toHaveBeenCalled()
-        expect(h.runs).toEqual([])
-    })
-
-    it('does nothing while the next occurrence is still in the future', async () => {
-        const h = harness({
-            inputs: [
-                {
-                    schedule: schedule({ createdAt: new Date() }),
-                    lastRunAt: null,
-                    running: [],
-                },
-            ],
-            leader: true,
-        })
-
-        await h.tick()
-
-        expect(h.runner.startRun).not.toHaveBeenCalled()
-        expect(h.runs).toEqual([])
-    })
-
-    it('skips a due schedule whose previous run is still inside its TTL', async () => {
-        const h = harness({
-            inputs: [
-                {
-                    schedule: schedule(),
-                    lastRunAt: null,
-                    running: [
-                        {
-                            id: 'run-old',
-                            startedAt: new Date(Date.now() - MINUTE),
-                            createdAt: new Date(Date.now() - 2 * MINUTE),
-                        },
-                    ],
-                },
-            ],
-            leader: true,
-        })
-
-        await h.tick()
-
-        expect(h.runner.startRun).not.toHaveBeenCalled()
-        expect(h.runs).toEqual([
-            { scheduleId: 'schedule-1', trigger: 'clock', status: 'skipped' },
+    it('runs a due occurrence immediately and returns the next occurrence', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule(),
+                lastRunAt: null,
+                running: [],
+            },
         ])
+
+        const next = await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const scheduler = new ServiceScheduleScheduler.live()
+                    const result = yield* provide(scheduler.runCycle(), h)
+                    return result
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1'])
+        expect(next?.getTime()).toBe(START + MINUTE)
     })
 
-    it('settles a run that outlived its TTL and replaces it', async () => {
-        const h = harness({
-            inputs: [
-                {
-                    schedule: schedule({ overlap: 'replace', ttlSeconds: 60 }),
-                    lastRunAt: null,
-                    running: [
-                        {
-                            id: 'run-dead',
-                            startedAt: new Date(Date.now() - 10 * MINUTE),
-                            createdAt: new Date(Date.now() - 10 * MINUTE),
-                        },
-                    ],
-                },
-            ],
-            leader: true,
-        })
+    it('computes a cron wake in the schedule timezone, not the host zone', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({
+                    kind: 'cron',
+                    expression: '0 9 * * *',
+                    timezone: 'Europe/Berlin',
+                    createdAt: new Date(START),
+                }),
+                lastRunAt: null,
+                running: [],
+            },
+        ])
 
-        await h.tick()
-
-        expect(h.finished).toContainEqual({
-            id: 'run-dead',
-            status: 'failed',
-        })
-        expect(h.runner.startRun).toHaveBeenCalledWith(
-            expect.objectContaining({ scheduleId: 'schedule-1' })
+        const next = await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    return yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
         )
+
+        // 09:00 in Berlin on 1 January is 08:00Z (CET), not 09:00Z.
+        expect(next?.toISOString()).toBe('2026-01-01T08:00:00.000Z')
+        expect(h.starts).toEqual([])
+    })
+
+    it('records a due occurrence as skipped while the previous run is within its TTL', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule(),
+                lastRunAt: null,
+                running: [
+                    {
+                        id: 'run-live',
+                        startedAt: new Date(START - MINUTE),
+                        createdAt: new Date(START - 2 * MINUTE),
+                    },
+                ],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual(['schedule-1'])
+    })
+
+    it('settles a TTL-dead run and then starts the due occurrence', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({ overlap: 'replace', ttlSeconds: 60 }),
+                lastRunAt: null,
+                running: [
+                    {
+                        id: 'run-dead',
+                        startedAt: new Date(START - 10 * MINUTE),
+                        createdAt: new Date(START - 10 * MINUTE),
+                    },
+                ],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.repository.finishRun).toHaveBeenCalledWith(
+            'run-dead',
+            expect.objectContaining({ status: 'failed' })
+        )
+        expect(h.starts).toEqual(['schedule-1'])
+    })
+
+    it('wakes exactly at the next occurrence, not on an interval', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({ createdAt: new Date(START) }),
+                lastRunAt: null,
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const fiber = yield* Effect.forkChild(
+                        provide(new ServiceScheduleScheduler.live().run(), h)
+                    )
+
+                    yield* settle
+                    expect(h.starts).toEqual([])
+
+                    yield* TestClock.adjust(MINUTE)
+                    yield* settle
+                    expect(h.starts).toEqual(['schedule-1'])
+
+                    yield* Fiber.interrupt(fiber)
+                }),
+                TestClock.layer()
+            )
+        )
+    })
+
+    it('keeps re-checking on the safety poll while the node is not configured', async () => {
+        const h = harness({ nodeConfigured: false })
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const fiber = yield* Effect.forkChild(
+                        provide(new ServiceScheduleScheduler.live().run(), h)
+                    )
+
+                    yield* settle
+                    // A setup-pending node must not run the persisted schedule…
+                    expect(h.starts).toEqual([])
+                    expect(h.repository.listTickInputs).toHaveBeenCalledTimes(1)
+                    // …and must not take the duty at all: a lease it only released on module
+                    // destroy would starve every configured replica.
+                    expect(h.leader.isLeader).not.toHaveBeenCalled()
+                    expect(h.leader.tryAcquire).not.toHaveBeenCalled()
+                    // A node that regressed after holding the lease gives it back.
+                    expect(h.leader.release).toHaveBeenCalledWith(
+                        'runtime/service-schedules'
+                    )
+
+                    // …but it must not sleep until that schedule's next occurrence either:
+                    // the bounded wake re-checks, so finishing setup makes the work runnable.
+                    yield* TestClock.adjust(RECOVERY_DELAY_MS)
+                    yield* settle
+                    expect(h.starts).toEqual([])
+                    expect(h.repository.listTickInputs).toHaveBeenCalledTimes(2)
+                    expect(h.leader.tryAcquire).not.toHaveBeenCalled()
+
+                    yield* Fiber.interrupt(fiber)
+                }),
+                TestClock.layer()
+            )
+        )
+    })
+
+    it('lets a configured replica take the duty when an unconfigured replica ran first', async () => {
+        const h = harness({ nodeConfigured: false })
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+        // Two replicas over one shared lease. The setup-pending one must not claim it: the old
+        // gate held the lock until module destroy, so a configured replica could never acquire it.
+        const unconfiguredReplica = h.leaderFor('unconfigured-replica')
+        const configuredReplica = h.leaderFor('configured-replica')
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h,
+                        unconfiguredReplica
+                    )
+                    expect(h.starts).toEqual([])
+                    expect(
+                        unconfiguredReplica.tryAcquire
+                    ).not.toHaveBeenCalled()
+
+                    // The node finishes setup (or a configured peer polls): the duty is still free,
+                    // so the occurrence runs immediately instead of waiting for the setup-pending
+                    // replica to shut down.
+                    h.setNodeConfigured(true)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h,
+                        configuredReplica
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1'])
+        expect(configuredReplica.tryAcquire).toHaveBeenCalledWith(
+            'runtime/service-schedules'
+        )
+    })
+
+    it('polls on the bounded safety delay when nothing is scheduled', async () => {
+        const h = harness()
+        h.setInputs([])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const fiber = yield* Effect.forkChild(
+                        provide(new ServiceScheduleScheduler.live().run(), h)
+                    )
+
+                    yield* settle
+                    expect(h.repository.listTickInputs).toHaveBeenCalledTimes(1)
+
+                    // A null next is a safety poll, not `Effect.never`.
+                    yield* TestClock.adjust(RECOVERY_DELAY_MS - 1)
+                    yield* settle
+                    expect(h.repository.listTickInputs).toHaveBeenCalledTimes(1)
+
+                    yield* TestClock.adjust(1)
+                    yield* settle
+                    expect(h.repository.listTickInputs).toHaveBeenCalledTimes(2)
+
+                    yield* Fiber.interrupt(fiber)
+                }),
+                TestClock.layer()
+            )
+        )
+    })
+
+    it('is woken before the deadline by a schedule mutation from a peer', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({
+                    expression: '1h',
+                    createdAt: new Date(START),
+                }),
+                lastRunAt: null,
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const fiber = yield* Effect.forkChild(
+                        provide(new ServiceScheduleScheduler.live().run(), h)
+                    )
+
+                    yield* settle
+                    expect(h.starts).toEqual([])
+
+                    // A peer moved the anchor into the past and rang the doorbell; the loop
+                    // recomputes from the row instead of waiting for the 1h sleep.
+                    h.lastRunAt.set(
+                        'schedule-1',
+                        new Date(START - 2 * 60 * MINUTE)
+                    )
+                    const input = h.current('schedule-1')
+                    if (input !== undefined) {
+                        h.setInputs([
+                            {
+                                ...input,
+                                lastRunAt: new Date(START - 2 * 60 * MINUTE),
+                            },
+                        ])
+                    }
+                    yield* h.wakeup.publish()
+                    yield* settle
+                    expect(h.starts).toEqual(['schedule-1'])
+
+                    yield* Fiber.interrupt(fiber)
+                }),
+                TestClock.layer()
+            )
+        )
+    })
+
+    it('starts one run when two replicas wake for the same occurrence', async () => {
+        const h = harness()
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const first = new ServiceScheduleScheduler.live()
+                    const second = new ServiceScheduleScheduler.live()
+                    // One shared lease: both ask, only one becomes the leader.
+                    yield* Effect.all(
+                        [
+                            provide(first.runCycle(), h),
+                            provide(second.runCycle(), h),
+                        ],
+                        { concurrency: 2 }
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1'])
+    })
+
+    it('does not replay an occurrence after a restart', async () => {
+        const h = harness()
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                    // A new process over the same rows: the run row moved `lastRunAt`, so the
+                    // same occurrence is not re-fired.
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1'])
+    })
+
+    it('coalesces missed occurrences instead of firing once per interval', async () => {
+        const h = harness()
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const scheduler = new ServiceScheduleScheduler.live()
+                    yield* provide(scheduler.runCycle(), h)
+                    // Five intervals pass while the process was asleep/down: the ledger still
+                    // records ONE run and re-anchors, matching the old tick semantics.
+                    yield* TestClock.setTime(START + 5 * MINUTE)
+                    yield* provide(scheduler.runCycle(), h)
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1', 'schedule-1'])
+    })
+
+    it('does not fire after the loop is cancelled', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({ createdAt: new Date(START) }),
+                lastRunAt: null,
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    const fiber = yield* Effect.forkChild(
+                        provide(new ServiceScheduleScheduler.live().run(), h)
+                    )
+                    yield* settle
+                    yield* Fiber.interrupt(fiber)
+                    yield* TestClock.adjust(2 * MINUTE)
+                    yield* settle
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+    })
+
+    it('does not start a run while another replica holds the lease', async () => {
+        const h = harness({ leader: false })
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+    })
+
+    it('asks for its own named lease, never the default control-plane lease', async () => {
+        const h = harness()
+        h.setInputs([{ schedule: schedule(), lastRunAt: null, running: [] }])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        // The scheduler's gate is a duty of its own: sharing the default lease would let an
+        // unrelated supervisor gate (or be gated by) every schedule on the node.
+        expect(h.leader.isLeader).toHaveBeenCalledWith(
+            'runtime/service-schedules'
+        )
+        expect(h.leader.tryAcquire).toHaveBeenCalledWith(
+            'runtime/service-schedules'
+        )
+        expect(
+            h.leader.isLeader.mock.calls.every(
+                ([lease]) => lease === 'runtime/service-schedules'
+            )
+        ).toBe(true)
+        expect(
+            h.leader.tryAcquire.mock.calls.every(
+                ([lease]) => lease === 'runtime/service-schedules'
+            )
+        ).toBe(true)
+        // A configured replica keeps its duty; it never releases between cycles.
+        expect(h.leader.release).not.toHaveBeenCalled()
     })
 })

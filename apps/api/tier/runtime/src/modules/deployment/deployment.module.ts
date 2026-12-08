@@ -1,6 +1,5 @@
 import { Effect, type Context } from 'effect'
 
-import { CONTAINER_LINK_RESOLVER } from '@deployer/docker'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import {
     createModuleContext,
@@ -116,7 +115,6 @@ import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
-import { DeploymentContainerLinkService } from './services/container-link.service'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
 import { DeploymentCommand } from './services/deployment-command.service'
 import { DeploymentExecutionWorkflow } from './services/deployment-execution-workflow.service'
@@ -164,9 +162,9 @@ import {
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from './triggers/deployment-trigger.ports'
+import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
-import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
 import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
@@ -506,12 +504,20 @@ export class DeploymentDomainModule extends createModuleContext({
                 lifecycle: Context.Service.Shape<
                     typeof DeploymentQueueLifecycle
                 >,
-                host: EffectHostShape
-            ) => new DeploymentQueueWorker.live(deployments, lifecycle, host),
+                host: EffectHostShape,
+                events: DeploymentEventService
+            ) =>
+                new DeploymentQueueWorker.live(
+                    deployments,
+                    lifecycle,
+                    host,
+                    events
+                ),
             inject: [
                 QueueDeploymentsPort,
                 DeploymentQueueLifecycle,
                 EffectHost,
+                DeploymentEventService,
             ],
         },
         serviceLifecycle(DeploymentQueueWorker),
@@ -652,10 +658,6 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: PreviewEnvOverlayService,
             useClass: PreviewEnvOverlayService.live,
         },
-        {
-            provide: DeploymentContainerLinkService,
-            useValue: DeploymentContainerLinkService.live,
-        },
         // DEPLOY-104: stop a retired preview's runner resource (idempotent).
         {
             provide: PreviewTeardownService,
@@ -783,10 +785,6 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: ORPHAN_RECONCILIATION,
             useFactory: startOrphanReconciliation,
             inject: [EffectHost],
-        },
-        {
-            provide: CONTAINER_LINK_RESOLVER,
-            useExisting: DeploymentContainerLinkService,
         },
     ],
     exports: [

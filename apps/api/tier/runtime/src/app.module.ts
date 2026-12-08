@@ -23,15 +23,16 @@ import {
 import { RuntimeDatabaseModule } from './core/database/database.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
 import { DatabaseDomainModule } from './modules/database/database.module'
+import { ContainerLinkModule } from './modules/deployment/container-link.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { DockerDomainModule } from './modules/docker/docker.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { ObservabilityModule } from './modules/observability/observability.module'
 import { RegistryDomainModule } from './modules/registry/registry.module'
 import { RequestsModule } from './modules/requests/requests.module'
+import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
-import { SchedulesModule } from './modules/schedules/schedules.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -110,6 +111,9 @@ export class RuntimeServiceModule extends createModuleContext({
         // The database port every repository yields when a call runs: a root provider is invisible to a child
         // module, so it is declared global instead.
         RuntimeDatabaseModule,
+        // The container link resolver crosses module boundaries the same way: `DockerRepositoriesModule` builds the
+        // container facade in its own injector and cannot see a provider declared by `DeploymentDomainModule`.
+        ContainerLinkModule,
 
         BuildServersModule,
         DeploymentDomainModule,

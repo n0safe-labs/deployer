@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     servicePatchPathIssue,
     servicePatchesSchema,
@@ -82,34 +84,47 @@ export function applyServicePatches(input: {
             })
         }
         const root = path.resolve(input.buildContextPath)
-        const rootReal = yield* Effect.tryPromise({
-            try: () => realpath(root),
-            catch: (cause) =>
+        const rootReal = yield* fromAbortable(
+            async (signal) => {
+                // realpath has no AbortSignal, so guard before and after:
+                // an interrupted fiber stops as soon as the call returns.
+                signal.throwIfAborted()
+                const resolved = await realpath(root)
+                signal.throwIfAborted()
+                return resolved
+            },
+            (cause) =>
                 new RuntimeInvalid({
                     reason: `The build context '${input.buildContextPath}' cannot be resolved: ${errorText(cause)}`,
-                }),
-        })
+                })
+        )
 
         const applied: AppliedServicePatch[] = []
         for (const patch of parsed.data) {
-            const summary = yield* Effect.tryPromise({
-                try: () => writeServicePatch({ root, rootReal, patch }),
-                catch: (cause) =>
+            const summary = yield* fromAbortable(
+                (signal) =>
+                    writeServicePatch({ root, rootReal, patch }, signal),
+                (cause) =>
                     new RuntimeInvalid({
                         reason: `Service file patch '${patch.path}' could not be applied: ${errorText(cause)}`,
-                    }),
-            })
+                    })
+            )
             applied.push(summary)
         }
         return applied
     })
 }
 
-async function writeServicePatch(input: {
-    root: string
-    rootReal: string
-    patch: ServicePatch
-}): Promise<AppliedServicePatch> {
+async function writeServicePatch(
+    input: {
+        root: string
+        rootReal: string
+        patch: ServicePatch
+    },
+    signal: AbortSignal
+): Promise<AppliedServicePatch> {
+    signal.throwIfAborted()
+
     const issue = servicePatchPathIssue(input.patch.path)
     if (issue !== null) {
         throw new Error(issue)
@@ -125,9 +140,11 @@ async function writeServicePatch(input: {
 
     let current = input.root
     for (const [index, segment] of segments.entries()) {
+        signal.throwIfAborted()
         const last = index === segments.length - 1
         const next = path.join(current, segment)
         const info = await lstatOrNull(next)
+        signal.throwIfAborted()
 
         if (info === null) {
             current = next
@@ -135,12 +152,14 @@ async function writeServicePatch(input: {
         }
         if (info.isSymbolicLink()) {
             const followedReal = await realpath(next)
+            signal.throwIfAborted()
             if (!isWithin(input.rootReal, followedReal)) {
                 throw new Error(
                     'the path resolves through a symlink outside the build context'
                 )
             }
             const followed = await stat(next)
+            signal.throwIfAborted()
             if (last) {
                 if (followed.isDirectory()) {
                     throw new Error('a patch cannot overwrite a directory')
@@ -174,8 +193,11 @@ async function writeServicePatch(input: {
     // existing component stays inside the context, and this re-checks the real
     // path mkdir is about to use.
     const parent = path.dirname(current)
+    signal.throwIfAborted()
     await mkdir(parent, { recursive: true })
+    signal.throwIfAborted()
     const parentReal = await realpath(parent)
+    signal.throwIfAborted()
     if (
         parentReal !== input.rootReal &&
         !isWithin(input.rootReal, parentReal)
@@ -185,13 +207,15 @@ async function writeServicePatch(input: {
         )
     }
 
-    await writeFile(current, input.patch.content, 'utf8')
+    await writeFile(current, input.patch.content, { encoding: 'utf8', signal })
 
     const writtenReal = await realpath(current)
+    signal.throwIfAborted()
     if (!isWithin(input.rootReal, writtenReal)) {
         throw new Error('the file resolves outside the build context')
     }
     const written = await stat(current)
+    signal.throwIfAborted()
     if (!written.isFile()) {
         throw new Error('the patch did not produce a regular file')
     }

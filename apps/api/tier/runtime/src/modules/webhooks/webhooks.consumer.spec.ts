@@ -31,7 +31,7 @@ describe('webhook event consumer', () => {
         expect(registry.names).toContain(WEBHOOK_EVENT_CONSUMER_NAME)
         const envelope = event()
         await Effect.runPromise(registry.publish(envelope))
-        expect(record).toHaveBeenCalledWith(envelope)
+        expect(record).toHaveBeenCalledWith(envelope, expect.any(AbortSignal))
     })
 
     it('fails the consumer when persisting the delivery row fails, so the outbox retries', async () => {

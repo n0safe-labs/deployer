@@ -429,23 +429,21 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Everything above is builder-independent (checkout, extraction, guard, custom-command
                 // Dockerfile); only artifact production lives in a strategy.
                 const builderRegistry = yield* BuilderRegistry
-                const strategy = yield* (
-                    builderRegistry
-                        .resolve(effectiveBuilder, {
-                            // A generated Dockerfile does not need the builder's toolchain.
-                            allowUnavailable: customDockerfileName !== null,
-                        })
-                        // The registry knows whether the toolchain is installed; the caller knows WHY this
-                        // builder was picked. One message answers both ("detected Node… installed?").
-                        .pipe(
-                            Effect.mapError(
-                                (error) =>
-                                    new RuntimeInvalid({
-                                        reason: `${builderSelection.reason}. ${error.reason}`,
-                                    })
-                            )
+                const strategy = yield* builderRegistry
+                    .resolve(effectiveBuilder, {
+                        // A generated Dockerfile does not need the builder's toolchain.
+                        allowUnavailable: customDockerfileName !== null,
+                    })
+                    // The registry knows whether the toolchain is installed; the caller knows WHY this
+                    // builder was picked. One message answers both ("detected Node… installed?").
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeInvalid({
+                                    reason: `${builderSelection.reason}. ${error.reason}`,
+                                })
                         )
-                )
+                    )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push

@@ -331,7 +331,12 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([{ id: 'svc-1', providerConfig: null }])
+                Promise.resolve([
+                    {
+                        id: 'svc-1',
+                        providerConfig: { environment: 'production' },
+                    },
+                ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
                 Promise.resolve(activeEnforcementSeed)
@@ -370,7 +375,13 @@ describe('GithubPushTriggerSource', () => {
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
                 Promise.resolve([
-                    { id: 'svc-1', providerConfig: { branch: 'main' } },
+                    {
+                        id: 'svc-1',
+                        providerConfig: {
+                            branch: 'main',
+                            environment: 'production',
+                        },
+                    },
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
@@ -418,8 +429,20 @@ describe('GithubPushTriggerSource', () => {
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
                 Promise.resolve([
-                    { id: 'svc-api', providerConfig: { branch: 'main' } },
-                    { id: 'svc-web', providerConfig: { branch: 'main' } },
+                    {
+                        id: 'svc-api',
+                        providerConfig: {
+                            branch: 'main',
+                            environment: 'production',
+                        },
+                    },
+                    {
+                        id: 'svc-web',
+                        providerConfig: {
+                            branch: 'main',
+                            environment: 'production',
+                        },
+                    },
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
@@ -458,6 +481,7 @@ describe('GithubPushTriggerSource', () => {
                         id: 'svc-api',
                         providerConfig: {
                             branch: 'main',
+                            environment: 'production',
                             watchPaths: ['apps/api/**'],
                         },
                     },
@@ -465,6 +489,7 @@ describe('GithubPushTriggerSource', () => {
                         id: 'svc-web',
                         providerConfig: {
                             branch: 'main',
+                            environment: 'production',
                             watchPaths: ['apps/web/**'],
                         },
                     },
@@ -509,7 +534,13 @@ describe('GithubPushTriggerSource', () => {
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
                 Promise.resolve([
-                    { id: 'svc-1', providerConfig: { branch: 'production' } },
+                    {
+                        id: 'svc-1',
+                        providerConfig: {
+                            branch: 'production',
+                            environment: 'production',
+                        },
+                    },
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
@@ -540,7 +571,12 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([{ id: 'svc-1', providerConfig: {} }])
+                Promise.resolve([
+                    {
+                        id: 'svc-1',
+                        providerConfig: { environment: 'production' },
+                    },
+                ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
                 Promise.resolve(activeEnforcementSeed)
@@ -673,7 +709,9 @@ describe('GithubPullRequestTriggerSource', () => {
     }
     const linked = {
         findServicesBySourceUrl: vi.fn(() =>
-            Promise.resolve([{ id: 'svc-1', providerConfig: null }])
+            Promise.resolve([
+                { id: 'svc-1', providerConfig: { environment: 'production' } },
+            ])
         ),
         getDeploymentEnforcementSeed: vi.fn(() =>
             Promise.resolve(activeEnforcementSeed)

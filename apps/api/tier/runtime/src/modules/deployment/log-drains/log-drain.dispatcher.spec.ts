@@ -1,3 +1,4 @@
+import { Effect, Queue, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { LogDrainDispatcher } from './log-drain.dispatcher'
@@ -206,6 +207,67 @@ describe('LogDrainDispatcher', () => {
             capacity: 2,
             dropped: 1,
         })
+    })
+
+    it('flushes on a tick from the injected schedule, not a timer', async () => {
+        const store = new FakeStore([drain()])
+        let resolveSent!: () => void
+        const sent = new Promise<void>((resolve) => {
+            resolveSent = resolve
+        })
+        const send = vi.fn(() => {
+            resolveSent()
+            return Promise.resolve(result(true))
+        })
+        const dispatcher = new LogDrainDispatcher(store, {
+            sender: { send },
+            ticks: Stream.make(0),
+            now: () => 1_000,
+            sleep: () => Promise.resolve(),
+            warn: () => undefined,
+        })
+
+        dispatcher.record(record())
+        dispatcher.onModuleInit()
+        await sent
+        await dispatcher.onModuleDestroy()
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(store.deliveries[0]).toMatchObject({ status: 'delivered' })
+    })
+
+    it('interrupts the tick stream on destroy and flushes what is still queued', async () => {
+        const store = new FakeStore([drain()])
+        let resolveSent!: () => void
+        const sent = new Promise<void>((resolve) => {
+            resolveSent = resolve
+        })
+        const queue = Effect.runSync(Queue.unbounded<number>())
+        const send = vi.fn(() => {
+            resolveSent()
+            return Promise.resolve(result(true))
+        })
+        const dispatcher = new LogDrainDispatcher(store, {
+            sender: { send },
+            ticks: Stream.fromQueue(queue),
+            now: () => 1_000,
+            sleep: () => Promise.resolve(),
+            warn: () => undefined,
+        })
+
+        dispatcher.onModuleInit()
+        dispatcher.record(record())
+        Effect.runSync(Queue.offer(queue, 0))
+        await sent
+
+        dispatcher.record(record('line-after-destroy'))
+        await dispatcher.onModuleDestroy()
+        // The fiber is gone, so a tick published afterwards cannot start a pass.
+        Effect.runSync(Queue.offer(queue, 1))
+        await Promise.resolve()
+
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(store.deliveries).toHaveLength(2)
     })
 
     it('sends a synthetic line for a test and records the attempt', async () => {

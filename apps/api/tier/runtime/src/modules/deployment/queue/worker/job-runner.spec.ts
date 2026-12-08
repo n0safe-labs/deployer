@@ -1,4 +1,5 @@
-import { Effect, Fiber } from 'effect'
+import { Deferred, Effect, Fiber } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import { CommandRunner } from '@deployer/effect-infra'
@@ -74,9 +75,15 @@ describe('JobRunner', () => {
     it('writes the result once and heartbeats while the work runs', async () => {
         const { ports, writes, state } = makeQueue()
         const outcome = await Effect.runPromise(
-            runner(ports).run({ id: 'j1' }, () =>
-                Effect.sleep('100 millis').pipe(Effect.as('image:1'))
-            )
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(
+                    runner(ports).run({ id: 'j1' }, () =>
+                        Effect.sleep('100 millis').pipe(Effect.as('image:1'))
+                    )
+                )
+                yield* TestClock.adjust('100 millis')
+                return yield* Fiber.join(fiber)
+            }).pipe(Effect.provide(TestClock.layer()))
         )
         expect(outcome).toBe('completed')
         expect(writes).toEqual(['complete:image:1'])
@@ -109,28 +116,32 @@ describe('JobRunner', () => {
         expect(writes[0]).toContain('bug')
     })
 
-    it('cancel interrupts a 30 s build within a second and writes nothing itself', async () => {
+    it('cancel interrupts a 30 s build and writes nothing itself', async () => {
         const { ports, writes } = makeQueue()
         const jobs = runner(ports)
-        let started = 0
+        const started = Effect.runSync(Deferred.make<undefined>())
         let finished = false
         const build = Effect.gen(function* () {
-            started = Date.now()
+            yield* Deferred.succeed(started, undefined)
             yield* Effect.sleep('30 seconds')
             finished = true
             return 'never'
         })
 
-        const running = Effect.runPromise(jobs.run({ id: 'j1' }, () => build))
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        expect(jobs.runningJobIds()).toEqual(['j1'])
+        const outcome = await Effect.runPromise(
+            Effect.gen(function* () {
+                const running = yield* Effect.forkChild(
+                    jobs.run({ id: 'j1' }, () => build)
+                )
+                yield* Deferred.await(started)
+                expect(jobs.runningJobIds()).toEqual(['j1'])
 
-        const cancelledAt = Date.now()
-        expect(await Effect.runPromise(jobs.cancel('j1'))).toBe(true)
-        expect(await running).toBe('cancelled')
+                expect(yield* jobs.cancel('j1')).toBe(true)
+                return yield* Fiber.join(running)
+            }).pipe(Effect.provide(TestClock.layer()))
+        )
 
-        expect(Date.now() - cancelledAt).toBeLessThan(1000)
-        expect(started).toBeGreaterThan(0)
+        expect(outcome).toBe('cancelled')
         expect(finished).toBe(false)
         expect(writes).toEqual([])
         expect(jobs.runningJobIds()).toEqual([])
@@ -141,19 +152,25 @@ describe('JobRunner', () => {
         const { ports, writes, state } = makeQueue()
         const jobs = runner(ports)
         // The canceller has already cleared the token (lease gone) by the time the work finishes.
-        const running = Effect.runPromise(
-            jobs.run({ id: 'j1' }, () =>
-                Effect.sleep('60 millis').pipe(
-                    Effect.tap(() =>
-                        Effect.sync(() => {
-                            state.held = false
-                        })
-                    ),
-                    Effect.as('late')
+        const outcome = await Effect.runPromise(
+            Effect.gen(function* () {
+                const running = yield* Effect.forkChild(
+                    jobs.run({ id: 'j1' }, () =>
+                        Effect.sleep('60 millis').pipe(
+                            Effect.tap(() =>
+                                Effect.sync(() => {
+                                    state.held = false
+                                })
+                            ),
+                            Effect.as('late')
+                        )
+                    )
                 )
-            )
+                yield* TestClock.adjust('60 millis')
+                return yield* Fiber.join(running)
+            }).pipe(Effect.provide(TestClock.layer()))
         )
-        expect(await running).toBe('abandoned')
+        expect(outcome).toBe('abandoned')
         expect(writes).toEqual([])
     })
 
@@ -161,21 +178,29 @@ describe('JobRunner', () => {
         const { ports, writes, state } = makeQueue()
         const jobs = runner(ports)
         let finished = false
-        const running = Effect.runPromise(
-            jobs.run({ id: 'j1' }, () =>
-                Effect.sleep('30 seconds').pipe(
-                    Effect.tap(() =>
-                        Effect.sync(() => {
-                            finished = true
-                        })
-                    ),
-                    Effect.as('never')
+        const outcome = await Effect.runPromise(
+            Effect.gen(function* () {
+                const running = yield* Effect.forkChild(
+                    jobs.run({ id: 'j1' }, () =>
+                        Effect.sleep('30 seconds').pipe(
+                            Effect.tap(() =>
+                                Effect.sync(() => {
+                                    finished = true
+                                })
+                            ),
+                            Effect.as('never')
+                        )
+                    )
                 )
-            )
+                // First heartbeat renews the lease, then another worker claims it.
+                yield* TestClock.adjust('20 millis')
+                expect(state.heartbeats).toBeGreaterThanOrEqual(2)
+                state.held = false
+                yield* TestClock.adjust('20 millis')
+                return yield* Fiber.join(running)
+            }).pipe(Effect.provide(TestClock.layer()))
         )
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        state.held = false // another worker reclaimed it
-        expect(await running).toBe('abandoned')
+        expect(outcome).toBe('abandoned')
         expect(finished).toBe(false)
         expect(writes).toEqual([])
     })
@@ -192,9 +217,15 @@ describe('JobRunner', () => {
                     : Effect.succeed(true),
         }
         const outcome = await Effect.runPromise(
-            runner(flaky, warn).run({ id: 'j1' }, () =>
-                Effect.sleep('90 millis').pipe(Effect.as('ok'))
-            )
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(
+                    runner(flaky, warn).run({ id: 'j1' }, () =>
+                        Effect.sleep('90 millis').pipe(Effect.as('ok'))
+                    )
+                )
+                yield* TestClock.adjust('90 millis')
+                return yield* Fiber.join(fiber)
+            }).pipe(Effect.provide(TestClock.layer()))
         )
         expect(outcome).toBe('completed')
         expect(writes).toEqual(['complete:ok'])
@@ -204,15 +235,19 @@ describe('JobRunner', () => {
     it('shutting down (interrupting the run) abandons the job without a terminal write', async () => {
         const { ports, writes } = makeQueue()
         const jobs = runner(ports)
+        const started = Effect.runSync(Deferred.make<undefined>())
         const fiber = Effect.runFork(
             jobs.run({ id: 'j1' }, () =>
-                Effect.sleep('30 seconds').pipe(Effect.as('never'))
+                Effect.gen(function* () {
+                    yield* Deferred.succeed(started, undefined)
+                    yield* Effect.sleep('30 seconds')
+                    return 'never'
+                })
             )
         )
-        await new Promise((resolve) => setTimeout(resolve, 30))
+        await Effect.runPromise(Deferred.await(started))
         await Effect.runPromise(Fiber.interrupt(fiber))
         expect(writes).toEqual([])
-        await new Promise((resolve) => setTimeout(resolve, 30))
         expect(jobs.runningJobIds()).toEqual([])
     })
 
@@ -231,17 +266,23 @@ describe('JobRunner', () => {
             }).pipe(Effect.provide(commands)) as Effect.Effect<string, unknown>
 
         const running = Effect.runPromise(jobs.run({ id: 'j1' }, execute))
-        await new Promise((resolve) => setTimeout(resolve, 150))
+        // An OS child has no Effect clock, so wait only for `pgrep` to see the
+        // spawned `sleep`; the cancellation assertion below proves `terminate()`
+        // reaps it.
+        await vi.waitFor(
+            async () => {
+                const alive = await listSleepers()
+                expect(alive.length).toBeGreaterThan(0)
+            },
+            { timeout: 20_000, interval: 100 }
+        )
         const alive = await listSleepers()
-        expect(alive.length).toBeGreaterThan(0)
         const pid = alive[0] ?? null
 
-        const cancelledAt = Date.now()
         await Effect.runPromise(jobs.cancel('j1'))
         await running
-        await new Promise((resolve) => setTimeout(resolve, 200))
 
-        expect(Date.now() - cancelledAt).toBeLessThan(2000)
+        // `terminate()` awaits the child's exit, so cancellation has reaped it.
         expect(pid).not.toBeNull()
         expect(isAlive(pid ?? -1)).toBe(false)
     })

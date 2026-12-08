@@ -39,10 +39,12 @@ describe('DeploymentQueueLifecycleService', () => {
     const collect = <A>(stream: Stream.Stream<A>) => {
         const seen: A[] = []
         const attached = Effect.runSync(Deferred.make<undefined>())
+        const nextValue = Effect.runSync(Deferred.make<A>())
         readers.push(
             Effect.runFork(
                 stream.pipe(
                     Stream.onStart(Deferred.succeed(attached, undefined)),
+                    Stream.tap((value) => Deferred.succeed(nextValue, value)),
                     Stream.runForEach((value) =>
                         Effect.sync(() => {
                             seen.push(value)
@@ -51,7 +53,11 @@ describe('DeploymentQueueLifecycleService', () => {
                 )
             )
         )
-        return { seen, ready: () => run(Deferred.await(attached)) }
+        return {
+            seen,
+            ready: () => run(Deferred.await(attached)),
+            next: () => run(Deferred.await(nextValue)),
+        }
     }
 
     const claimInput = { workerId: 'w1', limit: 1, leaseDurationSec: 60 }
@@ -432,7 +438,7 @@ describe('DeploymentQueueLifecycleService', () => {
             expect(queued.seen).toHaveLength(0)
 
             await run(service.releaseQueueJobHold(basePayload.deploymentId))
-            await new Promise((resolve) => setTimeout(resolve, 0))
+            await queued.next()
             expect(queued.seen).toHaveLength(1)
         })
     })

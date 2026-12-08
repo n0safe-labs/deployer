@@ -1,4 +1,5 @@
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { configureSchemaCodecs } from '@deployer/nest-schema/codecs/codec-registry'
@@ -76,6 +77,7 @@ type World = {
     store: SecretsProviderStore
     index: SecretsProviderReferenceIndex
     probe: SecretsProviderProbe
+    provide: <A, E>(effect: Effect.Effect<A, E, unknown>) => Effect.Effect<A, E>
     run: <A, E>(effect: Effect.Effect<A, E, unknown>) => Promise<A>
 }
 
@@ -148,20 +150,20 @@ function world(
         keys: vi.fn(() => Effect.succeed(['password', 'user'])),
     } as unknown as SecretsProviderProbe
 
+    const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
+        effect.pipe(
+            Effect.provideService(SecretsProviderStore, store as never),
+            Effect.provideService(
+                SecretsProviderReferenceIndex,
+                index as never
+            ),
+            Effect.provideService(SecretsProviderProbe, probe as never),
+            Effect.provideService(RuntimeDb, {} as never),
+            Effect.provideService(RuntimeDatabasePort, {} as never)
+        ) as Effect.Effect<A, E>
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
-        Effect.runPromise(
-            effect.pipe(
-                Effect.provideService(SecretsProviderStore, store as never),
-                Effect.provideService(
-                    SecretsProviderReferenceIndex,
-                    index as never
-                ),
-                Effect.provideService(SecretsProviderProbe, probe as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
-            ) as Effect.Effect<A, E>
-        )
-    return { store, index, probe, run }
+        Effect.runPromise(provide(effect))
+    return { store, index, probe, provide, run }
 }
 
 describe('SecretsProviders service', () => {
@@ -281,6 +283,30 @@ describe('SecretsProviders service', () => {
             ok: true,
         })
         expect(probeSpies(w).probe).toHaveBeenCalledTimes(2)
+    })
+
+    it('bounds a live probe that never answers and returns a failure', async () => {
+        const w = world()
+        probeSpies(w).probe.mockImplementation(() => Effect.never)
+        const service = new SecretsProviders.live({} as never, w.probe as never)
+
+        const health = await Effect.runPromise(
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(
+                    w.provide(service.test('vault'))
+                )
+                yield* TestClock.adjust('46 seconds')
+                return yield* Fiber.join(fiber)
+            }).pipe(Effect.provide(TestClock.layer()))
+        )
+
+        expect(health).toMatchObject({
+            provider: 'vault',
+            configured: true,
+            ok: false,
+            version: null,
+            message: expect.stringContaining('did not answer'),
+        })
     })
 
     it('returns an honest unconfigured health answer without a probe', async () => {

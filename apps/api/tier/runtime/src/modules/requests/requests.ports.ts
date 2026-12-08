@@ -17,10 +17,11 @@ export type RequestsRepositoryShape = {
     /** Matching rows, newest first. Caller bounds `limit`. */
     readonly listEvents: (
         filters: RequestEventFilters,
-        limit: number
+        limit: number,
+        signal?: AbortSignal
     ) => Promise<readonly RequestEventRecord[]>
     /** The newest persisted event, or null when the store is empty. */
-    readonly latestOccurredAt: () => Promise<Date | null>
+    readonly latestOccurredAt: (signal?: AbortSignal) => Promise<Date | null>
     /** Insert new events, ignoring a replayed fingerprint. Returns rows inserted. */
     readonly recordEvents: (
         events: readonly ParsedRequestEvent[]

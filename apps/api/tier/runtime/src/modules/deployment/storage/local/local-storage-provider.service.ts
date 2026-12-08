@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
@@ -15,7 +16,6 @@ import {
     resolveUpdateStrategy,
 } from '../base/storage-provider.utils'
 
-import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import type { DeploymentStoragePolicy } from '../base/storage-policy.schema'
 
 const localStorageConfigSchema = z
@@ -80,10 +80,18 @@ export const localStorageProvider: DeploymentStorageProvider = {
             rootPath.startsWith('~') ||
             /^[A-Za-z]:[\\/]/.test(rootPath)
         if (!isHostPath) {
-            const environment = input.environment.replace(
-                /[^a-zA-Z0-9_.-]/g,
-                '-'
-            )
+            const environmentName = input.environment
+            if (
+                environmentName === undefined ||
+                environmentName.trim() === ''
+            ) {
+                return Effect.fail(
+                    new RuntimeInvalid({
+                        reason: 'Choose an environment for this deployment; an environment is never assumed.',
+                    })
+                )
+            }
+            const environment = environmentName.replace(/[^a-zA-Z0-9_.-]/g, '-')
             const volumeName = `deployer-storage-${input.serviceId.slice(0, 12)}-${environment}`
             return Effect.sync(() =>
                 deploymentStorageBindingSchema.parse({

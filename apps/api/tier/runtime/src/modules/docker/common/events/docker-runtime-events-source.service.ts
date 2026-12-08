@@ -13,12 +13,22 @@ import { isRuntimeEventFilterNode } from '../runtime/runtime-event-filter'
 
 import {
     buildGetEventsOptions,
-    buildStreamPoolKey,
     mapDockerEvent,
     formatError,
     extractFastPathFilters,
     type StreamQuery,
 } from './docker-event-mapping'
+
+/**
+ * One second, doubled per attempt, capped at ten: the bound the error retry always had,
+ * now shared by the reopen that follows a normal close.
+ */
+const boundedBackoff = (): Schedule.Schedule<Duration.Duration> =>
+    Schedule.exponential(Duration.seconds(1)).pipe(
+        Schedule.modifyDelay(({ duration }) =>
+            Effect.succeed(Duration.min(duration, Duration.seconds(10)))
+        )
+    )
 
 export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamService {
     protected readonly streamDomain = 'docker'
@@ -26,21 +36,31 @@ export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamS
 
     constructor(
         private readonly dockerEngine: DockerEngineShape,
-        streamPool: CoreEventStreamPoolServiceShape
+        streamPool: CoreEventStreamPoolServiceShape,
+        /** Injected by a spec to keep the reconnect delay short. */
+        private readonly reconnectSchedule: Schedule.Schedule<unknown> = boundedBackoff()
     ) {
         super(streamPool)
     }
 
     /**
-     * The engine's events, with a per-reader retry and sharing over the pool.
+     * The engine's events, one live connection per subscriber.
      *
      * ── WHY THIS IS A STREAM AND NOT AN OBSERVABLE ──────────────────────────
      * The body used to `Effect.runFork` a Stream into an RxJS `Observable` purely so
      * `retry(...)` and `share()` could be applied to it — an Effect stream wrapped in a
      * second streaming library to get two operators the first one has natively. Here
-     * `retry` is `Stream.retry` with the same exponential ceiling, and sharing is what the
-     * POOL already does (`observeDomainPooledStream`), so the fork, the manual interrupt
-     * in the teardown, and the whole RxJS surface go away.
+     * `retry` is `Stream.retry` with the same exponential ceiling, so the fork, the
+     * manual interrupt in the teardown, and the whole RxJS surface go away.
+     *
+     * ── WHY THIS DOES NOT USE THE SHARED POOL ───────────────────────────────
+     * `observeDomainPooledStream` caches the FIRST shared run under the stream key. When
+     * that run ends — the daemon closes the events connection, or the last subscriber
+     * leaves and `Stream.share` closes its scope — the cached value is terminal: every
+     * later subscriber gets an already-finished stream (`emitted: 0`) and the reconnect
+     * above never runs for it. A Docker events source therefore owns one connection per
+     * subscriber; sharing becomes safe again once the pool can evict and rebuild a
+     * finished entry.
      */
     stream(
         query: DockerRuntimeEventsStreamQueryInput
@@ -64,20 +84,34 @@ export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamS
             `[docker-runtime-sse] stream request -> since=${streamQuery.since ?? ''} until=${streamQuery.until ?? ''} sources=${JSON.stringify(streamQuery.sources ?? [])} actions=${JSON.stringify(streamQuery.actions ?? [])}`
         )
 
-        return this.observeDomainPooledStream(
-            buildStreamPoolKey(streamQuery),
-            () => this.createRetryableStream(streamQuery)
-        )
+        return this.createRetryableStream(streamQuery)
     }
 
     /**
-     * The engine's stream, retried on a disconnect.
+     * The engine's stream, kept alive across BOTH ways it can end.
      *
      * ── WHY THE DELAY IS A SCHEDULE ─────────────────────────────────────────
      * The RxJS version returned a `timer(delayMs)` per failure, which meant the delay
      * lived in a second scheduler. `Schedule.exponential` owns it here, with an upper
      * bound: an engine that stays down must not push the retry interval past ten seconds,
      * or a recovered engine would sit idle behind a long sleep.
+     *
+     * ── WHY A NORMAL END IS ALSO A RECONNECT ────────────────────────────────
+     * The daemon closes an idle `GET /events` connection cleanly, so the engine stream
+     * can finish with a success and no typed failure. That completion used to be
+     * terminal: the pool cached the finished stream, every later subscriber got a stream
+     * that had already ended (`emitted: 0`), and the SSE endpoint reported an error. A
+     * normal end is therefore treated like a disconnect — `Stream.repeat` re-runs the
+     * whole stream on the same bounded backoff — while `Stream.retry` keeps handling the
+     * typed failures, so the two cases keep their own log lines.
+     *
+     * ── WHY CANCELLATION STILL WINS ─────────────────────────────────────────
+     * `Stream.repeat` runs one scope per iteration and propagates anything that is not a
+     * normal completion (`failCause`); the delay is an interruptible `Effect.sleep`. A
+     * subscriber that stops pulling tears the scope down, which cancels a pending sleep
+     * and the engine connection, and no further iteration is started. `Stream.onEnd`
+     * (not `onExit`) is the close log because it runs only when the pull itself reaches a
+     * successful end, never when the subscriber walks away mid-stream.
      */
     private createRetryableStream(
         query: StreamQuery
@@ -95,15 +129,15 @@ export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamS
                     )
                 })
             ),
-            Stream.retry(
-                Schedule.exponential(Duration.seconds(1)).pipe(
-                    Schedule.modifyDelay(({ duration }) =>
-                        Effect.succeed(
-                            Duration.min(duration, Duration.seconds(10))
-                        )
+            Stream.retry(this.reconnectSchedule),
+            Stream.onEnd(
+                Effect.sync(() => {
+                    this.logger.log(
+                        'Docker event stream closed normally (the daemon closed the connection). Reopening on a bounded backoff.'
                     )
-                )
-            )
+                })
+            ),
+            Stream.repeat(this.reconnectSchedule)
         )
     }
 

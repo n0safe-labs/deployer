@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { Logger } from '@nestjs/common'
 import { Context, Duration, Effect, Result, Stream } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -48,6 +49,7 @@ import type {
     DeploymentTemplateProvenanceUpsertInput,
     DeploymentCreateCompiledPlanSnapshotInput,
     DeploymentStreamEventType,
+    PromotionRole,
 } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type {
@@ -155,6 +157,7 @@ import {
     type PreviewRunPlan,
 } from './preview-run.plan'
 import { PreviewTeardownService } from './preview-teardown.service'
+import { decidePromotion } from './promotion-decision'
 import { resolveSecretEnvironment } from './secret-environment'
 import { applySettingsToSavedService } from './settings-to-service-config'
 
@@ -336,6 +339,80 @@ function dockerfilePathOf(config: unknown): string | null {
         : null
 }
 
+/**
+ * A live subscription must never replay what the caller already asked us to replay.
+ *
+ * `subscribe$` replays its journal by default: persisted rows AND the in-memory buffer, both
+ * bounded by `replayLimit`. The deployment streams replay from the DATABASE (the source of
+ * truth for the log window and the deployment row), so a live subscriber with either replay
+ * on received every recent event twice. `includePersisted: false` removes the persisted half;
+ * `replayLimit: 0` removes the in-memory half. The explicit replay is the only replay.
+ */
+const LIVE_EVENTS_ONLY = {
+    includePersisted: false,
+    replayLimit: 0,
+} as const
+
+/**
+ * How many event identities one stream remembers.
+ *
+ * A query stream can subscribe to the same deployment through `statusChanged` (by
+ * deployment id) and `serviceStatusChanged` (by service), so one transition can arrive on
+ * two channels. The widest replay the contract allows is 500 events; 2 000 leaves room for
+ * a live tail without the set growing with the stream's lifetime.
+ */
+const STREAM_DEDUPE_LIMIT = 2_000
+
+/** The per-deployment terminal progress event, from the persisted row. */
+function terminalProgressEventFor(deployment: {
+    status: DeploymentStatus
+    errorMessage?: string | null
+    metadata?: Record<string, unknown> | null
+}): DeploymentProgressEvent | null {
+    if (deployment.status === 'success') {
+        return { type: 'completed' }
+    }
+    if (deployment.status === 'failed') {
+        return {
+            type: 'failed',
+            ...(deployment.errorMessage
+                ? { errorMessage: deployment.errorMessage }
+                : {}),
+        }
+    }
+    if (deployment.status === 'cancelled') {
+        const reason = deployment.metadata?.cancelReason
+        return {
+            type: 'cancelled',
+            ...(typeof reason === 'string' ? { reason } : {}),
+        }
+    }
+    return null
+}
+
+/** The terminal event a live status transition announces (cancel has its own event). */
+function terminalProgressEventForStatus(
+    status: DeploymentStatus
+): DeploymentProgressEvent | null {
+    if (status === 'success') return { type: 'completed' }
+    if (status === 'failed') return { type: 'failed' }
+    return null
+}
+
+/** The service-scoped terminal event a live status transition announces. */
+function terminalServiceEventForStatus(
+    deploymentId: string,
+    status: DeploymentStatus
+): ServiceDeploymentEvent | null {
+    if (status === 'success') {
+        return { type: 'deploymentCompleted', deploymentId }
+    }
+    if (status === 'failed') {
+        return { type: 'deploymentFailed', deploymentId }
+    }
+    return null
+}
+
 type DeploymentRecord = NonNullable<
     Awaited<
         ReturnType<
@@ -417,6 +494,8 @@ export class DeploymentServiceImpl {
     >()
     /** Provisioner for the databases an owned preview dependency creates. */
     private readonly previewDatabases = new PreviewDatabaseService.live()
+
+    private readonly logger = new Logger('DeploymentService')
 
     /** Registers the deployment namespace on the shared event sync; it needs nothing to stop. */
     private registerEventNamespace(): void {
@@ -565,8 +644,9 @@ export class DeploymentServiceImpl {
 
     /**
      * B5: promote a preview environment to a stable domain mapping. Requires
-     * owner/maintainer/deployer access on the service. Delegates to
-     * DomainRoutingService.promotePreviewToStable (idempotent).
+     * owner/maintainer/deployer access on the service, and the service's
+     * `promotion.*` policy must allow this actor to target a stable environment.
+     * Delegates to DomainRoutingService.promotePreviewToStable (idempotent).
      */
     promoteServicePreview(
         serviceId: string,
@@ -581,6 +661,28 @@ export class DeploymentServiceImpl {
                 ['owner', 'maintainer', 'deployer'],
                 actorPlatformRole
             )
+
+            const seed =
+                await this.deploymentRepository.getRuntimeConfigurationSeed(
+                    serviceId
+                )
+            if (!seed) {
+                throw new RuntimeNotFound({
+                    reason: `Service '${serviceId}' not found`,
+                })
+            }
+            const decision = decidePromotion({
+                settings: seed.settings ?? {},
+                role: await this.resolveProjectRole(
+                    serviceId,
+                    requesterId,
+                    actorPlatformRole
+                ),
+                target: { name: previewName, kind: 'stable' },
+            })
+            if (!decision.allowed) {
+                throw new RuntimeForbidden({ reason: decision.reason })
+            }
 
             const result = await this.host.runUnwrapped(
                 this.domainRoutingService.promotePreviewToStable(
@@ -650,6 +752,44 @@ export class DeploymentServiceImpl {
                 reason: 'You do not have permission to perform this action',
             })
         }
+    }
+
+    /**
+     * The caller's project role, named the way the promotion policy names roles.
+     *
+     * A platform operator resolves to `owner`: the operator already passed the mutation
+     * access check with owner-equivalent authority, but naming a role (rather than
+     * skipping the gate) keeps the promotion policy enforced — `promotion.enabled`,
+     * `allowedRoles` and `targetKinds` still apply.
+     *
+     * `null` means no role could be resolved; the evaluator turns that into a denial.
+     * The lookup mirrors `assertDeploymentServiceAccess` (project owner column, then a
+     * collaborator row) without changing its 404/403 contract.
+     */
+    private async resolveProjectRole(
+        serviceId: string,
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null
+    ): Promise<PromotionRole | null> {
+        if (this.isPlatformOperator(requesterPlatformRole)) return 'owner'
+
+        const projectId =
+            await this.deploymentRepository.getServiceProjectId(serviceId)
+        if (!projectId) return null
+
+        const project = await this.host.runUnwrapped(
+            this.projectAccessService.findProjectById(projectId)
+        )
+        if (!project) return null
+        if (project.ownerId === requesterId) return 'owner'
+
+        const collaborator = await this.host.runUnwrapped(
+            this.projectAccessService.findCollaboratorByUserAndProject(
+                requesterId,
+                projectId
+            )
+        )
+        return collaborator?.role ?? null
     }
 
     private isPlatformOperator(
@@ -904,9 +1044,30 @@ export class DeploymentServiceImpl {
      * DEPLOY-007: the environment a trigger names. The picker sends the row id;
      * webhooks and legacy callers send a slug or free-form name. The id is the
      * unambiguous reference, so it wins when both are supplied.
+     *
+     * `null` means the caller named no environment. It is never replaced with a
+     * default: the trigger paths reject it before anything is written.
      */
-    private environmentReferenceOf(input: DeploymentTriggerInput): string {
-        return input.environmentId ?? input.environment
+    private environmentReferenceOf(
+        input: DeploymentTriggerInput
+    ): string | null {
+        return input.environmentId ?? input.environment ?? null
+    }
+
+    /**
+     * The reference a trigger MUST have named. Absent is a typed 400, not
+     * "production": this is the only place that answer is spelled out.
+     */
+    private requireEnvironmentReferenceOf(
+        input: DeploymentTriggerInput
+    ): string {
+        const reference = this.environmentReferenceOf(input)
+        if (reference === null) {
+            throw new RuntimeInvalid({
+                reason: 'Choose an environment for this deployment; an environment is never assumed.',
+            })
+        }
+        return reference
     }
 
     /**
@@ -945,8 +1106,9 @@ export class DeploymentServiceImpl {
 
             // DEPLOY-007: the environment is a project row referenced by id, slug or
             // free-form name. Resolve it ONCE here, before the approval gate, so an
-            // unknown environment is a typed 404 and never reaches the queue.
-            const reference = this.environmentReferenceOf(input)
+            // unknown environment is a typed 404 and never reaches the queue. A
+            // trigger that names no environment is rejected here, before any write.
+            const reference = this.requireEnvironmentReferenceOf(input)
             const environment = await this.resolveDeploymentEnvironment(
                 input.serviceId,
                 reference
@@ -1521,9 +1683,11 @@ export class DeploymentServiceImpl {
         const { triggeredBy, systemActor } = actor
 
         // DEPLOY-007: every path (manual trigger, webhook, cascade) resolves the
-        // environment row here. The legacy name is what the configuration
-        // resolver, the state machine and the preview gate understand.
-        const reference = this.environmentReferenceOf(input)
+        // environment row here. A trigger that names none is rejected before the
+        // row, the manifest or a queue job exists — nothing is assumed. The legacy
+        // name is what the configuration resolver, the state machine and the
+        // preview gate understand.
+        const reference = this.requireEnvironmentReferenceOf(input)
         const environment =
             resolvedEnvironment ??
             (await this.resolveDeploymentEnvironment(
@@ -1966,7 +2130,14 @@ export class DeploymentServiceImpl {
         )
         const storageBinding = await this.host.runUnwrapped(
             this.storageProviders.resolveStorageBinding(
-                { ...input, source: settings.source },
+                // The provider sees the RESOLVED name, not the raw reference: a
+                // trigger may name the environment by id only, and a volume name
+                // must never fall back to an assumed environment.
+                {
+                    ...input,
+                    environment: environment.name,
+                    source: settings.source,
+                },
                 serviceStorageConfig
             )
         )
@@ -2398,7 +2569,8 @@ export class DeploymentServiceImpl {
             )
             // DEPLOY-007: resolve the target environment once for the whole run — the
             // members share the project (a cross-project dependency is refused later).
-            const reference = this.environmentReferenceOf(input)
+            // A cascade with no named environment is rejected before the run row exists.
+            const reference = this.requireEnvironmentReferenceOf(input)
             const environment = await this.resolveDeploymentEnvironment(
                 input.serviceId,
                 reference
@@ -3609,6 +3781,51 @@ export class DeploymentServiceImpl {
     }
 
     /**
+     * Record the promotion in the `environment_promotions` ledger. The ledger is the
+     * audit trail, not the promotion itself: a write failure must never fail a promotion
+     * that already created its deployment, so it is logged and swallowed. A legacy source
+     * deployment without an environment id has no source row to point at, so it is skipped.
+     */
+    private async recordPromotionLedgerQuietly(input: {
+        sourceEnvironmentId: string | null
+        targetEnvironmentId: string
+        serviceId: string
+        promotedBy: string
+        sourceDeploymentId: string
+        targetDeploymentId: string
+        requiresApproval: boolean
+        reason?: string
+    }): Promise<void> {
+        if (input.sourceEnvironmentId === null) {
+            this.logger.warn(
+                `Skipping the promotion ledger for '${input.sourceDeploymentId}': the source deployment has no environment id`
+            )
+            return
+        }
+        try {
+            await this.deploymentRepository.recordEnvironmentPromotion({
+                sourceEnvironmentId: input.sourceEnvironmentId,
+                targetEnvironmentId: input.targetEnvironmentId,
+                serviceId: input.serviceId,
+                status: input.requiresApproval ? 'pending' : 'success',
+                promotedBy: input.promotedBy,
+                sourceDeploymentId: input.sourceDeploymentId,
+                targetDeploymentId: input.targetDeploymentId,
+                metadata: {
+                    reason: input.reason,
+                    approvalRequired: input.requiresApproval,
+                },
+            })
+        } catch (error) {
+            this.logger.warn(
+                `Failed to record the promotion ledger for '${input.sourceDeploymentId}' -> '${input.targetDeploymentId}': ${
+                    error instanceof Error ? error.message : String(error)
+                }`
+            )
+        }
+    }
+
+    /**
      * Promote a successful deployment into another environment of the same service by replaying
      * its sealed artifact. Nothing is rebuilt: the target environment runs the exact image and
      * digest the source environment already validated, which is what makes a promotion auditable.
@@ -3677,6 +3894,20 @@ export class DeploymentServiceImpl {
                 throw new RuntimeNotFound({
                     reason: `Service '${source.serviceId}' not found`,
                 })
+            }
+            // The runtime is the promotion authority: `promotion.enabled`, the role list
+            // and the target-kind list are enforced here, before any deployment exists.
+            const decision = decidePromotion({
+                settings: seed.settings ?? {},
+                role: await this.resolveProjectRole(
+                    source.serviceId,
+                    userId,
+                    actorPlatformRole
+                ),
+                target: { name: target.name, kind: target.kind },
+            })
+            if (!decision.allowed) {
+                throw new RuntimeForbidden({ reason: decision.reason })
             }
             const targetLegacyEnvironment = this.legacyEnvironmentOf(
                 target,
@@ -3765,6 +3996,17 @@ export class DeploymentServiceImpl {
                     approval
                 )
             }
+
+            await this.recordPromotionLedgerQuietly({
+                sourceEnvironmentId: source.environmentId,
+                targetEnvironmentId: target.id,
+                serviceId: source.serviceId,
+                promotedBy: userId,
+                sourceDeploymentId: source.id,
+                targetDeploymentId: promoted.id,
+                requiresApproval,
+                reason,
+            })
 
             await this.enqueueApprovalAware({
                 type: 'rollback',
@@ -4175,13 +4417,17 @@ export class DeploymentServiceImpl {
         replayLimit: number
     ): Promise<DeploymentProgressEvent[]> {
         const deployment = await this.getDeploymentByIdRun(deploymentId)
+        // `findLogs` pages from the START of the log. Replay is the newest window (the
+        // failure is at the end), so the offset comes from the row count.
+        const total = await this.deploymentRepository.countLogs(deploymentId)
         const logs = await this.deploymentRepository.findLogs(
             deploymentId,
             replayLimit,
-            0
+            Math.max(total - replayLimit, 0)
         )
+        const terminal = terminalProgressEventFor(deployment)
 
-        const events: DeploymentProgressEvent[] = [
+        return [
             {
                 type: 'statusChanged',
                 status: deployment.status,
@@ -4203,9 +4449,10 @@ export class DeploymentServiceImpl {
                 type: 'logAppended' as const,
                 log,
             })),
+            // The terminal event closes the replay: a reconnecting client is told how the
+            // run ended even when the live bus has already moved on.
+            ...(terminal ? [terminal] : []),
         ]
-
-        return events
     }
 
     getServiceReplayEvents(serviceId: string, replayLimit: number) {
@@ -4226,7 +4473,9 @@ export class DeploymentServiceImpl {
 
         const events: ServiceDeploymentEvent[] = []
 
-        for (const item of deployments) {
+        // The repository returns newest first (it selects the recent window). A replay is a
+        // sequence, so it is emitted oldest → newest and the live tail continues from there.
+        for (const item of [...deployments].reverse()) {
             const deployment = item.deployment
             events.push({ type: 'deploymentTriggered', deployment })
             events.push({
@@ -4235,19 +4484,19 @@ export class DeploymentServiceImpl {
                 status: deployment.status,
             })
 
-            if (deployment.status === 'success') {
+            const terminal = terminalServiceEventForStatus(
+                deployment.id,
+                deployment.status
+            )
+            if (terminal?.type === 'deploymentFailed') {
                 events.push({
-                    type: 'deploymentCompleted',
-                    deploymentId: deployment.id,
-                })
-            } else if (deployment.status === 'failed') {
-                events.push({
-                    type: 'deploymentFailed',
-                    deploymentId: deployment.id,
+                    ...terminal,
                     ...(deployment.errorMessage
                         ? { errorMessage: deployment.errorMessage }
                         : {}),
                 })
+            } else if (terminal) {
+                events.push(terminal)
             } else if (deployment.status === 'cancelled') {
                 events.push({
                     type: 'deploymentCancelled',
@@ -4299,7 +4548,9 @@ export class DeploymentServiceImpl {
 
         const events: DeploymentQueryEvent[] = []
 
-        for (const item of deployments) {
+        // Both reads return the NEWEST window; a replay is emitted oldest → newest so the
+        // sequence the client numbers matches the order the events happened in.
+        for (const item of [...deployments].reverse()) {
             const deployment = item.deployment
             events.push({
                 type: 'deploymentTriggered',
@@ -4347,7 +4598,7 @@ export class DeploymentServiceImpl {
             }
         }
 
-        for (const item of logs) {
+        for (const item of [...logs].reverse()) {
             events.push({
                 type: 'logAppended',
                 log: item.log,
@@ -4908,6 +5159,15 @@ export class DeploymentServiceImpl {
     ): Promise<Record<string, string> | null> {
         const serviceId = payload.serviceId
         if (!serviceId) return null
+        // A job is queued with the deployment row's environment. If the name is
+        // absent (a job written before the row carried one), the run is rejected
+        // rather than resolving its variables against an invented environment.
+        const environmentName = payload.environment
+        if (environmentName === undefined || environmentName.trim() === '') {
+            throw new RuntimeInvalid({
+                reason: 'Choose an environment for this deployment; an environment is never assumed.',
+            })
+        }
         const seed =
             await this.deploymentRepository.getRuntimeConfigurationSeed(
                 serviceId
@@ -4923,7 +5183,7 @@ export class DeploymentServiceImpl {
             this.runtimeConfigurationAccessor.resolveForDeployment({
                 serviceId,
                 projectId: seed.projectId,
-                environment: this.toRequestedEnvironment(payload.environment),
+                environment: this.toRequestedEnvironment(environmentName),
                 sourceType:
                     typeof context.sourceType === 'string'
                         ? context.sourceType
@@ -4939,7 +5199,7 @@ export class DeploymentServiceImpl {
         const environmentRow =
             await this.deploymentRepository.resolveEnvironment(
                 serviceId,
-                payload.environment ?? 'production'
+                environmentName
             )
         const scopedEnvironment =
             environmentRow === null
@@ -5623,6 +5883,12 @@ export class DeploymentServiceImpl {
                     (a, b) => a.sequence - b.sequence
                 )
                 this.nodeLifecycleByRun.set(runId, next)
+                // The map is the replay scratch; the bus is what a live subscriber follows.
+                this.deploymentEventService.emit(
+                    'nodeLifecycleEvent',
+                    { runId },
+                    event
+                )
 
                 return { emitted: true, event }
             },
@@ -5687,9 +5953,30 @@ export class DeploymentServiceImpl {
 
         const replayEvents = input.replay
             ? events.slice(-input.replayLimit)
-            : events
+            : []
 
-        return Stream.fromIterable(replayEvents)
+        const replay$: Stream.Stream<DeploymentNodeLifecycleEvent> =
+            Stream.fromIterable(replayEvents)
+
+        // The same typed bus that carries status/phase/logs carries node steps; with the
+        // journal replay off, `replay$` above is the one replay and the live tail starts at
+        // the current sequence instead of repeating the map's history.
+        const live$: Stream.Stream<DeploymentNodeLifecycleEvent> =
+            this.deploymentEventService
+                .subscribe$(
+                    'nodeLifecycleEvent',
+                    { runId: input.runId },
+                    LIVE_EVENTS_ONLY
+                )
+                .pipe(
+                    Stream.filter(
+                        (event) =>
+                            input.fromSequence === undefined ||
+                            event.sequence >= input.fromSequence
+                    )
+                )
+
+        return Stream.concat(replay$, live$)
     }
 
     listPhaseTransitions(input: { from?: string; to?: string }) {
@@ -5807,23 +6094,39 @@ export class DeploymentServiceImpl {
         ).pipe(
             Stream.flatMap((deployment) =>
                 this.mergeEventStreams<DeploymentProgressEvent>([
-                    this.mapEventStream(
-                        this.deploymentEventService.subscribe$(
+                    this.deploymentEventService
+                        .subscribe$(
                             'statusChanged',
                             {
                                 deploymentId: input.deploymentId,
-                            }
+                            },
+                            LIVE_EVENTS_ONLY
+                        )
+                        .pipe(
+                            Stream.flatMap((event) => {
+                                const status = {
+                                    type: 'statusChanged' as const,
+                                    status: event.status,
+                                    ...(event.phase
+                                        ? { phase: event.phase }
+                                        : {}),
+                                }
+                                const terminal = terminalProgressEventForStatus(
+                                    event.status
+                                )
+                                return terminal
+                                    ? Stream.make(status, terminal)
+                                    : Stream.make(status)
+                            })
                         ),
-                        (event) => ({
-                            type: 'statusChanged' as const,
-                            status: event.status,
-                            ...(event.phase ? { phase: event.phase } : {}),
-                        })
-                    ),
                     this.mapEventStream(
-                        this.deploymentEventService.subscribe$('phaseUpdated', {
-                            deploymentId: input.deploymentId,
-                        }),
+                        this.deploymentEventService.subscribe$(
+                            'phaseUpdated',
+                            {
+                                deploymentId: input.deploymentId,
+                            },
+                            LIVE_EVENTS_ONLY
+                        ),
                         (event) => ({
                             type: 'phaseUpdated' as const,
                             phase: event.phase,
@@ -5831,9 +6134,13 @@ export class DeploymentServiceImpl {
                         })
                     ),
                     this.mapEventStream(
-                        this.deploymentEventService.subscribe$('logAppended', {
-                            deploymentId: input.deploymentId,
-                        }),
+                        this.deploymentEventService.subscribe$(
+                            'logAppended',
+                            {
+                                deploymentId: input.deploymentId,
+                            },
+                            LIVE_EVENTS_ONLY
+                        ),
                         (event) => ({
                             type: 'logAppended' as const,
                             log: event,
@@ -5844,7 +6151,8 @@ export class DeploymentServiceImpl {
                             'deploymentCancelled',
                             {
                                 serviceId: deployment.serviceId,
-                            }
+                            },
+                            LIVE_EVENTS_ONLY
                         ),
                         (event) => {
                             if (event.deploymentId !== input.deploymentId) {
@@ -5863,7 +6171,8 @@ export class DeploymentServiceImpl {
                             'rollbackStarted',
                             {
                                 serviceId: deployment.serviceId,
-                            }
+                            },
+                            LIVE_EVENTS_ONLY
                         ),
                         (event) => {
                             if (event.fromDeploymentId !== input.deploymentId) {
@@ -5880,7 +6189,8 @@ export class DeploymentServiceImpl {
                             'rollbackCompleted',
                             {
                                 serviceId: deployment.serviceId,
-                            }
+                            },
+                            LIVE_EVENTS_ONLY
                         ),
                         (event) => {
                             if (event.fromDeploymentId !== input.deploymentId) {
@@ -5920,28 +6230,52 @@ export class DeploymentServiceImpl {
     ): Stream.Stream<StreamEventWithMeta<ServiceDeploymentEvent>> {
         const live$ = this.mergeEventStreams<ServiceDeploymentEvent>([
             this.mapEventStream(
-                this.deploymentEventService.subscribe$('deploymentTriggered', {
-                    serviceId: input.serviceId,
-                }),
+                this.deploymentEventService.subscribe$(
+                    'deploymentTriggered',
+                    {
+                        serviceId: input.serviceId,
+                    },
+                    LIVE_EVENTS_ONLY
+                ),
                 (event) => ({
                     type: 'deploymentTriggered' as const,
                     deployment: event.deployment,
                 })
             ),
+            this.deploymentEventService
+                .subscribe$(
+                    'serviceStatusChanged',
+                    {
+                        serviceId: input.serviceId,
+                    },
+                    LIVE_EVENTS_ONLY
+                )
+                .pipe(
+                    Stream.flatMap((event) => {
+                        const status = {
+                            type: 'statusChanged' as const,
+                            deploymentId: event.deploymentId,
+                            status: event.status,
+                        }
+                        // DEPLOY-085 left these replay-only; the live tail now announces the
+                        // same terminal event the replay carries, exactly once.
+                        const terminal = terminalServiceEventForStatus(
+                            event.deploymentId,
+                            event.status
+                        )
+                        return terminal
+                            ? Stream.make(status, terminal)
+                            : Stream.make(status)
+                    })
+                ),
             this.mapEventStream(
-                this.deploymentEventService.subscribe$('serviceStatusChanged', {
-                    serviceId: input.serviceId,
-                }),
-                (event) => ({
-                    type: 'statusChanged' as const,
-                    deploymentId: event.deploymentId,
-                    status: event.status,
-                })
-            ),
-            this.mapEventStream(
-                this.deploymentEventService.subscribe$('deploymentCancelled', {
-                    serviceId: input.serviceId,
-                }),
+                this.deploymentEventService.subscribe$(
+                    'deploymentCancelled',
+                    {
+                        serviceId: input.serviceId,
+                    },
+                    LIVE_EVENTS_ONLY
+                ),
                 (event) => ({
                     type: 'deploymentCancelled' as const,
                     deploymentId: event.deploymentId,
@@ -6008,7 +6342,8 @@ export class DeploymentServiceImpl {
                                 'statusChanged',
                                 {
                                     deploymentId: input.deploymentId,
-                                }
+                                },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'statusChanged' as const,
@@ -6023,7 +6358,8 @@ export class DeploymentServiceImpl {
                                 'phaseUpdated',
                                 {
                                     deploymentId: input.deploymentId,
-                                }
+                                },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'phaseUpdated' as const,
@@ -6039,7 +6375,8 @@ export class DeploymentServiceImpl {
                                 'logAppended',
                                 {
                                     deploymentId: input.deploymentId,
-                                }
+                                },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'logAppended' as const,
@@ -6053,7 +6390,8 @@ export class DeploymentServiceImpl {
                                 'metricsSnapshot',
                                 {
                                     deploymentId: input.deploymentId,
-                                }
+                                },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'metricsSnapshot' as const,
@@ -6080,7 +6418,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'deploymentTriggered',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'deploymentTriggered' as const,
@@ -6092,7 +6431,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'serviceStatusChanged',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'statusChanged' as const,
@@ -6106,7 +6446,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'deploymentCancelled',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'deploymentCancelled' as const,
@@ -6121,7 +6462,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'rollbackStarted',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'rollbackStarted' as const,
@@ -6134,7 +6476,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'rollbackCompleted',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'rollbackCompleted' as const,
@@ -6148,7 +6491,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'healthCheckUpdated',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'healthCheckUpdated' as const,
@@ -6167,7 +6511,8 @@ export class DeploymentServiceImpl {
                         this.mapEventStream(
                             this.deploymentEventService.subscribe$(
                                 'domainRouteUpdated',
-                                { serviceId }
+                                { serviceId },
+                                LIVE_EVENTS_ONLY
                             ),
                             (event) => ({
                                 type: 'domainRouteUpdated' as const,
@@ -6372,12 +6717,19 @@ export class DeploymentServiceImpl {
     }
 
     /**
-     * Replay then live, numbered, filtered by `since`.
+     * Replay then live, numbered, filtered by `since`, de-duplicated by event identity.
      *
      * ── WHY `mapAccum` AND NOT A CLOSED-OVER COUNTER ────────────────────────
      * `sequence` used to be a `let` in this function, so two subscribers to the same
      * stream shared one counter and each saw the other's numbers. `mapAccum` carries the
      * counter in the STREAM's own state, which is per-subscription by construction.
+     *
+     * ── WHY THE IDENTITY SET ────────────────────────────────────────────────
+     * A query can select one deployment by id AND its service: the same transition then
+     * arrives on `statusChanged` and `serviceStatusChanged`. The replay and the live tail
+     * can also overlap by one event. The identity check collapses those into one emission
+     * without changing the sequence the client sees; the set is bounded so a long stream
+     * does not grow with its history.
      */
     private toSequencedObservable<TEvent extends object>(input: {
         replay$: Stream.Stream<TEvent>
@@ -6388,6 +6740,12 @@ export class DeploymentServiceImpl {
         const sinceDate = input.since ? new Date(input.since) : null
         const hasValidSince =
             sinceDate !== null && Number.isFinite(sinceDate.getTime())
+
+        type SequenceState = {
+            sequence: number
+            seen: Set<string>
+            order: string[]
+        }
 
         return Stream.concat(
             input.replay$.pipe(
@@ -6400,12 +6758,16 @@ export class DeploymentServiceImpl {
             Stream.mapAccum(
                 // A thunk: `mapAccum` allocates the state per SUBSCRIPTION, which is the
                 // whole point of moving the counter out of a closed-over `let`.
-                () => input.cursor ?? 0,
+                (): SequenceState => ({
+                    sequence: input.cursor ?? 0,
+                    seen: new Set<string>(),
+                    order: [],
+                }),
                 (
-                    sequence: number,
+                    state: SequenceState,
                     { event, replayed }: { event: TEvent; replayed: boolean }
                 ): readonly [
-                    number,
+                    SequenceState,
                     readonly StreamEventWithMeta<TEvent>[],
                 ] => {
                     const existingEmittedAt =
@@ -6429,25 +6791,94 @@ export class DeploymentServiceImpl {
                             !Number.isFinite(emittedAt.getTime()) ||
                             emittedAt < sinceDate
                         ) {
-                            return [sequence, []]
+                            return [state, []]
                         }
                     }
 
-                    const next = sequence + 1
+                    const identity = this.streamEventIdentity(event)
+                    if (state.seen.has(identity)) {
+                        return [state, []]
+                    }
+                    state.seen.add(identity)
+                    state.order.push(identity)
+                    if (state.order.length > STREAM_DEDUPE_LIMIT) {
+                        const oldest = state.order.shift()
+                        if (oldest !== undefined) state.seen.delete(oldest)
+                    }
+
+                    state.sequence += 1
                     // Built explicitly rather than spread: a spread of `TEvent` lets the
                     // compiler see its OWN optional `sequence`/`cursor` fields and widen the
                     // result, so the four meta fields would read as optional.
                     const withMeta = {
                         ...event,
-                        sequence: next,
-                        cursor: String(next),
+                        sequence: state.sequence,
+                        cursor: String(state.sequence),
                         replayed,
                         emittedAt,
                     } satisfies StreamEventWithMeta<TEvent>
-                    return [next, [withMeta]]
+                    return [state, [withMeta]]
                 }
             )
         )
+    }
+
+    /**
+     * The one field set that identifies an event across its channels.
+     *
+     * The same transition reaches a query stream as `statusChanged` (by deployment) and
+     * `serviceStatusChanged` (by service); their payloads differ by the optional
+     * `serviceId`, so the key names the deployment and status only.
+     */
+    private streamEventIdentity(event: object): string {
+        const record = event as Record<string, unknown>
+        const type = typeof record.type === 'string' ? record.type : 'event'
+        const text = (value: unknown): string =>
+            typeof value === 'string' || typeof value === 'number'
+                ? String(value)
+                : ''
+        const nested = (value: unknown, key: string): string =>
+            isRecord(value) ? text(value[key]) : ''
+        const deploymentId = text(record.deploymentId)
+        const serviceId = text(record.serviceId)
+
+        switch (type) {
+            case 'statusChanged':
+                // Phase/progress change without a status transition; the status is the
+                // identity, so one transition on two channels collapses to one event.
+                return `${type}:${deploymentId}:${text(record.status)}`
+            case 'phaseUpdated':
+                return `${type}:${deploymentId}:${text(record.phase)}:${text(record.phaseProgress)}`
+            case 'logAppended':
+                return `${type}:${nested(record.log, 'id')}`
+            case 'deploymentTriggered':
+                return `${type}:${nested(record.deployment, 'id')}`
+            case 'cancelled':
+            case 'deploymentCancelled':
+                return `${type}:${deploymentId}:${text(record.reason)}`
+            case 'rollbackStarted':
+            case 'rollbackCompleted':
+                return `${type}:${text(record.fromDeploymentId)}:${text(record.rollbackDeploymentId)}:${text(record.success)}`
+            case 'deploymentCompleted':
+            case 'deploymentFailed':
+                return `${type}:${deploymentId}`
+            case 'completed':
+            case 'failed':
+                // One terminal announcement per per-deployment stream.
+                return type
+            case 'metricsSnapshot':
+                return `${type}:${deploymentId}:${text(record.timestamp)}`
+            case 'healthCheckUpdated':
+                return `${type}:${serviceId}:${deploymentId}:${text(record.status)}`
+            case 'domainRouteUpdated':
+                return `${type}:${serviceId}:${text(record.domain)}:${text(record.action)}`
+            case 'progressSnapshot':
+                return `${type}:${deploymentId}:${nested(record.progress, 'overallPercent')}:${nested(record.progress, 'activeNodeId')}`
+            case 'connectivityChanged':
+                return `${type}:${serviceId}:${deploymentId}:${text(record.connectivityStatus)}:${text(record.reason)}`
+            default:
+                return `${type}:${JSON.stringify(record)}`
+        }
     }
 
     private matchesStreamQueryFilters(

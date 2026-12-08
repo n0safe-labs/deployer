@@ -23,12 +23,9 @@ import { SecretsProvidersController } from './secrets-providers.controller'
  * importing this module is what makes `vault://` and `infisical://` references
  * resolvable by `resolveSecretEnvironment`.
  *
- * Wiring (not edited by this feature's author because these files are shared):
- *   - `apps/api/tier/runtime/src/app.module.ts` imports `SecretsProvidersModule`
- *     beside `BuildServersModule`.
- *   - `packages/contracts/runtime/index.ts` adds
- *     `export * from './modules/secrets-providers'` and adds
- *     `secretsProviders: typeof secretsProviderContract` to `runtimeContract`.
+ * The runtime root imports this module beside `BuildServersModule`, and
+ * `packages/contracts/runtime/index.ts` composes `secretsProviders` into the
+ * runtime contract.
  */
 export class SecretsProvidersModule extends createModuleContext({
     imports: [RuntimeDatabaseModule],

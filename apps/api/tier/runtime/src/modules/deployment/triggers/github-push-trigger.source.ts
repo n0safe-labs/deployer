@@ -129,6 +129,15 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                 // Refusing HERE keeps the webhook a 2xx skip GitHub will not retry; the same
                 // policy runs again in the trigger resolution, so nothing can route around it.
                 const environment = triggered ?? service.environment
+                // No environment on the service and no branch→environment trigger
+                // means there is nothing to name. Skip this service instead of
+                // deploying it to an assumed `production`.
+                if (environment === null || environment.trim() === '') {
+                    yield* Effect.logInfo(
+                        `GitHub push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: no environment is configured`
+                    )
+                    continue
+                }
                 const enforcement = yield* attempt(() =>
                     links.getDeploymentEnforcementSeed(
                         service.serviceId,
@@ -213,7 +222,7 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                     environment:
                         typeof config?.environment === 'string'
                             ? config.environment
-                            : 'production',
+                            : null,
                     providerConfig: isRecord(service.providerConfig)
                         ? service.providerConfig
                         : null,

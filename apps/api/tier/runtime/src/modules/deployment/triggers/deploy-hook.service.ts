@@ -3,8 +3,13 @@ import { Context, Effect } from 'effect'
 import type { DeploymentStatus } from '@deployer/runtime-contracts/modules/deployment/schemas'
 import { verifyDeployHookToken } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
-import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeForbidden,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 
+import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
@@ -28,6 +33,8 @@ export type DeployHookCall = {
     readonly token: string | null
     /** Optional caller label stored with the deployment (a commit SHA, a run URL). */
     readonly tag?: string
+    /** The target environment named by the caller; the runtime rejects a hook without one. */
+    readonly environment?: string
     /**
      * Who is calling, for the anti-guessing budget (the request's client IP). Absent
      * is not "unlimited": an unattributed caller shares the `unknown` bucket.
@@ -42,6 +49,7 @@ export type DeployHookServiceShape = {
         DeployHookResult,
         unknown,
         | DeployHookLookupPort
+        | DeploymentEventTriggerService
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
@@ -174,21 +182,34 @@ export class DeployHookService extends Context.Service<
                     )
                 }
 
-                const registry = yield* DeploymentTriggerRegistry
-                const deployments = yield* SystemDeploymentsPort
-                const input = yield* registry.requireInput({
-                    provider: 'deploy-hook',
-                    eventName: 'deploy',
-                    payload: {
-                        serviceId: service.id,
-                        ...(call.tag === undefined ? {} : { tag: call.tag }),
+                const trigger = yield* DeploymentEventTriggerService
+                const dispatch = yield* trigger.dispatchAs(
+                    {
+                        provider: 'deploy-hook',
+                        eventName: 'deploy',
+                        payload: {
+                            serviceId: service.id,
+                            ...(call.tag === undefined
+                                ? {}
+                                : { tag: call.tag }),
+                            ...(call.environment === undefined
+                                ? {}
+                                : { environment: call.environment }),
+                        },
                     },
-                    serviceId: service.id,
-                })
-                const deployment = yield* deployments.triggerDeploymentAsSystem(
-                    input,
-                    'system:deploy-hook'
+                    'system:deploy-hook',
+                    call.tag ?? null
                 )
+                const deployment = dispatch.deployments[0]
+                if (!dispatch.result.dispatched || deployment === undefined) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason:
+                                dispatch.result.reason ??
+                                'The deploy hook produced no deployment',
+                        })
+                    )
+                }
                 // The audit entry: which service, which caller, which deployment.
                 yield* Effect.logInfo(
                     `deploy hook queued deployment ${deployment.id} for service ` +

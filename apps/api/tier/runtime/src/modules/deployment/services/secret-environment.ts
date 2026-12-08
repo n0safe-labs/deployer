@@ -15,7 +15,6 @@ import {
 import type { SecretProvider } from '@deployer/capabilities'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-
 import {
     externalSecretProviderFor,
     externalSecretReferenceText,

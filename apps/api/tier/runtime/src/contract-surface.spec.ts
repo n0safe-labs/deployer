@@ -22,8 +22,8 @@ import {
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
-import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import {
     collectControllerRoutes,
     collectContractRoutes,

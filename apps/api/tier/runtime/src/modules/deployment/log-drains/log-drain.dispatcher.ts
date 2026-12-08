@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common'
+import { Duration, Effect, Fiber, Schedule, Stream } from 'effect'
 
 import type { LogDrainTestResult } from '@deployer/runtime-contracts'
 
@@ -46,6 +47,11 @@ export type LogDrainDispatcherDeps = {
     readonly backoffBaseMs?: number
     readonly backoffMaxMs?: number
     readonly warn?: (message: string) => void
+    /**
+     * The cadence's ticks. Defaults to an Effect `Schedule.spaced`; a spec supplies a finite
+     * or queue-backed stream so a flush can be observed without a real timer.
+     */
+    readonly ticks?: Stream.Stream<unknown>
 }
 
 const DEFAULT_TICK_MS = 500
@@ -86,10 +92,11 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
     private readonly backoffBaseMs: number
     private readonly backoffMaxMs: number
     private readonly warn: (message: string) => void
+    private readonly ticks: Stream.Stream<unknown>
     private readonly logger = new Logger('LogDrainDispatcher')
     private readonly inFlight = new Map<string, Promise<void>>()
     private readonly maxQueueSize: number
-    private timer: ReturnType<typeof setInterval> | undefined
+    private tickFiber: Fiber.Fiber<void> | null = null
     private cached: LogDrainDestination[] | null = null
     private loadedAt = 0
     private destinationsAvailable = true
@@ -112,6 +119,9 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         this.maxAttempts = deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
         this.backoffBaseMs = deps.backoffBaseMs ?? DEFAULT_BACKOFF_BASE_MS
         this.backoffMaxMs = deps.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS
+        this.ticks =
+            deps.ticks ??
+            Stream.fromSchedule(Schedule.spaced(Duration.millis(this.tickMs)))
         this.warn =
             deps.warn ??
             ((message) => {
@@ -119,20 +129,25 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
             })
     }
 
+    /**
+     * One fiber owns the cadence. `Stream.runForEach` waits for a flush before pulling the
+     * next tick, so a slow store cannot stack passes; interrupting the fiber stops the
+     * schedule and releases it.
+     */
     onModuleInit(): void {
-        if (this.timer !== undefined) return
-        this.timer = setInterval(() => {
-            void this.flushNow().catch(() => undefined)
-        }, this.tickMs)
-        const timer = this.timer as { unref?: () => void }
-        timer.unref?.()
+        if (this.tickFiber !== null) return
+        this.tickFiber = Effect.runFork(
+            Stream.runForEach(this.ticks, () =>
+                Effect.promise(() => this.flushNow().catch(() => undefined))
+            )
+        )
     }
 
     async onModuleDestroy(): Promise<void> {
-        if (this.timer !== undefined) {
-            clearInterval(this.timer)
-            this.timer = undefined
-        }
+        const fiber = this.tickFiber
+        this.tickFiber = null
+        // Interruption waits for the pass in flight, so the final flush below never races it.
+        if (fiber !== null) await Effect.runPromise(Fiber.interrupt(fiber))
         // Flush once before refusing new work; a drain that cannot answer in time is
         // still only a delivery-ledger failure.
         await this.flushNow().catch(() => undefined)

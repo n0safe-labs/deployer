@@ -1,4 +1,5 @@
-import { Duration, Effect, Fiber, Option, PubSub, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, PubSub, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -261,10 +262,8 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
     })
 
     it('pauses inspect interval retries after not-found and resumes on runtime trigger', async () => {
-        // NO FAKE TIMERS: Effect's scheduler is not `vi`'s, so `advanceTimersByTime` does
-        // not drive a `Schedule.spaced`. The refresh interval is short enough to observe in
-        // real time instead, which keeps the assertion about behavior rather than about a
-        // mock clock.
+        // The refresh cadence is an Effect schedule, so `TestClock` drives it: no
+        // wall-clock wait decides whether the interval fired.
         {
             // A PubSub stands in for the relay: the test publishes into it and the
             // orchestrator's stream reads it. `replay: 1` keeps an event published before
@@ -279,17 +278,24 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
                 observeEvents: vi.fn(() => Stream.fromPubSub(runtimeEvents$)),
             }
 
-            const dockerContainerResolutionService = {
-                inspectContainer: vi
-                    .fn()
-                    .mockRejectedValueOnce({
+            const firstCall = Effect.runSync(Deferred.make<undefined>())
+            const secondCall = Effect.runSync(Deferred.make<undefined>())
+            let calls = 0
+            const inspectContainer = vi.fn(() => {
+                calls += 1
+                if (calls === 1)
+                    Effect.runSync(Deferred.succeed(firstCall, undefined))
+                if (calls === 2)
+                    Effect.runSync(Deferred.succeed(secondCall, undefined))
+                return Promise.reject(
+                    Object.assign(new Error('Container not found'), {
                         statusCode: 404,
-                        message: 'Container not found',
                     })
-                    .mockRejectedValue({
-                        statusCode: 404,
-                        message: 'Container not found',
-                    }),
+                )
+            })
+
+            const dockerContainerResolutionService = {
+                inspectContainer,
             }
 
             const dockerContainerMetricsStreamService = {
@@ -307,55 +313,64 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
                 dockerRepository as never
             )
 
-            // Forked rather than subscribed: the stream is live for as long as the fiber
-            // runs, which is what an SSE handler does for its client. `interrupt` below is
-            // the `unsubscribe` this replaced.
-            const fiber = Effect.runFork(
-                service
-                    .streamContainerInspect({
-                        containerId: 'ctr-paused',
-                        refreshIntervalMs: 20,
-                    })
-                    .pipe(Stream.runDrain)
+            const after = await Effect.runPromise(
+                Effect.gen(function* () {
+                    // Forked rather than subscribed: the stream is live for as long as
+                    // the fiber runs, which is what an SSE handler does for its client.
+                    const fiber = yield* Effect.forkChild(
+                        service
+                            .streamContainerInspect({
+                                containerId: 'ctr-paused',
+                                refreshIntervalMs: 20,
+                            })
+                            .pipe(Stream.runDrain)
+                    )
+
+                    // The initial trigger runs, fails with not-found, and pauses the interval.
+                    yield* Deferred.await(firstCall)
+                    yield* TestClock.adjust('100 millis')
+                    expect(inspectContainer).toHaveBeenCalledTimes(1)
+
+                    PubSub.publishUnsafe(
+                        dockerContainerRuntimeEventSchema.parse({
+                            type: 'docker_event',
+                            source: 'container',
+                            action: 'start',
+                            actorId: 'ctr-paused',
+                            actorAttributes: {},
+                            scope: null,
+                            from: null,
+                            eventId: 'evt-resume-1',
+                            nodeId: null,
+                            timestamp: '2026-01-01T13:00:00.000Z',
+                            timestampNano: null,
+                            raw: {},
+                            payload: {
+                                containerId: 'ctr-paused',
+                                containerName: 'api',
+                                image: null,
+                                exitCode: null,
+                                signal: null,
+                            },
+                        })
+                    )(runtimeEvents$)
+
+                    // A runtime event revives it: this is the second call.
+                    yield* Deferred.await(secondCall)
+                    expect(inspectContainer).toHaveBeenCalledTimes(2)
+
+                    // Cancellation ends the schedule: no further interval trigger.
+                    yield* Fiber.interrupt(fiber)
+                    const afterInterrupt = inspectContainer.mock.calls.length
+                    yield* TestClock.adjust('1 second')
+                    return {
+                        afterInterrupt,
+                        afterClock: inspectContainer.mock.calls.length,
+                    }
+                }).pipe(Effect.provide(TestClock.layer()))
             )
 
-            // The initial trigger runs, fails with not-found, and pauses the interval.
-            await Effect.runPromise(Effect.sleep(Duration.millis(120)))
-            expect(
-                dockerContainerResolutionService.inspectContainer
-            ).toHaveBeenCalledTimes(1)
-
-            PubSub.publishUnsafe(
-                dockerContainerRuntimeEventSchema.parse({
-                    type: 'docker_event',
-                    source: 'container',
-                    action: 'start',
-                    actorId: 'ctr-paused',
-                    actorAttributes: {},
-                    scope: null,
-                    from: null,
-                    eventId: 'evt-resume-1',
-                    nodeId: null,
-                    timestamp: '2026-01-01T13:00:00.000Z',
-                    timestampNano: null,
-                    raw: {},
-                    payload: {
-                        containerId: 'ctr-paused',
-                        containerName: 'api',
-                        image: null,
-                        exitCode: null,
-                        signal: null,
-                    },
-                })
-            )(runtimeEvents$)
-
-            // A runtime event revives it: this is the second call.
-            await Effect.runPromise(Effect.sleep(Duration.millis(80)))
-            expect(
-                dockerContainerResolutionService.inspectContainer
-            ).toHaveBeenCalledTimes(2)
-
-            await Effect.runPromise(Fiber.interrupt(fiber).pipe(Effect.ignore))
+            expect(after.afterClock).toBe(after.afterInterrupt)
             Effect.runSync(PubSub.shutdown(runtimeEvents$))
         }
     })

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     parseContainerLogEntries,
     parseContainerProcesses,
+    parseStreamedLogEntry,
 } from './container-ops-parsing'
 
 const NOW = '2026-01-01T00:00:00.000Z'
@@ -29,6 +30,23 @@ describe('container ops parsing', () => {
             ['info', 'stderr', 'stderr noise'],
         ])
         expect(new Set(entries.map((entry) => entry.id)).size).toBe(4)
+    })
+
+    it('reads a followed line, keeping the engine stderr marker out of the message', () => {
+        const entry = parseStreamedLogEntry(
+            '[stderr] 2026-10-01T10:00:01.000Z ERROR failed to bind',
+            'c1',
+            4,
+            NOW
+        )
+        expect(entry).toMatchObject({
+            timestamp: '2026-10-01T10:00:01.000Z',
+            stream: 'stderr',
+            level: 'error',
+            message: 'ERROR failed to bind',
+        })
+
+        expect(parseStreamedLogEntry('', 'c1', 5, NOW)).toBeNull()
     })
 
     it("reads the engine's top table into process entries, skipping rows without a pid", () => {

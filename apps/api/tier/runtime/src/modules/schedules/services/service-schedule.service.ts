@@ -23,6 +23,7 @@ import {
 } from '../repositories/service-schedule.repository'
 
 import { ServiceScheduleRunner } from './service-schedule-runner.service'
+import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
 
 import type { ServiceScheduleRepositoryRequirements } from '../repositories/service-schedule.repository'
 
@@ -87,6 +88,7 @@ type Requirements =
     | EffectHost
     | ProjectAccessService
     | ProjectAccessRepository
+    | ServiceScheduleWakeup
 
 export type ServiceScheduleServiceShape = {
     readonly list: (input: {
@@ -381,6 +383,11 @@ export class ServiceScheduleService extends Context.Service<
                         ttlSeconds: body.ttlSeconds ?? 3600,
                     })
                     .pipe(Effect.orDie)
+                // The clock may be asleep until the previous earliest occurrence. Publishing after
+                // the row is committed is what makes a new schedule run on time, not on the old
+                // schedule's deadline.
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
                 return toView(created, null)
             })
         }
@@ -438,6 +445,8 @@ export class ServiceScheduleService extends Context.Service<
                         })
                     )
                 }
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
                 return toView(updated, null)
             })
         }
@@ -449,6 +458,8 @@ export class ServiceScheduleService extends Context.Service<
                 yield* this.loadForWrite(input.id, input.requesterId)
                 const schedules = yield* ServiceScheduleRepository
                 yield* schedules.remove(input.id).pipe(Effect.orDie)
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
             })
         }
 
@@ -518,6 +529,9 @@ export class ServiceScheduleService extends Context.Service<
                             status: 'skipped',
                         })
                         .pipe(Effect.orDie)
+                    // The run row is the schedule's anchor; a peer's clock must recompute.
+                    const wakeup = yield* ServiceScheduleWakeup
+                    yield* wakeup.publish()
                     return toRunView(skipped)
                 }
 
@@ -529,6 +543,8 @@ export class ServiceScheduleService extends Context.Service<
                         ? { replaceRunId: overlap.runId }
                         : {}),
                 })
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
                 return toRunView(run)
             })
         }

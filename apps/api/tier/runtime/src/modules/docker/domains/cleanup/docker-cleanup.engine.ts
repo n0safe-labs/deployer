@@ -11,6 +11,8 @@
 
 import { Context, Data, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { DockerEngine, DockerHost } from '@deployer/docker'
 
 import type {
@@ -239,10 +241,13 @@ export class DockerCleanupEngine extends Context.Service<
             return Effect.gen(function* () {
                 const host = yield* DockerHost
                 return yield* removeEffect(`network ${name}`, () =>
-                    Effect.tryPromise({
-                        try: () => host.client.getNetwork(name).remove(),
-                        catch: (cause) => cause,
-                    }).pipe(Effect.asVoid)
+                    fromAbortable(
+                        (signal) =>
+                            host.client
+                                .getNetwork(name)
+                                .remove({ abortSignal: signal }),
+                        (cause) => cause
+                    ).pipe(Effect.asVoid)
                 )
             })
         }
@@ -250,10 +255,11 @@ export class DockerCleanupEngine extends Context.Service<
         pruneBuilderCache(): Effect.Effect<number | null, never, DockerHost> {
             return Effect.gen(function* () {
                 const host = yield* DockerHost
-                return yield* Effect.tryPromise({
-                    try: () => host.client.pruneBuilder(),
-                    catch: (cause) => cause,
-                }).pipe(
+                return yield* fromAbortable(
+                    (signal) =>
+                        host.client.pruneBuilder({ abortSignal: signal }),
+                    (cause) => cause
+                ).pipe(
                     Effect.map(
                         (result) => positiveNumber(result.SpaceReclaimed) ?? 0
                     ),

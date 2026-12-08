@@ -197,8 +197,8 @@ export class DockerContainerAccess extends Context.Service<
             Effect.gen(function* () {
                 const ops = yield* DockerContainerOps
                 const mesh = yield* ContainerAccessMeshPort
-                const collect = yield* ops.logsCollector(input.containerId)
-                return streamLogs(collect, input).pipe(
+                const follow = yield* ops.logsFollower(input.containerId)
+                return streamLogs(follow, input).pipe(
                     // Only a not-found falls back: any other engine failure is the answer,
                     // and swallowing it would report an empty log for a broken engine.
                     Stream.catchIf(isContainerNotFoundLikeError, () =>
@@ -290,7 +290,8 @@ export class DockerContainerAccess extends Context.Service<
                 const ops = yield* DockerContainerOps
                 const mesh = yield* ContainerAccessMeshPort
                 const collect = yield* ops.logsCollector(input.containerId)
-                return streamProcessLogs(collect, input).pipe(
+                const follow = yield* ops.logsFollower(input.containerId)
+                return streamProcessLogs(collect, follow, input).pipe(
                     Stream.catchIf(isContainerNotFoundLikeError, () =>
                         streamMeshLogs(
                             async () =>

@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Duration, Effect, Option, Schedule, Stream } from 'effect'
 
 import type { DockerodeTaskSummary } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
@@ -303,22 +303,43 @@ export class ScheduleExecutor extends Context.Service<
         /**
          * Waits for the one-shot service's task to settle. Bounded by the caller's
          * step timeout, not by a poll count: a big image may take a while to pull
-         * and the timeout is what the schedule promised.
+         * and the timeout is what the schedule promised. The cadence is a native
+         * `Schedule.spaced` feeding a `Stream`, so there is no hand-rolled timer.
          */
         private awaitSwarmTask(
             docker: DockerEngineShape,
             serviceId: string
         ): Effect.Effect<SwarmTaskOutcome> {
-            return Effect.gen(function* () {
-                for (;;) {
-                    const tasks = yield* docker.swarmServices
+            const polls = Stream.concat(
+                Stream.succeed(undefined),
+                Stream.fromSchedule(
+                    Schedule.spaced(
+                        Duration.millis(SWARM_SCHEDULE_POLL_INTERVAL_MS)
+                    )
+                )
+            )
+            return polls.pipe(
+                Stream.mapEffect(() =>
+                    docker.swarmServices
                         .listTasks(serviceId)
                         .pipe(Effect.orElseSucceed(() => []))
-                    const outcome = readSwarmTaskOutcome(tasks)
-                    if (outcome !== null) return outcome
-                    yield* Effect.sleep(SWARM_SCHEDULE_POLL_INTERVAL_MS)
-                }
-            })
+                ),
+                Stream.map(readSwarmTaskOutcome),
+                Stream.filter(
+                    (outcome): outcome is SwarmTaskOutcome => outcome !== null
+                ),
+                Stream.runHead,
+                Effect.map(Option.getOrNull),
+                Effect.map(
+                    (outcome) =>
+                        outcome ?? {
+                            timedOut: false,
+                            exitCode: -1,
+                            containerId: null,
+                            err: 'the task list ended before a terminal task',
+                        }
+                )
+            )
         }
 
         /**

@@ -29,6 +29,7 @@ import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
+import { DatabaseImportJobs } from './services/database-import-jobs.service'
 import { DatabaseImportService } from './services/database-import.service'
 import { HaReconciler } from './services/ha-reconciler.service'
 import { HaService } from './services/ha.service'
@@ -100,6 +101,11 @@ export class DatabaseDomainModule extends createModuleContext({
             provide: PitrService,
             useClass: PitrService.live,
         },
+        {
+            provide: DatabaseImportJobs,
+            useClass: DatabaseImportJobs.live,
+        },
+        serviceLifecycle(DatabaseImportJobs),
         {
             provide: DatabaseImportService,
             useClass: DatabaseImportService.live,

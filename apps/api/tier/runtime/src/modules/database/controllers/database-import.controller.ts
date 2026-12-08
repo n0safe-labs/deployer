@@ -95,4 +95,28 @@ export class DatabaseImportController {
                 })
             })
     }
+
+    /**
+     * The accepted job's row as it changes. Authorization is checked when the
+     * stream opens, exactly like the history read; the service also verifies
+     * the execution belongs to this database.
+     */
+    @Implement(databaseContract.importExecutionStream)
+    importExecutionStream() {
+        return procedure(databaseContract.importExecutionStream)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const imports = yield* DatabaseImportService
+                return yield* imports.streamExecution(
+                    input.params.id,
+                    input.params.executionId
+                )
+            })
+    }
 }

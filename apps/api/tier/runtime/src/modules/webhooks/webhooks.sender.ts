@@ -79,8 +79,10 @@ export class WebhookSender {
         async send(
             subscription: WebhookSubscription,
             delivery: WebhookDeliveryRecord,
-            attempt: number
+            attempt: number,
+            signal?: AbortSignal
         ): Promise<WebhookSenderResult> {
+            signal?.throwIfAborted()
             const body = buildWebhookBody({
                 eventId: delivery.eventId,
                 // A manual test's synthetic type is not in the vocabulary, but the
@@ -121,6 +123,8 @@ export class WebhookSender {
 
             let redirects = 0
             for (;;) {
+                // A redirect hop must not start once the fiber was interrupted.
+                signal?.throwIfAborted()
                 let target: ResolvedWebhookTarget
                 try {
                     target = await resolveWebhookTarget(current.toString(), {
@@ -145,6 +149,7 @@ export class WebhookSender {
                         headers,
                         addresses: target.addresses,
                         timeoutMs: subscription.timeoutMs,
+                        signal,
                     })
                 } catch (error) {
                     return failure(

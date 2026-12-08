@@ -2,7 +2,8 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { Effect } from 'effect'
+import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
@@ -14,6 +15,10 @@ import { provideTo } from '../../runners/testing'
 import { DatabaseImportStore } from '../repositories/database-import.repository'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
+import {
+    DatabaseImportJobs,
+    type DatabaseImportJobsShape,
+} from './database-import-jobs.service'
 import { DatabaseImportService } from './database-import.service'
 import { ManagedDatabaseService } from './managed-database.service'
 
@@ -59,6 +64,12 @@ function mongoArchiveBase64(gzip = false): string {
 type FakeDockerOptions = {
     readonly exitCodes?: readonly number[]
     readonly createFails?: boolean
+    /** Overrides one exec call, so a spec can hold an import in flight. */
+    readonly capture?: (
+        id: string,
+        cmd: string[],
+        input: string | undefined
+    ) => Effect.Effect<{ exitCode: number; output: string }>
 }
 
 function fakeDocker(options: FakeDockerOptions = {}) {
@@ -105,6 +116,9 @@ function fakeDocker(options: FakeDockerOptions = {}) {
             capture: vi.fn(
                 (id: string, cmd: string[], input: string | undefined) => {
                     execCalls.push({ id, cmd, input })
+                    if (options.capture !== undefined) {
+                        return options.capture(id, cmd, input)
+                    }
                     const exitCode = exitCodes.shift() ?? 0
                     return Effect.succeed({
                         exitCode,
@@ -141,11 +155,36 @@ function ledger(root: string) {
     })
 }
 
+/** A job registry that runs the import inline, so the existing success/failure specs can await the row. */
+function inlineJobs(): DatabaseImportJobsShape {
+    return {
+        start: (_executionId: string, effect: Effect.Effect<void>) =>
+            effect.pipe(Effect.asVoid),
+        interrupt: () => Effect.void,
+        interruptAll: () => Effect.void,
+    }
+}
+
+/** A job registry that keeps the accepted effect, so a spec can interrupt it deliberately. */
+function capturingJobs() {
+    const effects = new Map<string, Effect.Effect<void>>()
+    const jobs = {
+        start: (executionId: string, effect: Effect.Effect<void>) =>
+            Effect.sync(() => {
+                effects.set(executionId, effect)
+            }),
+        interrupt: () => Effect.void,
+        interruptAll: () => Effect.void,
+    } as unknown as DatabaseImportJobsShape
+    return { jobs, effects }
+}
+
 function makeService(input: {
     readonly docker: ReturnType<typeof fakeDocker>
     readonly credentials?: Credentials
     readonly ledger: ReturnType<typeof ledger>
     readonly running?: boolean
+    readonly jobs?: DatabaseImportJobsShape
 }) {
     const credentials = input.credentials ?? database()
     const store = fakeStore(credentials)
@@ -167,7 +206,11 @@ function makeService(input: {
                           })
                 ),
             } as never),
-            Effect.provideService(DatabaseImportStore, input.ledger)
+            Effect.provideService(DatabaseImportStore, input.ledger),
+            Effect.provideService(
+                DatabaseImportJobs,
+                input.jobs ?? inlineJobs()
+            )
         )
     )
     return { service, store }
@@ -437,5 +480,148 @@ describe('the managed-database dump import', () => {
             call.cmd.join(' ').includes('/import/mongo.yml')
         )
         expect(configWrite?.input).toContain('password:')
+    })
+
+    it('returns the accepted running row instead of holding the RPC for the load', async () => {
+        const docker = fakeDocker()
+        const store = ledger(await root())
+        const { jobs, effects } = capturingJobs()
+        const { service } = makeService({ docker, ledger: store, jobs })
+
+        const accepted = await Effect.runPromise(
+            service.importDump(appendInput())
+        )
+
+        expect(accepted.status).toBe('running')
+        expect(accepted.finishedAt).toBeNull()
+        expect(effects.size).toBe(1)
+        expect(
+            await Effect.runPromise(store.list(DATABASE_ID, 10))
+        ).toMatchObject([{ id: EXECUTION_ID, status: 'running' }])
+        // The job has not run yet in this fake, so no Docker work happened.
+        expect(docker.created).toHaveLength(0)
+    })
+
+    it('marks the ledger failed and removes the container and volume when aborted', async () => {
+        const started = Effect.runSync(Deferred.make<undefined>())
+        const docker = fakeDocker({
+            capture: () =>
+                Deferred.succeed(started, undefined).pipe(
+                    Effect.andThen(Effect.never)
+                ),
+        })
+        const store = ledger(await root())
+        const { jobs, effects } = capturingJobs()
+        const { service } = makeService({ docker, ledger: store, jobs })
+
+        const accepted = await Effect.runPromise(
+            service.importDump(appendInput())
+        )
+        const job = effects.get(accepted.id)
+        expect(job).toBeDefined()
+
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(job ?? Effect.void)
+                yield* Deferred.await(started)
+                yield* Fiber.interrupt(fiber)
+            })
+        )
+
+        expect(
+            await Effect.runPromise(store.list(DATABASE_ID, 10))
+        ).toMatchObject([
+            {
+                id: EXECUTION_ID,
+                status: 'failed',
+                error: expect.stringContaining('stopped before'),
+            },
+        ])
+        expect(docker.removedContainers).toEqual(['import-container-1'])
+        expect(docker.removedVolumes).toEqual([
+            'deployer-db-import-2222222222224222',
+        ])
+    })
+
+    it('reaps a running row left by a stopped runtime', async () => {
+        const store = ledger(await root())
+        await Effect.runPromise(
+            store.start({
+                databaseId: DATABASE_ID,
+                engine: 'postgres',
+                filename: 'orders.sql',
+                sizeBytes: Buffer.byteLength(SQL),
+                mode: 'append',
+            })
+        )
+
+        await expect(Effect.runPromise(store.reapRunning())).resolves.toBe(1)
+        expect(
+            await Effect.runPromise(store.list(DATABASE_ID, 10))
+        ).toMatchObject([
+            {
+                id: EXECUTION_ID,
+                status: 'failed',
+                error: expect.stringContaining('stopped before'),
+            },
+        ])
+    })
+
+    it('emits the running row and completes when the ledger row is terminal', async () => {
+        const row = (status: 'running' | 'succeeded') => ({
+            id: EXECUTION_ID,
+            databaseId: DATABASE_ID,
+            engine: 'postgres' as const,
+            filename: 'orders.sql',
+            sizeBytes: Buffer.byteLength(SQL),
+            mode: 'append' as const,
+            status,
+            startedAt: NOW,
+            finishedAt:
+                status === 'running' ? null : new Date(NOW.getTime() + 1_000),
+            error: null,
+        })
+        const makeService = (status: 'running' | 'succeeded') => {
+            const read = vi.fn(() => Effect.succeed(row(status)))
+            return {
+                read,
+                service: provideTo(new DatabaseImportService.live(), (effect) =>
+                    effect.pipe(
+                        Effect.provideService(DatabaseImportStore, {
+                            read,
+                        } as never)
+                    )
+                ),
+            }
+        }
+
+        const streamFirst = async (status: 'running' | 'succeeded') => {
+            const { service, read } = makeService(status)
+            return Effect.runPromise(
+                Effect.gen(function* () {
+                    const stream = yield* service.streamExecution(
+                        DATABASE_ID,
+                        EXECUTION_ID
+                    )
+                    const fiber = yield* Effect.forkChild(
+                        Stream.runHead(stream)
+                    )
+                    yield* TestClock.adjust('1 second')
+                    return yield* Fiber.join(fiber)
+                }).pipe(Effect.provide(TestClock.layer()))
+            ).then((head) => ({ head, read }))
+        }
+
+        const running = await streamFirst('running')
+        expect(Option.getOrThrow(running.head)).toMatchObject({
+            status: 'running',
+        })
+        expect(running.read).toHaveBeenCalled()
+
+        const terminal = await streamFirst('succeeded')
+        expect(Option.getOrThrow(terminal.head)).toMatchObject({
+            status: 'succeeded',
+        })
+        expect(terminal.read).toHaveBeenCalled()
     })
 })

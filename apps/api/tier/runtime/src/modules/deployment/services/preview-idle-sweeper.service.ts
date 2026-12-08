@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DeploymentRepositoryPort } from '../deployment.ports'
@@ -267,8 +269,4 @@ export class PreviewIdleSweeper extends Context.Service<
             })
         }
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

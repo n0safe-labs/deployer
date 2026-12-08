@@ -32,6 +32,7 @@ import {
     type SchedulePlanResult,
 } from './schedule-executor.plan'
 import { ScheduleExecutor } from './schedule-executor.service'
+import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
 
 export type ServiceScheduleRunnerShape = {
     /**
@@ -78,6 +79,7 @@ export type ServiceScheduleRunnerShape = {
         | RegistryCredentialsRequirements
         | RunnerEnvPort
         | OperatorWebhookNotifier
+        | ServiceScheduleWakeup
     >
 }
 
@@ -115,7 +117,10 @@ export class ServiceScheduleRunner extends Context.Service<
             | DockerEngine
             | SwarmCluster
         > {
-            let environmentName = 'production'
+            // The operator notice needs a label even when the run is refused before
+            // an environment was resolved. It says "unknown", never "production":
+            // this runner does not assume an environment.
+            let environmentName = 'unknown'
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
                 const deployments = yield* ScheduleDeploymentPort
@@ -133,7 +138,24 @@ export class ServiceScheduleRunner extends Context.Service<
                 const workload = yield* schedules
                     .findLatestWorkload(schedule.serviceId)
                     .pipe(Effect.orElseSucceed(() => null))
-                const reference = workload?.environment ?? 'production'
+                // A schedule runs in the environment of the deployment it mirrors.
+                // There is no fallback: running a scheduled job in `production`
+                // because the workload never named one would be a silent promotion.
+                const reference = workload?.environment ?? null
+                if (
+                    workload === null ||
+                    reference === null ||
+                    reference.trim() === ''
+                ) {
+                    return {
+                        ok: false as const,
+                        reason:
+                            workload === null
+                                ? `Service '${schedule.serviceId}' has no successful deployment, so the schedule has no environment; deploy it once before scheduling`
+                                : `Deployment '${workload.deploymentId}' has no environment; redeploy it into the environment the schedule should use`,
+                        environment: environmentName,
+                    }
+                }
                 environmentName = reference
                 const environment = yield* attempt(() =>
                     deployments.resolveEnvironment(
@@ -141,10 +163,15 @@ export class ServiceScheduleRunner extends Context.Service<
                         reference
                     )
                 )
+                if (environment === null) {
+                    return {
+                        ok: false as const,
+                        reason: `Environment '${reference}' was not found for this service; choose an environment and redeploy it before scheduling`,
+                        environment: environmentName,
+                    }
+                }
                 const overlayKind =
-                    environment === null || environment.kind === 'preview'
-                        ? null
-                        : environment.type
+                    environment.kind === 'preview' ? null : environment.type
                 const seed = yield* attempt(() =>
                     deployments.getRuntimeConfigurationSeed(
                         schedule.serviceId,
@@ -171,11 +198,9 @@ export class ServiceScheduleRunner extends Context.Service<
                           })
 
                 const requestedEnvironment =
-                    environment === null
-                        ? 'production'
-                        : environment.kind === 'preview'
-                          ? 'preview'
-                          : environment.type
+                    environment.kind === 'preview'
+                        ? 'preview'
+                        : environment.type
                 let settings: ResolvedDeploymentSettings
                 try {
                     settings = resolveDeploymentRequest({
@@ -370,7 +395,16 @@ export class ServiceScheduleRunner extends Context.Service<
                         `Scheduled run ${input.runId} failed: ${result.error ?? 'no exit code'}`
                     )
                 }
-            })
+            }).pipe(
+                // A finished (or interrupted) run changes overlap/anchoring for the next
+                // occurrence; the peer that owns the clock recomputes from the run row.
+                Effect.ensuring(
+                    Effect.gen(function* () {
+                        const wakeup = yield* ServiceScheduleWakeup
+                        yield* wakeup.publish()
+                    })
+                )
+            )
         }
     }
 }

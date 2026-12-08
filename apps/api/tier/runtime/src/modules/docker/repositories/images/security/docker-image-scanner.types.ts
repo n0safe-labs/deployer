@@ -7,7 +7,6 @@ import type {
 } from '@deployer/contracts-entities'
 
 export const VULNERABILITY_SCAN_TIMEOUT_MS = 120_000
-export const VULNERABILITY_LOG_POLL_INTERVAL_MS = 500
 export const VULNERABILITY_LOG_TAIL = 10_000
 export const DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM = 3
 
@@ -43,7 +42,6 @@ export type ScannerRunResult = {
 }
 
 export type ScannerRunProgressOptions = {
-    logPollIntervalMs?: number
     onEvent?: (event: DockerImageSecurityScanEvent) => void
     imageId?: string
 }
@@ -63,7 +61,6 @@ export type ScannerExecutionConfig = {
 }
 
 export type ScannerExecutionProgressOptions = {
-    logPollIntervalMs?: number
     onLogLine?: (line: string) => void
     onPullLogLine?: (line: string) => void
 }

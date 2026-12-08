@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { PgDialect } from 'drizzle-orm/pg-core'
-import { Effect, Option, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
@@ -206,6 +206,47 @@ describe('DeploymentService', () => {
         }
     }
 
+    /** The saved service the runtime resolves for a deployment; tests override pieces per case. */
+    function defaultRuntimeConfigurationSeed() {
+        return {
+            projectId: 'proj-1',
+            projectSettings: null,
+            service: {
+                providerId: 'github',
+                providerConfig: {
+                    sourceUrl: 'https://github.com/acme/repo',
+                    branch: 'main',
+                    rootPath: '/',
+                    buildContext: '.',
+                    dockerfilePath: 'Dockerfile',
+                    image: '',
+                    autoSyncEnabled: true,
+                    webhookEnabled: true,
+                    authSecretRef: 'default',
+                },
+                builderId: 'dockerfile',
+                builderConfig: {
+                    strategy: 'rolling',
+                    networkMode: 'bridge',
+                    gracefulShutdownSeconds: 30,
+                    startCommand: '',
+                    args: [],
+                    ports: [3000],
+                    volumeMounts: [],
+                    secretRefs: [],
+                },
+                port: 3000,
+                healthCheckPath: '/health',
+                healthCheckInterval: 30,
+                healthCheckTimeout: 10,
+                healthCheckRetries: 3,
+                customDomains: null,
+                environmentVariables: null,
+                resourceLimits: null,
+            },
+        }
+    }
+
     const mockDeployment = {
         id: 'deploy-1',
         serviceId: 'service-1',
@@ -256,6 +297,7 @@ describe('DeploymentService', () => {
         ...mockDeployment,
         id: 'deploy-2',
         status: 'success' as const,
+        environmentId: 'env-production',
         containerImage: 'ghcr.io/acme/app:v1',
         containerName: 'ctr-app-1',
         releaseManifest: mockSealedManifest,
@@ -321,6 +363,7 @@ describe('DeploymentService', () => {
             findMany: vi.fn(),
             findById: vi.fn(),
             create: vi.fn(),
+            recordEnvironmentPromotion: vi.fn(),
             updateStatus: vi.fn(),
             persistBuildArtifacts: vi.fn(),
             delete: vi.fn(),
@@ -635,44 +678,13 @@ describe('DeploymentService', () => {
         service = awaitable(built)
         vi.clearAllMocks()
 
+        // Replay reads the newest log window: the offset comes from this count. One row is
+        // the default so a replay window smaller than the page starts at the beginning.
+        mockRepository.countLogs.mockResolvedValue(1)
         mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
-        mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
-            projectId: 'proj-1',
-            projectSettings: null,
-            service: {
-                providerId: 'github',
-                providerConfig: {
-                    sourceUrl: 'https://github.com/acme/repo',
-                    branch: 'main',
-                    rootPath: '/',
-                    buildContext: '.',
-                    dockerfilePath: 'Dockerfile',
-                    image: '',
-                    autoSyncEnabled: true,
-                    webhookEnabled: true,
-                    authSecretRef: 'default',
-                },
-                builderId: 'dockerfile',
-                builderConfig: {
-                    strategy: 'rolling',
-                    networkMode: 'bridge',
-                    gracefulShutdownSeconds: 30,
-                    startCommand: '',
-                    args: [],
-                    ports: [3000],
-                    volumeMounts: [],
-                    secretRefs: [],
-                },
-                port: 3000,
-                healthCheckPath: '/health',
-                healthCheckInterval: 30,
-                healthCheckTimeout: 10,
-                healthCheckRetries: 3,
-                customDomains: null,
-                environmentVariables: null,
-                resourceLimits: null,
-            },
-        })
+        mockRepository.getRuntimeConfigurationSeed.mockResolvedValue(
+            defaultRuntimeConfigurationSeed()
+        )
         mockRepository.getServiceDependencies.mockResolvedValue([])
         // DEPLOY-007: the resolved row mirrors the requested name, like a project
         // whose environment names match this suite's inputs. Re-established every
@@ -881,18 +893,19 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('deploymentTriggerInputSchema (DEPLOY-007)', () => {
-        it('accepts a free-form environment name and defaults to production', () => {
+        it('accepts a free-form environment name and leaves an omitted one undefined', () => {
             expect(
                 deploymentTriggerInputSchema.parse({
                     serviceId: '0b6f1c2e-8f2f-4c0c-9a0e-3f0e2f0e2f0e',
                     environment: 'qa',
                 }).environment
             ).toBe('qa')
+            // Omitted is "not given", not production: the runtime rejects it.
             expect(
                 deploymentTriggerInputSchema.parse({
                     serviceId: '0b6f1c2e-8f2f-4c0c-9a0e-3f0e2f0e2f0e',
                 }).environment
-            ).toBe('production')
+            ).toBeUndefined()
         })
 
         it('accepts an environment id', () => {
@@ -964,6 +977,17 @@ describe('DeploymentService', () => {
             expect(
                 mockRuntimeConfigurationAccessor.resolveForDeployment
             ).not.toHaveBeenCalled()
+        })
+
+        it('refuses a trigger that names no environment instead of assuming production', async () => {
+            await expect(
+                service.triggerDeployment(
+                    { serviceId: 'service-1' } as any,
+                    'user-1'
+                )
+            ).rejects.toThrow(/Choose an environment/)
+            expect(mockRepository.resolveEnvironment).not.toHaveBeenCalled()
+            expect(mockRepository.create).not.toHaveBeenCalled()
         })
 
         it('should create a deployment record and return it', async () => {
@@ -2810,6 +2834,14 @@ describe('DeploymentService', () => {
     describe('promoteDeployment', () => {
         it('replays the successful artifact into the target environment without rebuilding', async () => {
             mockRepository.findById.mockResolvedValue(mockSuccessDeployment)
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'promotion.enabled': true,
+                    'promotion.allowedRoles': ['owner', 'maintainer'],
+                    'promotion.targetKinds': ['stable'],
+                },
+            })
             const promotedRow = {
                 ...mockSuccessDeployment,
                 id: 'deploy-promoted',
@@ -2843,6 +2875,21 @@ describe('DeploymentService', () => {
                     }),
                 })
             )
+            expect(
+                mockRepository.recordEnvironmentPromotion
+            ).toHaveBeenCalledWith({
+                sourceEnvironmentId: 'env-production',
+                targetEnvironmentId: 'env-staging',
+                serviceId: 'service-1',
+                status: 'success',
+                promotedBy: 'user-1',
+                sourceDeploymentId: 'deploy-2',
+                targetDeploymentId: 'deploy-promoted',
+                metadata: {
+                    reason: 'rehearsal',
+                    approvalRequired: false,
+                },
+            })
 
             const jobs = await service.listQueueJobs({ limit: 100, offset: 0 })
             const replay = jobs.items.find((job) => job.type === 'rollback')
@@ -2851,6 +2898,59 @@ describe('DeploymentService', () => {
                     targetDeploymentId: 'deploy-2',
                 })
             )
+        })
+
+        it('refuses when the service has not enabled promotion', async () => {
+            mockRepository.findById.mockResolvedValue(mockSuccessDeployment)
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+            })
+
+            await expect(
+                service.promoteDeployment('deploy-2', 'env-staging', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeForbidden',
+                reason: 'Promotion is disabled for this service or group.',
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(
+                mockRepository.recordEnvironmentPromotion
+            ).not.toHaveBeenCalled()
+        })
+
+        it('refuses a role the policy does not allow', async () => {
+            mockRepository.findById.mockResolvedValue(mockSuccessDeployment)
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'promotion.enabled': true,
+                    'promotion.allowedRoles': ['owner'],
+                    'promotion.targetKinds': ['stable'],
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+            })
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.promoteDeployment('deploy-2', 'env-staging', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeForbidden',
+                reason: 'The deployer role cannot promote this service. Allowed roles: owner.',
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
         })
 
         it('refuses to promote a source that did not succeed', async () => {
@@ -3607,6 +3707,309 @@ describe('DeploymentService', () => {
                 cursor: '10',
                 replayed: false,
             })
+        })
+    })
+
+    describe('deployment stream delivery', () => {
+        const uuid = (suffix: string) =>
+            `00000000-0000-4000-8000-${suffix.padStart(12, '0')}`
+
+        it('replays the newest bounded window and emits the terminal event once', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'success',
+                phase: 'active',
+                phaseProgress: 100,
+            })
+            mockRepository.countLogs.mockResolvedValue(50)
+            mockRepository.findLogs.mockResolvedValue([mockLog])
+            mockDeploymentEventService.subscribe$.mockReturnValue(Stream.empty)
+
+            const events = [
+                ...(await Effect.runPromise(
+                    service
+                        .streamDeploymentEvents({
+                            deploymentId: 'deploy-1',
+                            replay: true,
+                            replayLimit: 10,
+                        })
+                        .pipe(Stream.runCollect)
+                )),
+            ]
+
+            // The window is the newest 10 rows, not the first page of the log.
+            expect(mockRepository.findLogs).toHaveBeenCalledWith(
+                'deploy-1',
+                10,
+                40
+            )
+            expect(events.map((event) => event.type)).toEqual([
+                'statusChanged',
+                'phaseUpdated',
+                'logAppended',
+                'completed',
+            ])
+            expect(events.at(-1)).toMatchObject({
+                type: 'completed',
+                sequence: 4,
+                replayed: true,
+            })
+            // The bus journal is not a second replay: every live subscription is live-only.
+            expect(mockDeploymentEventService.subscribe$).toHaveBeenCalledWith(
+                'statusChanged',
+                { deploymentId: 'deploy-1' },
+                { includePersisted: false, replayLimit: 0 }
+            )
+            expect(mockDeploymentEventService.subscribe$).toHaveBeenCalledWith(
+                'logAppended',
+                { deploymentId: 'deploy-1' },
+                { includePersisted: false, replayLimit: 0 }
+            )
+        })
+
+        it('announces the live terminal progress event for success and failed', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockDeploymentEventService.subscribe$.mockImplementation(
+                (name: string) =>
+                    name === 'statusChanged'
+                        ? Stream.make(
+                              {
+                                  deploymentId: 'deploy-1',
+                                  status: 'success' as const,
+                              },
+                              {
+                                  deploymentId: 'deploy-1',
+                                  status: 'failed' as const,
+                              }
+                          )
+                        : Stream.empty
+            )
+
+            const events = [
+                ...(await Effect.runPromise(
+                    service
+                        .streamDeploymentEvents({
+                            deploymentId: 'deploy-1',
+                            replay: false,
+                            replayLimit: 10,
+                        })
+                        .pipe(Stream.runCollect)
+                )),
+            ]
+
+            expect(events.map((event) => event.type)).toEqual([
+                'statusChanged',
+                'completed',
+                'statusChanged',
+                'failed',
+            ])
+        })
+
+        it('announces the live service terminal event once per status', async () => {
+            mockDeploymentEventService.subscribe$.mockImplementation(
+                (name: string) =>
+                    name === 'serviceStatusChanged'
+                        ? Stream.make({
+                              serviceId: 'service-1',
+                              deploymentId: 'deploy-1',
+                              status: 'failed' as const,
+                          })
+                        : Stream.empty
+            )
+
+            const events = [
+                ...(await Effect.runPromise(
+                    service
+                        .streamServiceEvents({
+                            serviceId: 'service-1',
+                            replay: false,
+                            replayLimit: 10,
+                        })
+                        .pipe(Stream.runCollect)
+                )),
+            ]
+
+            expect(events.map((event) => event.type)).toEqual([
+                'statusChanged',
+                'deploymentFailed',
+            ])
+            expect(mockDeploymentEventService.subscribe$).toHaveBeenCalledWith(
+                'serviceStatusChanged',
+                { serviceId: 'service-1' },
+                { includePersisted: false, replayLimit: 0 }
+            )
+        })
+
+        it('replays service history oldest first with its terminal rows', async () => {
+            mockRepository.findRecentDeployments.mockResolvedValue([
+                {
+                    deployment: {
+                        ...mockDeployment,
+                        id: 'deploy-new',
+                        status: 'success',
+                    },
+                    projectId: null,
+                },
+                {
+                    deployment: {
+                        ...mockDeployment,
+                        id: 'deploy-old',
+                        status: 'failed',
+                        errorMessage: 'boom',
+                    },
+                    projectId: null,
+                },
+            ])
+            mockDeploymentEventService.subscribe$.mockReturnValue(Stream.empty)
+
+            const events = await service.getServiceReplayEvents('service-1', 10)
+
+            expect(events.map((event) => event.type)).toEqual([
+                'deploymentTriggered',
+                'statusChanged',
+                'deploymentFailed',
+                'deploymentTriggered',
+                'statusChanged',
+                'deploymentCompleted',
+            ])
+            expect(events[1]).toMatchObject({
+                deploymentId: 'deploy-old',
+                status: 'failed',
+            })
+            expect(events[2]).toMatchObject({
+                deploymentId: 'deploy-old',
+                errorMessage: 'boom',
+            })
+        })
+
+        it('collapses one transition delivered on the deployment and service channels', async () => {
+            mockDeploymentEventService.subscribe$.mockImplementation(
+                (name: string) =>
+                    name === 'statusChanged'
+                        ? Stream.make({
+                              deploymentId: 'deploy-1',
+                              status: 'deploying' as const,
+                          })
+                        : name === 'serviceStatusChanged'
+                          ? Stream.make({
+                                serviceId: 'service-1',
+                                deploymentId: 'deploy-1',
+                                status: 'deploying' as const,
+                            })
+                          : Stream.empty
+            )
+
+            const events = [
+                ...(await Effect.runPromise(
+                    service
+                        .streamQueryEvents({
+                            deploymentId: 'deploy-1',
+                            serviceId: 'service-1',
+                            replay: false,
+                            replayLimit: 10,
+                        })
+                        .pipe(Stream.runCollect)
+                )),
+            ]
+
+            expect(events).toHaveLength(1)
+            expect(events[0]).toMatchObject({
+                type: 'statusChanged',
+                deploymentId: 'deploy-1',
+                status: 'deploying',
+                sequence: 1,
+            })
+        })
+
+        it('stops the event sources when the subscriber is cancelled', async () => {
+            const finalized = vi.fn()
+            const started = Effect.runSync(Deferred.make<undefined>())
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockDeploymentEventService.subscribe$.mockImplementation(() =>
+                Stream.never.pipe(
+                    Stream.onStart(Deferred.succeed(started, undefined)),
+                    Stream.ensuring(Effect.sync(() => finalized()))
+                )
+            )
+
+            const fiber = Effect.runFork(
+                Stream.runDrain(
+                    service.streamDeploymentEvents({
+                        deploymentId: 'deploy-1',
+                        replay: false,
+                        replayLimit: 10,
+                    })
+                )
+            )
+            // The merged live source has acquired its subscription; interrupt is
+            // the cancellation under test.
+            await Effect.runPromise(Deferred.await(started))
+            await Effect.runPromise(Fiber.interrupt(fiber))
+
+            expect(finalized).toHaveBeenCalled()
+        })
+
+        it('delivers node lifecycle events from the same bus, after the replay', async () => {
+            const deploymentId = uuid('1')
+            const runId = uuid('2')
+            const liveEvent = {
+                id: uuid('3'),
+                deploymentId,
+                runId,
+                nodeId: 'node-2',
+                nodeType: 'container',
+                type: 'success' as const,
+                sequence: 2,
+                attempt: 1,
+                progress: null,
+                observability: null,
+                connectivityStatus: null,
+                errorCode: null,
+                errorMessage: null,
+                rollbackToNodeId: null,
+                durationMs: null,
+                metadata: null,
+                emittedAt: '2026-12-08T10:00:01.000Z',
+            }
+            mockDeploymentEventService.subscribe$.mockReturnValue(
+                Stream.make(liveEvent)
+            )
+
+            const emitted = await service.emitNodeLifecycleEvent(runId, {
+                deploymentId,
+                runId,
+                nodeId: 'node-1',
+                nodeType: 'container',
+                type: 'start',
+                sequence: 1,
+                attempt: 1,
+                emittedAt: '2026-12-08T10:00:00.000Z',
+            })
+
+            expect(mockDeploymentEventService.emit).toHaveBeenCalledWith(
+                'nodeLifecycleEvent',
+                { runId },
+                emitted.event
+            )
+
+            const events = [
+                ...(await Effect.runPromise(
+                    service
+                        .streamNodeLifecycleEvents({
+                            runId,
+                            replay: true,
+                            replayLimit: 10,
+                        })
+                        .pipe(Stream.take(2), Stream.runCollect)
+                )),
+            ]
+
+            expect(events.map((event) => event.sequence)).toEqual([1, 2])
+            expect(mockDeploymentEventService.subscribe$).toHaveBeenCalledWith(
+                'nodeLifecycleEvent',
+                { runId },
+                { includePersisted: false, replayLimit: 0 }
+            )
         })
     })
 

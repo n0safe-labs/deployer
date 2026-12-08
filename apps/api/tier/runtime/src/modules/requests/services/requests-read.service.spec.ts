@@ -159,7 +159,8 @@ describe('RequestsReadService', () => {
                 method: 'GET',
                 statusClass: '2xx',
             }),
-            REQUEST_EVENT_MAX_ROWS + 1
+            REQUEST_EVENT_MAX_ROWS + 1,
+            expect.any(AbortSignal)
         )
     })
 

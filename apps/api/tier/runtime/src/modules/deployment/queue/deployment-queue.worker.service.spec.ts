@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BadRequestError } from '@n0safe-labs/errors'
@@ -43,6 +44,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         jobQueued: Stream.Stream<DeploymentQueueJob>
         jobCancelled: Stream.Stream<DeploymentQueueJob>
     }
+    let deploymentEvents: { emit: ReturnType<typeof vi.fn> }
     let worker: DeploymentQueueWorkerShape
 
     /** The builder the jobs run against: the promise-based mock, behind the Effect shape (its signal is the fiber's). */
@@ -76,6 +78,20 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         return exit.value
     }
 
+    /** The same, with Effect's clock replaced by `TestClock`: sleeps are test-controlled. */
+    const runWithClock = async <A>(
+        effect: Effect.Effect<A, unknown, DeploymentArtifactBuilder>
+    ): Promise<A> => {
+        const exit = await Effect.runPromiseExit(
+            Effect.provide(
+                Effect.provide(effect, TestClock.layer()),
+                builderContext()
+            )
+        )
+        if (Exit.isFailure(exit)) throw Cause.squash(exit.cause)
+        return exit.value
+    }
+
     const makeWorker = (
         extra: { heartbeatEveryMs?: number } = {},
         context?: Context.Context<never>
@@ -102,6 +118,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 context: () =>
                     Promise.resolve(builderContext(context) as never),
             },
+            deploymentEvents as never,
             extra.heartbeatEveryMs === undefined
                 ? {}
                 : { heartbeatEveryMs: extra.heartbeatEveryMs }
@@ -119,7 +136,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             buildContainerizedArtifact: vi.fn().mockResolvedValue(null),
         }
         deploymentRepository = {
-            insertLog: vi.fn().mockResolvedValue(undefined),
+            // Mirrors the real repository: the inserted row is the payload of the `logAppended` event.
+            insertLog: vi.fn(
+                (deploymentId: string, entry: Record<string, unknown>) =>
+                    Promise.resolve({
+                        id: 'log-1',
+                        deploymentId,
+                        ...entry,
+                    })
+            ),
             // DEPLOY-040: a row is looked up to decide whether the workspace may go; absent in most tests,
             // which is the "not terminal, keep it" answer the guard needs.
             findById: vi.fn().mockResolvedValue(null),
@@ -128,6 +153,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             jobQueued: Stream.empty,
             jobCancelled: Stream.empty,
         }
+        deploymentEvents = { emit: vi.fn() }
         worker = makeWorker()
     })
 
@@ -196,24 +222,32 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
 
         worker = makeWorker({ heartbeatEveryMs: 20 })
 
-        const processing = run(
-            worker.processQueueJob(createQueueJob('job-3', 'deploy:job:1'))
-        )
+        await runWithClock(
+            Effect.gen(function* () {
+                const processing = yield* Effect.forkChild(
+                    worker.processQueueJob(
+                        createQueueJob('job-3', 'deploy:job:1')
+                    )
+                )
+                // Let the job fiber claim, start the build/heartbeat, and register
+                // its sleeps before the clock moves.
+                yield* Effect.yieldNow
+                yield* TestClock.adjust('120 millis')
 
-        await new Promise((resolve) => setTimeout(resolve, 120))
+                expect(
+                    deploymentService.heartbeatQueueJob
+                ).toHaveBeenCalledWith(
+                    'queue-job-1',
+                    expect.objectContaining({
+                        lockToken: 'lock-token-1',
+                        extendLeaseSec: 60,
+                    })
+                )
 
-        expect(deploymentService.heartbeatQueueJob).toHaveBeenCalledWith(
-            'queue-job-1',
-            expect.objectContaining({
-                lockToken: 'lock-token-1',
-                extendLeaseSec: 60,
+                resolveCompletion?.()
+                yield* Fiber.join(processing)
             })
         )
-
-        if (resolveCompletion) {
-            resolveCompletion()
-        }
-        await processing
     })
 
     it('fails the lifecycle job when completion throws', async () => {
@@ -816,6 +850,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         })
         expect(log.message).toContain('load build definition')
         expect(log.message).not.toContain('super-secret-value')
+        // The row is also published, so the live log panel sees builder output while the build runs.
+        expect(deploymentEvents.emit).toHaveBeenCalledWith(
+            'logAppended',
+            { deploymentId: 'deployment-job-build-log' },
+            expect.objectContaining({
+                deploymentId: 'deployment-job-build-log',
+                step: 'build_output',
+            })
+        )
     })
 
     function createQueueJob(
@@ -862,10 +905,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             claimedJob
         )
         let aborted = false
+        let startedBuild: (() => void) | undefined
+        const buildStarted = new Promise<void>((resolve) => {
+            startedBuild = resolve
+        })
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
             // eslint-disable-next-line @typescript-eslint/no-misused-promises
             (input: { signal?: AbortSignal }) =>
                 new Promise((_resolve, reject) => {
+                    startedBuild?.()
                     input.signal?.addEventListener('abort', () => {
                         aborted = true
                         reject(new Error('aborted'))
@@ -880,13 +928,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 })
             )
         )
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        await buildStarted
 
-        const cancelledAt = Date.now()
         expect(await run(worker.cancelRunningJob('queue-job-1'))).toBe(true)
         await processing
 
-        expect(Date.now() - cancelledAt).toBeLessThan(1000)
         expect(aborted).toBe(true)
         expect(deploymentService.completeQueueJob).not.toHaveBeenCalled()
         expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
@@ -1069,8 +1115,28 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             const instance = makeWorker()
             let running = 0
             let peak = 0
+            let started = 0
+            let completed = 0
+
+            let releaseBuilds: () => void = () => undefined
+            const releases = new Promise<void>((resolve) => {
+                releaseBuilds = resolve
+            })
+            const expectedPeak =
+                options.sameService === true
+                    ? 1
+                    : Math.min(3, options.concurrency ?? 1)
+            let enoughStarted: () => void = () => undefined
+            const concurrentSlotFilled = new Promise<void>((resolve) => {
+                enoughStarted = resolve
+            })
+            let allDone: () => void = () => undefined
+            const drained = new Promise<void>((resolve) => {
+                allDone = resolve
+            })
+
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-                // eslint-disable-next-line @typescript-eslint/no-misused-promises
+                // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the queue port resolves a Promise the Effect lifts
                 (key: string) =>
                     Promise.resolve({
                         ...claimedJob,
@@ -1083,8 +1149,12 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 async () => {
                     running += 1
                     peak = Math.max(peak, running)
-                    await new Promise((resolve) => setTimeout(resolve, 60))
+                    started += 1
+                    if (started === expectedPeak) enoughStarted()
+                    await releases
                     running -= 1
+                    completed += 1
+                    if (completed === 3) allDone()
                     return null
                 }
             )
@@ -1106,14 +1176,23 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                         : job
                 )
             }
-            await new Promise((resolve) => setTimeout(resolve, 500))
+
+            // Every runnable build starts and blocks on `releases`; one macrotask
+            // turn lets the worker's fibers reach their slots, so `peak` is the
+            // concurrency the worker actually allowed.
+            await concurrentSlotFilled
+            await new Promise<void>((resolve) => setImmediate(resolve))
+            const observedPeak = peak
+
+            releaseBuilds()
+            await drained
             await Effect.runPromise(Fiber.interrupt(worker))
             if (previousConcurrency === undefined) {
                 delete process.env.DEPLOYMENT_WORKER_CONCURRENCY
             } else {
                 process.env.DEPLOYMENT_WORKER_CONCURRENCY = previousConcurrency
             }
-            return peak
+            return observedPeak
         }
 
         it('runs one job at a time when the cap is one', async () => {
@@ -1155,12 +1234,19 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             transition: { job: { status: 'failed' } },
         })
         let builds = 0
+        let allBuildsDone: () => void = () => undefined
+        const buildsDone = new Promise<void>((resolve) => {
+            allBuildsDone = resolve
+        })
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
             // eslint-disable-next-line @typescript-eslint/no-misused-promises
-            () =>
-                (builds += 1) % 2 === 0
+            () => {
+                builds += 1
+                if (builds === 20) allBuildsDone()
+                return builds % 2 === 0
                     ? Promise.reject(new Error('build failed'))
                     : Promise.resolve(null)
+            }
         )
 
         const fiber = Effect.runFork(instance.run())
@@ -1175,8 +1261,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 payload: { ...job.payload, serviceId: 'service-shared' },
             })
         }
-        // Give the deliveries time to run to completion before the worker is stopped.
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        // The queue is drained when every delivery has run to completion.
+        await buildsDone
         await Effect.runPromise(Fiber.interrupt(fiber))
 
         const internals = instance as unknown as {

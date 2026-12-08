@@ -1,4 +1,4 @@
-import { Duration, Effect, Fiber, PubSub, Stream } from 'effect'
+import { Deferred, Effect, Fiber, PubSub, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { dockerContainerRuntimeEventSchema } from '@deployer/contracts-entities'
@@ -47,11 +47,18 @@ describe('DockerRuntimeEventsStreamService', () => {
 
         // The read starts FIRST and the event is published into the live stream: a
         // PubSub delivers to subscribers that already exist, which is how the relay feeds
-        // this service in production. `take(1)` ends the run.
+        // this service in production. `onStart` is the attach signal, `take(1)` the end.
+        const started = Effect.runSync(Deferred.make<undefined>())
         const fiber = Effect.runFork(
-            service.observeEvents().pipe(Stream.take(1), Stream.runCollect)
+            service
+                .observeEvents()
+                .pipe(
+                    Stream.onStart(Deferred.succeed(started, undefined)),
+                    Stream.take(1),
+                    Stream.runCollect
+                )
         )
-        await Effect.runPromise(Effect.sleep(Duration.millis(20)))
+        await Effect.runPromise(Deferred.await(started))
         PubSub.publishUnsafe(event)(relay)
 
         const received = await Effect.runPromise(Fiber.join(fiber))

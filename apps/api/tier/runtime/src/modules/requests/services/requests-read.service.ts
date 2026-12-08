@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { DockerEngine } from '@deployer/docker'
 import type {
     RequestsAppliedFilters,
@@ -113,14 +115,15 @@ export class RequestsReadService extends Context.Service<
                 const window = requestsWindow(query.range, now)
                 const limit = Math.min(query.limit, REQUEST_EVENT_MAX_PAGE_SIZE)
 
-                const rows = yield* Effect.tryPromise({
-                    try: () =>
+                const rows = yield* fromAbortable(
+                    (signal) =>
                         repository.listEvents(
                             filtersFor(query, window.from, window.to),
-                            REQUEST_EVENT_MAX_ROWS + 1
+                            REQUEST_EVENT_MAX_ROWS + 1,
+                            signal
                         ),
-                    catch: (cause) => cause,
-                })
+                    (cause) => cause
+                )
                 const truncated = rows.length > REQUEST_EVENT_MAX_ROWS
                 const sample = truncated
                     ? rows.slice(0, REQUEST_EVENT_MAX_ROWS)
@@ -132,10 +135,10 @@ export class RequestsReadService extends Context.Service<
                     traefikAccessLogUsable(discovery.ingress)
                 const lastEventAt =
                     rows[0]?.occurredAt ??
-                    (yield* Effect.tryPromise({
-                        try: () => repository.latestOccurredAt(),
-                        catch: (cause) => cause,
-                    }))
+                    (yield* fromAbortable(
+                        (signal) => repository.latestOccurredAt(signal),
+                        (cause) => cause
+                    ))
 
                 return {
                     range: query.range,

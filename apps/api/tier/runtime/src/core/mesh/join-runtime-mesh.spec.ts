@@ -36,6 +36,11 @@ type Registration = {
 /** The agent of this node, on a unix socket: it records registrations and vouches only for the swarm's credential. */
 async function fakeAgent(directory: string) {
     const registrations: Registration[] = []
+    let resolveRegistration: (registration: Registration) => void = () =>
+        undefined
+    const registered = new Promise<Registration>((resolve) => {
+        resolveRegistration = resolve
+    })
     const socketPath = join(directory, 'agent.sock')
     const server = createServer()
     const gateway = attachMeshWebSocket({
@@ -56,6 +61,7 @@ async function fakeAgent(directory: string) {
                     )
                     .handler(({ input }) => {
                         registrations.push(input)
+                        resolveRegistration(input)
                         return input
                     }),
             },
@@ -79,6 +85,7 @@ async function fakeAgent(directory: string) {
     return {
         registrations,
         socketPath,
+        waitForRegistration: () => registered,
         close: async () => {
             await gateway.close()
             await new Promise<void>((resolve) =>
@@ -160,12 +167,7 @@ describe('joinRuntimeMesh', () => {
         const membership = joinRuntimeMesh(appWith(local))
         stops.push(() => membership?.stop() ?? Promise.resolve())
 
-        await vi.waitFor(
-            () => {
-                expect(agent.registrations.length).toBeGreaterThan(0)
-            },
-            { timeout: 8_000 }
-        )
+        await agent.waitForRegistration()
         expect(agent.registrations[0]).toMatchObject({
             service: 'runtime',
             address: 'ws://runtime-host:3105/mesh/ws',
@@ -200,12 +202,7 @@ describe('joinRuntimeMesh', () => {
         const membership = joinRuntimeMesh(appWith(local))
         stops.push(() => membership?.stop() ?? Promise.resolve())
 
-        await vi.waitFor(
-            () => {
-                expect(agent.registrations.length).toBeGreaterThan(0)
-            },
-            { timeout: 8_000 }
-        )
+        await agent.waitForRegistration()
         expect(agent.registrations[0]?.keys).toEqual([])
     })
 

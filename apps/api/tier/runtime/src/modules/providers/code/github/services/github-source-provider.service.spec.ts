@@ -21,8 +21,8 @@ import {
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credentials.service'
-import { GitlabCredentials } from '../../gitlab/services/gitlab-credentials.service'
 import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
+import { GitlabCredentials } from '../../gitlab/services/gitlab-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
 
 import {

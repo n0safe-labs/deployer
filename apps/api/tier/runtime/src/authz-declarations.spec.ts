@@ -44,7 +44,7 @@ describe('runtime authz declarations', () => {
         expect(
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['database', 13],
+            ['database', 14],
             ['deployment', 69],
             ['volumeBackup', 8],
             ['docker', 42],

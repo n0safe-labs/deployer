@@ -1075,6 +1075,13 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('persists a deploy/retry execution failure on the deployment row (W-Queue Q4)', async () => {
+        const notified = new Promise<unknown>((resolve) => {
+            // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the notifier is deliberately fire-and-forget
+            operatorNotifier.notify.mockImplementation((payload: unknown) => {
+                resolve(payload)
+                return Promise.resolve()
+            })
+        })
         deploymentRepository.updateStatus.mockResolvedValueOnce({
             id: 'deployment-1',
             status: 'failed',
@@ -1114,16 +1121,12 @@ describe('DeploymentExecutionWorkflow', () => {
                 }),
             })
         )
-        await vi.waitFor(() => {
-            expect(operatorNotifier.notify).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    event: 'deployment.failed',
-                    deploymentId: 'deployment-1',
-                    serviceId: 'service-1',
-                    environment: 'production',
-                    status: 'failed',
-                })
-            )
+        await expect(notified).resolves.toMatchObject({
+            event: 'deployment.failed',
+            deploymentId: 'deployment-1',
+            serviceId: 'service-1',
+            environment: 'production',
+            status: 'failed',
         })
     })
 
@@ -1723,6 +1726,20 @@ describe('DeploymentExecutionWorkflow', () => {
                 ['building', 'queued', 'building'],
                 ['deploying', 'building', 'copying_files'],
                 ['success', 'deploying', 'active'],
+            ])
+
+            expect(
+                calls
+                    .filter(([name]) => name === 'serviceStatusChanged')
+                    .map(([, key, payload]) => [
+                        key.serviceId,
+                        payload.deploymentId,
+                        payload.status,
+                    ])
+            ).toEqual([
+                ['service-1', 'deployment-1', 'building'],
+                ['service-1', 'deployment-1', 'deploying'],
+                ['service-1', 'deployment-1', 'success'],
             ])
 
             expect(

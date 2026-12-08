@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { Duration, Effect, Fiber, Queue, Schedule, Stream } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { relayLink } from '@deployer/mesh-client'
 
@@ -45,6 +47,8 @@ import type { ClientContext, ClientLink } from '@orpc/client'
 
 /** How long a node is given to answer before the caller moves on without it. */
 const DEFAULT_TIMEOUT_MS = 1_500
+/** How long a node that failed, and the directory itself after a failed call, is skipped. */
+const DEFAULT_SKIP_MS = 30_000
 const SERVICE = 'runtime'
 const CALL = { context: {} } as const
 /** Where the node router is mounted on every runtime replica, next to its public contracts. */
@@ -52,6 +56,26 @@ const NODE_ROUTER = ['mesh', 'node'] as const
 /** How often the set of nodes whose events are followed is re-read, and how long a broken follower waits before trying again. */
 const EVENTS_REFRESH_MS = 5_000
 const EVENTS_RECONNECT_MS = 2_000
+
+/** One line for the operator, from whatever the transport threw. */
+const describeError = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error)
+
+/**
+ * A node that answers `NOT_FOUND` answered: the container it was asked about is not there, which says nothing about
+ * whether the node itself is reachable. It must not enter the negative cache.
+ */
+const answeredWithMiss = (error: unknown): boolean =>
+    (error as { code?: unknown }).code === 'NOT_FOUND'
+
+export type DockerNodeMeshOptions = {
+    /** The clock the negative cache reads. A spec injects one instead of waiting out the window. */
+    readonly now?: () => number
+    /** How long a node that timed out or failed is skipped before it is dialled again. */
+    readonly skipMs?: number
+    /** One actionable line per failed node/directory window; defaults to stderr. */
+    readonly log?: (message: string) => void
+}
 
 export type NodeMeshOptions<TResponse> = {
     readonly timeoutMs?: number
@@ -67,7 +91,7 @@ export type NodeMeshResult<TResponse> = {
     readonly correlationId: string
     readonly responses: readonly TResponse[]
     readonly stoppedEarly: boolean
-    readonly reason: 'timeout' | 'killer_switch'
+    readonly reason: 'timeout' | 'killer_switch' | 'unavailable'
     readonly metrics: {
         readonly expectedResponders: number
         readonly receivedResponses: number
@@ -76,6 +100,10 @@ export type NodeMeshResult<TResponse> = {
         readonly maxLagMs: number
         readonly avgLagMs: number
         readonly timedOut: boolean
+        /** Nodes that were actually dialled and did not answer: they are skipped for `skipMs`. */
+        readonly failedNodes: readonly string[]
+        /** Nodes the directory names but that were not dialled because a recent failure is still live. */
+        readonly skippedNodes: readonly string[]
     }
 }
 
@@ -110,39 +138,99 @@ type Replica = {
  * if that fails; a question with no owner (a list, a catalog) goes to every other node. Without an agent, or when nobody
  * answers, a method resolves with no responses, which is what a lone node always meant.
  */
-export function dockerNodeMeshOver(holder: NodeAgent) {
+export function dockerNodeMeshOver(
+    holder: NodeAgent,
+    options: DockerNodeMeshOptions = {}
+) {
     const agent = () => holder.link
+    const skipMs = options.skipMs ?? DEFAULT_SKIP_MS
+    const now = options.now ?? (() => Date.now())
+    const log =
+        options.log ??
+        ((message: string) => {
+            process.stderr.write(`${message}\n`)
+        })
+    /** Node ids that failed to answer, and when each may be dialled again. */
+    const failures = new Map<string, number>()
+    /** Set when the directory call itself failed: no peer can be asked until this time. */
+    let directorySkipUntil = 0
 
-    const replicas = async (
-        link: ClientLink<ClientContext>
-    ): Promise<readonly Replica[]> => {
-        const snapshot = (await link.call(
-            ['directory', 'snapshot'],
-            {},
-            CALL
-        )) as { replicas: Replica[] }
-        const runtimes = snapshot.replicas.filter(
-            (replica) => replica.service === SERVICE
-        )
-        holder.selfNodeId =
-            runtimes.find(
-                (replica) => replica.replicaId === holder.selfReplicaId
-            )?.nodeId ?? holder.selfNodeId
-        return runtimes
+    const failureOf = (node: string): number | undefined => {
+        const until = failures.get(node)
+        if (until === undefined) return undefined
+        if (until > now()) return until
+        failures.delete(node)
+        return undefined
     }
 
-    /** Every node that runs a runtime, this one included or not. */
+    const markFailed = (node: string, detail: string) => {
+        // Another call already recorded this node for the same window: one actionable line is enough.
+        if (failureOf(node) !== undefined) return
+        const until = now() + skipMs
+        failures.set(node, until)
+        log(
+            `[runtime] Mesh node ${node} skipped for ${String(skipMs)}ms: ${detail}; retrying after ${new Date(until).toISOString()}`
+        )
+    }
+
+    const markAnswered = (node: string) => {
+        failures.delete(node)
+    }
+
+    /** The directory's replicas, or `undefined` while its own failure window is live. */
+    const replicas = async (
+        link: ClientLink<ClientContext>
+    ): Promise<readonly Replica[] | undefined> => {
+        if (directorySkipUntil > now()) return undefined
+        try {
+            const snapshot = (await link.call(
+                ['directory', 'snapshot'],
+                {},
+                CALL
+            )) as { replicas: Replica[] }
+            directorySkipUntil = 0
+            const runtimes = snapshot.replicas.filter(
+                (replica) => replica.service === SERVICE
+            )
+            holder.selfNodeId =
+                runtimes.find(
+                    (replica) => replica.replicaId === holder.selfReplicaId
+                )?.nodeId ?? holder.selfNodeId
+            return runtimes
+        } catch (error) {
+            const until = now() + skipMs
+            directorySkipUntil = until
+            log(
+                `[runtime] Mesh directory unavailable (${describeError(error)}): skipping peer-node questions for ${String(skipMs)}ms, retrying after ${new Date(until).toISOString()}`
+            )
+            return undefined
+        }
+    }
+
+    /** The nodes to dial, and the ones a live failure entry kept out of the call. */
     const nodesOf = async (
         link: ClientLink<ClientContext>,
         includeSelf: boolean
-    ): Promise<readonly string[]> => {
+    ): Promise<{
+        readonly nodes: readonly string[]
+        readonly skipped: readonly string[]
+    }> => {
         const all = await replicas(link)
+        if (all === undefined) return { nodes: [], skipped: [] }
         const self = all.find(
             (replica) => replica.replicaId === holder.selfReplicaId
         )?.nodeId
-        return [...new Set(all.map((replica) => replica.nodeId))].filter(
-            (nodeId) => includeSelf || nodeId !== self
-        )
+        const nodes: string[] = []
+        const skipped: string[] = []
+        for (const nodeId of new Set(all.map((replica) => replica.nodeId))) {
+            if (!includeSelf && nodeId === self) continue
+            if (failureOf(nodeId) !== undefined) {
+                skipped.push(nodeId)
+                continue
+            }
+            nodes.push(nodeId)
+        }
+        return { nodes, skipped }
     }
     const otherNodes = (link: ClientLink<ClientContext>) => nodesOf(link, false)
 
@@ -160,7 +248,9 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                 reason: string
                 replica: Replica
             }
-            const self = (await replicas(link)).find(
+            const all = await replicas(link)
+            if (all === undefined) return undefined
+            const self = all.find(
                 (replica) => replica.replicaId === holder.selfReplicaId
             )?.nodeId
             return resolution.reason === 'key-holder' &&
@@ -191,6 +281,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
     /** Collects answers as they come, and stops at the first of: enough, wanted, everyone answered, out of time. */
     const gather = <TOutput, TResponse>(
         nodes: readonly string[],
+        skippedNodes: readonly string[],
         ask: (node: string) => Promise<TOutput>,
         toResponse: (output: TOutput, node: string) => TResponse,
         options: NodeMeshOptions<TResponse>,
@@ -199,20 +290,44 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
         new Promise((resolve) => {
             const startedAt = Date.now()
             const collected: TResponse[] = []
+            const answered = new Set<string>()
+            const rejected = new Set<string>()
+            const failed = new Set<string>()
             let settled = 0
             let done = false
             const timeoutMs = options.timeoutMs ?? fallbackTimeoutMs
+
+            const fail = (node: string, detail: string) => {
+                failed.add(node)
+                markFailed(node, detail)
+            }
 
             const finish = (stoppedEarly: boolean, timedOut: boolean) => {
                 if (done) return
                 done = true
                 clearTimeout(timer)
+                if (timedOut) {
+                    // A node that never settled was dialled and did not answer, so the next call must not pay for
+                    // it again. A node whose call rejected was already recorded.
+                    for (const node of nodes) {
+                        if (!answered.has(node) && !rejected.has(node)) {
+                            fail(
+                                node,
+                                `no answer within ${String(timeoutMs)}ms`
+                            )
+                        }
+                    }
+                }
                 const lag = Date.now() - startedAt
                 resolve({
                     correlationId: randomUUID(),
                     responses: collected,
                     stoppedEarly,
-                    reason: stoppedEarly ? 'killer_switch' : 'timeout',
+                    reason: stoppedEarly
+                        ? 'killer_switch'
+                        : nodes.length === 0
+                          ? 'unavailable'
+                          : 'timeout',
                     metrics: {
                         expectedResponders: nodes.length,
                         receivedResponses: collected.length,
@@ -221,6 +336,8 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                         maxLagMs: lag,
                         avgLagMs: lag,
                         timedOut,
+                        failedNodes: [...failed],
+                        skippedNodes: [...new Set(skippedNodes)],
                     },
                 })
             }
@@ -238,6 +355,8 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                     .then(
                         (output) => {
                             if (done) return
+                            answered.add(node)
+                            markAnswered(node)
                             const response = toResponse(output, node)
                             collected.push(response)
                             const enough =
@@ -251,7 +370,15 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                                 finish(true, false)
                             }
                         },
-                        () => undefined
+                        (error: unknown) => {
+                            if (done) return
+                            rejected.add(node)
+                            if (answeredWithMiss(error)) {
+                                markAnswered(node)
+                                return
+                            }
+                            fail(node, `call failed: ${describeError(error)}`)
+                        }
                     )
                     .finally(() => {
                         settled += 1
@@ -264,7 +391,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
         correlationId: randomUUID(),
         responses: [],
         stoppedEarly: false,
-        reason: 'timeout',
+        reason: 'unavailable',
         metrics: {
             expectedResponders: 0,
             receivedResponses: 0,
@@ -273,6 +400,8 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
             maxLagMs: 0,
             avgLagMs: 0,
             timedOut: false,
+            failedNodes: [],
+            skippedNodes: [],
         },
     })
 
@@ -295,9 +424,10 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
             const link = agent()
             if (link === undefined) return empty()
             try {
-                const nodes = await nodesOf(link, includeSelf)
+                const directory = await nodesOf(link, includeSelf)
                 return await gather(
-                    nodes,
+                    directory.nodes,
+                    directory.skipped,
                     (node) =>
                         callNode(
                             link,
@@ -330,29 +460,42 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
             const link = agent()
             if (link === undefined) return empty()
             try {
-                const owner = await ownerOf(link, key(request))
+                const requestedKey = key(request)
+                const owner = await ownerOf(link, requestedKey)
+                const skipped: string[] = []
+                let ownerAttempt: NodeMeshResult<TResponse> | undefined
                 if (owner !== undefined) {
-                    const answered = await gather(
-                        [owner],
-                        (node) =>
-                            callNode(
-                                link,
-                                node,
-                                path,
-                                input(request),
-                                key(request)
-                            ) as Promise<TOutput>,
-                        toResponse,
-                        options,
-                        timeoutMs
-                    )
-                    if (answered.responses.length > 0) return answered
+                    if (failureOf(owner) !== undefined) {
+                        skipped.push(owner)
+                    } else {
+                        ownerAttempt = await gather(
+                            [owner],
+                            [],
+                            (node) =>
+                                callNode(
+                                    link,
+                                    node,
+                                    path,
+                                    input(request),
+                                    requestedKey
+                                ) as Promise<TOutput>,
+                            toResponse,
+                            options,
+                            timeoutMs
+                        )
+                        if (ownerAttempt.responses.length > 0)
+                            return ownerAttempt
+                    }
                 }
-                const nodes = (await otherNodes(link)).filter(
-                    (node) => node !== owner
-                )
-                return await gather(
+                const directory = await otherNodes(link)
+                const nodes = directory.nodes.filter((node) => node !== owner)
+                const skippedNodes = [
+                    ...skipped,
+                    ...directory.skipped.filter((node) => node !== owner),
+                ]
+                const result = await gather(
                     nodes,
+                    skippedNodes,
                     (node) =>
                         callNode(
                             link,
@@ -364,6 +507,27 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                     options,
                     timeoutMs
                 )
+                if (ownerAttempt === undefined) return result
+                // The owner was dialled first and failed; the fallback is the result the caller keeps, so its metrics
+                // still name the miss instead of hiding it.
+                return {
+                    ...result,
+                    metrics: {
+                        ...result.metrics,
+                        failedNodes: [
+                            ...new Set([
+                                ...ownerAttempt.metrics.failedNodes,
+                                ...result.metrics.failedNodes,
+                            ]),
+                        ],
+                        skippedNodes: [
+                            ...new Set([
+                                ...ownerAttempt.metrics.skippedNodes,
+                                ...result.metrics.skippedNodes,
+                            ]),
+                        ],
+                    },
+                }
             } catch {
                 return empty()
             }
@@ -397,17 +561,20 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
 
                     const run = Effect.gen(function* () {
                         while (!isStopped()) {
-                            yield* Effect.tryPromise({
-                                try: async () => {
+                            yield* fromAbortable(
+                                async (signal) => {
                                     current = (await callNode(
                                         link,
                                         node,
                                         ['events', 'stream'],
                                         {}
                                     )) as AsyncIterator<unknown>
+                                    markAnswered(node)
                                     for (
                                         let step = await current.next();
-                                        !step.done && !isStopped();
+                                        !step.done &&
+                                        !isStopped() &&
+                                        !signal.aborted;
                                         step = await current.next()
                                     ) {
                                         Queue.offerUnsafe(
@@ -418,8 +585,8 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                                 },
                                 // A node that went away or whose stream broke is retried
                                 // after the pause below: one peer must not end the merge.
-                                catch: () => undefined,
-                            }).pipe(Effect.catch(() => Effect.void))
+                                () => undefined
+                            ).pipe(Effect.catch(() => Effect.void))
 
                             if (!isStopped()) {
                                 yield* Effect.sleep(
@@ -453,7 +620,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                         // keep going, and the rest is for the next round.
                         catch: () => undefined,
                     }).pipe(
-                        Effect.map((result) => new Set(result)),
+                        Effect.map((result) => new Set(result.nodes)),
                         Effect.orElseSucceed(() => new Set<string>())
                     )
 

@@ -12,6 +12,8 @@ export type WebhookTransportInput = {
     /** The guard-approved addresses; the transport never resolves a name itself. */
     readonly addresses: readonly ResolvedWebhookAddress[]
     readonly timeoutMs: number
+    /** The fiber's signal: cancelling it cancels the in-flight request. */
+    readonly signal?: AbortSignal
 }
 
 export type WebhookTransportResult = {
@@ -40,6 +42,13 @@ export class NodeWebhookTransport {
     static readonly live = class NodeWebhookTransportImpl implements WebhookTransport {
         request(input: WebhookTransportInput): Promise<WebhookTransportResult> {
             return new Promise((resolve, reject) => {
+                // The per-request timeout always applies; a caller signal (the
+                // fiber's) can only shorten it, so the two are combined.
+                const timeout = AbortSignal.timeout(input.timeoutMs)
+                const signal =
+                    input.signal === undefined
+                        ? timeout
+                        : AbortSignal.any([input.signal, timeout])
                 const send =
                     input.url.protocol === 'https:' ? httpsRequest : httpRequest
                 const request = send(
@@ -48,7 +57,7 @@ export class NodeWebhookTransport {
                         method: 'POST',
                         headers: input.headers,
                         lookup: pinnedWebhookLookup(input.addresses),
-                        signal: AbortSignal.timeout(input.timeoutMs),
+                        signal,
                     },
                     (response) => {
                         const chunks: Buffer[] = []

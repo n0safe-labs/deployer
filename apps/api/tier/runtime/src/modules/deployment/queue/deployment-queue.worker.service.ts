@@ -87,6 +87,7 @@ import { JobRunner } from './worker/job-runner'
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
 import type { BuilderSelection } from '../builders/detect/builder-detection'
 import type { AppliedServicePatch } from '../builders/service-patches'
+import type { DeploymentEventService } from '../events/deployment-event.service'
 
 type ClaimedJob = {
     readonly id: string
@@ -241,7 +242,7 @@ export type DeploymentQueueWorkerShape = ServiceLifecycleShape & {
 /**
  * The worker over its queue, its lifecycle streams and the app-wide host.
  *
- * The three collaborators are constructor arguments rather than yields: `run` and `cancelRunningJob` are
+ * The collaborators are constructor arguments rather than yields: `run` and `cancelRunningJob` are
  * lifecycle members with an empty requirement channel, and the job runner they build is state that must exist
  * for the worker's lifetime. `processQueueJob` still yields the artifact builder it executes.
  */
@@ -281,6 +282,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         >,
         /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
         private readonly host: Pick<EffectHostShape, 'context'>,
+        /**
+         * The typed deployment event bus. Every build row this worker persists is also published here, so a
+         * live viewer sees the builder output as it arrives (the same contract `DeploymentExecutionWorkflow` uses).
+         */
+        private readonly events: Pick<DeploymentEventService, 'emit'>,
         options: { readonly heartbeatEveryMs?: number } = {}
     ) {
         const workerId = this.workerId
@@ -560,8 +566,24 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 DeploymentRepositoryPort
             )
             const deploymentId = job.payload.deploymentId ?? ''
+            /**
+             * Persists one build row AND publishes it on the typed bus — the row is the record, the event is
+             * what a live viewer sees. `DeploymentExecutionWorkflow.appendLog` does the same; a build row
+             * written here without the event only appeared in the log panel after a replay, and a quiet
+             * build could even trip the client's inactivity watchdog.
+             */
+            const appendBuildLog = async (
+                entry: Parameters<typeof deploymentsRepository.insertLog>[1]
+            ) => {
+                const log = await deploymentsRepository.insertLog(
+                    deploymentId,
+                    entry
+                )
+                this.events.emit('logAppended', { deploymentId }, log)
+                return log
+            }
             const insertBuildLog = (message: string, lineCount: number) =>
-                deploymentsRepository.insertLog(deploymentId, {
+                appendBuildLog({
                     level: 'info',
                     message,
                     phase: 'building',
@@ -580,7 +602,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             // deployment log and on the sealed manifest before the build output starts.
             const recordBuilderSelection = (selection: BuilderSelection) =>
                 Effect.promise(async () => {
-                    await deploymentsRepository.insertLog(deploymentId, {
+                    await appendBuildLog({
                         level: 'info',
                         message: `Builder '${selection.builder}' selected: ${selection.reason}`,
                         phase: 'building',
@@ -615,7 +637,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 Effect.promise(async () => {
                     if (applied.length === 0) return
                     const paths = applied.map((patch) => patch.path)
-                    await deploymentsRepository.insertLog(deploymentId, {
+                    await appendBuildLog({
                         level: 'info',
                         message: `Applied ${String(applied.length)} service file patch(es): ${paths.join(', ')}`,
                         phase: 'building',

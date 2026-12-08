@@ -143,6 +143,15 @@ describe('GitlabPushTriggerSource', () => {
         ])
     })
 
+    it('skips a service with no configured environment instead of assuming production', async () => {
+        const { run, port } = setup({
+            providerConfig: { environment: undefined },
+        })
+
+        expect(await run(pushPayload())).toBeNull()
+        expect(port.getDeploymentEnforcementSeed).not.toHaveBeenCalled()
+    })
+
     it('does not deploy a branch the service does not track', async () => {
         const { run } = setup({})
         expect(

@@ -652,10 +652,7 @@ export class DockerController {
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input, context }) {
                 const cleanup = yield* DockerCleanup
-                return yield* cleanup.updatePolicy(
-                    input,
-                    context.auth.user.id
-                )
+                return yield* cleanup.updatePolicy(input, context.auth.user.id)
             })
     }
 

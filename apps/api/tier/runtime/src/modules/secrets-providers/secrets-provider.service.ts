@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Duration, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
 import {
@@ -90,6 +90,15 @@ export type SecretsProvidersShape = {
 
 const NO_CONFIGURATION_MESSAGE = (kind: SecretsProviderKind): string =>
     `No ${secretsProviderKindLabel[kind]} provider is configured. Add one in Settings → Secrets → Providers.`
+
+/**
+ * The whole live probe, not one HTTP call: a Vault test may authenticate and
+ * then check two endpoints, and an Infisical test may log in and list. The
+ * bound is below the BFF's forwarding deadline (120 s) so the edge never times
+ * out a probe that the runtime then keeps running. The timeout interrupts the
+ * probe, which aborts the provider request through its `AbortSignal`.
+ */
+const PROVIDER_PROBE_TIMEOUT = Duration.seconds(45)
 
 const healthOf = (
     kind: SecretsProviderKind,
@@ -336,7 +345,19 @@ export class SecretsProviders extends Context.Service<
                 }
                 const live = yield* SecretsProviderProbe
                 const startedAt = Date.now()
-                const result = yield* live.probe(read.config)
+                const result = yield* live.probe(read.config).pipe(
+                    Effect.timeoutOrElse({
+                        duration: PROVIDER_PROBE_TIMEOUT,
+                        orElse: () =>
+                            Effect.succeed({
+                                ok: false,
+                                message: `The ${secretsProviderKindLabel[kind]} provider did not answer within ${String(
+                                    Duration.toSeconds(PROVIDER_PROBE_TIMEOUT)
+                                )} seconds.`,
+                                version: null,
+                            }),
+                    })
+                )
                 return healthOf(
                     kind,
                     read,

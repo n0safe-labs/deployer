@@ -10,7 +10,6 @@ import { PitrService } from './pitr.service'
 
 import type { PitrConfigRecord } from '../pitr.rules'
 
-
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 
 function config(databaseId: string): PitrConfigRecord {

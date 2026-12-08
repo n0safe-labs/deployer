@@ -13,6 +13,9 @@ function agentWith(options: {
     replicas: { replicaId: string; nodeId: string }[]
     nodes: Record<string, Handler>
     keyHolders?: Record<string, string>
+    now?: () => number
+    skipMs?: number
+    log?: (message: string) => void
 }) {
     const relayed: { node?: string; key?: string; path: string[] }[] = []
     const link: ClientLink<ClientContext> = {
@@ -69,7 +72,15 @@ function agentWith(options: {
         },
     }
     const holder: NodeAgent = { link, selfReplicaId: 'runtime-a' }
-    return { mesh: dockerNodeMeshOver(holder), relayed, holder }
+    return {
+        mesh: dockerNodeMeshOver(holder, {
+            ...(options.now === undefined ? {} : { now: options.now }),
+            ...(options.skipMs === undefined ? {} : { skipMs: options.skipMs }),
+            log: options.log ?? (() => undefined),
+        }),
+        relayed,
+        holder,
+    }
 }
 
 const replicas = [
@@ -147,16 +158,11 @@ describe('dockerNodeMesh', () => {
                 replicas,
                 nodes: {
                     B: () => ({ detail: { id: 'b' } }),
-                    C: () =>
-                        new Promise((resolve) => {
-                            setTimeout(() => {
-                                resolve({ detail: { id: 'c' } })
-                            }, 500)
-                        }),
+                    // Never answers: early termination must not wait for it.
+                    C: () => new Promise(() => undefined),
                 },
             })
 
-            const started = Date.now()
             const result = await mesh.inspectImageAcrossInstances(
                 { query: { imageId: 'img' } },
                 { maxCollectedResponses: 1 }
@@ -164,7 +170,6 @@ describe('dockerNodeMesh', () => {
 
             expect(result.responses).toHaveLength(1)
             expect(result.stoppedEarly).toBe(true)
-            expect(Date.now() - started).toBeLessThan(400)
         })
 
         it('gives up on a node that does not answer in time, keeping the answers it has', async () => {
@@ -307,6 +312,8 @@ describe('dockerNodeMesh', () => {
             })
 
             expect(result.responses).toEqual([])
+            expect(result.reason).toBe('unavailable')
+            expect(result.metrics.timedOut).toBe(false)
         })
 
         it('answers with nobody when the agent cannot be reached', async () => {
@@ -336,6 +343,168 @@ describe('dockerNodeMesh', () => {
 
             expect(result.responses).toEqual([])
             expect(result.metrics.expectedResponders).toBe(0)
+        })
+    })
+
+    describe('the negative cache', () => {
+        const catalog = (node: string) => ({ catalog: { [node]: true } })
+
+        it('names the node that did not answer and skips dialling it for the window', async () => {
+            const now = 1_000
+            const { mesh, relayed } = agentWith({
+                replicas,
+                now: () => now,
+                skipMs: 5_000,
+                nodes: {
+                    A: () => catalog('a'),
+                    B: () => catalog('b'),
+                    C: () => new Promise(() => undefined),
+                },
+            })
+
+            const first = await mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 20 }
+            )
+
+            expect(first.metrics.timedOut).toBe(true)
+            expect(first.metrics.failedNodes).toEqual(['C'])
+
+            relayed.length = 0
+            const second = await mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 20 }
+            )
+
+            expect(second.metrics.skippedNodes).toEqual(['C'])
+            expect(second.metrics.timedOut).toBe(false)
+            expect(relayed.map((call) => call.node).sort()).toEqual(['A', 'B'])
+        })
+
+        it('retries the node once the window has passed, and a successful answer clears its entry', async () => {
+            let now = 1_000
+            let cAnswers = false
+            const { mesh, relayed } = agentWith({
+                replicas,
+                now: () => now,
+                skipMs: 5_000,
+                nodes: {
+                    A: () => catalog('a'),
+                    B: () => catalog('b'),
+                    C: () =>
+                        cAnswers ? catalog('c') : new Promise(() => undefined),
+                },
+            })
+
+            await mesh.listRuntimeCatalogAcrossInstances({}, { timeoutMs: 20 })
+            expect(relayed.map((call) => call.node)).toContain('C')
+
+            now = 6_001
+            cAnswers = true
+            relayed.length = 0
+            const retried = await mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 20 }
+            )
+
+            expect(relayed.map((call) => call.node).sort()).toEqual([
+                'A',
+                'B',
+                'C',
+            ])
+            expect(retried.metrics.skippedNodes).toEqual([])
+            expect(
+                retried.responses.map((response) => response.responderNodeId)
+            ).toContain('C')
+
+            // The answer cleared the entry: the next call within what would have been the window dials C again.
+            relayed.length = 0
+            await mesh.listRuntimeCatalogAcrossInstances({}, { timeoutMs: 20 })
+            expect(relayed.map((call) => call.node)).toContain('C')
+        })
+
+        it('lets a concurrent answer clear the failure an earlier call recorded', async () => {
+            const now = 1_000
+            let release: (() => void) | undefined
+            const pending = new Promise<void>((resolve) => {
+                release = resolve
+            })
+            const { mesh, relayed } = agentWith({
+                replicas,
+                now: () => now,
+                skipMs: 5_000,
+                nodes: {
+                    A: () => catalog('a'),
+                    B: () => catalog('b'),
+                    C: () => pending.then(() => catalog('c')),
+                },
+            })
+
+            const timesOut = mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 20 }
+            )
+            const answers = mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 1_000 }
+            )
+            await vi.waitFor(() => {
+                expect(
+                    relayed.filter((call) => call.node === 'C')
+                ).toHaveLength(2)
+            })
+
+            expect((await timesOut).metrics.failedNodes).toEqual(['C'])
+            release?.()
+            await answers
+
+            // The second call answered from C after the first recorded the timeout: the entry must be gone, so a
+            // third call inside the window dials C instead of skipping it.
+            relayed.length = 0
+            const third = await mesh.listRuntimeCatalogAcrossInstances(
+                {},
+                { timeoutMs: 1_000 }
+            )
+            expect(relayed.map((call) => call.node)).toContain('C')
+            expect(third.metrics.skippedNodes).toEqual([])
+        })
+
+        it('stops asking the directory while its own failure window is live', async () => {
+            let now = 1_000
+            let directoryCalls = 0
+            const logs: string[] = []
+            const holder: NodeAgent = {
+                link: {
+                    call: () => {
+                        directoryCalls += 1
+                        return Promise.reject(new Error('agent restarting'))
+                    },
+                },
+                selfReplicaId: 'runtime-a',
+            }
+            const mesh = dockerNodeMeshOver(holder, {
+                now: () => now,
+                skipMs: 5_000,
+                log: (message) => logs.push(message),
+            })
+
+            const first = await mesh.listContainersAcrossInstances({
+                query: { limit: 20, offset: 0 },
+            })
+
+            expect(first.reason).toBe('unavailable')
+            expect(first.metrics.timedOut).toBe(false)
+            expect(directoryCalls).toBe(1)
+            expect(logs).toHaveLength(1)
+            expect(logs[0]).toContain('retrying after')
+
+            now = 6_001
+            const second = await mesh.listContainersAcrossInstances({
+                query: { limit: 20, offset: 0 },
+            })
+
+            expect(second.reason).toBe('unavailable')
+            expect(directoryCalls).toBe(2)
         })
     })
 })

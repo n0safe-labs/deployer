@@ -1,27 +1,37 @@
-import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
+import { Duration } from 'effect'
+
+import {
+    EgressPolicy,
+    SafeHttpClient,
+    publicEgressMessage,
+    type EgressPolicy as Policy,
+    type SafeHttpOptions,
+} from '@deployer/effect-infra'
 
 /**
  * The one HTTP seam for external secret providers.
  *
- * `fetch` cannot be handed a custom CA bundle portably, so the production
- * transport is Node's `http`/`https` request with `ca` set from the provider
- * document. Every request is bounded: a 15 second timeout and a 1 MiB response
- * cap, so a black-holed provider cannot hold a deployment open and a huge
- * answer cannot exhaust memory. Tests inject a fake transport at this boundary;
- * no provider code is mocked.
+ * This is a thin adapter over `SafeHttp` (through `SafeHttpClient`), not a
+ * second transport. SafeHttp owns DNS resolution and connects to the address it
+ * validated, applies the operator-target egress policy (private LAN allowed;
+ * loopback, link-local and cloud metadata refused; no redirects), enforces the
+ * timeout and 1 MiB response cap, and aborts the in-flight request when the
+ * caller's Effect is interrupted. The provider document's CA bundle is threaded
+ * into the TLS layer. Tests inject a fake transport at this boundary; no
+ * provider code is mocked.
  */
 
 const DEFAULT_TIMEOUT_MS = 15_000
-const MAX_RESPONSE_BYTES = 1024 * 1024
 
 export type ProviderHttpRequest = {
     readonly url: string
-    readonly method: 'GET' | 'POST' | 'LIST' | 'DELETE'
+    readonly method: 'GET' | 'POST' | 'DELETE'
     readonly headers: Readonly<Record<string, string>>
     readonly body?: string
     readonly caCertificate: string | null
     readonly timeoutMs?: number
+    /** Aborted when the Effect running the request is interrupted or times out. */
+    readonly signal?: AbortSignal
 }
 
 export type ProviderHttpResponse = {
@@ -34,89 +44,77 @@ export type ProviderHttpTransport = (
     request: ProviderHttpRequest
 ) => Promise<ProviderHttpResponse>
 
-export const nodeProviderHttpTransport: ProviderHttpTransport = async (
-    request
-) => {
-    const url = new URL(request.url)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        throw new Error('the provider transport only speaks http(s)')
-    }
-    const secure = url.protocol === 'https:'
-    const client = secure ? httpsRequest : httpRequest
-    const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS
-    const body = request.body
-
-    return new Promise((resolve, reject) => {
-        let settled = false
-        const fail = (error: Error): void => {
-            if (settled) return
-            settled = true
-            reject(error)
-        }
-        const outbound = client(
-            url,
-            {
-                method: request.method,
-                headers: {
-                    ...request.headers,
-                    ...(body === undefined
-                        ? {}
-                        : {
-                              'content-length': String(Buffer.byteLength(body)),
-                          }),
-                },
-                ...(secure && request.caCertificate !== null
-                    ? { ca: request.caCertificate }
-                    : {}),
-            },
-            (response) => {
-                const chunks: Buffer[] = []
-                let received = 0
-                let tooLarge = false
-                response.on('data', (chunk: Buffer) => {
-                    if (tooLarge) return
-                    received += chunk.length
-                    if (received > MAX_RESPONSE_BYTES) {
-                        tooLarge = true
-                        fail(
-                            new Error(
-                                `the provider response exceeded ${String(MAX_RESPONSE_BYTES)} bytes`
-                            )
-                        )
-                        response.destroy()
-                        return
-                    }
-                    chunks.push(chunk)
-                })
-                response.on('end', () => {
-                    if (tooLarge || settled) return
-                    settled = true
-                    const text = Buffer.concat(chunks).toString('utf8')
-                    resolve({
-                        ok:
-                            response.statusCode !== undefined &&
-                            response.statusCode >= 200 &&
-                            response.statusCode < 300,
-                        status: response.statusCode ?? 0,
-                        text: () => Promise.resolve(text),
-                    })
-                })
-                response.on('error', fail)
-                response.on('aborted', () => {
-                    fail(new Error('the provider closed the connection'))
-                })
-            }
-        )
-        outbound.setTimeout(timeoutMs, () => {
-            fail(
-                new Error(
-                    `the provider did not answer within ${String(timeoutMs)} ms`
-                )
-            )
-            outbound.destroy()
-        })
-        outbound.on('error', fail)
-        if (body !== undefined) outbound.write(body)
-        outbound.end()
-    })
+export type ProviderHttpTransportOptions = {
+    /** The egress policy; the operator-target policy by default. Specs allow loopback explicitly. */
+    readonly policy?: Policy
+    /** Injectable name resolution, so a spec can point a test hostname at its local server. */
+    readonly resolve?: SafeHttpOptions['resolve']
 }
+
+const policyFor = (base: Policy, timeoutMs: number): Policy => ({
+    ...base,
+    timeout: Duration.millis(timeoutMs),
+})
+
+/**
+ * A caller-safe sentence for a failed request. SafeHttp's tagged errors carry
+ * the address a name resolved to; that detail stays in the server log so a
+ * probe cannot be used as an internal port scanner.
+ */
+const failureMessage = (cause: unknown): string => {
+    if (cause instanceof Error && cause.name === 'AbortError') {
+        return 'The request was aborted'
+    }
+    if (typeof cause === 'object' && cause !== null && '_tag' in cause) {
+        return publicEgressMessage(cause)
+    }
+    return cause instanceof Error ? cause.message : String(cause)
+}
+
+export function createProviderHttpTransport(
+    options: ProviderHttpTransportOptions = {}
+): ProviderHttpTransport {
+    const basePolicy = options.policy ?? EgressPolicy.operatorTarget
+
+    return async (request) => {
+        // `SafeHttpClient` takes the CA per client; one request is one client.
+        // The layer is cheap and keeping it per request means a rotated CA takes
+        // effect on the next probe without a restart.
+        const client = new SafeHttpClient({
+            ...(options.resolve === undefined
+                ? {}
+                : { resolve: options.resolve }),
+            ...(request.caCertificate === null
+                ? {}
+                : { ca: request.caCertificate }),
+        })
+
+        try {
+            const response = await client.request(
+                {
+                    method: request.method,
+                    url: request.url,
+                    headers: request.headers,
+                    ...(request.body === undefined
+                        ? {}
+                        : { body: request.body }),
+                },
+                policyFor(basePolicy, request.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+                request.signal === undefined
+                    ? undefined
+                    : { signal: request.signal }
+            )
+            const text = new TextDecoder().decode(response.body)
+            return {
+                ok: response.status >= 200 && response.status < 300,
+                status: response.status,
+                text: () => Promise.resolve(text),
+            }
+        } catch (cause) {
+            throw new Error(failureMessage(cause), { cause })
+        }
+    }
+}
+
+export const nodeProviderHttpTransport: ProviderHttpTransport =
+    createProviderHttpTransport()

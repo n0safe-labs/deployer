@@ -1,5 +1,7 @@
 import { Context, Effect, PubSub, Stream } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type {
     DockerImageSecurityScanEvent,
     DockerRuntimeEvent,
@@ -386,64 +388,70 @@ class DockerImageSecurityScanServiceImpl {
 
             const completion = { seen: false }
 
-            yield* Effect.tryPromise({
-                try: () =>
-                    this.dockerImageSecurityRepository.streamImageSecurityScan(
-                        imageId,
-                        {
-                            logPollIntervalMs: input.refreshIntervalMs,
-                            onEvent: (event) => {
-                                this.emit(active, event)
+            yield* fromAbortable(
+                async (signal) => {
+                    // Scan has no AbortSignal; drop callbacks at boundaries.
+                    signal.throwIfAborted()
+                    const scan =
+                        await this.dockerImageSecurityRepository.streamImageSecurityScan(
+                            imageId,
+                            {
+                                onEvent: (event) => {
+                                    if (signal.aborted) return
+                                    this.emit(active, event)
 
-                                if (
-                                    event.type !== 'complete' &&
-                                    event.stage !== 'completed'
-                                ) {
-                                    this.publishImageScanRuntimeEvent(
-                                        imageId,
-                                        'scan_progress',
-                                        {
-                                            state: event.stage,
-                                            cached: false,
-                                            subscribers: String(
-                                                active.subscriberCount
-                                            ),
-                                            progress: event.progress,
-                                            stage: event.stage,
-                                            scanner: event.scanner,
-                                            message: event.message,
-                                        }
-                                    )
-                                }
+                                    if (
+                                        event.type !== 'complete' &&
+                                        event.stage !== 'completed'
+                                    ) {
+                                        this.publishImageScanRuntimeEvent(
+                                            imageId,
+                                            'scan_progress',
+                                            {
+                                                state: event.stage,
+                                                cached: false,
+                                                subscribers: String(
+                                                    active.subscriberCount
+                                                ),
+                                                progress: event.progress,
+                                                stage: event.stage,
+                                                scanner: event.scanner,
+                                                message: event.message,
+                                            }
+                                        )
+                                    }
 
-                                if (
-                                    event.type === 'complete' ||
-                                    event.stage === 'completed'
-                                ) {
-                                    completion.seen = true
-                                    this.publishImageScanRuntimeEvent(
-                                        imageId,
-                                        'scan_complete',
-                                        {
-                                            state: 'completed',
-                                            cached: Boolean(
-                                                event.scanSummary?.cached
-                                            ),
-                                            subscribers: String(
-                                                active.subscriberCount
-                                            ),
-                                            progress: event.progress,
-                                            stage: event.stage,
-                                            scanner: event.scanner,
-                                            message: event.message,
-                                        }
-                                    )
-                                }
-                            },
-                        }
-                    ),
-                catch: (error) => error,
-            })
+                                    if (
+                                        event.type === 'complete' ||
+                                        event.stage === 'completed'
+                                    ) {
+                                        completion.seen = true
+                                        this.publishImageScanRuntimeEvent(
+                                            imageId,
+                                            'scan_complete',
+                                            {
+                                                state: 'completed',
+                                                cached: Boolean(
+                                                    event.scanSummary?.cached
+                                                ),
+                                                subscribers: String(
+                                                    active.subscriberCount
+                                                ),
+                                                progress: event.progress,
+                                                stage: event.stage,
+                                                scanner: event.scanner,
+                                                message: event.message,
+                                            }
+                                        )
+                                    }
+                                },
+                            }
+                        )
+                    signal.throwIfAborted()
+                    return scan
+                },
+                (error) => error
+            )
 
             if (!completion.seen) {
                 this.publishImageScanRuntimeEvent(imageId, 'scan_complete', {

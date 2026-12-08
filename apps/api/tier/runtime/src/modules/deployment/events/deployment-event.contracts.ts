@@ -4,6 +4,7 @@ import {
     deploymentStatusSchema,
     deploymentPhaseSchema,
     deploymentLogSchema,
+    deploymentNodeLifecycleEventSchema,
     deploymentSchema,
 } from '@deployer/contracts-entities'
 import { contractBuilder } from '@deployer/events'
@@ -60,6 +61,18 @@ export const deploymentEventContracts = {
     logAppended: contractBuilder()
         .input(z.object({ deploymentId: z.string() }))
         .output(deploymentLogSchema)
+        .build(),
+
+    /**
+     * One node's step in a deployment run's lifecycle (start/success/fail/retry/rollback).
+     *
+     * It travels on the SAME typed bus as the deployment's status, phase and logs: the lifecycle
+     * stream is `emitNodeLifecycleEvent` → this event → the subscriber, not a second in-memory
+     * path. The run id is the event key, so one run's live stream never sees another run's events.
+     */
+    nodeLifecycleEvent: contractBuilder()
+        .input(z.object({ runId: z.string() }))
+        .output(deploymentNodeLifecycleEventSchema)
         .build(),
 
     rollbackStarted: contractBuilder()

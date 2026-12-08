@@ -18,6 +18,16 @@ import {
     parseTimestampedLogLine,
 } from './container-runtime-helpers'
 
+/** The prefix the engine puts on a followed stderr line (`DockerLogs.stream`). */
+export const STDERR_LOG_PREFIX = '[stderr] '
+
+const logLevelOf = (message: string): DockerContainerLogEntry['level'] =>
+    /\b(error|fatal|panic)\b/i.test(message)
+        ? 'error'
+        : /\b(warn|warning)\b/i.test(message)
+          ? 'warn'
+          : 'info'
+
 /** The `top` table the engine returns: column titles and one row of cells per process. */
 export type ContainerTopResult = {
     readonly Titles?: readonly string[] | null
@@ -40,12 +50,7 @@ export function parseContainerLogEntries(
                 .includes('stderr')
                 ? 'stderr'
                 : 'stdout'
-            const level: DockerContainerLogEntry['level'] =
-                /\b(error|fatal|panic)\b/i.test(message)
-                    ? 'error'
-                    : /\b(warn|warning)\b/i.test(message)
-                      ? 'warn'
-                      : 'info'
+            const level = logLevelOf(message)
 
             return dockerContainerLogEntrySchema.parse({
                 id: createHash('sha1')
@@ -59,6 +64,35 @@ export function parseContainerLogEntries(
                 message,
             })
         })
+}
+
+/**
+ * One line from the engine's follow stream. The engine prefixes stderr with `STDERR_LOG_PREFIX` and, when the
+ * caller asked for timestamps, the line starts with the engine's RFC 3339 stamp. A line that is empty after the
+ * stamp is removed is not an entry.
+ */
+export function parseStreamedLogEntry(
+    line: string,
+    containerId: string,
+    sequence: number,
+    now: string
+): DockerContainerLogEntry | null {
+    const stderr = line.startsWith(STDERR_LOG_PREFIX)
+    const text = stderr ? line.slice(STDERR_LOG_PREFIX.length) : line
+    const { timestamp, message } = parseTimestampedLogLine(text, now)
+    if (message.length === 0) return null
+
+    return dockerContainerLogEntrySchema.parse({
+        id: createHash('sha1')
+            .update(
+                `${containerId}:${timestamp}:${message}:${String(sequence)}`
+            )
+            .digest('hex'),
+        timestamp,
+        stream: stderr ? 'stderr' : 'stdout',
+        level: logLevelOf(message),
+        message,
+    })
 }
 
 export function parseContainerProcesses(

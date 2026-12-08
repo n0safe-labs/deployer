@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises'
 import { hostname } from 'node:os'
 
-import { Context, Effect, Option } from 'effect'
+import { Cause, Context, Effect, Exit, Option } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -18,6 +18,33 @@ import {
 export const METERING_STATS_CONCURRENCY = 4
 /** A hard ceiling on the number of containers one tick reads; beyond it the rest are reported as skipped. */
 export const METERING_MAX_CONTAINERS = 200
+/** First retry after a failed tick; doubles per consecutive failure. */
+const METERING_BACKOFF_BASE_MS = 1_000
+/** A failed tick never waits longer than this before trying again. */
+const METERING_BACKOFF_CAP_MS = 60_000
+
+/**
+ * The delay before the next tick.
+ *
+ * A successful tick waits its interval plus up to 20 % of jitter, so replicas
+ * that started together do not sample together. A failed tick backs off
+ * exponentially (1 s, 2 s, 4 s … capped at a minute) instead of waiting the
+ * full interval: a transient engine/database failure should be retried soon,
+ * while a persistent one stops hammering.
+ */
+export function meteringSleepDelayMs(
+    intervalMs: number,
+    consecutiveFailures: number,
+    random: () => number
+): number {
+    if (consecutiveFailures <= 0) {
+        return Math.round(intervalMs * (1 + random() * 0.2))
+    }
+    return Math.min(
+        METERING_BACKOFF_CAP_MS,
+        METERING_BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1)
+    )
+}
 
 export type ContainerMetricReading = {
     containerId: string
@@ -184,6 +211,8 @@ export type MeteringCollectorOptions = {
     /** Injected in tests so the collector does not read the test host's disk. */
     readonly hostDisk?: () => Promise<HostDisk>
     readonly nodeId?: string | null
+    /** Injected in tests so the jitter is deterministic. */
+    readonly random?: () => number
 }
 
 async function defaultHostDisk(): Promise<HostDisk> {
@@ -259,23 +288,36 @@ export class MeteringCollector extends Context.Service<
         }
 
         run(): Effect.Effect<void, unknown, MeteringCollectorRequirements> {
+            const { options } = this
+            let consecutiveFailures = 0
             return Effect.forever(
-                this.collectOnce()
-                    .pipe(
-                        Effect.catchCause((cause) =>
-                            Effect.logWarning(
-                                `Metering collection failed: ${String(cause)}`
+                this.collectOnce().pipe(
+                    // `exit`, not `catchCause`: the outcome decides whether the
+                    // next wait is the jittered interval or a backoff.
+                    Effect.exit,
+                    Effect.flatMap((outcome) => {
+                        if (Exit.isFailure(outcome)) {
+                            consecutiveFailures += 1
+                            return Effect.logWarning(
+                                `Metering collection failed: ${Cause.pretty(outcome.cause)}`
                             )
-                        )
-                    )
-                    .pipe(
-                        Effect.andThen(
+                        }
+                        consecutiveFailures = 0
+                        return Effect.void
+                    }),
+                    Effect.andThen(
+                        Effect.suspend(() =>
                             Effect.sleep(
-                                this.options.intervalMs ??
-                                    METERING_SAMPLE_INTERVAL_MS
+                                meteringSleepDelayMs(
+                                    options.intervalMs ??
+                                        METERING_SAMPLE_INTERVAL_MS,
+                                    consecutiveFailures,
+                                    options.random ?? Math.random
+                                )
                             )
                         )
                     )
+                )
             )
         }
 

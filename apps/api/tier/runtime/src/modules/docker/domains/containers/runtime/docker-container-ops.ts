@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -26,13 +26,18 @@ import { buildFileListing, type FileMutationAck } from './container-file-ops'
 import {
     parseContainerLogEntries,
     parseContainerProcesses,
+    parseStreamedLogEntry,
 } from './container-ops-parsing'
 import {
     escapeShellArg,
     logMatchesProcess,
     normalizeContainerPath,
 } from './container-runtime-helpers'
-import { DEFAULT_LOG_TAIL, type LogsCollector } from './container-streams'
+import {
+    DEFAULT_LOG_TAIL,
+    type LogsCollector,
+    type LogsFollower,
+} from './container-streams'
 
 const toSeconds = (date: Date | undefined) =>
     date ? Math.max(0, Math.floor(date.getTime() / 1_000)) : undefined
@@ -74,6 +79,10 @@ export type DockerContainerOpsShape = {
     readonly logsCollector: (
         containerId: string
     ) => Effect.Effect<LogsCollector, never, DockerEngine>
+    /** The engine's live follow stream for this container, decoded into log entries. */
+    readonly logsFollower: (
+        containerId: string
+    ) => Effect.Effect<LogsFollower, never, DockerEngine>
     readonly logsSnapshot: (
         input: DockerContainerLogsStreamQueryInput
     ) => Effect.Effect<
@@ -152,6 +161,35 @@ export class DockerContainerOps extends Context.Service<
             Effect.map(DockerEngine, (engine) =>
                 collectLogs(engine, containerId)
             )
+
+        logsFollower = (containerId: string) =>
+            Effect.map(DockerEngine, (engine): LogsFollower => (options) => {
+                const now = () => new Date().toISOString()
+                return engine.logs
+                    .stream(containerId, {
+                        stdout: true,
+                        stderr: true,
+                        tail: options.tail,
+                        since: options.sinceSeconds,
+                        until: options.untilSeconds,
+                        timestamps: true,
+                    })
+                    .pipe(
+                        Stream.zipWithIndex,
+                        Stream.map(([line, sequence]) =>
+                            parseStreamedLogEntry(
+                                line,
+                                containerId,
+                                sequence,
+                                now()
+                            )
+                        ),
+                        Stream.filter(
+                            (entry): entry is DockerContainerLogEntry =>
+                                entry !== null
+                        )
+                    )
+            })
 
         logsSnapshot = (input: DockerContainerLogsStreamQueryInput) =>
             Effect.gen(function* () {

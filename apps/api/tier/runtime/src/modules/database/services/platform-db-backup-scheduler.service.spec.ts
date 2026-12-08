@@ -7,8 +7,8 @@ import { BackupDestination } from '../../../core/backup/backup-destination.servi
 import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
 import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
 
-import { PlatformDbBackupService } from './platform-db-backup.service'
 import { PlatformDbBackupScheduler } from './platform-db-backup-scheduler.service'
+import { PlatformDbBackupService } from './platform-db-backup.service'
 
 function harness(options: { drillAfter: boolean; drillFails?: boolean }) {
     const createScheduledBackup = vi.fn(() =>

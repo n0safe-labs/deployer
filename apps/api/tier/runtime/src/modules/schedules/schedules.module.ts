@@ -1,3 +1,5 @@
+import { AppLifecycle } from '@n0safe-labs/lifecycle'
+
 import {
     createModuleContext,
     effectHostProvider,
@@ -7,6 +9,11 @@ import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import {
+    PostgresEventBus,
+    type PostgresEventBusShape,
+} from '@deployer/shared/core/modules/events/bus/postgres-event-bus.service'
+import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
@@ -28,6 +35,11 @@ import {
     ServiceScheduleScheduler,
     startServiceScheduleScheduler,
 } from './services/service-schedule-scheduler.service'
+import {
+    SCHEDULE_WAKEUP_LISTENER,
+    startScheduleWakeupListener,
+} from './services/service-schedule-wakeup.listener'
+import { ServiceScheduleWakeup } from './services/service-schedule-wakeup.service'
 import { ServiceScheduleService } from './services/service-schedule.service'
 
 /**
@@ -35,8 +47,8 @@ import { ServiceScheduleService } from './services/service-schedule.service'
  *
  * It depends on the deployment module for exactly two reads — the saved service and its
  * environment — and on the runners for the registry credentials, so a job runs the image
- * the service actually deploys with. The clock is a forked fiber with a shutdown hook,
- * like the retention and image-GC sweeps; the advisory lease keeps one replica ticking.
+ * the service actually deploys with. The clock sleeps until the next occurrence (or a
+ * NOTIFY from a peer), and the advisory lease keeps one replica ticking.
  */
 export class SchedulesModule extends createModuleContext({
     imports: [
@@ -47,6 +59,7 @@ export class SchedulesModule extends createModuleContext({
         ProjectCoreModule,
         ConfigurationCoreModule,
         CoreDockerModule,
+        EventsModule,
         SwarmCoreModule,
         DeploymentDomainModule,
         RunnersDomainModule,
@@ -85,6 +98,22 @@ export class SchedulesModule extends createModuleContext({
         {
             provide: ServiceScheduleService,
             useClass: ServiceScheduleService.live,
+        },
+        {
+            provide: ServiceScheduleWakeup,
+            useFactory: (bus: PostgresEventBusShape) =>
+                new ServiceScheduleWakeup.live(bus),
+            inject: [PostgresEventBus],
+        },
+        {
+            provide: SCHEDULE_WAKEUP_LISTENER,
+            useFactory: startScheduleWakeupListener,
+            inject: [
+                EffectHost,
+                PostgresEventBus,
+                ServiceScheduleWakeup,
+                AppLifecycle,
+            ],
         },
         {
             provide: SERVICE_SCHEDULE_LOOP,

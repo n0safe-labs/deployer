@@ -6,6 +6,7 @@ import { DockerEngine } from '@deployer/docker'
 import { MeteringRepositoryPort } from './metering.ports'
 import {
     MeteringCollector,
+    meteringSleepDelayMs,
     type MeteringCollectorShape,
 } from './services/metering-collector.service'
 
@@ -193,6 +194,12 @@ describe('MeteringCollector', () => {
     it('bounds stats calls to the configured concurrency', async () => {
         let active = 0
         let maxActive = 0
+        let releaseAll = false
+        const waiters: (() => void)[] = []
+        let signalTwoActive: () => void = () => undefined
+        const twoActive = new Promise<void>((resolve) => {
+            signalTwoActive = resolve
+        })
         const containers = Array.from({ length: 10 }, (_, index) =>
             container(`c${String(index)}`, `service-${String(index)}`)
         )
@@ -203,8 +210,17 @@ describe('MeteringCollector', () => {
                     Effect.promise(async () => {
                         active += 1
                         maxActive = Math.max(maxActive, active)
-                        await new Promise((resolve) => setTimeout(resolve, 5))
-                        active -= 1
+                        if (active === 2) signalTwoActive()
+                        if (releaseAll) {
+                            active -= 1
+                            return stats()
+                        }
+                        await new Promise<void>((resolve) => {
+                            waiters.push(() => {
+                                active -= 1
+                                resolve()
+                            })
+                        })
                         return stats()
                     })
                 ),
@@ -219,7 +235,14 @@ describe('MeteringCollector', () => {
                 Promise.resolve({ usedBytes: null, totalBytes: null }),
         })
 
-        const result = await runCollect(collector, engine, repository)
+        const collection = runCollect(collector, engine, repository)
+        // Two calls are in flight and blocked, exactly the configured cap.
+        await twoActive
+        expect(maxActive).toBe(2)
+
+        releaseAll = true
+        for (const release of waiters.splice(0)) release()
+        const result = await collection
 
         expect(result.containers).toBe(10)
         expect(maxActive).toBeLessThanOrEqual(2)
@@ -249,5 +272,22 @@ describe('MeteringCollector', () => {
         expect(result.containers).toBe(2)
         expect(result.skipped).toBe(3)
         expect(engine.containers.stats).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('meteringSleepDelayMs', () => {
+    it('adds up to 20 % jitter after a successful tick', () => {
+        expect(meteringSleepDelayMs(60_000, 0, () => 0)).toBe(60_000)
+        expect(meteringSleepDelayMs(60_000, 0, () => 0.5)).toBe(66_000)
+        expect(meteringSleepDelayMs(60_000, 0, () => 1)).toBe(72_000)
+    })
+
+    it('backs off exponentially after failed ticks, capped at 60 s', () => {
+        expect(meteringSleepDelayMs(60_000, 1, () => 0.7)).toBe(1_000)
+        expect(meteringSleepDelayMs(60_000, 2, () => 0.7)).toBe(2_000)
+        expect(meteringSleepDelayMs(60_000, 3, () => 0.7)).toBe(4_000)
+        expect(meteringSleepDelayMs(60_000, 6, () => 0.7)).toBe(32_000)
+        expect(meteringSleepDelayMs(60_000, 7, () => 0.7)).toBe(60_000)
+        expect(meteringSleepDelayMs(60_000, 50, () => 0.7)).toBe(60_000)
     })
 })

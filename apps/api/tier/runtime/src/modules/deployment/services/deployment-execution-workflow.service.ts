@@ -188,6 +188,7 @@ export class DeploymentExecutionWorkflowImpl {
      * terminal rows (replay keeps reading the DB).
      */
     private emitTransition(
+        serviceId: string,
         deploymentId: string,
         previousStatus: DeploymentStatus | null,
         status: DeploymentStatus,
@@ -200,6 +201,13 @@ export class DeploymentExecutionWorkflowImpl {
             'statusChanged',
             { deploymentId },
             { deploymentId, status, previousStatus, phase, timestamp }
+        )
+        // The service-scoped stream follows this event; without it a service watcher
+        // only ever saw the queued/cancel/rollback rows (DEPLOY-085 follow-up).
+        this.deploymentEventService.emit(
+            'serviceStatusChanged',
+            { serviceId },
+            { serviceId, deploymentId, status, timestamp }
         )
         this.deploymentEventService.emit(
             'phaseUpdated',
@@ -263,6 +271,7 @@ export class DeploymentExecutionWorkflowImpl {
             // transition that did not happen.
             if (persisted !== null) {
                 this.emitTransition(
+                    deployment.serviceId,
                     deploymentId,
                     deployment.status,
                     'building',
@@ -448,6 +457,7 @@ export class DeploymentExecutionWorkflowImpl {
         )
         if (persisted !== null) {
             this.emitTransition(
+                deployment.serviceId,
                 deploymentId,
                 deployment.status,
                 'deploying',
@@ -548,6 +558,7 @@ export class DeploymentExecutionWorkflowImpl {
             )
             if (failed !== null) {
                 this.emitTransition(
+                    deployment.serviceId,
                     deploymentId,
                     deployment.status,
                     'failed',
@@ -604,6 +615,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             if (persisted !== null) {
                 this.emitTransition(
+                    rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
                     'deploying',
@@ -1279,6 +1291,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             } else {
                 this.emitTransition(
+                    rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
                     'success',
@@ -1368,6 +1381,7 @@ export class DeploymentExecutionWorkflowImpl {
             )
             if (failed !== null) {
                 this.emitTransition(
+                    rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
                     'failed',
@@ -1476,6 +1490,7 @@ export class DeploymentExecutionWorkflowImpl {
                 100
             )
             this.emitTransition(
+                deployment.serviceId,
                 deploymentId,
                 deployment.status,
                 'failed',
@@ -2067,6 +2082,7 @@ export class DeploymentExecutionWorkflowImpl {
                     })
                 }
                 this.emitTransition(
+                    deployment.serviceId,
                     deploymentId,
                     deployment.status,
                     'success',
@@ -2208,6 +2224,7 @@ export class DeploymentExecutionWorkflowImpl {
             // actually landed is published.
             if (failed !== null) {
                 this.emitTransition(
+                    deployment.serviceId,
                     deploymentId,
                     deployment.status,
                     'failed',

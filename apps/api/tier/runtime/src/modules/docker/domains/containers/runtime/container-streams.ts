@@ -1,7 +1,8 @@
 /**
- * The polling streams over a container's logs and processes: one snapshot per interval, de-duplicated (logs) or
- * narrowed to a process (process logs). Built from snapshot collectors the Effect service provides, so the stream
- * rules are tested with fake collectors and no engine.
+ * The streams over a container's logs and processes. Logs follow the engine's own follow stream, so a line is
+ * delivered when Docker writes it instead of on a snapshot interval; process snapshots (there is no engine stream for
+ * `top`) keep an Effect `Schedule`, and process logs use one snapshot only to learn whether the container logs pids.
+ * The rules are tested with fake follow streams and collectors, and no engine.
  *
  * ── WHY STREAMS AND NOT OBSERVABLES ─────────────────────────────────────────
  * A procedure's `.effect()` handler may return a `Stream` and the boundary converts it once; an `Observable` it cannot
@@ -9,7 +10,7 @@
  * `Stream.fromEffectSchedule` is also the honest shape for a poll: the schedule owns the interval, so an interrupted
  * subscriber stops polling instead of leaving a `setInterval` behind.
  */
-import { Chunk, Duration, Effect, Ref, Schedule, Stream } from 'effect'
+import { Duration, Effect, Schedule, Stream } from 'effect'
 
 import type { DockerContainerLogEntry } from '@deployer/contracts-entities'
 
@@ -19,14 +20,26 @@ export const DEFAULT_REFRESH_INTERVAL_MS = 1_000
 export const DEFAULT_LOG_TAIL = 300
 const MAX_SEEN_LOG_KEYS = 3_000
 
+/** A one-shot read of recent lines, used only to decide whether a container logs pids. Never polled. */
 export type LogsCollector = (
     tail: number,
     sinceSeconds: number | undefined,
     untilSeconds: number | undefined
 ) => Promise<DockerContainerLogEntry[]>
 
+/**
+ * The engine's live follow stream for one container, already decoded into entries.
+ *
+ * The catcher of a `logs.stream` failure belongs to the caller's engine: this type only promises lines as they
+ * arrive and that stopping the stream releases the connection.
+ */
+export type LogsFollower = (options: {
+    readonly tail: number
+    readonly sinceSeconds: number | undefined
+    readonly untilSeconds: number | undefined
+}) => Stream.Stream<DockerContainerLogEntry, unknown>
+
 export type LogsStreamOptions = {
-    readonly refreshIntervalMs?: number | undefined
     readonly tail?: number | undefined
     readonly since?: Date | undefined
     readonly until?: Date | undefined
@@ -64,73 +77,34 @@ const toSeconds = (date: Date | undefined) =>
     date ? Math.max(0, Math.floor(date.getTime() / 1_000)) : undefined
 
 /**
- * Logs seen so far are remembered (up to a cap) so a repeated snapshot line is emitted once; `since` follows the
- * newest line.
+ * The container's logs as Docker writes them, de-duplicated so a re-delivered line is emitted once.
  *
- * ── WHY THE `since` CURSOR IS A `Ref` ───────────────────────────────────────
- * The poll body has to read the cursor it wrote on the PREVIOUS tick, and a stream is a fresh description per run —
- * a captured `let` would be shared across two concurrent subscribers and let one advance the other's cursor. The
- * `Ref` is allocated inside `Stream.unwrap`, so each subscription gets its own.
+ * ── WHY A FRESH DEDUPER PER SUBSCRIPTION ────────────────────────────────────
+ * `Stream.unwrap` allocates the deduper when the stream RUNS, not when it is described. Two subscribers therefore
+ * each see every line; a captured deduper would let the first subscriber consume lines the second had not seen.
  */
 export function streamLogs(
-    collect: LogsCollector,
+    follow: LogsFollower,
     options: LogsStreamOptions
 ): Stream.Stream<DockerContainerLogEntry, unknown> {
-    const refreshIntervalMs =
-        options.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS
     const tail = options.tail ?? DEFAULT_LOG_TAIL
-    const untilSeconds = toSeconds(options.until)
 
     return Stream.unwrap(
-        Effect.gen(function* () {
-            const cursor = yield* Effect.acquireRelease(
-                Effect.sync(() =>
-                    Ref.make<number | undefined>(toSeconds(options.since))
-                ),
-                (ref) => Effect.sync(() => ref)
-            ).pipe(
-                Effect.flatten,
-                Effect.map((ref) => ref)
+        Effect.sync(createLogDeduper).pipe(
+            Effect.map((dedupe) =>
+                follow({
+                    tail,
+                    sinceSeconds: toSeconds(options.since),
+                    untilSeconds: toSeconds(options.until),
+                }).pipe(Stream.filter((entry) => dedupe([entry]).length > 0))
             )
-            const dedupe = createLogDeduper()
-
-            const tick = Effect.gen(function* () {
-                const since = yield* Ref.get(cursor)
-                const entries = yield* Effect.promise(() =>
-                    collect(tail, since, untilSeconds)
-                )
-
-                const fresh = dedupe(entries)
-                const latestEntryTimestamp = entries
-                    .map((entry) => Date.parse(entry.timestamp))
-                    .filter((value) => Number.isFinite(value))
-                    .sort((a, b) => b - a)[0]
-
-                if (typeof latestEntryTimestamp === 'number') {
-                    const candidateSince = Math.max(
-                        0,
-                        Math.floor(latestEntryTimestamp / 1_000) - 1
-                    )
-                    yield* Ref.update(cursor, (current) =>
-                        typeof current === 'number'
-                            ? Math.max(current, candidateSince)
-                            : candidateSince
-                    )
-                }
-
-                return Chunk.fromIterable(fresh)
-            })
-
-            return Stream.fromEffectSchedule(
-                tick,
-                Schedule.spaced(Duration.millis(refreshIntervalMs))
-            ).pipe(Stream.flattenIterable)
-        })
+        )
     )
 }
 
 /**
- * A poll of any snapshot on an interval, emitting each result (the first immediately).
+ * A poll of any snapshot on an interval, emitting each result (the first immediately). The engine has no follow
+ * stream for `top`, so process snapshots keep an Effect schedule rather than a timer.
  *
  * ── WHY THE SNAPSHOT IS AN EFFECT, NOT A PROMISE ────────────────────────────
  * The caller's snapshot already needs the Effect context (`DockerEngine`,
@@ -157,10 +131,10 @@ export function pollSnapshot<A, E, R>(
  */
 export function streamProcessLogs(
     collect: LogsCollector,
+    follow: LogsFollower,
     input: {
         pid: number
         tail?: number | undefined
-        refreshIntervalMs?: number | undefined
     }
 ): Stream.Stream<DockerContainerLogEntry, unknown> {
     const pidNeedle = input.pid.toString()
@@ -181,10 +155,7 @@ export function streamProcessLogs(
                 logMatchesProcess(entry.message, pidNeedle)
             )
 
-            const entries = streamLogs(collect, {
-                tail: input.tail,
-                refreshIntervalMs: input.refreshIntervalMs,
-            })
+            const entries = streamLogs(follow, { tail: input.tail })
 
             return hasPidCorrelatedEntries
                 ? entries.pipe(

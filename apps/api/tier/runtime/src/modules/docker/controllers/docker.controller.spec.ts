@@ -55,11 +55,16 @@ const SCAN_EVENT = {
 }
 
 /** The scan stream is the one mutation that reaches an injected collaborator, so it proves the pass. */
+let scanStarted: () => void = () => undefined
+const scanStreamStarted = new Promise<void>((resolve) => {
+    scanStarted = resolve
+})
 const streamScan = vi.fn(
     (
         _imageId: string,
         options: { onEvent?: (event: unknown) => void } = {}
     ) => {
+        scanStarted()
         options.onEvent?.(SCAN_EVENT)
         return Promise.resolve({ vulnerabilities: [], scanSummary: null })
     }
@@ -250,9 +255,7 @@ describe('DockerController authorization', () => {
         )
 
         expect(result).toBeDefined()
-        await vi.waitFor(() => {
-            expect(streamScan).toHaveBeenCalled()
-        })
+        await scanStreamStarted
         expect(streamScan.mock.calls[0]?.[0]).toBe('sha256:abc')
     })
 

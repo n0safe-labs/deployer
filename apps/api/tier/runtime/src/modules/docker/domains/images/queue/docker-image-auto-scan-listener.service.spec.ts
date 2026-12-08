@@ -576,20 +576,26 @@ describe('DockerImageAutoScanListenerService', () => {
                 imageId: 'sha256:next',
             }) as ReturnType<typeof vi.fn>
 
-        await Effect.runPromise(service.onModuleInit())
-        await flushAsyncWork()
+        // Only the wall-clock timer is faked: the watchdog is the thing under test,
+        // and Effect's own scheduler keeps running on the real event loop.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            await Effect.runPromise(service.onModuleInit())
+            await flushAsyncWork()
 
-        expect(
-            dockerImagesApplicationService.ensureImageSecurityScan
-        ).toHaveBeenCalledTimes(1)
+            expect(
+                dockerImagesApplicationService.ensureImageSecurityScan
+            ).toHaveBeenCalledTimes(1)
 
-        // Let the watchdog fire (20 ms) with margin.
-        await new Promise((resolve) => setTimeout(resolve, 80))
-        await flushAsyncWork()
+            await vi.advanceTimersByTimeAsync(20)
+            await flushAsyncWork()
 
-        expect(
-            dockerImagesApplicationService.ensureImageSecurityScan
-        ).toHaveBeenCalledTimes(2)
+            expect(
+                dockerImagesApplicationService.ensureImageSecurityScan
+            ).toHaveBeenCalledTimes(2)
+        } finally {
+            vi.useRealTimers()
+        }
         expect(
             dockerImagesApplicationService.ensureImageSecurityScan
         ).toHaveBeenNthCalledWith(

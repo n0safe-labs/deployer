@@ -1,4 +1,4 @@
-import { Duration, Effect, Fiber, PubSub, Stream } from 'effect'
+import { Deferred, Effect, Fiber, PubSub, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
@@ -59,15 +59,19 @@ describe('DockerRuntimeMeshRelayService', () => {
 
         // `relayRuntimeEvent` is the PUBLIC way an event is announced by hand, and it is
         // synchronous — which is why the PubSub exists rather than the stream being
-        // restructured around an async producer.
-        relay.relayRuntimeEvent(event('scan'))
-        // A `PubSub` created WITHOUT `replay` keeps nothing for a subscriber that arrives
-        // later, so the read has to already be running — which is exactly the relay's
-        // production shape: the stream is live before an event happens.
+        // restructured around an async producer. A `PubSub` created WITHOUT `replay`
+        // keeps nothing for a subscriber that arrives later, so the read attaches first.
+        const started = Effect.runSync(Deferred.make<undefined>())
         const fiber = Effect.runFork(
-            relay.localEvents().pipe(Stream.take(1), Stream.runCollect)
+            relay
+                .localEvents()
+                .pipe(
+                    Stream.onStart(Deferred.succeed(started, undefined)),
+                    Stream.take(1),
+                    Stream.runCollect
+                )
         )
-        await Effect.runPromise(Effect.sleep(Duration.millis(20)))
+        await Effect.runPromise(Deferred.await(started))
         relay.relayRuntimeEvent(event('scan'))
 
         const seen = await Effect.runPromise(Fiber.join(fiber))

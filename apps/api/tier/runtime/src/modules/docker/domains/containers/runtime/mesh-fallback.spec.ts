@@ -1,4 +1,5 @@
-import { Effect, Stream } from 'effect'
+import { Effect, Fiber, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -107,12 +108,18 @@ describe('mesh fallback', () => {
         let call = 0
 
         // Two distinct lines are what the deduper should produce; `Stream.take(2)` stops
-        // the poll, so the test does not have to race an interval.
+        // the poll, and `TestClock` makes the second poll happen without waiting.
         const out = await Effect.runPromise(
-            streamMeshLogs(
-                () => Promise.resolve(batches[Math.min(call++, 1)]!),
-                5
-            ).pipe(Stream.take(2), Stream.runCollect)
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(
+                    streamMeshLogs(
+                        () => Promise.resolve(batches[Math.min(call++, 1)]!),
+                        5
+                    ).pipe(Stream.take(2), Stream.runCollect)
+                )
+                yield* TestClock.adjust('5 millis')
+                return yield* Fiber.join(fiber)
+            }).pipe(Effect.provide(TestClock.layer()))
         )
 
         expect([...out].map((line) => line.message)).toEqual(['a', 'b'])

@@ -1,3 +1,9 @@
+import {
+    vaultKvV2DataPath,
+    vaultKvV2Field,
+    vaultKvV2PathSegments,
+    vaultKvV2Values,
+} from '@deployer/capabilities'
 import type {
     VaultExternalSecretReference,
     VaultSecretsProviderConfig,
@@ -35,10 +41,11 @@ const DEFAULT_LEASE_MS = 5 * 60_000
 
 export type VaultClient = {
     readonly resolve: (
-        reference: VaultExternalSecretReference
+        reference: VaultExternalSecretReference,
+        signal?: AbortSignal
     ) => Promise<string | null>
-    readonly keys: (path: string) => Promise<string[]>
-    readonly test: () => Promise<{ version: string | null }>
+    readonly keys: (path: string, signal?: AbortSignal) => Promise<string[]>
+    readonly test: (signal?: AbortSignal) => Promise<{ version: string | null }>
 }
 
 function describe(cause: unknown): string {
@@ -51,15 +58,6 @@ function originOf(address: string): string {
     } catch {
         return 'the configured Vault address'
     }
-}
-
-function pathOf(value: string): string[] | null {
-    const segments: string[] = []
-    for (const segment of value.split('/')) {
-        if (segment === '' || segment === '.' || segment === '..') return null
-        segments.push(segment)
-    }
-    return segments.length === 0 ? null : segments
 }
 
 function readJson(text: string): Record<string, unknown> | null {
@@ -95,6 +93,7 @@ export function createVaultClient(
             method: 'GET' | 'POST'
             token?: string
             body?: string
+            signal?: AbortSignal
         }
     ) => {
         try {
@@ -111,6 +110,7 @@ export function createVaultClient(
                         : { 'content-type': 'application/json' }),
                 },
                 ...(init.body === undefined ? {} : { body: init.body }),
+                ...(init.signal === undefined ? {} : { signal: init.signal }),
                 caCertificate: config.caCertificate,
             })
         } catch (error) {
@@ -121,7 +121,9 @@ export function createVaultClient(
         }
     }
 
-    const login = async (): Promise<{
+    const login = async (
+        signal?: AbortSignal
+    ): Promise<{
         token: string
         expiresAt: number
     }> => {
@@ -136,6 +138,7 @@ export function createVaultClient(
                 role_id: config.roleId,
                 secret_id: config.roleSecretId,
             }),
+            ...(signal === undefined ? {} : { signal }),
         })
         if (!response.ok) {
             throw new Error(
@@ -168,23 +171,27 @@ export function createVaultClient(
             ? { token: config.token, expiresAt: Number.POSITIVE_INFINITY }
             : null
 
-    const token = async (): Promise<string> => {
+    const token = async (signal?: AbortSignal): Promise<string> => {
         if (cached !== null && now() < cached.expiresAt) {
             return cached.token
         }
-        cached = await login()
+        cached = await login(signal)
         return cached.token
     }
 
     const readRecord = async (
-        path: string
+        path: string,
+        signal?: AbortSignal
     ): Promise<Record<string, unknown> | null> => {
-        const segments = pathOf(path)
+        const segments = vaultKvV2PathSegments(path)
         if (segments === null) return null
-        const encoded = segments.map(encodeURIComponent).join('/')
         const response = await request(
-            `/v1/${encodeURIComponent(config.mount)}/data/${encoded}`,
-            { method: 'GET', token: await token() }
+            vaultKvV2DataPath(config.mount, segments),
+            {
+                method: 'GET',
+                token: await token(signal),
+                ...(signal === undefined ? {} : { signal }),
+            }
         )
         if (response.status === 404) return null
         if (!response.ok) {
@@ -192,20 +199,11 @@ export function createVaultClient(
                 `vault: secret '${path}' could not be read (HTTP ${String(response.status)})`
             )
         }
-        const body = readJson(await response.text())
-        const data = body?.data
-        const values =
-            typeof data === 'object' && data !== null
-                ? (data as { readonly data?: unknown }).data
-                : undefined
-        if (typeof values !== 'object' || values === null) {
-            throw new Error(`vault: secret '${path}' has no KV v2 data`)
-        }
-        return values as Record<string, unknown>
+        return vaultKvV2Values('vault', path, readJson(await response.text()))
     }
 
     return {
-        async resolve(reference) {
+        async resolve(reference, signal) {
             if (reference.mount !== config.mount) {
                 throw new Error(
                     `vault: this provider is configured for mount '${config.mount}', not '${reference.mount}'`
@@ -215,48 +213,47 @@ export function createVaultClient(
             const cachedValue = valueCache.get(cacheKey)
             if (cachedValue !== null) return cachedValue
 
-            const record = await readRecord(reference.path)
+            const record = await readRecord(reference.path, signal)
             if (record === null) return null
-            if (!Object.prototype.hasOwnProperty.call(record, reference.key)) {
-                throw new Error(
-                    `vault: secret '${reference.path}' has no field '${reference.key}'`
-                )
-            }
-            const value = record[reference.key]
-            if (typeof value === 'string') {
-                valueCache.set(cacheKey, value)
-                return value
-            }
-            if (typeof value === 'number' || typeof value === 'boolean') {
-                const text = String(value)
-                valueCache.set(cacheKey, text)
-                return text
-            }
-            throw new Error(
-                `vault: secret '${reference.path}' field '${reference.key}' is not a string`
+            const value = vaultKvV2Field(
+                'vault',
+                reference.path,
+                { field: reference.key, version: null },
+                record
             )
+            valueCache.set(cacheKey, value)
+            return value
         },
 
-        async keys(path) {
-            const values = await readRecord(path)
+        async keys(path, signal) {
+            const values = await readRecord(path, signal)
             if (values === null) {
                 throw new Error(`vault: secret '${path}' does not exist`)
             }
             return Object.keys(values).sort()
         },
 
-        async test() {
-            await token()
-            const response = await request('/v1/auth/token/lookup-self', {
-                method: 'GET',
-                token: await token(),
-            })
-            if (!response.ok) {
+        async test(signal) {
+            const authToken = await token(signal)
+            // The two checks are independent; running them together keeps one
+            // probe inside one request budget. `token` is resolved first so two
+            // parallel calls cannot both start an AppRole login.
+            const [lookup, health] = await Promise.all([
+                request('/v1/auth/token/lookup-self', {
+                    method: 'GET',
+                    token: authToken,
+                    ...(signal === undefined ? {} : { signal }),
+                }),
+                request('/v1/sys/health', {
+                    method: 'GET',
+                    ...(signal === undefined ? {} : { signal }),
+                }),
+            ])
+            if (!lookup.ok) {
                 throw new Error(
-                    `vault: the saved token was refused (HTTP ${String(response.status)})`
+                    `vault: the saved token was refused (HTTP ${String(lookup.status)})`
                 )
             }
-            const health = await request('/v1/sys/health', { method: 'GET' })
             const body = health.ok ? readJson(await health.text()) : null
             const version = body?.version
             return {

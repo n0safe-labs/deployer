@@ -6,10 +6,15 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
-import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeForbidden,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 
 import { DeployHookTriggerSource } from './deploy-hook-trigger.source'
 import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
+import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
@@ -22,8 +27,7 @@ import {
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }
-    registry: { requireInput: ReturnType<typeof vi.fn> }
-    deployments: { triggerDeploymentAsSystem: ReturnType<typeof vi.fn> }
+    trigger: { dispatchAs: ReturnType<typeof vi.fn> }
 }
 
 /** Run the dispatch with fake ports, rejecting with the ORIGINAL failure. */
@@ -32,6 +36,7 @@ async function run(
         DeployHookResult,
         unknown,
         | DeployHookLookupPort
+        | DeploymentEventTriggerService
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
@@ -42,21 +47,19 @@ async function run(
         effect.pipe(
             Effect.provideService(DeployHookLookupPort, ports.lookup as never),
             Effect.provideService(
-                DeploymentTriggerRegistry,
-                ports.registry as never
+                DeploymentEventTriggerService,
+                ports.trigger as never
             ),
+            // The mocked dispatchAs never yields its own collaborators; the tags are
+            // present only because the real method's requirement channel names them.
+            Effect.provideService(DeploymentTriggerRegistry, {} as never),
             Effect.provideService(TriggerServiceLinkPort, {} as never),
-            Effect.provideService(
-                SystemDeploymentsPort,
-                ports.deployments as never
-            )
+            Effect.provideService(SystemDeploymentsPort, {} as never)
         )
     )
     if (Exit.isSuccess(exit)) return exit.value
     throw Cause.squash(exit.cause)
 }
-
-// The registry's own source requirement; a hook source reads nothing from it.
 
 describe('DeployHookService', () => {
     const token = generateDeployHookToken()
@@ -64,8 +67,7 @@ describe('DeployHookService', () => {
 
     const ports: Ports = {
         lookup: { findServiceDeployHook: vi.fn() },
-        registry: { requireInput: vi.fn() },
-        deployments: { triggerDeploymentAsSystem: vi.fn() },
+        trigger: { dispatchAs: vi.fn() },
     }
 
     const service = new DeployHookService.live()
@@ -89,15 +91,16 @@ describe('DeployHookService', () => {
         ports.lookup.findServiceDeployHook.mockResolvedValue(
             rows(hashDeployHookToken(token))
         )
-        ports.registry.requireInput.mockReturnValue(
+        ports.trigger.dispatchAs.mockReturnValue(
             Effect.succeed({
-                serviceId,
-                environment: 'production',
-                source: { sourceType: 'custom' },
+                result: {
+                    dispatched: true,
+                    sourceId: 'deploy-hook',
+                    deploymentId: 'dep-1',
+                    reason: null,
+                },
+                deployments: [{ id: 'dep-1', status: 'queued' }],
             })
-        )
-        ports.deployments.triggerDeploymentAsSystem.mockReturnValue(
-            Effect.succeed({ id: 'dep-1', status: 'queued' })
         )
     })
 
@@ -109,27 +112,23 @@ describe('DeployHookService', () => {
             deploymentId: 'dep-1',
             deploymentStatus: 'queued',
         })
-        expect(ports.registry.requireInput).toHaveBeenCalledWith(
-            expect.objectContaining({
+        expect(ports.trigger.dispatchAs).toHaveBeenCalledWith(
+            {
                 provider: 'deploy-hook',
                 eventName: 'deploy',
-                serviceId,
                 payload: { serviceId, tag: 'commit-abc' },
-            })
+            },
+            'system:deploy-hook',
+            'commit-abc'
         )
-        expect(
-            ports.deployments.triggerDeploymentAsSystem
-        ).toHaveBeenCalledWith(expect.anything(), 'system:deploy-hook')
     })
 
-    it('refuses a wrong token without asking the trigger registry', async () => {
+    it('refuses a wrong token without dispatching', async () => {
         await expect(
             run(call({ token: generateDeployHookToken() }), ports)
         ).rejects.toBeInstanceOf(RuntimeForbidden)
-        expect(ports.registry.requireInput).not.toHaveBeenCalled()
-        expect(
-            ports.deployments.triggerDeploymentAsSystem
-        ).not.toHaveBeenCalled()
+        expect(ports.trigger.dispatchAs).not.toHaveBeenCalled()
+        expect(ports.trigger.dispatchAs).not.toHaveBeenCalled()
     })
 
     it('refuses a REVOKED token: no stored hash means no token matches', async () => {
@@ -138,9 +137,7 @@ describe('DeployHookService', () => {
         await expect(run(call({}), ports)).rejects.toBeInstanceOf(
             RuntimeForbidden
         )
-        expect(
-            ports.deployments.triggerDeploymentAsSystem
-        ).not.toHaveBeenCalled()
+        expect(ports.trigger.dispatchAs).not.toHaveBeenCalled()
     })
 
     it('refuses a call with no token at all', async () => {
@@ -175,7 +172,7 @@ describe('DeployHookService', () => {
 describe('DeployHookTriggerSource', () => {
     const source = new DeployHookTriggerSource()
 
-    it('claims a deploy-hook event and translates it, tag included', async () => {
+    it('claims a deploy-hook event and translates its explicit environment, tag included', async () => {
         expect(
             source.matches({
                 provider: 'deploy-hook',
@@ -195,7 +192,11 @@ describe('DeployHookTriggerSource', () => {
             source.toTriggerInput({
                 provider: 'deploy-hook',
                 eventName: 'deploy',
-                payload: { serviceId: 'svc-1', tag: 'run-42' },
+                payload: {
+                    serviceId: 'svc-1',
+                    tag: 'run-42',
+                    environment: 'qa',
+                },
                 serviceId: 'svc-1',
             })
         )
@@ -203,12 +204,32 @@ describe('DeployHookTriggerSource', () => {
         expect(inputs).toEqual([
             {
                 serviceId: 'svc-1',
-                environment: 'production',
+                environment: 'qa',
                 source: {
                     sourceType: 'custom',
                     customData: { deployHook: true, tag: 'run-42' },
                 },
             },
         ])
+    })
+
+    it('rejects a deploy-hook event that names no environment instead of assuming production', async () => {
+        const exit = await Effect.runPromiseExit(
+            source.toTriggerInput({
+                provider: 'deploy-hook',
+                eventName: 'deploy',
+                payload: { serviceId: 'svc-1', tag: 'run-42' },
+                serviceId: 'svc-1',
+            })
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (Exit.isFailure(exit)) {
+            const error = Cause.squash(exit.cause)
+            expect(error).toBeInstanceOf(RuntimeInvalid)
+            expect((error as RuntimeInvalid).message).toContain(
+                'no environment'
+            )
+        }
     })
 })

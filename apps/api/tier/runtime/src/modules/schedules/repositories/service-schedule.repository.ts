@@ -1,9 +1,13 @@
-import { and, desc, eq, inArray, isNotNull, max } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+
+import { and, desc, eq, inArray, isNotNull, max, notInArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
+import { resolveNodeId } from '@deployer/env'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import {
     serviceScheduleRuns,
     serviceSchedules,
@@ -107,6 +111,51 @@ const toRun = (row: RunRow): ServiceScheduleRun => ({
     stepResults: row.stepResults ?? null,
     createdAt: row.createdAt,
 })
+
+/**
+ * One durable event per run transition, written in the SAME transaction as the run row.
+ *
+ * The clock already rings a local doorbell, but a peer (and every outbox consumer — webhooks,
+ * audit) learns about a schedule run from the existing event bus, not from a second dispatch
+ * path. A skipped occurrence is a real outcome and is published too, so the history and the bus
+ * agree.
+ */
+const scheduleRunEvent = (input: {
+    readonly type: 'schedule.run.created' | 'schedule.run.finished'
+    readonly scheduleId: string
+    readonly runId: string
+    readonly status: ServiceScheduleRunStatus
+    readonly trigger: ServiceScheduleRunTrigger
+    readonly exitCode: number | null
+}): typeof localEventOutbox.$inferInsert => {
+    const now = new Date()
+    return {
+        id: randomUUID(),
+        nodeId: resolveNodeId(),
+        topic: 'schedule.run',
+        payload: {
+            eventId: randomUUID(),
+            aggregateType: 'schedule',
+            aggregateId: input.scheduleId,
+            eventType: input.type,
+            version: '1',
+            occurredAt: now.toISOString(),
+            payload: {
+                scheduleId: input.scheduleId,
+                runId: input.runId,
+                status: input.status,
+                trigger: input.trigger,
+                exitCode: input.exitCode,
+            },
+            metadata: { source: 'runtime.schedules' },
+        },
+        state: 'pending',
+        retryCount: 0,
+        nextRetryAt: now,
+        createdAt: now,
+        updatedAt: now,
+    }
+}
 
 export type ServiceScheduleRepositoryShape = {
     readonly list: (
@@ -508,19 +557,33 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
     createRun(
         input: Parameters<ServiceScheduleRepositoryShape['createRun']>[0]
     ): ReturnType<ServiceScheduleRepositoryShape['createRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(serviceScheduleRuns)
-                .values({
-                    scheduleId: input.scheduleId,
-                    trigger: input.trigger,
-                    status: input.status,
-                })
-                .returning()
-            if (row === undefined)
-                throw new Error('service schedule run wrote no row')
-            return toRun(row)
-        })
+        return this.use((db) =>
+            db.transaction(async (tx) => {
+                const [row] = await tx
+                    .insert(serviceScheduleRuns)
+                    .values({
+                        scheduleId: input.scheduleId,
+                        trigger: input.trigger,
+                        status: input.status,
+                    })
+                    .returning()
+                if (row === undefined)
+                    throw new Error('service schedule run wrote no row')
+                // The run row and its event commit together: a crash cannot record a run
+                // that no consumer ever sees, or publish a run that does not exist.
+                await tx.insert(localEventOutbox).values(
+                    scheduleRunEvent({
+                        type: 'schedule.run.created',
+                        scheduleId: row.scheduleId,
+                        runId: row.id,
+                        status: row.status,
+                        trigger: row.trigger,
+                        exitCode: row.exitCode,
+                    })
+                )
+                return toRun(row)
+            })
+        )
     }
 
     listRuns(
@@ -563,34 +626,61 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
         id: string,
         patch: Parameters<ServiceScheduleRepositoryShape['finishRun']>[1]
     ): ReturnType<ServiceScheduleRepositoryShape['finishRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .update(serviceScheduleRuns)
-                .set({
-                    status: patch.status,
-                    ...(patch.startedAt === undefined
-                        ? {}
-                        : { startedAt: patch.startedAt }),
-                    ...(patch.finishedAt === undefined
-                        ? {}
-                        : { finishedAt: patch.finishedAt }),
-                    ...(patch.exitCode === undefined
-                        ? {}
-                        : { exitCode: patch.exitCode }),
-                    ...(patch.containerId === undefined
-                        ? {}
-                        : { containerId: patch.containerId }),
-                    ...(patch.error === undefined
-                        ? {}
-                        : { error: patch.error }),
-                    ...(patch.stepResults === undefined
-                        ? {}
-                        : { stepResults: patch.stepResults }),
-                })
-                .where(eq(serviceScheduleRuns.id, id))
-                .returning()
-            return row === undefined ? null : toRun(row)
-        })
+        return this.use((db) =>
+            db.transaction(async (tx) => {
+                const [row] = await tx
+                    .update(serviceScheduleRuns)
+                    .set({
+                        status: patch.status,
+                        ...(patch.startedAt === undefined
+                            ? {}
+                            : { startedAt: patch.startedAt }),
+                        ...(patch.finishedAt === undefined
+                            ? {}
+                            : { finishedAt: patch.finishedAt }),
+                        ...(patch.exitCode === undefined
+                            ? {}
+                            : { exitCode: patch.exitCode }),
+                        ...(patch.containerId === undefined
+                            ? {}
+                            : { containerId: patch.containerId }),
+                        ...(patch.error === undefined
+                            ? {}
+                            : { error: patch.error }),
+                        ...(patch.stepResults === undefined
+                            ? {}
+                            : { stepResults: patch.stepResults }),
+                    })
+                    // The first terminal write wins. A retried result/TTL settle cannot
+                    // overwrite a finished run or publish a second `finished` event.
+                    .where(
+                        and(
+                            eq(serviceScheduleRuns.id, id),
+                            notInArray(serviceScheduleRuns.status, [
+                                'success',
+                                'failed',
+                            ])
+                        )
+                    )
+                    .returning()
+                if (
+                    row !== undefined &&
+                    (row.status === 'success' || row.status === 'failed')
+                ) {
+                    await tx.insert(localEventOutbox).values(
+                        scheduleRunEvent({
+                            type: 'schedule.run.finished',
+                            scheduleId: row.scheduleId,
+                            runId: row.id,
+                            status: row.status,
+                            trigger: row.trigger,
+                            exitCode: row.exitCode,
+                        })
+                    )
+                }
+                return row === undefined ? null : toRun(row)
+            })
+        )
     }
 }
 

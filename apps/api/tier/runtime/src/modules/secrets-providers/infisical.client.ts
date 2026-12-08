@@ -28,10 +28,11 @@ const DEFAULT_TOKEN_MS = 10 * 60_000
 
 export type InfisicalClient = {
     readonly resolve: (
-        reference: InfisicalExternalSecretReference
+        reference: InfisicalExternalSecretReference,
+        signal?: AbortSignal
     ) => Promise<string | null>
-    readonly keys: (path: string) => Promise<string[]>
-    readonly test: () => Promise<{ version: string | null }>
+    readonly keys: (path: string, signal?: AbortSignal) => Promise<string[]>
+    readonly test: (signal?: AbortSignal) => Promise<{ version: string | null }>
 }
 
 function describe(cause: unknown): string {
@@ -87,6 +88,7 @@ export function createInfisicalClient(
             method: 'GET' | 'POST'
             token?: string
             body?: string
+            signal?: AbortSignal
         }
     ) => {
         try {
@@ -103,6 +105,7 @@ export function createInfisicalClient(
                         : { 'content-type': 'application/json' }),
                 },
                 ...(init.body === undefined ? {} : { body: init.body }),
+                ...(init.signal === undefined ? {} : { signal: init.signal }),
                 caCertificate: config.caCertificate,
             })
         } catch (error) {
@@ -113,7 +116,9 @@ export function createInfisicalClient(
         }
     }
 
-    const login = async (): Promise<{
+    const login = async (
+        signal?: AbortSignal
+    ): Promise<{
         token: string
         expiresAt: number
     }> => {
@@ -128,6 +133,7 @@ export function createInfisicalClient(
                 clientId: config.clientId,
                 clientSecret: config.clientSecret,
             }),
+            ...(signal === undefined ? {} : { signal }),
         })
         if (!response.ok) {
             throw new Error(
@@ -162,11 +168,11 @@ export function createInfisicalClient(
               }
             : null
 
-    const token = async (): Promise<string> => {
+    const token = async (signal?: AbortSignal): Promise<string> => {
         if (cached !== null && now() < cached.expiresAt) {
             return cached.token
         }
-        cached = await login()
+        cached = await login(signal)
         return cached.token
     }
 
@@ -201,14 +207,18 @@ export function createInfisicalClient(
     }
 
     return {
-        async resolve(reference) {
+        async resolve(reference, signal) {
             const cacheKey = `${reference.path}\u0000${reference.key}`
             const cachedValue = valueCache.get(cacheKey)
             if (cachedValue !== null) return cachedValue
 
             const response = await request(
                 `/api/v3/secrets/raw/${encodeURIComponent(reference.key)}?${query(reference.path)}`,
-                { method: 'GET', token: await token() }
+                {
+                    method: 'GET',
+                    token: await token(signal),
+                    ...(signal === undefined ? {} : { signal }),
+                }
             )
             if (response.status === 404) return null
             if (!response.ok) {
@@ -229,10 +239,14 @@ export function createInfisicalClient(
             return value
         },
 
-        async keys(path) {
+        async keys(path, signal) {
             const response = await request(
                 `/api/v3/secrets/raw?${query(path)}`,
-                { method: 'GET', token: await token() }
+                {
+                    method: 'GET',
+                    token: await token(signal),
+                    ...(signal === undefined ? {} : { signal }),
+                }
             )
             if (!response.ok) {
                 throw new Error(
@@ -250,11 +264,15 @@ export function createInfisicalClient(
             return [...names].sort()
         },
 
-        async test() {
-            await token()
+        async test(signal) {
+            const authToken = await token(signal)
             const response = await request(
                 `/api/v3/secrets/raw?${query('/')}`,
-                { method: 'GET', token: await token() }
+                {
+                    method: 'GET',
+                    token: authToken,
+                    ...(signal === undefined ? {} : { signal }),
+                }
             )
             if (response.status === 401) {
                 throw new Error(

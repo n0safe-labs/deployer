@@ -77,8 +77,13 @@ export class RequestsRepository implements RequestsRepositoryShape {
 
     async listEvents(
         filters: RequestEventFilters,
-        limit: number
+        limit: number,
+        signal?: AbortSignal
     ): Promise<readonly RequestEventRecord[]> {
+        // node-postgres cannot abort an in-flight query (Drizzle has no
+        // per-query AbortSignal), so the guards only stop a query from
+        // starting after interruption and drop a result that resolved after it.
+        signal?.throwIfAborted()
         const conditions = [
             gte(requestEvents.occurredAt, filters.from),
             lte(requestEvents.occurredAt, filters.to),
@@ -132,15 +137,20 @@ export class RequestsRepository implements RequestsRepositoryShape {
             .where(and(...conditions))
             .orderBy(desc(requestEvents.occurredAt), desc(requestEvents.id))
             .limit(Math.min(REQUEST_EVENT_MAX_ROWS + 1, Math.max(1, limit)))
+        signal?.throwIfAborted()
         return rows.map(toRecord)
     }
 
-    async latestOccurredAt(): Promise<Date | null> {
+    async latestOccurredAt(signal?: AbortSignal): Promise<Date | null> {
+        // Same driver limitation as `listEvents`: the guard drops a result
+        // that resolved after the caller was interrupted.
+        signal?.throwIfAborted()
         const rows = await this.databaseService.db
             .select({ occurredAt: requestEvents.occurredAt })
             .from(requestEvents)
             .orderBy(desc(requestEvents.occurredAt))
             .limit(1)
+        signal?.throwIfAborted()
         return rows[0]?.occurredAt ?? null
     }
 

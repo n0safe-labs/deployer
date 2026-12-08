@@ -11,6 +11,8 @@ import { join, resolve } from 'node:path'
 
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { ManagedDatabaseEngine } from '@deployer/contracts-entities'
 import type {
     DatabaseImportExecution,
@@ -28,6 +30,10 @@ export interface DatabaseImportStoreOptions {
 }
 
 export type DatabaseImportStoreShape = DatabaseImportStoreImpl
+
+/** The sentence a running row gets when the process that owned it is gone. */
+export const DATABASE_IMPORT_INTERRUPTED =
+    'The runtime stopped before the import finished. Start the import again.'
 
 interface StoredImportExecution {
     readonly id: string
@@ -147,8 +153,9 @@ export class DatabaseImportStoreImpl {
 
     private write(execution: DatabaseImportExecution) {
         return Effect.gen({ self: this }, function* () {
-            yield* Effect.tryPromise({
-                try: async () => {
+            yield* fromAbortable(
+                async (signal) => {
+                    signal.throwIfAborted()
                     await mkdir(this.root, { recursive: true, mode: 0o700 })
                     const target = this.pathFor(execution.id)
                     const temporary = `${target}.${randomUUID()}.tmp`
@@ -156,30 +163,34 @@ export class DatabaseImportStoreImpl {
                         await writeFile(
                             temporary,
                             `${JSON.stringify(toStored(execution))}\n`,
-                            { mode: 0o600 }
+                            { mode: 0o600, signal }
                         )
+                        // `rename` has no AbortSignal, so cancellation is only
+                        // observed at the boundary: before the call starts.
+                        signal.throwIfAborted()
                         await rename(temporary, target)
                     } finally {
                         await unlink(temporary).catch(() => undefined)
                     }
                 },
-                catch: (cause) =>
+                (cause) =>
                     new RuntimeConflict({
                         reason: `The import execution could not be recorded: ${reasonOf(cause)}`,
-                    }),
-            })
+                    })
+            )
         })
     }
 
-    private read(id: string) {
+    read(id: string) {
         return Effect.gen({ self: this }, function* () {
-            const contents = yield* Effect.tryPromise({
-                try: () => readFile(this.pathFor(id), 'utf8'),
-                catch: (cause) =>
+            const contents = yield* fromAbortable(
+                (signal) =>
+                    readFile(this.pathFor(id), { encoding: 'utf8', signal }),
+                (cause) =>
                     new RuntimeConflict({
                         reason: `The import execution could not be read: ${reasonOf(cause)}`,
-                    }),
-            }).pipe(
+                    })
+            ).pipe(
                 Effect.catch((cause) =>
                     cause.reason.includes('ENOENT')
                         ? Effect.succeed(null)
@@ -193,6 +204,36 @@ export class DatabaseImportStoreImpl {
                 return null
             }
         })
+    }
+
+    /** The ledger files in the store, or an empty list when the directory does not exist yet. */
+    private files() {
+        return fromAbortable(
+            async (signal) => {
+                // `readdir` has no AbortSignal option, so cancellation is only
+                // observed at the boundary: before the call and after it returns.
+                signal.throwIfAborted()
+                let names: string[]
+                try {
+                    names = await readdir(this.root)
+                } catch (cause) {
+                    if (
+                        cause instanceof Error &&
+                        'code' in cause &&
+                        cause.code === 'ENOENT'
+                    ) {
+                        return []
+                    }
+                    throw cause
+                }
+                signal.throwIfAborted()
+                return names
+            },
+            (cause) =>
+                new RuntimeConflict({
+                    reason: `The import history could not be read: ${reasonOf(cause)}`,
+                })
+        )
     }
 
     start(input: {
@@ -247,36 +288,61 @@ export class DatabaseImportStoreImpl {
         })
     }
 
+    /**
+     * Mark every `running` row failed. A runtime process that stops cannot run
+     * an in-process finalizer, so the next boot is the only place that can turn
+     * the previous process's abandoned rows into terminal history.
+     */
+    reapRunning(error = DATABASE_IMPORT_INTERRUPTED) {
+        return Effect.gen({ self: this }, function* () {
+            const names = yield* this.files()
+            let reaped = 0
+            for (const name of names) {
+                if (!name.endsWith('.json')) continue
+                const raw = yield* fromAbortable(
+                    (signal) =>
+                        readFile(join(this.root, name), {
+                            encoding: 'utf8',
+                            signal,
+                        }),
+                    () => null
+                ).pipe(Effect.catch(() => Effect.succeed(null)))
+                if (raw === null) continue
+                let parsed: unknown
+                try {
+                    parsed = JSON.parse(raw)
+                } catch {
+                    continue
+                }
+                const execution = parseExecution(parsed)
+                if (execution?.status !== 'running') continue
+                yield* this.write({
+                    ...execution,
+                    status: 'failed',
+                    finishedAt: this.now(),
+                    error,
+                })
+                reaped += 1
+            }
+            return reaped
+        })
+    }
+
     list(databaseId: string, limit = 20) {
         return Effect.gen({ self: this }, function* () {
-            const names = yield* Effect.tryPromise({
-                try: async () => {
-                    try {
-                        return await readdir(this.root)
-                    } catch (cause) {
-                        if (
-                            cause instanceof Error &&
-                            'code' in cause &&
-                            cause.code === 'ENOENT'
-                        ) {
-                            return []
-                        }
-                        throw cause
-                    }
-                },
-                catch: (cause) =>
-                    new RuntimeConflict({
-                        reason: `The import history could not be read: ${reasonOf(cause)}`,
-                    }),
-            })
+            const names = yield* this.files()
 
             const executions: DatabaseImportExecution[] = []
             for (const name of names) {
                 if (!name.endsWith('.json')) continue
-                const raw = yield* Effect.tryPromise({
-                    try: () => readFile(join(this.root, name), 'utf8'),
-                    catch: () => null,
-                }).pipe(Effect.catch(() => Effect.succeed(null)))
+                const raw = yield* fromAbortable(
+                    (signal) =>
+                        readFile(join(this.root, name), {
+                            encoding: 'utf8',
+                            signal,
+                        }),
+                    () => null
+                ).pipe(Effect.catch(() => Effect.succeed(null)))
                 if (raw === null) continue
                 let parsed: unknown
                 try {

@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { autoscalingPolicySchema } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
@@ -17,10 +19,6 @@ import { resolveSwarmServiceName } from './deployment-scale.service'
 function autoscalingIntervalMs(): number {
     const parsed = Number(process.env.AUTOSCALER_INTERVAL_SECONDS ?? 30)
     return Number.isFinite(parsed) && parsed > 0 ? parsed * 1000 : 30_000
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function sealedRunner(manifest: unknown): string | null {

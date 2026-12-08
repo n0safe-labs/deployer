@@ -110,14 +110,14 @@ export class SecretsProviderProbe extends Context.Service<
         ): Effect.Effect<ProviderProbeResult> {
             return Effect.gen({ self: this }, function* () {
                 const result = yield* Effect.tryPromise({
-                    try: async () => {
+                    try: async (signal) => {
                         if (config.type === 'vault') {
                             const { version } =
-                                await this.vaultClient(config).test()
+                                await this.vaultClient(config).test(signal)
                             return { version }
                         }
                         const { version } =
-                            await this.infisicalClient(config).test()
+                            await this.infisicalClient(config).test(signal)
                         return { version }
                     },
                     catch: describe,
@@ -159,7 +159,8 @@ export class SecretsProviderProbe extends Context.Service<
                         )
                     }
                     return yield* Effect.tryPromise({
-                        try: () => this.vaultClient(config).resolve(reference),
+                        try: (signal) =>
+                            this.vaultClient(config).resolve(reference, signal),
                         catch: (cause) =>
                             cause instanceof Error
                                 ? cause
@@ -174,7 +175,8 @@ export class SecretsProviderProbe extends Context.Service<
                     )
                 }
                 return yield* Effect.tryPromise({
-                    try: () => this.infisicalClient(config).resolve(reference),
+                    try: (signal) =>
+                        this.infisicalClient(config).resolve(reference, signal),
                     catch: (cause) =>
                         cause instanceof Error
                             ? cause
@@ -189,12 +191,13 @@ export class SecretsProviderProbe extends Context.Service<
         ): Effect.Effect<string[], Error> {
             return Effect.gen({ self: this }, function* () {
                 return yield* Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         config.type === 'vault'
                             ? this.vaultClient(config).keys(
-                                  path.replace(/^\/+/, '')
+                                  path.replace(/^\/+/, ''),
+                                  signal
                               )
-                            : this.infisicalClient(config).keys(path),
+                            : this.infisicalClient(config).keys(path, signal),
                     catch: (cause) =>
                         cause instanceof Error
                             ? cause

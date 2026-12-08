@@ -68,7 +68,7 @@ export class DockerRepositoriesModule extends createModuleContext({
                 host: DockerHostShape,
                 database: GlobalDatabaseServiceShape,
                 normalizer: ContainerDockerodeNormalizer,
-                linkResolver: IContainerLinkResolver | undefined,
+                linkResolver: IContainerLinkResolver,
                 networks: DockerNetworksRepositoryShape,
                 volumes: DockerVolumesRepositoryShape,
                 images: DockerImagesRepositoryShape,
@@ -100,7 +100,9 @@ export class DockerRepositoriesModule extends createModuleContext({
                 DockerHost,
                 GlobalDatabaseService,
                 ContainerDockerodeNormalizer,
-                { token: CONTAINER_LINK_RESOLVER, optional: true },
+                // Required on purpose: the resolver is a global binding (`ContainerLinkModule`), so a missing token
+                // is a wiring bug and has to fail the boot instead of silently marking every container unmanaged.
+                CONTAINER_LINK_RESOLVER,
                 DockerNetworksRepository,
                 DockerVolumesRepository,
                 DockerImagesRepository,

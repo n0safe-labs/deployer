@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import { Logger } from '@nestjs/common'
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Duration, Effect, Exit, Fiber, Option, Stream } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -15,7 +15,6 @@ import {
 
 import {
     VULNERABILITY_SCAN_TIMEOUT_MS,
-    VULNERABILITY_LOG_POLL_INTERVAL_MS,
     VULNERABILITY_LOG_TAIL,
     DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM,
 } from './docker-image-scanner.types'
@@ -457,7 +456,6 @@ export class DockerImageScannerService {
 
             try {
                 const progress = {
-                    logPollIntervalMs: options?.logPollIntervalMs,
                     onPullLogLine: (line: string) => {
                         options?.onEvent?.(
                             buildScanEvent({
@@ -628,7 +626,6 @@ export class DockerImageScannerService {
                     command,
                     fallbackConfig,
                     {
-                        logPollIntervalMs: options?.logPollIntervalMs,
                         onPullLogLine: (line) => {
                             options?.onEvent?.(
                                 buildScanEvent({
@@ -776,7 +773,6 @@ export class DockerImageScannerService {
                         command,
                         fallbackConfig,
                         {
-                            logPollIntervalMs: options?.logPollIntervalMs,
                             onPullLogLine: (line) => {
                                 options?.onEvent?.(
                                     buildScanEvent({
@@ -1042,76 +1038,128 @@ export class DockerImageScannerService {
                 this.dockerEngine.containers.start(scannerContainerId)
             )
 
-            const normalizedLogPollIntervalMs = Math.max(
-                200,
-                progressOptions.logPollIntervalMs ??
-                    VULNERABILITY_LOG_POLL_INTERVAL_MS
-            )
+            // The scanner's output is bounded by the same tail the interval read used:
+            // a chatty scanner cannot grow the buffer without limit.
+            const collectedLines: string[] = []
             const emittedLines = new Set<string>()
-            let latestOutput = ''
 
-            const emitNewLines = (output: string) => {
-                latestOutput = output
-                if (!progressOptions.onLogLine) {
-                    return
+            // Every non-empty line belongs to the scanner's output, duplicates included;
+            // only the progress callback is deduplicated. The buffer stays bounded to the tail.
+            const acceptLine = (line: string): void => {
+                const normalized = line.trim()
+                if (normalized.length === 0) return
+
+                collectedLines.push(normalized)
+                if (collectedLines.length > VULNERABILITY_LOG_TAIL) {
+                    collectedLines.shift()
                 }
 
-                const lines = splitScannerOutputLines(output)
-                for (const line of lines) {
-                    const normalized = line.trim()
-                    if (normalized.length === 0) {
-                        continue
-                    }
+                const key = `${config.scanner}|${normalized}`
+                if (emittedLines.has(key)) return
 
-                    const key = `${config.scanner}|${normalized}`
-                    if (emittedLines.has(key)) {
-                        continue
-                    }
-
-                    emittedLines.add(key)
-                    progressOptions.onLogLine(normalized)
-                }
+                emittedLines.add(key)
+                progressOptions.onLogLine?.(normalized)
             }
 
-            const fetchLatestLogs = async () => {
-                const output = await runPromiseUnwrapped(
-                    this.dockerEngine.logs.read(scannerContainerId, {
-                        stdout: true,
-                        stderr: true,
-                        tail: VULNERABILITY_LOG_TAIL,
-                    })
-                )
-                emitNewLines(output)
-            }
+            const dockerEngine = this.dockerEngine
+            const waitForExit = (id: string, timeoutMs: number) =>
+                this.waitForContainerExitEffect(id, timeoutMs)
 
-            const logPoller = setInterval(() => {
-                void fetchLatestLogs().catch(() => {
-                    // Ignore transient polling errors while the scanner is still running.
+            const exitCode = await runPromiseUnwrapped(
+                Effect.gen(function* () {
+                    const streamFailed = { failed: false }
+                    // The follow stream is the scanner's lifetime: it ends when the container
+                    // exits, and interrupting it (wait failure, timeout, caller) destroys the
+                    // connection instead of leaving a detached fiber behind.
+                    const drain: Effect.Effect<void> = dockerEngine.logs
+                        .stream(scannerContainerId, {
+                            stdout: true,
+                            stderr: true,
+                            tail: VULNERABILITY_LOG_TAIL,
+                        })
+                        .pipe(
+                            Stream.runForEach((line) =>
+                                Effect.sync(() => {
+                                    acceptLine(line)
+                                })
+                            ),
+                            Effect.catch(() =>
+                                Effect.sync(() => {
+                                    streamFailed.failed = true
+                                }).pipe(Effect.asVoid)
+                            )
+                        )
+
+                    const fiber = yield* Effect.forkChild(drain)
+                    const outcome = yield* waitForExit(
+                        scannerContainerId,
+                        VULNERABILITY_SCAN_TIMEOUT_MS
+                    ).pipe(
+                        // The stream usually ends with the container; joining drains the
+                        // last chunk. A stuck transport is interrupted after the grace.
+                        Effect.flatMap((code) =>
+                            Fiber.join(fiber).pipe(
+                                Effect.timeoutOption(Duration.seconds(2)),
+                                Effect.map((joined) => ({
+                                    code,
+                                    stalled: Option.isNone(joined),
+                                }))
+                            )
+                        ),
+                        Effect.ensuring(Fiber.interrupt(fiber))
+                    )
+
+                    // A dropped follow connection — or a stalled one the join gave up on —
+                    // must not lose the verdict: one final snapshot, never a poll. The
+                    // bounded buffer already holds most lines.
+                    if (outcome.stalled || streamFailed.failed) {
+                        const finalOutput = yield* dockerEngine.logs
+                            .read(scannerContainerId, {
+                                stdout: true,
+                                stderr: true,
+                                tail: VULNERABILITY_LOG_TAIL,
+                            })
+                            .pipe(Effect.catch(() => Effect.succeed('')))
+                        const snapshotLines =
+                            splitScannerOutputLines(finalOutput)
+
+                        // The whole-document JSON parsers cannot tolerate a duplicated
+                        // document prefix, so append only what the stream did not collect:
+                        // when it stalled mid-document the collected lines are a prefix of
+                        // the snapshot, and when it delivered the whole document the
+                        // snapshot is a prefix of them. collectedLines still receives every
+                        // streamed non-empty line, and onLogLine dedupe is unchanged.
+                        let commonPrefix = 0
+                        while (
+                            commonPrefix < collectedLines.length &&
+                            commonPrefix < snapshotLines.length &&
+                            collectedLines[commonPrefix] ===
+                                snapshotLines[commonPrefix]
+                        ) {
+                            commonPrefix += 1
+                        }
+
+                        const snapshotIsPrefix =
+                            commonPrefix === snapshotLines.length
+                        if (!snapshotIsPrefix) {
+                            const missingLines =
+                                commonPrefix === collectedLines.length
+                                    ? snapshotLines.slice(commonPrefix)
+                                    : snapshotLines
+                            for (const line of missingLines) {
+                                acceptLine(line)
+                            }
+                        }
+                    }
+
+                    return outcome.code
                 })
-            }, normalizedLogPollIntervalMs)
-
-            void fetchLatestLogs().catch(() => {
-                // Ignore first-pass fetch errors and rely on subsequent polling.
-            })
-
-            let waitResult = 1
-            try {
-                waitResult = await this.waitForContainerExit(
-                    scannerContainerId,
-                    VULNERABILITY_SCAN_TIMEOUT_MS
-                )
-            } finally {
-                clearInterval(logPoller)
-            }
-
-            await fetchLatestLogs().catch(() => {
-                // Keep latest known output if the terminal fetch fails.
-            })
+            )
 
             return {
                 scanner: config.scanner,
-                exitCode: waitResult,
-                output: latestOutput,
+                exitCode,
+                output: collectedLines.join('\n'),
                 durationMs: Date.now() - startedAt,
                 executedAt: new Date().toISOString(),
             }
@@ -1204,23 +1252,21 @@ export class DockerImageScannerService {
         })
     }
 
-    private async waitForContainerExit(
+    private waitForContainerExitEffect(
         containerId: string,
         timeoutMs: number
-    ): Promise<number> {
+    ): Effect.Effect<number, Error> {
         // Timing out interrupts the wait, which aborts the request in flight.
-        return await runPromiseUnwrapped(
-            this.dockerEngine.containers.wait(containerId).pipe(
-                Effect.timeoutOrElse({
-                    duration: timeoutMs,
-                    orElse: () =>
-                        Effect.fail(
-                            new Error(
-                                `Timed out waiting for scanner container ${containerId}`
-                            )
-                        ),
-                })
-            )
+        return this.dockerEngine.containers.wait(containerId).pipe(
+            Effect.timeoutOrElse({
+                duration: timeoutMs,
+                orElse: () =>
+                    Effect.fail(
+                        new Error(
+                            `Timed out waiting for scanner container ${containerId}`
+                        )
+                    ),
+            })
         )
     }
 

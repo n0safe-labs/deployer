@@ -31,7 +31,8 @@ export type WebhookSenderShape = {
     readonly send: (
         subscription: WebhookSubscription,
         delivery: WebhookDeliveryRecord,
-        attempt: number
+        attempt: number,
+        signal?: AbortSignal
     ) => Promise<WebhookSenderResult>
 }
 
@@ -46,9 +47,12 @@ export type WebhookDispatcherDeps = {
 
 export type WebhookDispatcherShape = ServiceLifecycleShape & {
     /** Consumer entry point: persist one delivery per matching subscription. Never sends. */
-    readonly record: (event: CoreDomainEventEnvelope) => Promise<void>
+    readonly record: (
+        event: CoreDomainEventEnvelope,
+        signal?: AbortSignal
+    ) => Promise<void>
     /** Process every due delivery now. Tests and shutdown use this; the loop calls it too. */
-    readonly flush: () => Promise<void>
+    readonly flush: (signal?: AbortSignal) => Promise<void>
     /** Send one synthetic event through the real signing/transport path. */
     readonly test: (subscriptionId: string) => Promise<WebhookTestResult>
 }
@@ -98,7 +102,11 @@ export class WebhookDispatcher extends Context.Service<
                 })
         }
 
-        async record(event: CoreDomainEventEnvelope): Promise<void> {
+        async record(
+            event: CoreDomainEventEnvelope,
+            signal?: AbortSignal
+        ): Promise<void> {
+            signal?.throwIfAborted()
             const eventTypes = webhookEventTypesFor(event)
             if (eventTypes.length === 0) return
             const subscriptions = await this.store.list()
@@ -117,7 +125,11 @@ export class WebhookDispatcher extends Context.Service<
                 : new Date(event.occurredAt)
             const payload = buildWebhookDeliveryPayload(event)
             const normalized = eventTypes[0] ?? event.eventType
+            // The Drizzle/pg store has no per-query AbortSignal: this guard stops
+            // a subsequent `createDelivery` from starting after interruption; a
+            // write already in flight cannot be cancelled.
             for (const subscription of matched) {
+                signal?.throwIfAborted()
                 // Name the type the subscriber actually selected: a hook that
                 // asked for every status change keeps the raw type, one that
                 // asked for `deployment.failed` sees that alias in the body.
@@ -138,7 +150,8 @@ export class WebhookDispatcher extends Context.Service<
             }
         }
 
-        async flush(): Promise<void> {
+        async flush(signal?: AbortSignal): Promise<void> {
+            signal?.throwIfAborted()
             const now = new Date(this.now())
             const staleBefore = new Date(now.getTime() - this.leaseMs)
             const claimed = await this.store.claimDue(
@@ -147,7 +160,8 @@ export class WebhookDispatcher extends Context.Service<
                 staleBefore
             )
             for (const delivery of claimed) {
-                await this.deliver(delivery)
+                signal?.throwIfAborted()
+                await this.deliver(delivery, signal)
             }
         }
 
@@ -223,7 +237,7 @@ export class WebhookDispatcher extends Context.Service<
                 Effect.sleep(pollMs).pipe(
                     Effect.andThen(
                         Effect.tryPromise({
-                            try: () => this.flush(),
+                            try: (signal) => this.flush(signal),
                             catch: (error) => error,
                         }).pipe(
                             Effect.catchCause((cause) =>
@@ -237,11 +251,18 @@ export class WebhookDispatcher extends Context.Service<
             )
         }
 
-        private async deliver(delivery: WebhookDeliveryRecord): Promise<void> {
+        private async deliver(
+            delivery: WebhookDeliveryRecord,
+            signal?: AbortSignal
+        ): Promise<void> {
+            // The Drizzle/pg ledger writes below cannot be cancelled per query;
+            // these guards keep a new write from starting after interruption.
+            signal?.throwIfAborted()
             const subscription = await this.store.findById(
                 delivery.subscriptionId
             )
             if (subscription === null) {
+                signal?.throwIfAborted()
                 await this.store.updateDelivery(delivery.id, {
                     status: 'dead-letter',
                     lastError: 'Subscription no longer exists',
@@ -251,6 +272,7 @@ export class WebhookDispatcher extends Context.Service<
                 return
             }
             if (!subscription.enabled || !subscription.active) {
+                signal?.throwIfAborted()
                 await this.store.updateDelivery(delivery.id, {
                     status: 'dead-letter',
                     lastError: 'Subscription is disabled',
@@ -264,7 +286,12 @@ export class WebhookDispatcher extends Context.Service<
             const startedAt = new Date(this.now())
             let result: WebhookSenderResult
             try {
-                result = await this.sender.send(subscription, delivery, attempt)
+                result = await this.sender.send(
+                    subscription,
+                    delivery,
+                    attempt,
+                    signal
+                )
             } catch (error) {
                 result = {
                     delivered: false,
@@ -281,6 +308,9 @@ export class WebhookDispatcher extends Context.Service<
             }
             const finishedAt = new Date(this.now())
 
+            // An aborted send returns a failure value from the sender; stop before
+            // recording a ledger row for a delivery the fiber no longer owns.
+            signal?.throwIfAborted()
             await this.store.insertAttempt({
                 deliveryId: delivery.id,
                 attempt,
@@ -297,6 +327,7 @@ export class WebhookDispatcher extends Context.Service<
             })
 
             if (result.delivered) {
+                signal?.throwIfAborted()
                 await this.store.updateDelivery(delivery.id, {
                     status: 'delivered',
                     attempts: attempt,
@@ -309,6 +340,7 @@ export class WebhookDispatcher extends Context.Service<
             }
 
             const deadLetter = attempt >= delivery.maxAttempts
+            signal?.throwIfAborted()
             await this.store.updateDelivery(delivery.id, {
                 status: deadLetter ? 'dead-letter' : 'retrying',
                 attempts: attempt,

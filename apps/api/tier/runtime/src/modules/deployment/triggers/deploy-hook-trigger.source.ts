@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
 
+import { RuntimeInvalid } from '../../../core/runtime.errors'
+
 import type {
     DeploymentTriggerEvent,
     DeploymentTriggerInput,
@@ -37,17 +39,30 @@ export class DeployHookTriggerSource implements DeploymentTriggerSource {
 
     toTriggerInput(
         event: DeploymentTriggerEvent
-    ): Effect.Effect<readonly DeploymentTriggerInput[] | null> {
+    ): Effect.Effect<readonly DeploymentTriggerInput[] | null, RuntimeInvalid> {
         const payload = this.asPayload(event.payload)
         const serviceId = event.serviceId ?? payload?.serviceId
         if (typeof serviceId !== 'string' || serviceId.length === 0) {
             return Effect.succeed(null)
         }
+        // A hook delivery names the environment it deploys to; the trigger must not
+        // guess one. Nothing in the hook's stored config supplies it today, so a
+        // payload without a non-empty `environment` is refused instead of defaulting
+        // to `production`.
+        const environment = payload?.environment
+        if (typeof environment !== 'string' || environment.trim() === '') {
+            return Effect.fail(
+                new RuntimeInvalid({
+                    reason: 'Deploy hook payload has no environment; the caller must name the environment to deploy to.',
+                })
+            )
+        }
+        const environmentName = environment.trim()
         const tag = payload?.tag
         return Effect.succeed([
             {
                 serviceId,
-                environment: 'production',
+                environment: environmentName,
                 // `custom` is the contract's own "nothing provider-specific" source type; the
                 // hook's tag travels in `customData` and is what the UI shows for a CI deploy.
                 source: {
@@ -65,7 +80,7 @@ export class DeployHookTriggerSource implements DeploymentTriggerSource {
 
     private asPayload(
         payload: unknown
-    ): { serviceId?: unknown; tag?: unknown } | null {
+    ): { serviceId?: unknown; tag?: unknown; environment?: unknown } | null {
         if (payload === null || typeof payload !== 'object') return null
         return payload
     }

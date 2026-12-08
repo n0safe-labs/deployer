@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect, Option, Result } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { DockerodeTaskSummary } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type {
@@ -669,17 +671,24 @@ class EmbeddedRegistryImpl implements EmbeddedRegistryShape {
         username: string,
         password: string
     ): Effect.Effect<string, RuntimeInvalid> {
-        return Effect.tryPromise({
-            try: () =>
-                Bun.password.hash(password, {
+        return fromAbortable(
+            async (signal) => {
+                // The hash runs in a worker thread with no AbortSignal. The
+                // guards stop an interrupted fiber from using the result; cost
+                // 10 bounds the work.
+                signal.throwIfAborted()
+                const hash = await Bun.password.hash(password, {
                     algorithm: 'bcrypt',
                     cost: 10,
-                }),
-            catch: () =>
+                })
+                signal.throwIfAborted()
+                return `${username}:${hash}\n`
+            },
+            () =>
                 new RuntimeInvalid({
                     reason: 'The embedded registry credential could not be hashed.',
-                }),
-        }).pipe(Effect.map((hash) => `${username}:${hash}\n`))
+                })
+        )
     }
 
     /** Best-effort cleanup: Docker refuses to remove a secret an old task still references. */

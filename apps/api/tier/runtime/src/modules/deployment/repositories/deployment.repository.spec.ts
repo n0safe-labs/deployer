@@ -2,6 +2,8 @@ import { PgDialect } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { environmentPromotions } from '@deployer/nest-schema/global/runtime/deployment'
+
 const tx = vi.hoisted((): { value: unknown } => ({ value: undefined }))
 
 // The repository wraps `updateStatus` in a transaction; the guard itself is a WHERE fragment, so the
@@ -213,6 +215,52 @@ describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => 
             },
             imageDigest: `sha256:${'a'.repeat(64)}`,
             updatedAt: expect.any(Date),
+        })
+    })
+})
+
+describe('DeploymentRepository — environment promotion ledger', () => {
+    it('inserts one row with the promotion outcome and both deployment ids', async () => {
+        let insertedTable: unknown
+        let insertedValues: Record<string, unknown> | undefined
+        type FakeChain = {
+            insert: (table: unknown) => FakeChain
+            values: (values: Record<string, unknown>) => Promise<void>
+        }
+        const chain = {} as FakeChain
+        Object.assign(chain, {
+            insert: (table: unknown) => {
+                insertedTable = table
+                return chain
+            },
+            values: (values: Record<string, unknown>) => {
+                insertedValues = values
+                return Promise.resolve()
+            },
+        })
+        const repository = new DeploymentRepository({ db: chain } as never)
+
+        await repository.recordEnvironmentPromotion({
+            sourceEnvironmentId: '11111111-1111-4111-8111-111111111111',
+            targetEnvironmentId: '22222222-2222-4222-8222-222222222222',
+            serviceId: '33333333-3333-4333-8333-333333333333',
+            status: 'pending',
+            promotedBy: 'user-1',
+            sourceDeploymentId: '44444444-4444-4444-8444-444444444444',
+            targetDeploymentId: '55555555-5555-4555-8555-555555555555',
+            metadata: { reason: 'rehearsal', approvalRequired: true },
+        })
+
+        expect(insertedTable).toBe(environmentPromotions)
+        expect(insertedValues).toEqual({
+            sourceEnvironmentId: '11111111-1111-4111-8111-111111111111',
+            targetEnvironmentId: '22222222-2222-4222-8222-222222222222',
+            serviceId: '33333333-3333-4333-8333-333333333333',
+            status: 'pending',
+            promotedBy: 'user-1',
+            sourceDeploymentId: '44444444-4444-4444-8444-444444444444',
+            targetDeploymentId: '55555555-5555-4555-8555-555555555555',
+            metadata: { reason: 'rehearsal', approvalRequired: true },
         })
     })
 })

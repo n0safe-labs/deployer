@@ -20,12 +20,12 @@ import {
 import { SourceGitPort } from '../../providers.ports'
 import { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import {
     GithubCredentials,
     type GithubCredentialsShape,
 } from '../github/services/github-credentials.service'
 import { GithubSourceProvider } from '../github/services/github-source-provider.service'
-import { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
 import {
     UploadBundleRegistry,

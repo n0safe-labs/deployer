@@ -429,6 +429,9 @@ export class DeploymentController {
                     serviceId: input.params.serviceId,
                     token,
                     ...(query.tag === undefined ? {} : { tag: query.tag }),
+                    ...(query.environment === undefined
+                        ? {}
+                        : { environment: query.environment }),
                     ...(address === undefined || address.trim() === ''
                         ? {}
                         : { clientKey: address.trim() }),

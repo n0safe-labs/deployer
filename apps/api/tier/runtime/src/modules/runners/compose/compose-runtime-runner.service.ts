@@ -124,6 +124,19 @@ export class ComposeRuntimeRunner extends Context.Service<
                         reason: "The 'docker_compose' runner needs a project: a compose stack is scoped to one project overlay",
                     })
                 }
+                // The compose input needs a concrete environment name. A deployment
+                // row always carries one; a runner context that lost it is refused
+                // instead of being labelled `production`.
+                const environmentName = deployment.environment
+                if (
+                    environmentName === null ||
+                    environmentName === undefined ||
+                    environmentName.trim() === ''
+                ) {
+                    return yield* new RuntimeInvalid({
+                        reason: 'Choose an environment for this deployment; an environment is never assumed.',
+                    })
+                }
 
                 const buildContextPath = buildContextPathFor(
                     deployment.deploymentId
@@ -341,7 +354,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                         projectId,
                         deploymentId: deployment.deploymentId,
                         serviceId: deployment.serviceId,
-                        environment: deployment.environment ?? 'production',
+                        environment: environmentName,
                         network,
                         primaryName: podMode
                             ? 'primary'

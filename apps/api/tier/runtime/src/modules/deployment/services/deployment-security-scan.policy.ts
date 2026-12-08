@@ -1,3 +1,5 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     securityScanSeveritySchema,
     type SecurityScanMetadata,
@@ -39,10 +41,6 @@ export const DEFAULT_SECURITY_SCAN_POLICY: SecurityScanPolicy = {
     enabled: false,
     severityThreshold: 'high',
     failOnScannerError: true,
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
