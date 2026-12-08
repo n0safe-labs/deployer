@@ -6,6 +6,10 @@ import {
     meshDescribeAdmissionOutput,
 } from '@deployer/fleet-contracts'
 
+import { bffMeshViewContract } from './mesh-view'
+
+export * from './mesh-view'
+
 /**
  * Mesh onboarding — the one public procedure a laptop needs BEFORE it has a
  * session on the remote platform.
@@ -35,6 +39,7 @@ export const meshDescribeContract = meshDescribeOps
 
 export const bffMeshContract = oc.router({
     describe: meshDescribeContract,
+    ...bffMeshViewContract,
 })
 
 export type MeshContract = typeof bffMeshContract

@@ -44,6 +44,7 @@ import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
 import { LogDrainsModule } from './modules/log-drains/log-drains.module'
 import { MeshModule } from './modules/mesh/mesh.module'
+import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
@@ -197,6 +198,7 @@ export class BffModule extends createModuleContext({
         EmailModule,
         FleetModule,
         MeshModule,
+        MeshViewModule,
         NetworkModule,
         IngressModule,
         AccessModule,
