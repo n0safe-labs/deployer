@@ -1185,6 +1185,211 @@ export const releaseQueueReplayDeadLetterContract = releaseQueueReplayOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Release sets ────────────────────────────────────────────────────────────
+
+/**
+ * A release set: several services released together, one wave at a time.
+ *
+ * ── WHY THE SET HAS ITS OWN STATUS ─────────────────────────────────────────
+ * A set is not a release: `partial` means some members succeeded while others
+ * failed, and no member's status can say that. The runtime owns the waves and
+ * their order; the BFF only reshapes them and counts the progress.
+ *
+ * ── WHY PROGRESS IS COUNTED HERE ───────────────────────────────────────────
+ * The screen shows "3 of 5 released" without walking every wave, and the count
+ * must agree with the members it renders: both are computed from the same list.
+ */
+
+export const releaseSetStatusSchema = z.enum([
+    'queued',
+    'running',
+    'succeeded',
+    'failed',
+    'partial',
+    'cancelled',
+])
+export type ReleaseSetStatus = z.output<typeof releaseSetStatusSchema>
+
+/** One service in a wave. Names and ids are `null` when the runtime had none to give. */
+export const releaseSetMemberSchema = z.object({
+    serviceId: z.string(),
+    serviceName: z.string().nullable(),
+    deploymentId: z.string().nullable(),
+    status: releaseStatusSchema,
+    error: z.string().nullable(),
+})
+export type ReleaseSetMember = z.output<typeof releaseSetMemberSchema>
+
+export const releaseSetWaveSchema = z.object({
+    index: z.number().int().nonnegative(),
+    members: z.array(releaseSetMemberSchema),
+})
+export type ReleaseSetWave = z.output<typeof releaseSetWaveSchema>
+
+/**
+ * `pending` covers every member that has not started (including one parked for
+ * approval); `running` is a member that is building or deploying; `succeeded`
+ * and `failed` are settled. A cancelled member is counted as failed: it did not
+ * release.
+ */
+export const releaseSetProgressSchema = z.object({
+    total: z.number().int().nonnegative(),
+    pending: z.number().int().nonnegative(),
+    running: z.number().int().nonnegative(),
+    succeeded: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+})
+export type ReleaseSetProgress = z.output<typeof releaseSetProgressSchema>
+
+export const releaseSetSchema = z.object({
+    id: z.string(),
+    projectId: z.string(),
+    environment: z.string(),
+    status: releaseSetStatusSchema,
+    /** Oldest wave first, as the runtime ordered them. */
+    waves: z.array(releaseSetWaveSchema),
+    progress: releaseSetProgressSchema,
+    /** The services the caller named, in the order they named them. */
+    requestedServiceIds: z.array(z.string()),
+    createdAt: z.string(),
+    finishedAt: z.string().nullable(),
+    /** Sources that could not be read; their block is empty above. */
+    notChecked: z.array(z.enum(['runtime', 'services', 'projects'])),
+})
+export type ReleaseSet = z.output<typeof releaseSetSchema>
+
+/** One row of the release-set list: set-level facts only, never the members. */
+export const releaseSetSummarySchema = z.object({
+    id: z.string(),
+    projectId: z.string(),
+    environment: z.string(),
+    status: releaseSetStatusSchema,
+    serviceCount: z.number().int().nonnegative(),
+    createdAt: z.string(),
+    finishedAt: z.string().nullable(),
+})
+export type ReleaseSetSummary = z.output<typeof releaseSetSummarySchema>
+
+export const releaseSetListSchema = z.object({
+    items: z.array(releaseSetSummarySchema),
+    notChecked: z.array(z.enum(['runtime', 'services'])),
+})
+export type ReleaseSetList = z.output<typeof releaseSetListSchema>
+
+/**
+ * Name either explicit service ids or a group to expand into them; one of the
+ * two, never both and never neither. The BFF resolves the group against the
+ * project tree and sends ids to the runtime, which has no groups of its own.
+ */
+export const releaseSetInputSchema = z
+    .object({
+        serviceIds: z.array(z.uuid()).min(1).max(50).optional(),
+        groupId: z.uuid().optional(),
+        environment: z.string().trim().min(1).max(128),
+        environmentId: z.uuid().optional(),
+        /** Repeat a create with the same key and the runtime answers with the same set. */
+        idempotencyKey: z.string().trim().min(8).max(200).optional(),
+    })
+    .refine(
+        (value) =>
+            (value.serviceIds === undefined) !== (value.groupId === undefined),
+        { message: 'Name either serviceIds or groupId, not both.' }
+    )
+export type ReleaseSetInput = z.output<typeof releaseSetInputSchema>
+
+export const releaseSetListInputSchema = z.object({
+    environment: z.string().min(1).max(128).optional(),
+    /** Keep the sets whose members include this service. */
+    serviceId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    offset: z.coerce.number().int().min(0).default(0),
+})
+export type ReleaseSetListInput = z.input<typeof releaseSetListInputSchema>
+export type ReleaseSetListQuery = z.output<typeof releaseSetListInputSchema>
+
+/**
+ * What a rollback restored per service. A service that could not be restored is
+ * named with its reason; the set-level status says whether any succeeded.
+ */
+export const releaseSetRollbackResultSchema = z.object({
+    releaseSetId: z.string(),
+    status: z.enum(['succeeded', 'partial', 'failed']),
+    rolledBack: z.array(
+        z.object({
+            serviceId: z.string(),
+            /** The release that was rolled back. */
+            deploymentId: z.string(),
+            /** The earlier release it was restored to. */
+            targetId: z.string(),
+            /** The new release the rollback started. */
+            releaseId: z.string(),
+        })
+    ),
+    failed: z.array(
+        z.object({
+            serviceId: z.string(),
+            /** The release that could not be rolled back; `null` when none was created. */
+            deploymentId: z.string().nullable(),
+            reason: z.string(),
+        })
+    ),
+    message: z.string(),
+})
+export type ReleaseSetRollbackResult = z.output<
+    typeof releaseSetRollbackResultSchema
+>
+
+const releaseSetCreateOps = standard.zod(releaseSetSchema, 'releaseSetCreate')
+
+export const releaseSetCreateContract = releaseSetCreateOps
+    .create()
+    .path('/release-sets')
+    .input((b) => b.body(releaseSetInputSchema))
+    .output(releaseSetSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseSetGetOps = standard.zod(releaseSetSchema, 'releaseSetGet')
+
+export const releaseSetGetContract = releaseSetGetOps
+    .read({ idFieldName: 'releaseSetId' })
+    .input((b) =>
+        b.params((p) => p`/release-sets/${p('releaseSetId', z.uuid())}`)
+    )
+    .output(releaseSetSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseSetListOps = standard.zod(releaseSetListSchema, 'releaseSetList')
+
+export const releaseSetListContract = releaseSetListOps
+    .list()
+    .path('/release-sets')
+    .input((b) => b.query(releaseSetListInputSchema))
+    .output(releaseSetListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseSetRollbackOps = standard.zod(
+    releaseSetRollbackResultSchema,
+    'releaseSetRollback'
+)
+
+export const releaseSetRollbackContract = releaseSetRollbackOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/release-sets/${p('releaseSetId', z.uuid())}/rollback`
+            )
+            .body(
+                z.object({ reason: z.string().max(500).optional() }).optional()
+            )
+    )
+    .output(releaseSetRollbackResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const releasesContract = oc.router({
     list: releaseListContract,
     get: releaseGetContract,
@@ -1208,4 +1413,8 @@ export const releasesContract = oc.router({
     queueSnapshot: releaseQueueSnapshotContract,
     queueDeadLetters: releaseQueueDeadLettersContract,
     queueReplayDeadLetter: releaseQueueReplayDeadLetterContract,
+    createSet: releaseSetCreateContract,
+    getSet: releaseSetGetContract,
+    listSets: releaseSetListContract,
+    rollbackSet: releaseSetRollbackContract,
 })

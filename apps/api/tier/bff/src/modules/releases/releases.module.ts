@@ -8,10 +8,12 @@ import { PlatformAuditRepository } from '../platform-audit/repositories/platform
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 import { ScreenReadService } from '../shared/services/screen-read.service'
 
+import { ReleaseSetController } from './controllers/release-set.controller'
 import { ReleasesController } from './controllers/releases.controller'
 import { ReleasesClientsPort } from './releases.ports'
 import { ReleaseInsightsService } from './services/release-insights.service'
 import { ReleasePreviewsService } from './services/release-previews.service'
+import { ReleaseSetService } from './services/release-set.service'
 import { ReleasesService } from './services/releases.service'
 
 /**
@@ -25,7 +27,7 @@ import { ReleasesService } from './services/releases.service'
 export class ReleasesModule extends createModuleContext(
     {
         imports: [PlatformAuditModule],
-        controllers: [ReleasesController],
+        controllers: [ReleasesController, ReleaseSetController],
         providers: [
             { provide: ScreenReadService, useClass: ScreenReadService.live },
             {
@@ -33,6 +35,10 @@ export class ReleasesModule extends createModuleContext(
                 useExisting: ServiceClientRegistry,
             },
             { provide: ReleasesService, useClass: ReleasesService.live },
+            {
+                provide: ReleaseSetService,
+                useClass: ReleaseSetService.live,
+            },
             {
                 provide: ReleasePreviewsService,
                 useClass: ReleasePreviewsService.live,
