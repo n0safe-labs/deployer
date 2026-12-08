@@ -49,10 +49,7 @@ export class GroupAccessController {
             .use(accessSelf(RESOLVED_BY_TREE, callerId))
             .effect(function* ({ context, input }) {
                 const access = yield* GroupAccessService
-                return yield* access.create(
-                    actorFromContext(context),
-                    input
-                )
+                return yield* access.create(actorFromContext(context), input)
             })
     }
 

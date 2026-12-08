@@ -32,10 +32,7 @@ import { TemplateController } from './modules/template/controllers/template.cont
 
 const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const group = auditController(new GroupController(), 'group')
-const groupAccess = auditController(
-    new GroupAccessController(),
-    'groupAccess'
-)
+const groupAccess = auditController(new GroupAccessController(), 'groupAccess')
 const project = auditController(new ProjectController(), 'project')
 const projectTransfer = auditController(
     new ProjectTransferController(),
