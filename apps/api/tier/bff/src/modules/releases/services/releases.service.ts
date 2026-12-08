@@ -986,6 +986,9 @@ class ReleasesServiceImpl {
      * operator (the same rule as an unscoped release list), so that refusal is
      * `denied: ['queue']`, not an empty queue. Naming the jobs is done with the same per-id
      * reads as the ledger, so a dead project service leaves names null and says so.
+     *
+     * The slots come from the runtime's live concurrency read (`/deployments/queue/concurrency`);
+     * a failed read leaves `globalMax`/`perProject` null and names `queue`, never a default.
      */
     queueSnapshot(query: { limit: number }) {
         return Effect.gen(function* () {
@@ -1017,7 +1020,7 @@ class ReleasesServiceImpl {
                     onSuccess: (value) => Effect.succeed(value),
                 })
 
-            const [queuedPage, claimedPage, runningPage, catalog] =
+            const [queuedPage, claimedPage, runningPage, catalog, concurrency] =
                 yield* Effect.all(
                     [
                         read(
@@ -1050,6 +1053,10 @@ class ReleasesServiceImpl {
                         read(
                             'retryPolicies',
                             deployments.listRetryPolicies({ query: {} })
+                        ),
+                        read(
+                            'queue',
+                            deployments.queueConcurrency({ query: {} })
                         ),
                     ] as const,
                     { concurrency: 'unbounded' }
@@ -1135,8 +1142,10 @@ class ReleasesServiceImpl {
                     ),
                 counts: { waiting, running: runningTotal, blocked },
                 slots: {
-                    globalMax: null,
-                    perProject: null,
+                    // The runtime's live limits; a failed concurrency read leaves both null
+                    // and names `queue` in `notChecked`/`denied`, never a default.
+                    globalMax: concurrency?.globalMax ?? null,
+                    perProject: concurrency?.perProject ?? null,
                     running: runningTotal,
                     waiting: queuedTotal,
                 },

@@ -6,6 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 
 import type {
     ReleaseDiagnosis,
+    ReleaseQueueSnapshot,
     ReleaseTriggerInput,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
@@ -552,5 +553,112 @@ describe('logStream forwarding', () => {
         await Effect.runPromise(Fiber.interrupt(fiber))
 
         expect(unsubscribe).toHaveBeenCalled()
+    })
+})
+
+/**
+ * The queue screen's slots: the runtime's live concurrency read fills them, and a
+ * read that failed says `queue` was not checked instead of inventing a limit.
+ */
+describe('queue snapshot slots', () => {
+    const PROJECT_ID = '44444444-4444-4444-8444-444444444444'
+
+    type QueueConcurrency = {
+        globalMax: number
+        perProject: number
+        projects: {
+            projectId: string
+            limit: number
+            queued: number
+            running: number
+        }[]
+    }
+
+    function makeQueueService(
+        options: {
+            concurrency?: () => Effect.Effect<QueueConcurrency, Error>
+        } = {}
+    ) {
+        const queueListJobs = vi.fn(() =>
+            Effect.succeed({ items: [], total: 0, hasMore: false })
+        )
+        const listRetryPolicies = vi.fn(() => Effect.succeed({ policies: [] }))
+        const queueConcurrency = vi.fn(
+            options.concurrency ??
+                (() =>
+                    Effect.succeed({
+                        globalMax: 2,
+                        perProject: 3,
+                        projects: [
+                            {
+                                projectId: PROJECT_ID,
+                                limit: 3,
+                                queued: 0,
+                                running: 0,
+                            },
+                        ],
+                    }))
+        )
+        const effectFor = vi.fn(() => ({
+            queueListJobs,
+            listRetryPolicies,
+            queueConcurrency,
+        }))
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ScreenReadService, {
+                    findService: vi.fn(),
+                    findProject: vi.fn(),
+                } as unknown as ScreenReadService['Service']),
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor,
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        )
+        const handle = service as unknown as {
+            queueSnapshot: (query: {
+                limit: number
+            }) => Effect.Effect<ReleaseQueueSnapshot, unknown>
+        }
+        return {
+            service: handle,
+            queueListJobs,
+            listRetryPolicies,
+            queueConcurrency,
+        }
+    }
+
+    it('fills globalMax and perProject from the concurrency read', async () => {
+        const { service, queueConcurrency, queueListJobs } = makeQueueService()
+
+        const snapshot = await Effect.runPromise(
+            service.queueSnapshot({ limit: 50 })
+        )
+
+        expect(snapshot.slots).toEqual({
+            globalMax: 2,
+            perProject: 3,
+            running: 0,
+            waiting: 0,
+        })
+        expect(snapshot.notChecked).toEqual([])
+        // One list read per in-flight status; empty pages keep the name reads out.
+        expect(queueListJobs).toHaveBeenCalledTimes(3)
+        expect(queueConcurrency).toHaveBeenCalledWith({ query: {} })
+    })
+
+    it('leaves both limits null and names the queue source when the concurrency read fails', async () => {
+        const { service } = makeQueueService({
+            concurrency: () =>
+                Effect.fail(new Error('concurrency unavailable')),
+        })
+
+        const snapshot = await Effect.runPromise(
+            service.queueSnapshot({ limit: 50 })
+        )
+
+        expect(snapshot.slots.globalMax).toBeNull()
+        expect(snapshot.slots.perProject).toBeNull()
+        expect(snapshot.notChecked).toContain('queue')
     })
 })
