@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: 'Every procedure the Deployer BFF mounts, generated from bffContract.'
+description: "Every procedure the Deployer BFF mounts, generated from bffContract."
 order: 1
 ---
 
@@ -23,746 +23,746 @@ Machine-readable document: `/openapi.json`
 
 ## access
 
-| Procedure                    | Method   | Path                                      | Summary                           | Tags |
-| ---------------------------- | -------- | ----------------------------------------- | --------------------------------- | ---- |
-| `access.audit.export`        | `GET`    | `/access/audit/export`                    | List accessAudits                 |      |
-| `access.audit.list`          | `GET`    | `/access/audit`                           | List accessAudits                 |      |
-| `access.invitations.accept`  | `POST`   | `/access/invitations/accept`              | Create a new accessInvitation     |      |
-| `access.invitations.create`  | `POST`   | `/access/invitations`                     | Create a new accessInvitation     |      |
-| `access.invitations.list`    | `GET`    | `/access/invitations`                     | List accessInvitations            |      |
-| `access.invitations.preview` | `GET`    | `/access/invitations/preview/{token}`     | Get accessInvitation by id        |      |
-| `access.invitations.revoke`  | `DELETE` | `/access/invitations/{id}`                | Delete accessInvitation           |      |
-| `access.keys.create`         | `POST`   | `/access/keys`                            | Create a new accessApiKey         |      |
-| `access.keys.list`           | `GET`    | `/access/keys`                            | List accessApiKeys                |      |
-| `access.keys.rename`         | `PUT`    | `/access/keys/{id}`                       | Update an existing accessApiKey   |      |
-| `access.keys.revoke`         | `DELETE` | `/access/keys/{id}`                       | Delete accessApiKey               |      |
-| `access.keys.rotate`         | `POST`   | `/access/keys/{id}/rotate`                | Create a new accessApiKey         |      |
-| `access.overview`            | `GET`    | `/access`                                 | List accessOverviews              |      |
-| `access.roles.assign`        | `POST`   | `/access/roles/assignments`               | Create a new accessRoleAssignment |      |
-| `access.roles.assignments`   | `GET`    | `/access/roles/assignments`               | List accessRoleAssignments        |      |
-| `access.roles.create`        | `POST`   | `/access/roles`                           | Create a new accessRole           |      |
-| `access.roles.delete`        | `DELETE` | `/access/roles/{id}`                      | Delete accessRole                 |      |
-| `access.roles.effective`     | `GET`    | `/access/roles/effective`                 | List accessRoleAssignments        |      |
-| `access.roles.list`          | `GET`    | `/access/roles`                           | List accessRoles                  |      |
-| `access.roles.scopeOptions`  | `GET`    | `/access/roles/scope-options`             | List accessRoleAssignments        |      |
-| `access.roles.unassign`      | `DELETE` | `/access/roles/assignments/{id}`          | Delete accessRoleAssignment       |      |
-| `access.roles.update`        | `PATCH`  | `/access/roles/{id}`                      | Partially update accessRole       |      |
-| `access.users.delete`        | `DELETE` | `/access/users/{id}`                      | Delete accessUser                 |      |
-| `access.users.get`           | `GET`    | `/access/users/{id}`                      | Get accessUser by id              |      |
-| `access.users.list`          | `GET`    | `/access/users`                           | List accessUsers                  |      |
-| `access.users.revokeSession` | `DELETE` | `/access/users/{id}/sessions/{sessionId}` | Delete accessUser                 |      |
-| `access.users.setPassword`   | `POST`   | `/access/users/{id}/password`             | Create a new accessUser           |      |
-| `access.users.setRole`       | `POST`   | `/access/users/{id}/role`                 | Create a new accessUser           |      |
-| `access.users.setSuspension` | `POST`   | `/access/users/{id}/suspension`           | Create a new accessUser           |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `access.audit.export` | `GET` | `/access/audit/export` | List accessAudits |  |
+| `access.audit.list` | `GET` | `/access/audit` | List accessAudits |  |
+| `access.invitations.accept` | `POST` | `/access/invitations/accept` | Create a new accessInvitation |  |
+| `access.invitations.create` | `POST` | `/access/invitations` | Create a new accessInvitation |  |
+| `access.invitations.list` | `GET` | `/access/invitations` | List accessInvitations |  |
+| `access.invitations.preview` | `GET` | `/access/invitations/preview/{token}` | Get accessInvitation by id |  |
+| `access.invitations.revoke` | `DELETE` | `/access/invitations/{id}` | Delete accessInvitation |  |
+| `access.keys.create` | `POST` | `/access/keys` | Create a new accessApiKey |  |
+| `access.keys.list` | `GET` | `/access/keys` | List accessApiKeys |  |
+| `access.keys.rename` | `PUT` | `/access/keys/{id}` | Update an existing accessApiKey |  |
+| `access.keys.revoke` | `DELETE` | `/access/keys/{id}` | Delete accessApiKey |  |
+| `access.keys.rotate` | `POST` | `/access/keys/{id}/rotate` | Create a new accessApiKey |  |
+| `access.overview` | `GET` | `/access` | List accessOverviews |  |
+| `access.roles.assign` | `POST` | `/access/roles/assignments` | Create a new accessRoleAssignment |  |
+| `access.roles.assignments` | `GET` | `/access/roles/assignments` | List accessRoleAssignments |  |
+| `access.roles.create` | `POST` | `/access/roles` | Create a new accessRole |  |
+| `access.roles.delete` | `DELETE` | `/access/roles/{id}` | Delete accessRole |  |
+| `access.roles.effective` | `GET` | `/access/roles/effective` | List accessRoleAssignments |  |
+| `access.roles.list` | `GET` | `/access/roles` | List accessRoles |  |
+| `access.roles.scopeOptions` | `GET` | `/access/roles/scope-options` | List accessRoleAssignments |  |
+| `access.roles.unassign` | `DELETE` | `/access/roles/assignments/{id}` | Delete accessRoleAssignment |  |
+| `access.roles.update` | `PATCH` | `/access/roles/{id}` | Partially update accessRole |  |
+| `access.users.delete` | `DELETE` | `/access/users/{id}` | Delete accessUser |  |
+| `access.users.get` | `GET` | `/access/users/{id}` | Get accessUser by id |  |
+| `access.users.list` | `GET` | `/access/users` | List accessUsers |  |
+| `access.users.revokeSession` | `DELETE` | `/access/users/{id}/sessions/{sessionId}` | Delete accessUser |  |
+| `access.users.setPassword` | `POST` | `/access/users/{id}/password` | Create a new accessUser |  |
+| `access.users.setRole` | `POST` | `/access/users/{id}/role` | Create a new accessUser |  |
+| `access.users.setSuspension` | `POST` | `/access/users/{id}/suspension` | Create a new accessUser |  |
 
 ## alerts
 
-| Procedure                  | Method   | Path                       | Summary                                       | Tags |
-| -------------------------- | -------- | -------------------------- | --------------------------------------------- | ---- |
-| `alerts.createMaintenance` | `POST`   | `/alerts/maintenance`      | Create a new alertMaintenanceWindowCreate     |      |
-| `alerts.deleteMaintenance` | `DELETE` | `/alerts/maintenance/{id}` | Delete alertMaintenanceDelete                 |      |
-| `alerts.maintenance`       | `GET`    | `/alerts/maintenance`      | Get alertMaintenanceOverview by id            |      |
-| `alerts.updateMaintenance` | `PATCH`  | `/alerts/maintenance/{id}` | Partially update alertMaintenanceWindowUpdate |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `alerts.createMaintenance` | `POST` | `/alerts/maintenance` | Create a new alertMaintenanceWindowCreate |  |
+| `alerts.deleteMaintenance` | `DELETE` | `/alerts/maintenance/{id}` | Delete alertMaintenanceDelete |  |
+| `alerts.maintenance` | `GET` | `/alerts/maintenance` | Get alertMaintenanceOverview by id |  |
+| `alerts.updateMaintenance` | `PATCH` | `/alerts/maintenance/{id}` | Partially update alertMaintenanceWindowUpdate |  |
 
 ## audit
 
-| Procedure         | Method | Path               | Summary                         | Tags |
-| ----------------- | ------ | ------------------ | ------------------------------- | ---- |
-| `audit.export`    | `GET`  | `/audit/export`    | List platformAuditExports       |      |
-| `audit.list`      | `GET`  | `/audit`           | List platformAudits             |      |
-| `audit.prune`     | `POST` | `/audit/prune`     | Create a new platformAuditPrune |      |
-| `audit.retention` | `GET`  | `/audit/retention` | List platformAuditRetentions    |      |
-| `audit.verify`    | `GET`  | `/audit/verify`    | List platformAuditVerifys       |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `audit.export` | `GET` | `/audit/export` | List platformAuditExports |  |
+| `audit.list` | `GET` | `/audit` | List platformAudits |  |
+| `audit.prune` | `POST` | `/audit/prune` | Create a new platformAuditPrune |  |
+| `audit.retention` | `GET` | `/audit/retention` | List platformAuditRetentions |  |
+| `audit.verify` | `GET` | `/audit/verify` | List platformAuditVerifys |  |
 
 ## auth
 
-| Procedure      | Method | Path            | Summary           | Tags |
-| -------------- | ------ | --------------- | ----------------- | ---- |
-| `auth.session` | `GET`  | `/auth/session` | List authSessions |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `auth.session` | `GET` | `/auth/session` | List authSessions |  |
 
 ## backups
 
-| Procedure          | Method   | Path                           | Summary                         | Tags             |
-| ------------------ | -------- | ------------------------------ | ------------------------------- | ---------------- |
-| `backups.copy`     | `POST`   | `/backups/{backupId}/copy`     | Create a new backupsCopy        | Platform backups |
-| `backups.create`   | `POST`   | `/backups`                     | Create a new backupsCreate      | Platform backups |
-| `backups.delete`   | `DELETE` | `/backups/{backupId}`          | Delete backupsDelete            | Platform backups |
-| `backups.download` | `GET`    | `/backups/{backupId}/download` | Get backupsDownload by backupId | Platform backups |
-| `backups.drill`    | `POST`   | `/backups/{backupId}/drill`    | Create a new backupsDrill       | Platform backups |
-| `backups.list`     | `GET`    | `/backups`                     | Get backupsList by id           | Platform backups |
-| `backups.restore`  | `POST`   | `/backups/{backupId}/restore`  | Create a new backupsRestore     | Platform backups |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `backups.copy` | `POST` | `/backups/{backupId}/copy` | Create a new backupsCopy | Platform backups |
+| `backups.create` | `POST` | `/backups` | Create a new backupsCreate | Platform backups |
+| `backups.delete` | `DELETE` | `/backups/{backupId}` | Delete backupsDelete | Platform backups |
+| `backups.download` | `GET` | `/backups/{backupId}/download` | Get backupsDownload by backupId | Platform backups |
+| `backups.drill` | `POST` | `/backups/{backupId}/drill` | Create a new backupsDrill | Platform backups |
+| `backups.list` | `GET` | `/backups` | Get backupsList by id | Platform backups |
+| `backups.restore` | `POST` | `/backups/{backupId}/restore` | Create a new backupsRestore | Platform backups |
 
 ## board
 
-| Procedure   | Method | Path     | Summary     | Tags |
-| ----------- | ------ | -------- | ----------- | ---- |
-| `board.get` | `GET`  | `/board` | List boards |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `board.get` | `GET` | `/board` | List boards |  |
 
 ## buildServers
 
-| Procedure             | Method | Path                    | Summary                        | Tags          |
-| --------------------- | ------ | ----------------------- | ------------------------------ | ------------- |
-| `buildServers.get`    | `GET`  | `/build-servers`        | Get buildServerConfig by id    | Build Servers |
-| `buildServers.status` | `GET`  | `/build-servers/status` | Get buildServerStatus by id    | Build Servers |
-| `buildServers.test`   | `POST` | `/build-servers/test`   | Create a new buildServerTest   | Build Servers |
-| `buildServers.update` | `PUT`  | `/build-servers`        | Create a new buildServerConfig | Build Servers |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `buildServers.get` | `GET` | `/build-servers` | Get buildServerConfig by id | Build Servers |
+| `buildServers.status` | `GET` | `/build-servers/status` | Get buildServerStatus by id | Build Servers |
+| `buildServers.test` | `POST` | `/build-servers/test` | Create a new buildServerTest | Build Servers |
+| `buildServers.update` | `PUT` | `/build-servers` | Create a new buildServerConfig | Build Servers |
 
 ## config
 
-| Procedure          | Method | Path             | Summary                  | Tags |
-| ------------------ | ------ | ---------------- | ------------------------ | ---- |
-| `config.diff`      | `GET`  | `/config/diff`   | List configDiffs         |      |
-| `config.effective` | `GET`  | `/config`        | List configEffectives    |      |
-| `config.export`    | `GET`  | `/config/export` | List configExports       |      |
-| `config.get`       | `GET`  | `/config/value`  | List configValues        |      |
-| `config.set`       | `POST` | `/config/value`  | Create a new configApply |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `config.diff` | `GET` | `/config/diff` | List configDiffs |  |
+| `config.effective` | `GET` | `/config` | List configEffectives |  |
+| `config.export` | `GET` | `/config/export` | List configExports |  |
+| `config.get` | `GET` | `/config/value` | List configValues |  |
+| `config.set` | `POST` | `/config/value` | Create a new configApply |  |
 
 ## containers
 
-| Procedure                        | Method | Path                          | Summary                               | Tags |
-| -------------------------------- | ------ | ----------------------------- | ------------------------------------- | ---- |
-| `containers.detail`              | `GET`  | `/containers/detail`          | List containerDetails                 |      |
-| `containers.fileCreateDirectory` | `POST` | `/containers/files/mkdir`     | Create a new containerCreateDirectory |      |
-| `containers.fileDelete`          | `POST` | `/containers/files/delete`    | Create a new containerDeletePath      |      |
-| `containers.fileRead`            | `GET`  | `/containers/files/read`      | List containerReadFiles               |      |
-| `containers.files`               | `GET`  | `/containers/files`           | List containerFiless                  |      |
-| `containers.fileWrite`           | `POST` | `/containers/files/write`     | Create a new containerWriteFile       |      |
-| `containers.metrics`             | `GET`  | `/containers/metrics/stream`  | List containerMetricsStreams          |      |
-| `containers.processes`           | `GET`  | `/containers/processes`       | List containerProcessess              |      |
-| `containers.terminalClose`       | `POST` | `/containers/terminal/close`  | Create a new containerTerminalClose   |      |
-| `containers.terminalInput`       | `POST` | `/containers/terminal/input`  | Create a new containerTerminalInput   |      |
-| `containers.terminalOpen`        | `POST` | `/containers/terminal/open`   | Create a new containerTerminalOpen    |      |
-| `containers.terminalStream`      | `GET`  | `/containers/terminal/stream` | List containerTerminalStreams         |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `containers.detail` | `GET` | `/containers/detail` | List containerDetails |  |
+| `containers.fileCreateDirectory` | `POST` | `/containers/files/mkdir` | Create a new containerCreateDirectory |  |
+| `containers.fileDelete` | `POST` | `/containers/files/delete` | Create a new containerDeletePath |  |
+| `containers.fileRead` | `GET` | `/containers/files/read` | List containerReadFiles |  |
+| `containers.files` | `GET` | `/containers/files` | List containerFiless |  |
+| `containers.fileWrite` | `POST` | `/containers/files/write` | Create a new containerWriteFile |  |
+| `containers.metrics` | `GET` | `/containers/metrics/stream` | List containerMetricsStreams |  |
+| `containers.processes` | `GET` | `/containers/processes` | List containerProcessess |  |
+| `containers.terminalClose` | `POST` | `/containers/terminal/close` | Create a new containerTerminalClose |  |
+| `containers.terminalInput` | `POST` | `/containers/terminal/input` | Create a new containerTerminalInput |  |
+| `containers.terminalOpen` | `POST` | `/containers/terminal/open` | Create a new containerTerminalOpen |  |
+| `containers.terminalStream` | `GET` | `/containers/terminal/stream` | List containerTerminalStreams |  |
 
 ## databases
 
-| Procedure                         | Method   | Path                                           | Summary                              | Tags      |
-| --------------------------------- | -------- | ---------------------------------------------- | ------------------------------------ | --------- |
-| `databases.backupDrill`           | `POST`   | `/databases/{id}/backups/drill`                | Create a new databaseBackupDrill     | Databases |
-| `databases.backupExecutionList`   | `GET`    | `/databases/backups/executions`                | List databaseBackupExecutions        | Databases |
-| `databases.backupRun`             | `POST`   | `/databases/{id}/backups`                      | Create a new databaseBackupExecution | Databases |
-| `databases.backupScheduleCreate`  | `POST`   | `/databases/backups/schedules`                 | Create a new databaseBackupSchedule  | Databases |
-| `databases.backupScheduleDelete`  | `DELETE` | `/databases/backups/schedules/{id}`            | Delete databaseBackupSchedule        | Databases |
-| `databases.backupScheduleList`    | `GET`    | `/databases/backups/schedules`                 | List databaseBackupSchedules         | Databases |
-| `databases.connectionHelper`      | `GET`    | `/databases/{id}/connection-helper`            | Get databaseConnectionHelper by id   | Databases |
-| `databases.connectionString`      | `POST`   | `/databases/{id}/connection-string`            | Create a new managedDatabase         | Databases |
-| `databases.create`                | `POST`   | `/databases`                                   | Create a new managedDatabase         | Databases |
-| `databases.delete`                | `DELETE` | `/databases/{id}`                              | Delete managedDatabase               | Databases |
-| `databases.findById`              | `GET`    | `/databases/{id}`                              | Get managedDatabase by id            | Databases |
-| `databases.haDisable`             | `POST`   | `/databases/{id}/ha/disable`                   | Create a new databaseHaStatus        | Databases |
-| `databases.haEnable`              | `POST`   | `/databases/{id}/ha/enable`                    | Create a new databaseHaStatus        | Databases |
-| `databases.haFailover`            | `POST`   | `/databases/{id}/ha/failover`                  | Create a new databaseHaFailover      | Databases |
-| `databases.haStatus`              | `GET`    | `/databases/{id}/ha`                           | Get databaseHaStatus by id           | Databases |
-| `databases.importDump`            | `POST`   | `/databases/{id}/import`                       | Create a new databaseImportExecution | Databases |
-| `databases.importExecutionGet`    | `GET`    | `/databases/{id}/imports/{executionId}`        | Get databaseImportExecution by id    | Databases |
-| `databases.importExecutionList`   | `GET`    | `/databases/{id}/imports`                      | List databaseImportExecutionLists    | Databases |
-| `databases.importExecutionStream` | `GET`    | `/databases/{id}/imports/{executionId}/stream` | List databaseImportExecutions        | Databases |
-| `databases.list`                  | `GET`    | `/databases`                                   | List managedDatabases                | Databases |
-| `databases.pitrBaseBackup`        | `POST`   | `/databases/{id}/pitr/base`                    | Create a new databasePitrBaseBackup  | Databases |
-| `databases.pitrDisable`           | `POST`   | `/databases/{id}/pitr/disable`                 | Create a new databasePitrStatus      | Databases |
-| `databases.pitrEnable`            | `POST`   | `/databases/{id}/pitr/enable`                  | Create a new databasePitrStatus      | Databases |
-| `databases.pitrRestore`           | `POST`   | `/databases/{id}/pitr/restore`                 | Create a new databasePitrRestore     | Databases |
-| `databases.pitrRestorePlan`       | `POST`   | `/databases/{id}/pitr/restore/plan`            | Create a new databasePitrRestorePlan | Databases |
-| `databases.pitrStatus`            | `GET`    | `/databases/{id}/pitr`                         | Get databasePitrStatus by id         | Databases |
-| `databases.pitrWal`               | `GET`    | `/databases/{id}/pitr/wal`                     | Get databasePitrWal by id            | Databases |
-| `databases.restart`               | `POST`   | `/databases/{id}/restart`                      | Create a new managedDatabase         | Databases |
-| `databases.start`                 | `POST`   | `/databases/{id}/start`                        | Create a new managedDatabase         | Databases |
-| `databases.stop`                  | `POST`   | `/databases/{id}/stop`                         | Create a new managedDatabase         | Databases |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `databases.backupDrill` | `POST` | `/databases/{id}/backups/drill` | Create a new databaseBackupDrill | Databases |
+| `databases.backupExecutionList` | `GET` | `/databases/backups/executions` | List databaseBackupExecutions | Databases |
+| `databases.backupRun` | `POST` | `/databases/{id}/backups` | Create a new databaseBackupExecution | Databases |
+| `databases.backupScheduleCreate` | `POST` | `/databases/backups/schedules` | Create a new databaseBackupSchedule | Databases |
+| `databases.backupScheduleDelete` | `DELETE` | `/databases/backups/schedules/{id}` | Delete databaseBackupSchedule | Databases |
+| `databases.backupScheduleList` | `GET` | `/databases/backups/schedules` | List databaseBackupSchedules | Databases |
+| `databases.connectionHelper` | `GET` | `/databases/{id}/connection-helper` | Get databaseConnectionHelper by id | Databases |
+| `databases.connectionString` | `POST` | `/databases/{id}/connection-string` | Create a new managedDatabase | Databases |
+| `databases.create` | `POST` | `/databases` | Create a new managedDatabase | Databases |
+| `databases.delete` | `DELETE` | `/databases/{id}` | Delete managedDatabase | Databases |
+| `databases.findById` | `GET` | `/databases/{id}` | Get managedDatabase by id | Databases |
+| `databases.haDisable` | `POST` | `/databases/{id}/ha/disable` | Create a new databaseHaStatus | Databases |
+| `databases.haEnable` | `POST` | `/databases/{id}/ha/enable` | Create a new databaseHaStatus | Databases |
+| `databases.haFailover` | `POST` | `/databases/{id}/ha/failover` | Create a new databaseHaFailover | Databases |
+| `databases.haStatus` | `GET` | `/databases/{id}/ha` | Get databaseHaStatus by id | Databases |
+| `databases.importDump` | `POST` | `/databases/{id}/import` | Create a new databaseImportExecution | Databases |
+| `databases.importExecutionGet` | `GET` | `/databases/{id}/imports/{executionId}` | Get databaseImportExecution by id | Databases |
+| `databases.importExecutionList` | `GET` | `/databases/{id}/imports` | List databaseImportExecutionLists | Databases |
+| `databases.importExecutionStream` | `GET` | `/databases/{id}/imports/{executionId}/stream` | List databaseImportExecutions | Databases |
+| `databases.list` | `GET` | `/databases` | List managedDatabases | Databases |
+| `databases.pitrBaseBackup` | `POST` | `/databases/{id}/pitr/base` | Create a new databasePitrBaseBackup | Databases |
+| `databases.pitrDisable` | `POST` | `/databases/{id}/pitr/disable` | Create a new databasePitrStatus | Databases |
+| `databases.pitrEnable` | `POST` | `/databases/{id}/pitr/enable` | Create a new databasePitrStatus | Databases |
+| `databases.pitrRestore` | `POST` | `/databases/{id}/pitr/restore` | Create a new databasePitrRestore | Databases |
+| `databases.pitrRestorePlan` | `POST` | `/databases/{id}/pitr/restore/plan` | Create a new databasePitrRestorePlan | Databases |
+| `databases.pitrStatus` | `GET` | `/databases/{id}/pitr` | Get databasePitrStatus by id | Databases |
+| `databases.pitrWal` | `GET` | `/databases/{id}/pitr/wal` | Get databasePitrWal by id | Databases |
+| `databases.restart` | `POST` | `/databases/{id}/restart` | Create a new managedDatabase | Databases |
+| `databases.start` | `POST` | `/databases/{id}/start` | Create a new managedDatabase | Databases |
+| `databases.stop` | `POST` | `/databases/{id}/stop` | Create a new managedDatabase | Databases |
 
 ## dockerCleanup
 
-| Procedure                    | Method  | Path                 | Summary                          | Tags           |
-| ---------------------------- | ------- | -------------------- | -------------------------------- | -------------- |
-| `dockerCleanup.policy`       | `GET`   | `/cleanup/policy`    | Get dockerCleanupPolicy by id    | Docker Cleanup |
-| `dockerCleanup.run`          | `POST`  | `/cleanup/run`       | Create a new dockerCleanupRun    | Docker Cleanup |
-| `dockerCleanup.runDetail`    | `GET`   | `/cleanup/runs/{id}` | Get dockerCleanupRun by id       | Docker Cleanup |
-| `dockerCleanup.runs`         | `GET`   | `/cleanup/runs`      | List dockerCleanupRuns           | Docker Cleanup |
-| `dockerCleanup.status`       | `GET`   | `/cleanup/status`    | Get dockerCleanupStatus by id    | Docker Cleanup |
-| `dockerCleanup.updatePolicy` | `PATCH` | `/cleanup/policy`    | Create a new dockerCleanupPolicy | Docker Cleanup |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `dockerCleanup.policy` | `GET` | `/cleanup/policy` | Get dockerCleanupPolicy by id | Docker Cleanup |
+| `dockerCleanup.run` | `POST` | `/cleanup/run` | Create a new dockerCleanupRun | Docker Cleanup |
+| `dockerCleanup.runDetail` | `GET` | `/cleanup/runs/{id}` | Get dockerCleanupRun by id | Docker Cleanup |
+| `dockerCleanup.runs` | `GET` | `/cleanup/runs` | List dockerCleanupRuns | Docker Cleanup |
+| `dockerCleanup.status` | `GET` | `/cleanup/status` | Get dockerCleanupStatus by id | Docker Cleanup |
+| `dockerCleanup.updatePolicy` | `PATCH` | `/cleanup/policy` | Create a new dockerCleanupPolicy | Docker Cleanup |
 
 ## email
 
-| Procedure      | Method | Path          | Summary                          | Tags |
-| -------------- | ------ | ------------- | -------------------------------- | ---- |
-| `email.status` | `GET`  | `/email`      | Get emailSettings by id          |      |
-| `email.test`   | `POST` | `/email/test` | Create a new emailTestResult     |      |
-| `email.update` | `POST` | `/email`      | Create a new emailSettingsUpdate |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `email.status` | `GET` | `/email` | Get emailSettings by id |  |
+| `email.test` | `POST` | `/email/test` | Create a new emailTestResult |  |
+| `email.update` | `POST` | `/email` | Create a new emailSettingsUpdate |  |
 
 ## fleet
 
-| Procedure                     | Method | Path                              | Summary                                 | Tags |
-| ----------------------------- | ------ | --------------------------------- | --------------------------------------- | ---- |
-| `fleet.activity`              | `GET`  | `/fleet/activity`                 | List fleetActivitys                     |      |
-| `fleet.activityStream`        | `GET`  | `/fleet/activity/stream`          | List fleetActivityStreams               |      |
-| `fleet.admissions`            | `GET`  | `/fleet/admissions`               | List fleetAdmissionss                   |      |
-| `fleet.changeNode`            | `POST` | `/fleet/nodes/change`             | Create a new fleetChangeNode            |      |
-| `fleet.containerAction`       | `POST` | `/fleet/containers/action`        | Create a new fleetContainerAction       |      |
-| `fleet.containerLogs`         | `GET`  | `/fleet/containers/logs`          | List fleetContainerLogss                |      |
-| `fleet.containers`            | `GET`  | `/fleet/containers`               | List fleetContainerss                   |      |
-| `fleet.deleteAllocation`      | `POST` | `/fleet/nodes/allocation/delete`  | Create a new fleetDeleteAllocation      |      |
-| `fleet.images`                | `GET`  | `/fleet/images`                   | List fleetImagess                       |      |
-| `fleet.imageScan`             | `GET`  | `/fleet/images/scan`              | List fleetImageScanEvents               |      |
-| `fleet.imageScanHistory`      | `GET`  | `/fleet/images/scan-history`      | List fleetImageScanHistorys             |      |
-| `fleet.issueGuest`            | `POST` | `/fleet/guests/issue`             | Create a new fleetIssueGuest            |      |
-| `fleet.issueJoinToken`        | `POST` | `/fleet/join-tokens/issue`        | Create a new fleetIssueJoinToken        |      |
-| `fleet.membership`            | `GET`  | `/fleet/membership`               | List fleetMemberships                   |      |
-| `fleet.node`                  | `GET`  | `/fleet/node`                     | List fleetNodeDetails                   |      |
-| `fleet.nodeEvacuation`        | `GET`  | `/fleet/nodes/evacuation`         | List fleetNodeEvacuations               |      |
-| `fleet.overview`              | `GET`  | `/fleet/overview`                 | List fleetOverviews                     |      |
-| `fleet.platformServices`      | `GET`  | `/fleet/platform-services`        | List fleetPlatformServicess             |      |
-| `fleet.pruneImages`           | `POST` | `/fleet/images/prune`             | Create a new fleetPruneImages           |      |
-| `fleet.pullImage`             | `POST` | `/fleet/images/pull`              | Create a new fleetPullImage             |      |
-| `fleet.removeSwarmService`    | `POST` | `/fleet/swarm/services/remove`    | Create a new fleetRemoveSwarmService    |      |
-| `fleet.removeVolume`          | `POST` | `/fleet/volumes/remove`           | Create a new fleetRemoveVolume          |      |
-| `fleet.resolveAdmission`      | `POST` | `/fleet/admissions/resolve`       | Create a new fleetResolveAdmission      |      |
-| `fleet.retryOverlay`          | `POST` | `/fleet/membership/retry-overlay` | Create a new fleetRetryOverlay          |      |
-| `fleet.revokeGuest`           | `POST` | `/fleet/guests/revoke`            | Create a new fleetRevokeGuest           |      |
-| `fleet.revokeJoinToken`       | `POST` | `/fleet/join-tokens/revoke`       | Create a new fleetRevokeJoinToken       |      |
-| `fleet.rollbackSwarmService`  | `POST` | `/fleet/swarm/services/rollback`  | Create a new fleetRollbackSwarmService  |      |
-| `fleet.saveAllocation`        | `POST` | `/fleet/nodes/allocation`         | Create a new fleetSaveAllocation        |      |
-| `fleet.scaleSwarmService`     | `POST` | `/fleet/swarm/services/scale`     | Create a new fleetScaleSwarmService     |      |
-| `fleet.setCapacity`           | `POST` | `/fleet/nodes/capacity`           | Create a new fleetSetCapacity           |      |
-| `fleet.swarmEvents`           | `GET`  | `/fleet/swarm/events`             | List fleetEngineEventss                 |      |
-| `fleet.swarmNetworks`         | `GET`  | `/fleet/swarm/networks`           | List fleetNetworkss                     |      |
-| `fleet.swarmService`          | `GET`  | `/fleet/swarm/service`            | List fleetSwarmServiceDetails           |      |
-| `fleet.swarmServices`         | `GET`  | `/fleet/swarm/services`           | List fleetSwarmServicess                |      |
-| `fleet.triggerNodeEvacuation` | `POST` | `/fleet/nodes/evacuation/trigger` | Create a new fleetTriggerNodeEvacuation |      |
-| `fleet.updateNode`            | `POST` | `/fleet/nodes/update`             | Create a new fleetUpdateNode            |      |
-| `fleet.volumes`               | `GET`  | `/fleet/volumes`                  | List fleetVolumess                      |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `fleet.activity` | `GET` | `/fleet/activity` | List fleetActivitys |  |
+| `fleet.activityStream` | `GET` | `/fleet/activity/stream` | List fleetActivityStreams |  |
+| `fleet.admissions` | `GET` | `/fleet/admissions` | List fleetAdmissionss |  |
+| `fleet.changeNode` | `POST` | `/fleet/nodes/change` | Create a new fleetChangeNode |  |
+| `fleet.containerAction` | `POST` | `/fleet/containers/action` | Create a new fleetContainerAction |  |
+| `fleet.containerLogs` | `GET` | `/fleet/containers/logs` | List fleetContainerLogss |  |
+| `fleet.containers` | `GET` | `/fleet/containers` | List fleetContainerss |  |
+| `fleet.deleteAllocation` | `POST` | `/fleet/nodes/allocation/delete` | Create a new fleetDeleteAllocation |  |
+| `fleet.images` | `GET` | `/fleet/images` | List fleetImagess |  |
+| `fleet.imageScan` | `GET` | `/fleet/images/scan` | List fleetImageScanEvents |  |
+| `fleet.imageScanHistory` | `GET` | `/fleet/images/scan-history` | List fleetImageScanHistorys |  |
+| `fleet.issueGuest` | `POST` | `/fleet/guests/issue` | Create a new fleetIssueGuest |  |
+| `fleet.issueJoinToken` | `POST` | `/fleet/join-tokens/issue` | Create a new fleetIssueJoinToken |  |
+| `fleet.membership` | `GET` | `/fleet/membership` | List fleetMemberships |  |
+| `fleet.node` | `GET` | `/fleet/node` | List fleetNodeDetails |  |
+| `fleet.nodeEvacuation` | `GET` | `/fleet/nodes/evacuation` | List fleetNodeEvacuations |  |
+| `fleet.overview` | `GET` | `/fleet/overview` | List fleetOverviews |  |
+| `fleet.platformServices` | `GET` | `/fleet/platform-services` | List fleetPlatformServicess |  |
+| `fleet.pruneImages` | `POST` | `/fleet/images/prune` | Create a new fleetPruneImages |  |
+| `fleet.pullImage` | `POST` | `/fleet/images/pull` | Create a new fleetPullImage |  |
+| `fleet.removeSwarmService` | `POST` | `/fleet/swarm/services/remove` | Create a new fleetRemoveSwarmService |  |
+| `fleet.removeVolume` | `POST` | `/fleet/volumes/remove` | Create a new fleetRemoveVolume |  |
+| `fleet.resolveAdmission` | `POST` | `/fleet/admissions/resolve` | Create a new fleetResolveAdmission |  |
+| `fleet.retryOverlay` | `POST` | `/fleet/membership/retry-overlay` | Create a new fleetRetryOverlay |  |
+| `fleet.revokeGuest` | `POST` | `/fleet/guests/revoke` | Create a new fleetRevokeGuest |  |
+| `fleet.revokeJoinToken` | `POST` | `/fleet/join-tokens/revoke` | Create a new fleetRevokeJoinToken |  |
+| `fleet.rollbackSwarmService` | `POST` | `/fleet/swarm/services/rollback` | Create a new fleetRollbackSwarmService |  |
+| `fleet.saveAllocation` | `POST` | `/fleet/nodes/allocation` | Create a new fleetSaveAllocation |  |
+| `fleet.scaleSwarmService` | `POST` | `/fleet/swarm/services/scale` | Create a new fleetScaleSwarmService |  |
+| `fleet.setCapacity` | `POST` | `/fleet/nodes/capacity` | Create a new fleetSetCapacity |  |
+| `fleet.swarmEvents` | `GET` | `/fleet/swarm/events` | List fleetEngineEventss |  |
+| `fleet.swarmNetworks` | `GET` | `/fleet/swarm/networks` | List fleetNetworkss |  |
+| `fleet.swarmService` | `GET` | `/fleet/swarm/service` | List fleetSwarmServiceDetails |  |
+| `fleet.swarmServices` | `GET` | `/fleet/swarm/services` | List fleetSwarmServicess |  |
+| `fleet.triggerNodeEvacuation` | `POST` | `/fleet/nodes/evacuation/trigger` | Create a new fleetTriggerNodeEvacuation |  |
+| `fleet.updateNode` | `POST` | `/fleet/nodes/update` | Create a new fleetUpdateNode |  |
+| `fleet.volumes` | `GET` | `/fleet/volumes` | List fleetVolumess |  |
 
 ## groupAccess
 
-| Procedure               | Method   | Path                                 | Summary                                                     | Tags |
-| ----------------------- | -------- | ------------------------------------ | ----------------------------------------------------------- | ---- |
-| `groupAccess.create`    | `POST`   | `/groups/access/grants`              | Create a new groupGrant                                     |      |
-| `groupAccess.effective` | `GET`    | `/groups/{groupId}/access/effective` | Who can do what on a group, and where each grant comes from |      |
-| `groupAccess.list`      | `GET`    | `/groups/{groupId}/access/grants`    | List the grants held on a group                             |      |
-| `groupAccess.remove`    | `DELETE` | `/groups/access/grants/{grantId}`    | Delete groupGrantAck                                        |      |
-| `groupAccess.update`    | `PATCH`  | `/groups/access/grants/{grantId}`    | Partially update groupGrantAck                              |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `groupAccess.create` | `POST` | `/groups/access/grants` | Create a new groupGrant |  |
+| `groupAccess.effective` | `GET` | `/groups/{groupId}/access/effective` | Who can do what on a group, and where each grant comes from |  |
+| `groupAccess.list` | `GET` | `/groups/{groupId}/access/grants` | List the grants held on a group |  |
+| `groupAccess.remove` | `DELETE` | `/groups/access/grants/{grantId}` | Delete groupGrantAck |  |
+| `groupAccess.update` | `PATCH` | `/groups/access/grants/{grantId}` | Partially update groupGrantAck |  |
 
 ## groups
 
-| Procedure                       | Method   | Path                                         | Summary                                | Tags |
-| ------------------------------- | -------- | -------------------------------------------- | -------------------------------------- | ---- |
-| `groups.create`                 | `POST`   | `/groups`                                    | Create a new groupCreate               |      |
-| `groups.declareEnvironment`     | `POST`   | `/groups/environments`                       | Create a new groupEnvironment          |      |
-| `groups.dependencies.add`       | `POST`   | `/groups/{groupId}/dependencies`             | Create a new groupDependencyAdd        |      |
-| `groups.dependencies.effective` | `GET`    | `/groups/dependencies/effective/{serviceId}` | Get effectiveDependencies by serviceId |      |
-| `groups.dependencies.list`      | `GET`    | `/groups/{groupId}/dependencies`             | List groupDependencys                  |      |
-| `groups.dependencies.remove`    | `DELETE` | `/groups/{groupId}/dependencies/{id}`        | Delete groupDependencyRemove           |      |
-| `groups.domains`                | `GET`    | `/groups/{groupId}/domains`                  | Get groupDomains by groupId            |      |
-| `groups.moveService`            | `POST`   | `/groups/move-service`                       | Create a new groupMoveService          |      |
-| `groups.remove`                 | `DELETE` | `/groups/{groupId}`                          | Delete groupUpdate                     |      |
-| `groups.removeEnvironment`      | `DELETE` | `/groups/environments/{environmentId}`       | Delete groupUpdate                     |      |
-| `groups.resetSetting`           | `DELETE` | `/groups/settings/{settingId}`               | Delete groupUpdate                     |      |
-| `groups.save`                   | `POST`   | `/groups/apply`                              | Create a new groupTree                 |      |
-| `groups.schema`                 | `GET`    | `/groups/schema`                             | Get groupSettingsSchema by id          |      |
-| `groups.setBlueprint`           | `POST`   | `/groups/blueprint`                          | Create a new groupBlueprint            |      |
-| `groups.setSetting`             | `POST`   | `/groups/settings`                           | Create a new groupSetting              |      |
-| `groups.settings.explain`       | `GET`    | `/groups/{groupId}/settings/explain`         | Get groupSettingsExplain by groupId    |      |
-| `groups.settings.patch`         | `PATCH`  | `/groups/{groupId}/settings`                 | Partially update groupSettings         |      |
-| `groups.settings.read`          | `GET`    | `/groups/{groupId}/settings`                 | Get groupSettings by groupId           |      |
-| `groups.sync`                   | `POST`   | `/groups/sync`                               | Create a new groupTree                 |      |
-| `groups.tree`                   | `POST`   | `/groups/tree`                               | Create a new groupTree                 |      |
-| `groups.update`                 | `PATCH`  | `/groups/{groupId}`                          | Partially update groupUpdate           |      |
-| `groups.updateEnvironment`      | `PATCH`  | `/groups/environments/{environmentId}`       | Partially update groupUpdate           |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `groups.create` | `POST` | `/groups` | Create a new groupCreate |  |
+| `groups.declareEnvironment` | `POST` | `/groups/environments` | Create a new groupEnvironment |  |
+| `groups.dependencies.add` | `POST` | `/groups/{groupId}/dependencies` | Create a new groupDependencyAdd |  |
+| `groups.dependencies.effective` | `GET` | `/groups/dependencies/effective/{serviceId}` | Get effectiveDependencies by serviceId |  |
+| `groups.dependencies.list` | `GET` | `/groups/{groupId}/dependencies` | List groupDependencys |  |
+| `groups.dependencies.remove` | `DELETE` | `/groups/{groupId}/dependencies/{id}` | Delete groupDependencyRemove |  |
+| `groups.domains` | `GET` | `/groups/{groupId}/domains` | Get groupDomains by groupId |  |
+| `groups.moveService` | `POST` | `/groups/move-service` | Create a new groupMoveService |  |
+| `groups.remove` | `DELETE` | `/groups/{groupId}` | Delete groupUpdate |  |
+| `groups.removeEnvironment` | `DELETE` | `/groups/environments/{environmentId}` | Delete groupUpdate |  |
+| `groups.resetSetting` | `DELETE` | `/groups/settings/{settingId}` | Delete groupUpdate |  |
+| `groups.save` | `POST` | `/groups/apply` | Create a new groupTree |  |
+| `groups.schema` | `GET` | `/groups/schema` | Get groupSettingsSchema by id |  |
+| `groups.setBlueprint` | `POST` | `/groups/blueprint` | Create a new groupBlueprint |  |
+| `groups.setSetting` | `POST` | `/groups/settings` | Create a new groupSetting |  |
+| `groups.settings.explain` | `GET` | `/groups/{groupId}/settings/explain` | Get groupSettingsExplain by groupId |  |
+| `groups.settings.patch` | `PATCH` | `/groups/{groupId}/settings` | Partially update groupSettings |  |
+| `groups.settings.read` | `GET` | `/groups/{groupId}/settings` | Get groupSettings by groupId |  |
+| `groups.sync` | `POST` | `/groups/sync` | Create a new groupTree |  |
+| `groups.tree` | `POST` | `/groups/tree` | Create a new groupTree |  |
+| `groups.update` | `PATCH` | `/groups/{groupId}` | Partially update groupUpdate |  |
+| `groups.updateEnvironment` | `PATCH` | `/groups/environments/{environmentId}` | Partially update groupUpdate |  |
 
 ## identitySso
 
-| Procedure                       | Method   | Path                             | Summary                      | Tags |
-| ------------------------------- | -------- | -------------------------------- | ---------------------------- | ---- |
-| `identitySso.providers.create`  | `POST`   | `/identity-sso/providers`        | Create a new ssoProvider     | SSO  |
-| `identitySso.providers.list`    | `GET`    | `/identity-sso/providers`        | List ssoProviders            | SSO  |
-| `identitySso.providers.probe`   | `POST`   | `/identity-sso/providers/probe`  | Create a new ssoProvider     | SSO  |
-| `identitySso.providers.remove`  | `DELETE` | `/identity-sso/providers/{id}`   | Delete ssoProvider           | SSO  |
-| `identitySso.providers.update`  | `PATCH`  | `/identity-sso/providers/{id}`   | Partially update ssoProvider | SSO  |
-| `identitySso.publicProviders`   | `GET`    | `/identity-sso/public/providers` | List ssoProviders            | SSO  |
-| `identitySso.scimTokens.create` | `POST`   | `/identity-sso/scim-tokens`      | Create a new scimToken       | SCIM |
-| `identitySso.scimTokens.list`   | `GET`    | `/identity-sso/scim-tokens`      | List scimTokens              | SCIM |
-| `identitySso.scimTokens.revoke` | `DELETE` | `/identity-sso/scim-tokens/{id}` | Delete scimToken             | SCIM |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `identitySso.providers.create` | `POST` | `/identity-sso/providers` | Create a new ssoProvider | SSO |
+| `identitySso.providers.list` | `GET` | `/identity-sso/providers` | List ssoProviders | SSO |
+| `identitySso.providers.probe` | `POST` | `/identity-sso/providers/probe` | Create a new ssoProvider | SSO |
+| `identitySso.providers.remove` | `DELETE` | `/identity-sso/providers/{id}` | Delete ssoProvider | SSO |
+| `identitySso.providers.update` | `PATCH` | `/identity-sso/providers/{id}` | Partially update ssoProvider | SSO |
+| `identitySso.publicProviders` | `GET` | `/identity-sso/public/providers` | List ssoProviders | SSO |
+| `identitySso.scimTokens.create` | `POST` | `/identity-sso/scim-tokens` | Create a new scimToken | SCIM |
+| `identitySso.scimTokens.list` | `GET` | `/identity-sso/scim-tokens` | List scimTokens | SCIM |
+| `identitySso.scimTokens.revoke` | `DELETE` | `/identity-sso/scim-tokens/{id}` | Delete scimToken | SCIM |
 
 ## inbox
 
-| Procedure              | Method | Path                                   | Summary                                | Tags |
-| ---------------------- | ------ | -------------------------------------- | -------------------------------------- | ---- |
-| `inbox.approvalDecide` | `POST` | `/inbox/approvals/{id}/decide`         | Create a new inboxApprovalDecision     |      |
-| `inbox.approvalList`   | `GET`  | `/inbox/approvals`                     | List inboxApprovals                    |      |
-| `inbox.dismiss`        | `POST` | `/inbox/dismiss`                       | Create a new inboxDismiss              |      |
-| `inbox.incidentAck`    | `POST` | `/inbox/incidents/{incidentId}/ack`    | Create a new inboxIncidentAck          |      |
-| `inbox.incidentClose`  | `POST` | `/inbox/incidents/{incidentId}/close`  | Create a new inboxIncidentClose        |      |
-| `inbox.incidentGet`    | `GET`  | `/inbox/incidents/{incidentId}`        | Get inboxIncident by incidentId        |      |
-| `inbox.incidentList`   | `GET`  | `/inbox/incidents`                     | List inboxIncidents                    |      |
-| `inbox.incidentNote`   | `POST` | `/inbox/incidents/{incidentId}/note`   | Create a new inboxIncidentNote         |      |
-| `inbox.incidentVerify` | `POST` | `/inbox/incidents/{incidentId}/verify` | Create a new inboxIncidentVerification |      |
-| `inbox.list`           | `GET`  | `/inbox`                               | List inboxs                            |      |
-| `inbox.markSeen`       | `POST` | `/inbox/seen`                          | Create a new inboxSeen                 |      |
-| `inbox.snooze`         | `POST` | `/inbox/snooze`                        | Create a new inboxSnooze               |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `inbox.approvalDecide` | `POST` | `/inbox/approvals/{id}/decide` | Create a new inboxApprovalDecision |  |
+| `inbox.approvalList` | `GET` | `/inbox/approvals` | List inboxApprovals |  |
+| `inbox.dismiss` | `POST` | `/inbox/dismiss` | Create a new inboxDismiss |  |
+| `inbox.incidentAck` | `POST` | `/inbox/incidents/{incidentId}/ack` | Create a new inboxIncidentAck |  |
+| `inbox.incidentClose` | `POST` | `/inbox/incidents/{incidentId}/close` | Create a new inboxIncidentClose |  |
+| `inbox.incidentGet` | `GET` | `/inbox/incidents/{incidentId}` | Get inboxIncident by incidentId |  |
+| `inbox.incidentList` | `GET` | `/inbox/incidents` | List inboxIncidents |  |
+| `inbox.incidentNote` | `POST` | `/inbox/incidents/{incidentId}/note` | Create a new inboxIncidentNote |  |
+| `inbox.incidentVerify` | `POST` | `/inbox/incidents/{incidentId}/verify` | Create a new inboxIncidentVerification |  |
+| `inbox.list` | `GET` | `/inbox` | List inboxs |  |
+| `inbox.markSeen` | `POST` | `/inbox/seen` | Create a new inboxSeen |  |
+| `inbox.snooze` | `POST` | `/inbox/snooze` | Create a new inboxSnooze |  |
 
 ## ingress
 
-| Procedure                | Method   | Path                                         | Summary                              | Tags |
-| ------------------------ | -------- | -------------------------------------------- | ------------------------------------ | ---- |
-| `ingress.chains.create`  | `POST`   | `/ingress/chains`                            | Create a new ingressChain            |      |
-| `ingress.chains.get`     | `GET`    | `/ingress/chains/{id}`                       | Get ingressChain by id               |      |
-| `ingress.chains.list`    | `GET`    | `/ingress/chains`                            | List ingressChains                   |      |
-| `ingress.chains.preview` | `POST`   | `/ingress/chains/{id}/preview`               | Create a new ingressChainPreview     |      |
-| `ingress.chains.remove`  | `DELETE` | `/ingress/chains/{id}`                       | Delete ingressChain                  |      |
-| `ingress.chains.update`  | `PUT`    | `/ingress/chains/{id}`                       | Update an existing ingressChain      |      |
-| `ingress.compiled`       | `GET`    | `/ingress/compiled`                          | Get ingressCompiled by id            |      |
-| `ingress.create`         | `POST`   | `/ingress/middlewares`                       | Create a new ingressMiddleware       |      |
-| `ingress.deleteValue`    | `DELETE` | `/ingress/middlewares/{id}/values/{valueId}` | Delete ingressValue                  |      |
-| `ingress.get`            | `GET`    | `/ingress/middlewares/{id}`                  | Get ingressMiddleware by id          |      |
-| `ingress.kinds`          | `GET`    | `/ingress/kinds`                             | List ingressKinds                    |      |
-| `ingress.list`           | `GET`    | `/ingress/middlewares`                       | List ingressMiddlewares              |      |
-| `ingress.preview`        | `POST`   | `/ingress/preview`                           | Create a new ingressPreview          |      |
-| `ingress.publish`        | `POST`   | `/ingress/publish`                           | Create a new ingressPublishResult    |      |
-| `ingress.remove`         | `DELETE` | `/ingress/middlewares/{id}`                  | Delete ingressMiddleware             |      |
-| `ingress.rollback`       | `POST`   | `/ingress/rollback`                          | Create a new ingressPublishResult    |      |
-| `ingress.routes.create`  | `POST`   | `/ingress/routes`                            | Create a new ingressRoute            |      |
-| `ingress.routes.get`     | `GET`    | `/ingress/routes/{id}`                       | Get ingressRoute by id               |      |
-| `ingress.routes.list`    | `GET`    | `/ingress/routes`                            | List ingressRoutes                   |      |
-| `ingress.routes.remove`  | `DELETE` | `/ingress/routes/{id}`                       | Delete ingressRoute                  |      |
-| `ingress.routes.update`  | `PUT`    | `/ingress/routes/{id}`                       | Update an existing ingressRoute      |      |
-| `ingress.snapshots`      | `GET`    | `/ingress/snapshots`                         | List ingressSnapshots                |      |
-| `ingress.update`         | `PUT`    | `/ingress/middlewares/{id}`                  | Update an existing ingressMiddleware |      |
-| `ingress.upsertValue`    | `POST`   | `/ingress/middlewares/{id}/values`           | Create a new ingressValue            |      |
-| `ingress.values`         | `GET`    | `/ingress/middlewares/{id}/values`           | List ingressValues                   |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `ingress.chains.create` | `POST` | `/ingress/chains` | Create a new ingressChain |  |
+| `ingress.chains.get` | `GET` | `/ingress/chains/{id}` | Get ingressChain by id |  |
+| `ingress.chains.list` | `GET` | `/ingress/chains` | List ingressChains |  |
+| `ingress.chains.preview` | `POST` | `/ingress/chains/{id}/preview` | Create a new ingressChainPreview |  |
+| `ingress.chains.remove` | `DELETE` | `/ingress/chains/{id}` | Delete ingressChain |  |
+| `ingress.chains.update` | `PUT` | `/ingress/chains/{id}` | Update an existing ingressChain |  |
+| `ingress.compiled` | `GET` | `/ingress/compiled` | Get ingressCompiled by id |  |
+| `ingress.create` | `POST` | `/ingress/middlewares` | Create a new ingressMiddleware |  |
+| `ingress.deleteValue` | `DELETE` | `/ingress/middlewares/{id}/values/{valueId}` | Delete ingressValue |  |
+| `ingress.get` | `GET` | `/ingress/middlewares/{id}` | Get ingressMiddleware by id |  |
+| `ingress.kinds` | `GET` | `/ingress/kinds` | List ingressKinds |  |
+| `ingress.list` | `GET` | `/ingress/middlewares` | List ingressMiddlewares |  |
+| `ingress.preview` | `POST` | `/ingress/preview` | Create a new ingressPreview |  |
+| `ingress.publish` | `POST` | `/ingress/publish` | Create a new ingressPublishResult |  |
+| `ingress.remove` | `DELETE` | `/ingress/middlewares/{id}` | Delete ingressMiddleware |  |
+| `ingress.rollback` | `POST` | `/ingress/rollback` | Create a new ingressPublishResult |  |
+| `ingress.routes.create` | `POST` | `/ingress/routes` | Create a new ingressRoute |  |
+| `ingress.routes.get` | `GET` | `/ingress/routes/{id}` | Get ingressRoute by id |  |
+| `ingress.routes.list` | `GET` | `/ingress/routes` | List ingressRoutes |  |
+| `ingress.routes.remove` | `DELETE` | `/ingress/routes/{id}` | Delete ingressRoute |  |
+| `ingress.routes.update` | `PUT` | `/ingress/routes/{id}` | Update an existing ingressRoute |  |
+| `ingress.snapshots` | `GET` | `/ingress/snapshots` | List ingressSnapshots |  |
+| `ingress.update` | `PUT` | `/ingress/middlewares/{id}` | Update an existing ingressMiddleware |  |
+| `ingress.upsertValue` | `POST` | `/ingress/middlewares/{id}/values` | Create a new ingressValue |  |
+| `ingress.values` | `GET` | `/ingress/middlewares/{id}/values` | List ingressValues |  |
 
 ## integrations
 
-| Procedure                             | Method   | Path                                                           | Summary                                      | Tags |
-| ------------------------------------- | -------- | -------------------------------------------------------------- | -------------------------------------------- | ---- |
-| `integrations.bitbucketAccountCreate` | `POST`   | `/integrations/bitbucket-accounts`                             | Create a new integrationBitbucketAccount     |      |
-| `integrations.bitbucketAccountDelete` | `DELETE` | `/integrations/bitbucket-accounts/{id}`                        | Delete integrationDeleted                    |      |
-| `integrations.bitbucketAccountUpdate` | `PATCH`  | `/integrations/bitbucket-accounts/{id}`                        | Partially update integrationBitbucketAccount |      |
-| `integrations.bitbucketBranches`      | `GET`    | `/integrations/bitbucket/repos/{workspace}/{repo}/branches`    | List integrationBitbucketBranchess           |      |
-| `integrations.bitbucketRepos`         | `GET`    | `/integrations/bitbucket/repos`                                | List integrationBitbucketReposs              |      |
-| `integrations.bitbucketTags`          | `GET`    | `/integrations/bitbucket/repos/{workspace}/{repo}/tags`        | List integrationBitbucketTagss               |      |
-| `integrations.bitbucketWorkspaces`    | `GET`    | `/integrations/bitbucket/workspaces`                           | List integrationBitbucketWorkspacess         |      |
-| `integrations.channelCreate`          | `POST`   | `/integrations/channels`                                       | Create a new integrationChannelSaved         |      |
-| `integrations.channelDelete`          | `DELETE` | `/integrations/channels/{id}`                                  | Delete integrationDeleted                    |      |
-| `integrations.channels`               | `GET`    | `/integrations/channels`                                       | List integrationChannelss                    |      |
-| `integrations.channelTest`            | `POST`   | `/integrations/channels/{id}/test`                             | Create a new integrationChannelTest          |      |
-| `integrations.channelUpdate`          | `PATCH`  | `/integrations/channels/{id}`                                  | Partially update integrationChannelSaved     |      |
-| `integrations.deliveries`             | `GET`    | `/integrations/deliveries`                                     | List integrationDeliveriess                  |      |
-| `integrations.giteaAccountCreate`     | `POST`   | `/integrations/gitea-accounts`                                 | Create a new integrationGiteaAccount         |      |
-| `integrations.giteaAccountDelete`     | `DELETE` | `/integrations/gitea-accounts/{id}`                            | Delete integrationDeleted                    |      |
-| `integrations.giteaAccountUpdate`     | `PATCH`  | `/integrations/gitea-accounts/{id}`                            | Partially update integrationGiteaAccount     |      |
-| `integrations.githubAppCheck`         | `GET`    | `/integrations/github-apps/{id}/check`                         | List integrationGithubAppChecks              |      |
-| `integrations.githubAppCreate`        | `POST`   | `/integrations/github-apps`                                    | Create a new integrationGithubApp            |      |
-| `integrations.githubAppDelete`        | `DELETE` | `/integrations/github-apps/{id}`                               | Delete integrationDeleted                    |      |
-| `integrations.githubAppUpdate`        | `PATCH`  | `/integrations/github-apps/{id}`                               | Partially update integrationGithubApp        |      |
-| `integrations.githubBranches`         | `GET`    | `/integrations/github-apps/{id}/repos/{owner}/{repo}/branches` | List integrationGithubBranchess              |      |
-| `integrations.githubDetect`           | `GET`    | `/integrations/github-apps/{id}/repos/{owner}/{repo}/detect`   | List integrationGithubDetections             |      |
-| `integrations.githubInstallFinish`    | `POST`   | `/integrations/github-apps/install/finish`                     | Create a new integrationGithubInstallFinish  |      |
-| `integrations.githubManifestFinish`   | `POST`   | `/integrations/github-apps/manifest/finish`                    | Create a new integrationGithubManifestFinish |      |
-| `integrations.githubManifestStart`    | `POST`   | `/integrations/github-apps/manifest/start`                     | Create a new integrationGithubManifestStart  |      |
-| `integrations.githubRepos`            | `GET`    | `/integrations/github-apps/{id}/repos`                         | List integrationGithubReposs                 |      |
-| `integrations.githubTokenCreate`      | `POST`   | `/integrations/github-apps/token`                              | Create a new integrationGithubApp            |      |
-| `integrations.gitlabAccountCreate`    | `POST`   | `/integrations/gitlab-accounts`                                | Create a new integrationGitlabAccount        |      |
-| `integrations.gitlabAccountDelete`    | `DELETE` | `/integrations/gitlab-accounts/{id}`                           | Delete integrationDeleted                    |      |
-| `integrations.gitlabAccountUpdate`    | `PATCH`  | `/integrations/gitlab-accounts/{id}`                           | Partially update integrationGitlabAccount    |      |
-| `integrations.gitProviders`           | `GET`    | `/integrations/git-providers`                                  | List integrationGitProviderss                |      |
-| `integrations.push`                   | `GET`    | `/integrations/push`                                           | List integrationPushs                        |      |
-| `integrations.pushSubscribe`          | `POST`   | `/integrations/push/subscribe`                                 | Create a new integrationPushSubscribed       |      |
-| `integrations.pushTest`               | `POST`   | `/integrations/push/test`                                      | Create a new integrationPushTest             |      |
-| `integrations.pushUnsubscribe`        | `POST`   | `/integrations/push/unsubscribe`                               | Create a new integrationPushUnsubscribed     |      |
-| `integrations.webhooks`               | `GET`    | `/integrations/webhooks`                                       | List integrationWebhookss                    |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `integrations.bitbucketAccountCreate` | `POST` | `/integrations/bitbucket-accounts` | Create a new integrationBitbucketAccount |  |
+| `integrations.bitbucketAccountDelete` | `DELETE` | `/integrations/bitbucket-accounts/{id}` | Delete integrationDeleted |  |
+| `integrations.bitbucketAccountUpdate` | `PATCH` | `/integrations/bitbucket-accounts/{id}` | Partially update integrationBitbucketAccount |  |
+| `integrations.bitbucketBranches` | `GET` | `/integrations/bitbucket/repos/{workspace}/{repo}/branches` | List integrationBitbucketBranchess |  |
+| `integrations.bitbucketRepos` | `GET` | `/integrations/bitbucket/repos` | List integrationBitbucketReposs |  |
+| `integrations.bitbucketTags` | `GET` | `/integrations/bitbucket/repos/{workspace}/{repo}/tags` | List integrationBitbucketTagss |  |
+| `integrations.bitbucketWorkspaces` | `GET` | `/integrations/bitbucket/workspaces` | List integrationBitbucketWorkspacess |  |
+| `integrations.channelCreate` | `POST` | `/integrations/channels` | Create a new integrationChannelSaved |  |
+| `integrations.channelDelete` | `DELETE` | `/integrations/channels/{id}` | Delete integrationDeleted |  |
+| `integrations.channels` | `GET` | `/integrations/channels` | List integrationChannelss |  |
+| `integrations.channelTest` | `POST` | `/integrations/channels/{id}/test` | Create a new integrationChannelTest |  |
+| `integrations.channelUpdate` | `PATCH` | `/integrations/channels/{id}` | Partially update integrationChannelSaved |  |
+| `integrations.deliveries` | `GET` | `/integrations/deliveries` | List integrationDeliveriess |  |
+| `integrations.giteaAccountCreate` | `POST` | `/integrations/gitea-accounts` | Create a new integrationGiteaAccount |  |
+| `integrations.giteaAccountDelete` | `DELETE` | `/integrations/gitea-accounts/{id}` | Delete integrationDeleted |  |
+| `integrations.giteaAccountUpdate` | `PATCH` | `/integrations/gitea-accounts/{id}` | Partially update integrationGiteaAccount |  |
+| `integrations.githubAppCheck` | `GET` | `/integrations/github-apps/{id}/check` | List integrationGithubAppChecks |  |
+| `integrations.githubAppCreate` | `POST` | `/integrations/github-apps` | Create a new integrationGithubApp |  |
+| `integrations.githubAppDelete` | `DELETE` | `/integrations/github-apps/{id}` | Delete integrationDeleted |  |
+| `integrations.githubAppUpdate` | `PATCH` | `/integrations/github-apps/{id}` | Partially update integrationGithubApp |  |
+| `integrations.githubBranches` | `GET` | `/integrations/github-apps/{id}/repos/{owner}/{repo}/branches` | List integrationGithubBranchess |  |
+| `integrations.githubDetect` | `GET` | `/integrations/github-apps/{id}/repos/{owner}/{repo}/detect` | List integrationGithubDetections |  |
+| `integrations.githubInstallFinish` | `POST` | `/integrations/github-apps/install/finish` | Create a new integrationGithubInstallFinish |  |
+| `integrations.githubManifestFinish` | `POST` | `/integrations/github-apps/manifest/finish` | Create a new integrationGithubManifestFinish |  |
+| `integrations.githubManifestStart` | `POST` | `/integrations/github-apps/manifest/start` | Create a new integrationGithubManifestStart |  |
+| `integrations.githubRepos` | `GET` | `/integrations/github-apps/{id}/repos` | List integrationGithubReposs |  |
+| `integrations.githubTokenCreate` | `POST` | `/integrations/github-apps/token` | Create a new integrationGithubApp |  |
+| `integrations.gitlabAccountCreate` | `POST` | `/integrations/gitlab-accounts` | Create a new integrationGitlabAccount |  |
+| `integrations.gitlabAccountDelete` | `DELETE` | `/integrations/gitlab-accounts/{id}` | Delete integrationDeleted |  |
+| `integrations.gitlabAccountUpdate` | `PATCH` | `/integrations/gitlab-accounts/{id}` | Partially update integrationGitlabAccount |  |
+| `integrations.gitProviders` | `GET` | `/integrations/git-providers` | List integrationGitProviderss |  |
+| `integrations.push` | `GET` | `/integrations/push` | List integrationPushs |  |
+| `integrations.pushSubscribe` | `POST` | `/integrations/push/subscribe` | Create a new integrationPushSubscribed |  |
+| `integrations.pushTest` | `POST` | `/integrations/push/test` | Create a new integrationPushTest |  |
+| `integrations.pushUnsubscribe` | `POST` | `/integrations/push/unsubscribe` | Create a new integrationPushUnsubscribed |  |
+| `integrations.webhooks` | `GET` | `/integrations/webhooks` | List integrationWebhookss |  |
 
 ## logDrains
 
-| Procedure              | Method   | Path                     | Summary                         | Tags       |
-| ---------------------- | -------- | ------------------------ | ------------------------------- | ---------- |
-| `logDrains.create`     | `POST`   | `/log-drains`            | Create a new logDrainCreate     | Log drains |
-| `logDrains.delete`     | `DELETE` | `/log-drains/{id}`       | Delete logDrainDelete           | Log drains |
-| `logDrains.deliveries` | `GET`    | `/log-drains/deliveries` | List logDrainDeliveriess        | Log drains |
-| `logDrains.list`       | `GET`    | `/log-drains`            | Get logDrainList by id          | Log drains |
-| `logDrains.status`     | `GET`    | `/log-drains/status`     | Get logDrainStatus by id        | Log drains |
-| `logDrains.test`       | `POST`   | `/log-drains/{id}/test`  | Create a new logDrainTest       | Log drains |
-| `logDrains.update`     | `PATCH`  | `/log-drains/{id}`       | Partially update logDrainUpdate | Log drains |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `logDrains.create` | `POST` | `/log-drains` | Create a new logDrainCreate | Log drains |
+| `logDrains.delete` | `DELETE` | `/log-drains/{id}` | Delete logDrainDelete | Log drains |
+| `logDrains.deliveries` | `GET` | `/log-drains/deliveries` | List logDrainDeliveriess | Log drains |
+| `logDrains.list` | `GET` | `/log-drains` | Get logDrainList by id | Log drains |
+| `logDrains.status` | `GET` | `/log-drains/status` | Get logDrainStatus by id | Log drains |
+| `logDrains.test` | `POST` | `/log-drains/{id}/test` | Create a new logDrainTest | Log drains |
+| `logDrains.update` | `PATCH` | `/log-drains/{id}` | Partially update logDrainUpdate | Log drains |
 
 ## mesh
 
-| Procedure             | Method | Path                          | Summary                            | Tags |
-| --------------------- | ------ | ----------------------------- | ---------------------------------- | ---- |
-| `mesh.describe`       | `POST` | `/mesh/describe`              | Create a new meshDescribeAdmission |      |
-| `mesh.local`          | `GET`  | `/fleet/mesh/local`           | List meshLocals                    |      |
-| `mesh.lookup`         | `POST` | `/fleet/mesh/lookup`          | Create a new meshLookup            |      |
-| `mesh.peers`          | `GET`  | `/fleet/mesh/peers`           | List meshPeerss                    |      |
-| `mesh.topologyStream` | `GET`  | `/fleet/mesh/topology/stream` | List meshTopologyStreams           |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `mesh.describe` | `POST` | `/mesh/describe` | Create a new meshDescribeAdmission |  |
+| `mesh.local` | `GET` | `/fleet/mesh/local` | List meshLocals |  |
+| `mesh.lookup` | `POST` | `/fleet/mesh/lookup` | Create a new meshLookup |  |
+| `mesh.peers` | `GET` | `/fleet/mesh/peers` | List meshPeerss |  |
+| `mesh.topologyStream` | `GET` | `/fleet/mesh/topology/stream` | List meshTopologyStreams |  |
 
 ## metering
 
-| Procedure              | Method | Path                      | Summary                    | Tags |
-| ---------------------- | ------ | ------------------------- | -------------------------- | ---- |
-| `metering.get`         | `GET`  | `/metering`               | List meterings             |      |
-| `metering.quotaUpdate` | `POST` | `/metering/quotas/update` | Create a new meteringQuota |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `metering.get` | `GET` | `/metering` | List meterings |  |
+| `metering.quotaUpdate` | `POST` | `/metering/quotas/update` | Create a new meteringQuota |  |
 
 ## metrics
 
-| Procedure         | Method | Path                        | Summary                          | Tags |
-| ----------------- | ------ | --------------------------- | -------------------------------- | ---- |
-| `metrics.summary` | `GET`  | `/platform/metrics/summary` | List platformOperationalSummarys |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `metrics.summary` | `GET` | `/platform/metrics/summary` | List platformOperationalSummarys |  |
 
 ## network
 
-| Procedure                       | Method | Path                                   | Summary                             | Tags |
-| ------------------------------- | ------ | -------------------------------------- | ----------------------------------- | ---- |
-| `network.certificates`          | `GET`  | `/network/certificates`                | List networkCertificatess           |      |
-| `network.checkHostname`         | `POST` | `/network/checks/hostname`             | Create a new networkHostnameCheck   |      |
-| `network.checkLane`             | `POST` | `/network/checks/lane`                 | Create a new networkLaneCheck       |      |
-| `network.createDnsProvider`     | `POST` | `/network/dns/providers/create`        | Create a new networkDnsProvider     |      |
-| `network.createDnsRecord`       | `POST` | `/network/dns/records/create`          | Create a new networkDnsRecord       |      |
-| `network.createSwarmData`       | `POST` | `/network/swarm/data/create`           | Create a new networkSwarmData       |      |
-| `network.createTunnel`          | `POST` | `/network/tunnels/create`              | Create a new networkCreatedTunnel   |      |
-| `network.dnsProviders`          | `GET`  | `/network/dns/providers`               | List networkDnsProviderss           |      |
-| `network.dnsRecordCheck`        | `GET`  | `/network/dns/records/check`           | List networkDnsRecordChecks         |      |
-| `network.dnsRecords`            | `GET`  | `/network/dns/records`                 | List networkDnsRecordss             |      |
-| `network.dnsZones`              | `GET`  | `/network/dns/zones`                   | List networkDnsZoness               |      |
-| `network.inspectDomain`         | `GET`  | `/network/domain`                      | List networkDomains                 |      |
-| `network.mountSwarmData`        | `POST` | `/network/swarm/data/mount`            | Create a new networkSwarmDataMount  |      |
-| `network.overview`              | `GET`  | `/network/overview`                    | List networkOverviews               |      |
-| `network.pausePublicLane`       | `POST` | `/network/lanes/public/pause`          | Create a new networkOverview        |      |
-| `network.prepareDomain`         | `POST` | `/network/domain/prepare`              | Create a new networkDomain          |      |
-| `network.probeReachability`     | `POST` | `/network/reachability/probe`          | Create a new networkReachability    |      |
-| `network.publicIp`              | `GET`  | `/network/checks/public-ip`            | List networkPublicIps               |      |
-| `network.reachability`          | `GET`  | `/network/reachability`                | List networkReachabilitys           |      |
-| `network.refreshCertificates`   | `POST` | `/network/certificates/refresh`        | Create a new networkCertificates    |      |
-| `network.removeDnsProvider`     | `POST` | `/network/dns/providers/remove`        | Create a new networkOk              |      |
-| `network.removeDnsRecord`       | `POST` | `/network/dns/records/remove`          | Create a new networkOk              |      |
-| `network.removeSwarmData`       | `POST` | `/network/swarm/data/remove`           | Create a new networkSwarmDataRemove |      |
-| `network.removeTunnel`          | `POST` | `/network/tunnels/remove`              | Create a new networkOk              |      |
-| `network.replaceDnsToken`       | `POST` | `/network/dns/providers/replace-token` | Create a new networkDnsProvider     |      |
-| `network.resumePublicLane`      | `POST` | `/network/lanes/public/resume`         | Create a new networkOverview        |      |
-| `network.rotateSwarmData`       | `POST` | `/network/swarm/data/rotate`           | Create a new networkSwarmDataRotate |      |
-| `network.servePublicLane`       | `POST` | `/network/lanes/public/serve`          | Create a new networkOverview        |      |
-| `network.setConsoleVisibility`  | `POST` | `/network/console`                     | Create a new networkOverview        |      |
-| `network.setPrivateLane`        | `POST` | `/network/lanes/private`               | Create a new networkOverview        |      |
-| `network.setReachabilityConfig` | `POST` | `/network/reachability/config`         | Create a new networkReachability    |      |
-| `network.swarmData`             | `GET`  | `/network/swarm/data`                  | List networkSwarmDataLists          |      |
-| `network.teardownPublicLane`    | `POST` | `/network/lanes/public/teardown`       | Create a new networkOverview        |      |
-| `network.tunnels`               | `GET`  | `/network/tunnels`                     | List networkTunnelss                |      |
-| `network.unmountSwarmData`      | `POST` | `/network/swarm/data/unmount`          | Create a new networkSwarmDataMount  |      |
-| `network.updateDnsProvider`     | `POST` | `/network/dns/providers/update`        | Create a new networkDnsProvider     |      |
-| `network.updateDnsRecord`       | `POST` | `/network/dns/records/update`          | Create a new networkDnsRecord       |      |
-| `network.verifyDnsProvider`     | `POST` | `/network/dns/providers/verify`        | Create a new networkDnsProvider     |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `network.certificates` | `GET` | `/network/certificates` | List networkCertificatess |  |
+| `network.checkHostname` | `POST` | `/network/checks/hostname` | Create a new networkHostnameCheck |  |
+| `network.checkLane` | `POST` | `/network/checks/lane` | Create a new networkLaneCheck |  |
+| `network.createDnsProvider` | `POST` | `/network/dns/providers/create` | Create a new networkDnsProvider |  |
+| `network.createDnsRecord` | `POST` | `/network/dns/records/create` | Create a new networkDnsRecord |  |
+| `network.createSwarmData` | `POST` | `/network/swarm/data/create` | Create a new networkSwarmData |  |
+| `network.createTunnel` | `POST` | `/network/tunnels/create` | Create a new networkCreatedTunnel |  |
+| `network.dnsProviders` | `GET` | `/network/dns/providers` | List networkDnsProviderss |  |
+| `network.dnsRecordCheck` | `GET` | `/network/dns/records/check` | List networkDnsRecordChecks |  |
+| `network.dnsRecords` | `GET` | `/network/dns/records` | List networkDnsRecordss |  |
+| `network.dnsZones` | `GET` | `/network/dns/zones` | List networkDnsZoness |  |
+| `network.inspectDomain` | `GET` | `/network/domain` | List networkDomains |  |
+| `network.mountSwarmData` | `POST` | `/network/swarm/data/mount` | Create a new networkSwarmDataMount |  |
+| `network.overview` | `GET` | `/network/overview` | List networkOverviews |  |
+| `network.pausePublicLane` | `POST` | `/network/lanes/public/pause` | Create a new networkOverview |  |
+| `network.prepareDomain` | `POST` | `/network/domain/prepare` | Create a new networkDomain |  |
+| `network.probeReachability` | `POST` | `/network/reachability/probe` | Create a new networkReachability |  |
+| `network.publicIp` | `GET` | `/network/checks/public-ip` | List networkPublicIps |  |
+| `network.reachability` | `GET` | `/network/reachability` | List networkReachabilitys |  |
+| `network.refreshCertificates` | `POST` | `/network/certificates/refresh` | Create a new networkCertificates |  |
+| `network.removeDnsProvider` | `POST` | `/network/dns/providers/remove` | Create a new networkOk |  |
+| `network.removeDnsRecord` | `POST` | `/network/dns/records/remove` | Create a new networkOk |  |
+| `network.removeSwarmData` | `POST` | `/network/swarm/data/remove` | Create a new networkSwarmDataRemove |  |
+| `network.removeTunnel` | `POST` | `/network/tunnels/remove` | Create a new networkOk |  |
+| `network.replaceDnsToken` | `POST` | `/network/dns/providers/replace-token` | Create a new networkDnsProvider |  |
+| `network.resumePublicLane` | `POST` | `/network/lanes/public/resume` | Create a new networkOverview |  |
+| `network.rotateSwarmData` | `POST` | `/network/swarm/data/rotate` | Create a new networkSwarmDataRotate |  |
+| `network.servePublicLane` | `POST` | `/network/lanes/public/serve` | Create a new networkOverview |  |
+| `network.setConsoleVisibility` | `POST` | `/network/console` | Create a new networkOverview |  |
+| `network.setPrivateLane` | `POST` | `/network/lanes/private` | Create a new networkOverview |  |
+| `network.setReachabilityConfig` | `POST` | `/network/reachability/config` | Create a new networkReachability |  |
+| `network.swarmData` | `GET` | `/network/swarm/data` | List networkSwarmDataLists |  |
+| `network.teardownPublicLane` | `POST` | `/network/lanes/public/teardown` | Create a new networkOverview |  |
+| `network.tunnels` | `GET` | `/network/tunnels` | List networkTunnelss |  |
+| `network.unmountSwarmData` | `POST` | `/network/swarm/data/unmount` | Create a new networkSwarmDataMount |  |
+| `network.updateDnsProvider` | `POST` | `/network/dns/providers/update` | Create a new networkDnsProvider |  |
+| `network.updateDnsRecord` | `POST` | `/network/dns/records/update` | Create a new networkDnsRecord |  |
+| `network.verifyDnsProvider` | `POST` | `/network/dns/providers/verify` | Create a new networkDnsProvider |  |
 
 ## notifications
 
-| Procedure                         | Method | Path                         | Summary                                   | Tags |
-| --------------------------------- | ------ | ---------------------------- | ----------------------------------------- | ---- |
-| `notifications.preferences`       | `GET`  | `/notifications/preferences` | Get notificationPreferencesView by id     |      |
-| `notifications.updatePreferences` | `POST` | `/notifications/preferences` | Create a new notificationPreferenceUpdate |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `notifications.preferences` | `GET` | `/notifications/preferences` | Get notificationPreferencesView by id |  |
+| `notifications.updatePreferences` | `POST` | `/notifications/preferences` | Create a new notificationPreferenceUpdate |  |
 
 ## onCall
 
-| Procedure               | Method   | Path                      | Summary                               | Tags |
-| ----------------------- | -------- | ------------------------- | ------------------------------------- | ---- |
-| `onCall.createOverride` | `POST`   | `/on-call/overrides`      | Create a new onCallOverrideCreate     |      |
-| `onCall.createPolicy`   | `POST`   | `/on-call/policies`       | Create a new onCallPolicyCreate       |      |
-| `onCall.createSchedule` | `POST`   | `/on-call/schedules`      | Create a new onCallScheduleCreate     |      |
-| `onCall.deleteOverride` | `DELETE` | `/on-call/overrides/{id}` | Delete onCallDelete                   |      |
-| `onCall.deletePolicy`   | `DELETE` | `/on-call/policies/{id}`  | Delete onCallDelete                   |      |
-| `onCall.deleteSchedule` | `DELETE` | `/on-call/schedules/{id}` | Delete onCallDelete                   |      |
-| `onCall.overview`       | `GET`    | `/on-call`                | Get onCallOverview by id              |      |
-| `onCall.updatePolicy`   | `PATCH`  | `/on-call/policies/{id}`  | Partially update onCallPolicyUpdate   |      |
-| `onCall.updateSchedule` | `PATCH`  | `/on-call/schedules/{id}` | Partially update onCallScheduleUpdate |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `onCall.createOverride` | `POST` | `/on-call/overrides` | Create a new onCallOverrideCreate |  |
+| `onCall.createPolicy` | `POST` | `/on-call/policies` | Create a new onCallPolicyCreate |  |
+| `onCall.createSchedule` | `POST` | `/on-call/schedules` | Create a new onCallScheduleCreate |  |
+| `onCall.deleteOverride` | `DELETE` | `/on-call/overrides/{id}` | Delete onCallDelete |  |
+| `onCall.deletePolicy` | `DELETE` | `/on-call/policies/{id}` | Delete onCallDelete |  |
+| `onCall.deleteSchedule` | `DELETE` | `/on-call/schedules/{id}` | Delete onCallDelete |  |
+| `onCall.overview` | `GET` | `/on-call` | Get onCallOverview by id |  |
+| `onCall.updatePolicy` | `PATCH` | `/on-call/policies/{id}` | Partially update onCallPolicyUpdate |  |
+| `onCall.updateSchedule` | `PATCH` | `/on-call/schedules/{id}` | Partially update onCallScheduleUpdate |  |
 
 ## platform
 
-| Procedure          | Method | Path                        | Summary                          | Tags |
-| ------------------ | ------ | --------------------------- | -------------------------------- | ---- |
-| `platform.health`  | `GET`  | `/health/platform`          | List platformHealths             |      |
-| `platform.summary` | `GET`  | `/platform/metrics/summary` | List platformOperationalSummarys |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `platform.health` | `GET` | `/health/platform` | List platformHealths |  |
+| `platform.summary` | `GET` | `/platform/metrics/summary` | List platformOperationalSummarys |  |
 
 ## projects
 
-| Procedure                         | Method   | Path                                              | Summary                                | Tags |
-| --------------------------------- | -------- | ------------------------------------------------- | -------------------------------------- | ---- |
-| `projects.addDomain`              | `POST`   | `/projects/{projectId}/domains`                   | Create a new projectDomainAdded        |      |
-| `projects.create`                 | `POST`   | `/projects`                                       | Create a new project                   |      |
-| `projects.get`                    | `GET`    | `/projects/{projectId}`                           | Get projectDetail by projectId         |      |
-| `projects.list`                   | `GET`    | `/projects`                                       | List projectLists                      |      |
-| `projects.removeDomain`           | `DELETE` | `/projects/{projectId}/domains/{domainId}`        | Delete projectAck                      |      |
-| `projects.resourceConfig.read`    | `GET`    | `/projects/{projectId}/config/resource`           | Get projectResourceConfig by projectId |      |
-| `projects.resourceConfig.update`  | `PATCH`  | `/projects/{projectId}/config/resource`           | Partially update projectResourceConfig |      |
-| `projects.transfer.clone`         | `POST`   | `/projects/{projectId}/transfer/clone`            | Create a new projectTransferReport     |      |
-| `projects.transfer.export`        | `GET`    | `/projects/{projectId}/transfer/export`           | Get projectTransferExport by projectId |      |
-| `projects.transfer.import`        | `POST`   | `/projects/transfer/import`                       | Create a new projectTransferReport     |      |
-| `projects.transfer.moveGroup`     | `POST`   | `/projects/transfer/groups/{groupId}/move`        | Create a new projectTransferReport     |      |
-| `projects.transfer.moveService`   | `POST`   | `/projects/transfer/services/{serviceId}/move`    | Create a new projectTransferReport     |      |
-| `projects.transfer.previewImport` | `POST`   | `/projects/transfer/import/preview`               | Create a new projectTransferReport     |      |
-| `projects.verifyDomain`           | `POST`   | `/projects/{projectId}/domains/{domainId}/verify` | Create a new projectDomainVerified     |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `projects.addDomain` | `POST` | `/projects/{projectId}/domains` | Create a new projectDomainAdded |  |
+| `projects.create` | `POST` | `/projects` | Create a new project |  |
+| `projects.get` | `GET` | `/projects/{projectId}` | Get projectDetail by projectId |  |
+| `projects.list` | `GET` | `/projects` | List projectLists |  |
+| `projects.removeDomain` | `DELETE` | `/projects/{projectId}/domains/{domainId}` | Delete projectAck |  |
+| `projects.resourceConfig.read` | `GET` | `/projects/{projectId}/config/resource` | Get projectResourceConfig by projectId |  |
+| `projects.resourceConfig.update` | `PATCH` | `/projects/{projectId}/config/resource` | Partially update projectResourceConfig |  |
+| `projects.transfer.clone` | `POST` | `/projects/{projectId}/transfer/clone` | Create a new projectTransferReport |  |
+| `projects.transfer.export` | `GET` | `/projects/{projectId}/transfer/export` | Get projectTransferExport by projectId |  |
+| `projects.transfer.import` | `POST` | `/projects/transfer/import` | Create a new projectTransferReport |  |
+| `projects.transfer.moveGroup` | `POST` | `/projects/transfer/groups/{groupId}/move` | Create a new projectTransferReport |  |
+| `projects.transfer.moveService` | `POST` | `/projects/transfer/services/{serviceId}/move` | Create a new projectTransferReport |  |
+| `projects.transfer.previewImport` | `POST` | `/projects/transfer/import/preview` | Create a new projectTransferReport |  |
+| `projects.verifyDomain` | `POST` | `/projects/{projectId}/domains/{domainId}/verify` | Create a new projectDomainVerified |  |
 
 ## provisioning
 
-| Procedure                      | Method | Path                                 | Summary                             | Tags |
-| ------------------------------ | ------ | ------------------------------------ | ----------------------------------- | ---- |
-| `provisioning.createAccount`   | `POST` | `/fleet/provision/accounts`          | Create a new provisioningAccount    |      |
-| `provisioning.createServer`    | `POST` | `/fleet/provision/servers`           | Create a new provisioningServer     |      |
-| `provisioning.deleteAccount`   | `POST` | `/fleet/provision/accounts/delete`   | Create a new provisioningAccount    |      |
-| `provisioning.destroyServer`   | `POST` | `/fleet/provision/servers/destroy`   | Create a new provisioningServer     |      |
-| `provisioning.options`         | `GET`  | `/fleet/provision/options`           | List provisioningOptionss           |      |
-| `provisioning.overview`        | `GET`  | `/fleet/provision`                   | List provisioningOverviews          |      |
-| `provisioning.reconcile`       | `POST` | `/fleet/provision/servers/reconcile` | Create a new provisioningReconcile  |      |
-| `provisioning.updateAccount`   | `POST` | `/fleet/provision/accounts/update`   | Create a new provisioningAccount    |      |
-| `provisioning.validateAccount` | `POST` | `/fleet/provision/accounts/validate` | Create a new provisioningValidation |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `provisioning.createAccount` | `POST` | `/fleet/provision/accounts` | Create a new provisioningAccount |  |
+| `provisioning.createServer` | `POST` | `/fleet/provision/servers` | Create a new provisioningServer |  |
+| `provisioning.deleteAccount` | `POST` | `/fleet/provision/accounts/delete` | Create a new provisioningAccount |  |
+| `provisioning.destroyServer` | `POST` | `/fleet/provision/servers/destroy` | Create a new provisioningServer |  |
+| `provisioning.options` | `GET` | `/fleet/provision/options` | List provisioningOptionss |  |
+| `provisioning.overview` | `GET` | `/fleet/provision` | List provisioningOverviews |  |
+| `provisioning.reconcile` | `POST` | `/fleet/provision/servers/reconcile` | Create a new provisioningReconcile |  |
+| `provisioning.updateAccount` | `POST` | `/fleet/provision/accounts/update` | Create a new provisioningAccount |  |
+| `provisioning.validateAccount` | `POST` | `/fleet/provision/accounts/validate` | Create a new provisioningValidation |  |
 
 ## registries
 
-| Procedure                    | Method   | Path                                    | Summary                                 | Tags |
-| ---------------------------- | -------- | --------------------------------------- | --------------------------------------- | ---- |
-| `registries.check`           | `GET`    | `/settings/registries/{id}/check`       | Get registryCheck by id                 |      |
-| `registries.create`          | `POST`   | `/settings/registries`                  | Create a new registry                   |      |
-| `registries.embeddedDisable` | `POST`   | `/settings/registries/embedded/disable` | Create a new embeddedRegistry           |      |
-| `registries.embeddedEnable`  | `POST`   | `/settings/registries/embedded/enable`  | Create a new embeddedRegistry           |      |
-| `registries.embeddedRotate`  | `POST`   | `/settings/registries/embedded/rotate`  | Create a new embeddedRegistryRotation   |      |
-| `registries.embeddedStatus`  | `GET`    | `/settings/registries/embedded`         | Get embeddedRegistry by id              |      |
-| `registries.embeddedTest`    | `POST`   | `/settings/registries/embedded/test`    | Create a new embeddedRegistryConnection |      |
-| `registries.list`            | `GET`    | `/settings/registries`                  | List registryLists                      |      |
-| `registries.manifest`        | `GET`    | `/settings/registries/manifest`         | List registryManifests                  |      |
-| `registries.remove`          | `DELETE` | `/settings/registries/{id}`             | Delete registryRemove                   |      |
-| `registries.repositories`    | `GET`    | `/settings/registries/repositories`     | List registryRepositoriess              |      |
-| `registries.tags`            | `GET`    | `/settings/registries/tags`             | List registryTagss                      |      |
-| `registries.update`          | `PATCH`  | `/settings/registries/{id}`             | Partially update registryRow            |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `registries.check` | `GET` | `/settings/registries/{id}/check` | Get registryCheck by id |  |
+| `registries.create` | `POST` | `/settings/registries` | Create a new registry |  |
+| `registries.embeddedDisable` | `POST` | `/settings/registries/embedded/disable` | Create a new embeddedRegistry |  |
+| `registries.embeddedEnable` | `POST` | `/settings/registries/embedded/enable` | Create a new embeddedRegistry |  |
+| `registries.embeddedRotate` | `POST` | `/settings/registries/embedded/rotate` | Create a new embeddedRegistryRotation |  |
+| `registries.embeddedStatus` | `GET` | `/settings/registries/embedded` | Get embeddedRegistry by id |  |
+| `registries.embeddedTest` | `POST` | `/settings/registries/embedded/test` | Create a new embeddedRegistryConnection |  |
+| `registries.list` | `GET` | `/settings/registries` | List registryLists |  |
+| `registries.manifest` | `GET` | `/settings/registries/manifest` | List registryManifests |  |
+| `registries.remove` | `DELETE` | `/settings/registries/{id}` | Delete registryRemove |  |
+| `registries.repositories` | `GET` | `/settings/registries/repositories` | List registryRepositoriess |  |
+| `registries.tags` | `GET` | `/settings/registries/tags` | List registryTagss |  |
+| `registries.update` | `PATCH` | `/settings/registries/{id}` | Partially update registryRow |  |
 
 ## releases
 
-| Procedure                        | Method | Path                                                    | Summary                            | Tags |
-| -------------------------------- | ------ | ------------------------------------------------------- | ---------------------------------- | ---- |
-| `releases.approvals`             | `GET`  | `/releases/approvals`                                   | List releaseApprovalss             |      |
-| `releases.approve`               | `POST` | `/releases/run/{id}/approve`                            | Create a new releaseApprove        |      |
-| `releases.breakGlass`            | `POST` | `/releases/run/{id}/break-glass`                        | Create a new releaseBreakGlass     |      |
-| `releases.canary`                | `POST` | `/releases/run/{id}/canary`                             | Create a new releaseCanary         |      |
-| `releases.cancel`                | `POST` | `/releases/run/{id}/cancel`                             | Create a new releaseCancel         |      |
-| `releases.createSet`             | `POST` | `/release-sets`                                         | Create a new releaseSetCreate      |      |
-| `releases.diagnose`              | `GET`  | `/releases/run/{id}/diagnosis`                          | Get releaseDiagnose by id          |      |
-| `releases.dryRun`                | `POST` | `/releases/dry-run`                                     | Create a new releaseDryRun         |      |
-| `releases.get`                   | `GET`  | `/releases/run/{id}`                                    | Get releaseDetail by id            |      |
-| `releases.getSet`                | `GET`  | `/release-sets/{releaseSetId}`                          | Get releaseSetGet by releaseSetId  |      |
-| `releases.insights`              | `GET`  | `/releases/insights`                                    | List releaseInsightss              |      |
-| `releases.list`                  | `GET`  | `/releases`                                             | List releaseLists                  |      |
-| `releases.listSets`              | `GET`  | `/release-sets`                                         | List releaseSetLists               |      |
-| `releases.logs`                  | `GET`  | `/releases/run/{id}/logs`                               | Get releaseLogs by id              |      |
-| `releases.logsDownload`          | `GET`  | `/releases/run/{id}/logs/download`                      | Get releaseLogsFile by id          |      |
-| `releases.logStream`             | `GET`  | `/releases/{id}/logs/stream`                            | List releaseLogStreams             |      |
-| `releases.previewDestroy`        | `POST` | `/releases/previews/{id}/destroy`                       | Create a new releasePreviewDestroy |      |
-| `releases.previewExtend`         | `POST` | `/releases/previews/{id}/extend`                        | Create a new releasePreviewExtend  |      |
-| `releases.previews`              | `GET`  | `/releases/previews`                                    | List releasePreviewLists           |      |
-| `releases.probe`                 | `POST` | `/releases/run/{id}/probe-health`                       | Create a new releaseProbe          |      |
-| `releases.promote`               | `POST` | `/releases/run/{id}/promote`                            | Create a new releasePromote        |      |
-| `releases.queueDeadLetters`      | `GET`  | `/releases/queue/dead-letters`                          | List releaseQueueDeadLetterss      |      |
-| `releases.queueReplayDeadLetter` | `POST` | `/releases/queue/dead-letters/{deadLetterJobId}/replay` | Create a new releaseQueueReplay    |      |
-| `releases.queueSnapshot`         | `GET`  | `/releases/queue`                                       | List releaseQueueSnapshots         |      |
-| `releases.reject`                | `POST` | `/releases/run/{id}/reject`                             | Create a new releaseReject         |      |
-| `releases.retry`                 | `POST` | `/releases/run/{id}/retry`                              | Create a new releaseRetry          |      |
-| `releases.rollback`              | `POST` | `/releases/run/{id}/rollback`                           | Create a new releaseRollback       |      |
-| `releases.rollbackSet`           | `POST` | `/release-sets/{releaseSetId}/rollback`                 | Create a new releaseSetRollback    |      |
-| `releases.trigger`               | `POST` | `/releases`                                             | Create a new releaseTrigger        |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `releases.approvals` | `GET` | `/releases/approvals` | List releaseApprovalss |  |
+| `releases.approve` | `POST` | `/releases/run/{id}/approve` | Create a new releaseApprove |  |
+| `releases.breakGlass` | `POST` | `/releases/run/{id}/break-glass` | Create a new releaseBreakGlass |  |
+| `releases.canary` | `POST` | `/releases/run/{id}/canary` | Create a new releaseCanary |  |
+| `releases.cancel` | `POST` | `/releases/run/{id}/cancel` | Create a new releaseCancel |  |
+| `releases.createSet` | `POST` | `/release-sets` | Create a new releaseSetCreate |  |
+| `releases.diagnose` | `GET` | `/releases/run/{id}/diagnosis` | Get releaseDiagnose by id |  |
+| `releases.dryRun` | `POST` | `/releases/dry-run` | Create a new releaseDryRun |  |
+| `releases.get` | `GET` | `/releases/run/{id}` | Get releaseDetail by id |  |
+| `releases.getSet` | `GET` | `/release-sets/{releaseSetId}` | Get releaseSetGet by releaseSetId |  |
+| `releases.insights` | `GET` | `/releases/insights` | List releaseInsightss |  |
+| `releases.list` | `GET` | `/releases` | List releaseLists |  |
+| `releases.listSets` | `GET` | `/release-sets` | List releaseSetLists |  |
+| `releases.logs` | `GET` | `/releases/run/{id}/logs` | Get releaseLogs by id |  |
+| `releases.logsDownload` | `GET` | `/releases/run/{id}/logs/download` | Get releaseLogsFile by id |  |
+| `releases.logStream` | `GET` | `/releases/{id}/logs/stream` | List releaseLogStreams |  |
+| `releases.previewDestroy` | `POST` | `/releases/previews/{id}/destroy` | Create a new releasePreviewDestroy |  |
+| `releases.previewExtend` | `POST` | `/releases/previews/{id}/extend` | Create a new releasePreviewExtend |  |
+| `releases.previews` | `GET` | `/releases/previews` | List releasePreviewLists |  |
+| `releases.probe` | `POST` | `/releases/run/{id}/probe-health` | Create a new releaseProbe |  |
+| `releases.promote` | `POST` | `/releases/run/{id}/promote` | Create a new releasePromote |  |
+| `releases.queueDeadLetters` | `GET` | `/releases/queue/dead-letters` | List releaseQueueDeadLetterss |  |
+| `releases.queueReplayDeadLetter` | `POST` | `/releases/queue/dead-letters/{deadLetterJobId}/replay` | Create a new releaseQueueReplay |  |
+| `releases.queueSnapshot` | `GET` | `/releases/queue` | List releaseQueueSnapshots |  |
+| `releases.reject` | `POST` | `/releases/run/{id}/reject` | Create a new releaseReject |  |
+| `releases.retry` | `POST` | `/releases/run/{id}/retry` | Create a new releaseRetry |  |
+| `releases.rollback` | `POST` | `/releases/run/{id}/rollback` | Create a new releaseRollback |  |
+| `releases.rollbackSet` | `POST` | `/release-sets/{releaseSetId}/rollback` | Create a new releaseSetRollback |  |
+| `releases.trigger` | `POST` | `/releases` | Create a new releaseTrigger |  |
 
 ## requests
 
-| Procedure         | Method | Path               | Summary                  | Tags |
-| ----------------- | ------ | ------------------ | ------------------------ | ---- |
-| `requests.detail` | `GET`  | `/requests/{id}`   | Get requestsDetail by id |      |
-| `requests.get`    | `GET`  | `/requests`        | List requestss           |      |
-| `requests.stream` | `GET`  | `/requests/stream` | List requestsStreams     |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `requests.detail` | `GET` | `/requests/{id}` | Get requestsDetail by id |  |
+| `requests.get` | `GET` | `/requests` | List requestss |  |
+| `requests.stream` | `GET` | `/requests/stream` | List requestsStreams |  |
 
 ## secretsProviders
 
-| Procedure                 | Method   | Path                                   | Summary                                | Tags              |
-| ------------------------- | -------- | -------------------------------------- | -------------------------------------- | ----------------- |
-| `secretsProviders.delete` | `DELETE` | `/secrets-providers/{provider}`        | Delete secretsProviderDeleted          | Secrets Providers |
-| `secretsProviders.get`    | `GET`    | `/secrets-providers/{provider}`        | Get secretsProvider by id              | Secrets Providers |
-| `secretsProviders.keys`   | `POST`   | `/secrets-providers/{provider}/keys`   | Create a new secretsProviderKeyPreview | Secrets Providers |
-| `secretsProviders.list`   | `GET`    | `/secrets-providers`                   | List secretsProviderLists              | Secrets Providers |
-| `secretsProviders.rotate` | `POST`   | `/secrets-providers/{provider}/rotate` | Create a new secretsProvider           | Secrets Providers |
-| `secretsProviders.status` | `GET`    | `/secrets-providers/{provider}/status` | Get secretsProviderHealth by id        | Secrets Providers |
-| `secretsProviders.test`   | `POST`   | `/secrets-providers/{provider}/test`   | Create a new secretsProviderHealth     | Secrets Providers |
-| `secretsProviders.upsert` | `PUT`    | `/secrets-providers/{provider}`        | Create a new secretsProvider           | Secrets Providers |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `secretsProviders.delete` | `DELETE` | `/secrets-providers/{provider}` | Delete secretsProviderDeleted | Secrets Providers |
+| `secretsProviders.get` | `GET` | `/secrets-providers/{provider}` | Get secretsProvider by id | Secrets Providers |
+| `secretsProviders.keys` | `POST` | `/secrets-providers/{provider}/keys` | Create a new secretsProviderKeyPreview | Secrets Providers |
+| `secretsProviders.list` | `GET` | `/secrets-providers` | List secretsProviderLists | Secrets Providers |
+| `secretsProviders.rotate` | `POST` | `/secrets-providers/{provider}/rotate` | Create a new secretsProvider | Secrets Providers |
+| `secretsProviders.status` | `GET` | `/secrets-providers/{provider}/status` | Get secretsProviderHealth by id | Secrets Providers |
+| `secretsProviders.test` | `POST` | `/secrets-providers/{provider}/test` | Create a new secretsProviderHealth | Secrets Providers |
+| `secretsProviders.upsert` | `PUT` | `/secrets-providers/{provider}` | Create a new secretsProvider | Secrets Providers |
 
 ## serviceBuild
 
-| Procedure               | Method  | Path                               | Summary                                           | Tags |
-| ----------------------- | ------- | ---------------------------------- | ------------------------------------------------- | ---- |
-| `serviceBuild.overview` | `GET`   | `/services/{serviceId}/build`      | Build settings and deployment rules of a service  |      |
-| `serviceBuild.runs`     | `GET`   | `/services/{serviceId}/build/runs` | Build and release runs of a service, newest first |      |
-| `serviceBuild.save`     | `PATCH` | `/services/{serviceId}/build`      | Save the build settings of a service              |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `serviceBuild.overview` | `GET` | `/services/{serviceId}/build` | Build settings and deployment rules of a service |  |
+| `serviceBuild.runs` | `GET` | `/services/{serviceId}/build/runs` | Build and release runs of a service, newest first |  |
+| `serviceBuild.save` | `PATCH` | `/services/{serviceId}/build` | Save the build settings of a service |  |
 
 ## serviceHealth
 
-| Procedure                  | Method | Path                               | Summary                                                             | Tags |
-| -------------------------- | ------ | ---------------------------------- | ------------------------------------------------------------------- | ---- |
-| `serviceHealth.components` | `GET`  | `/services/{serviceId}/components` | Processes, port mappings and containers of a service                |      |
-| `serviceHealth.health`     | `GET`  | `/services/{serviceId}/health`     | Declared health check, current container health and recent outcomes |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `serviceHealth.components` | `GET` | `/services/{serviceId}/components` | Processes, port mappings and containers of a service |  |
+| `serviceHealth.health` | `GET` | `/services/{serviceId}/health` | Declared health check, current container health and recent outcomes |  |
 
 ## serviceObservability
 
-| Procedure                            | Method | Path                                   | Summary                                          | Tags |
-| ------------------------------------ | ------ | -------------------------------------- | ------------------------------------------------ | ---- |
-| `serviceObservability.logs`          | `GET`  | `/services/{serviceId}/logs`           | Get serviceObservabilityLogs by serviceId        |      |
-| `serviceObservability.logsHistory`   | `GET`  | `/services/{serviceId}/logs/history`   | Get serviceObservabilityLogsHistory by serviceId |      |
-| `serviceObservability.logsStream`    | `GET`  | `/services/{serviceId}/logs/stream`    | List serviceObservabilityLogsStreams             |      |
-| `serviceObservability.metrics`       | `GET`  | `/services/{serviceId}/metrics`        | Get serviceObservabilityMetrics by serviceId     |      |
-| `serviceObservability.metricsStream` | `GET`  | `/services/{serviceId}/metrics/stream` | List serviceObservabilityMetricsStreams          |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `serviceObservability.logs` | `GET` | `/services/{serviceId}/logs` | Get serviceObservabilityLogs by serviceId |  |
+| `serviceObservability.logsHistory` | `GET` | `/services/{serviceId}/logs/history` | Get serviceObservabilityLogsHistory by serviceId |  |
+| `serviceObservability.logsStream` | `GET` | `/services/{serviceId}/logs/stream` | List serviceObservabilityLogsStreams |  |
+| `serviceObservability.metrics` | `GET` | `/services/{serviceId}/metrics` | Get serviceObservabilityMetrics by serviceId |  |
+| `serviceObservability.metricsStream` | `GET` | `/services/{serviceId}/metrics/stream` | List serviceObservabilityMetricsStreams |  |
 
 ## serviceRuntime
 
-| Procedure                                | Method   | Path                                                                | Summary                                                                     | Tags |
-| ---------------------------------------- | -------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---- |
-| `serviceRuntime.applyEnvironmentChanges` | `POST`   | `/services/{serviceId}/runtime/apply-environment-changes`           | Redeploy the release in force to apply saved environment changes (no build) |      |
-| `serviceRuntime.backups`                 | `GET`    | `/services/{serviceId}/runtime/volumes/backups`                     | Get serviceRuntimeVolumeBackups by serviceId                                |      |
-| `serviceRuntime.checkImageUpdate`        | `POST`   | `/services/{serviceId}/runtime/image-auto-update/check`             | Create a new serviceRuntimeCheckImageUpdate                                 |      |
-| `serviceRuntime.copyBackup`              | `POST`   | `/services/{serviceId}/runtime/volumes/backups/{backupId}/copy`     | Create a new serviceRuntimeCopyVolumeBackup                                 |      |
-| `serviceRuntime.createBackup`            | `POST`   | `/services/{serviceId}/runtime/volumes/backups`                     | Create a new serviceRuntimeCreateVolumeBackup                               |      |
-| `serviceRuntime.deleteBackup`            | `DELETE` | `/services/{serviceId}/runtime/volumes/backups/{backupId}`          | Delete serviceRuntimeDeleteVolumeBackup                                     |      |
-| `serviceRuntime.downloadBackup`          | `GET`    | `/services/{serviceId}/runtime/volumes/backups/{backupId}/download` | Get serviceRuntimeDownloadVolumeBackup by serviceId                         |      |
-| `serviceRuntime.drillBackup`             | `POST`   | `/services/{serviceId}/runtime/volumes/backups/{backupId}/drill`    | Create a new serviceRuntimeDrillVolumeBackup                                |      |
-| `serviceRuntime.overview`                | `GET`    | `/services/{serviceId}/runtime`                                     | Get serviceRuntimeOverview by serviceId                                     |      |
-| `serviceRuntime.placement`               | `GET`    | `/services/{serviceId}/runtime/placement`                           | Get serviceRuntimePlacement by serviceId                                    |      |
-| `serviceRuntime.restart`                 | `POST`   | `/services/{serviceId}/runtime/restart`                             | Create a new serviceRuntimeRestart                                          |      |
-| `serviceRuntime.restoreBackup`           | `POST`   | `/services/{serviceId}/runtime/volumes/backups/{backupId}/restore`  | Create a new serviceRuntimeRestoreVolumeBackup                              |      |
-| `serviceRuntime.save`                    | `PATCH`  | `/services/{serviceId}/runtime`                                     | Partially update serviceRuntimeSave                                         |      |
-| `serviceRuntime.scale`                   | `POST`   | `/services/{serviceId}/runtime/scale`                               | Create a new serviceRuntimeScale                                            |      |
-| `serviceRuntime.sleepPreview`            | `PATCH`  | `/services/{serviceId}/runtime/preview/sleep`                       | Partially update serviceRuntimeSleep                                        |      |
-| `serviceRuntime.volumes`                 | `GET`    | `/services/{serviceId}/runtime/volumes`                             | Get serviceRuntimeVolumes by serviceId                                      |      |
-| `serviceRuntime.wakePreview`             | `POST`   | `/services/{serviceId}/runtime/preview/wake`                        | Create a new serviceRuntimeWake                                             |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `serviceRuntime.applyEnvironmentChanges` | `POST` | `/services/{serviceId}/runtime/apply-environment-changes` | Redeploy the release in force to apply saved environment changes (no build) |  |
+| `serviceRuntime.backups` | `GET` | `/services/{serviceId}/runtime/volumes/backups` | Get serviceRuntimeVolumeBackups by serviceId |  |
+| `serviceRuntime.checkImageUpdate` | `POST` | `/services/{serviceId}/runtime/image-auto-update/check` | Create a new serviceRuntimeCheckImageUpdate |  |
+| `serviceRuntime.copyBackup` | `POST` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/copy` | Create a new serviceRuntimeCopyVolumeBackup |  |
+| `serviceRuntime.createBackup` | `POST` | `/services/{serviceId}/runtime/volumes/backups` | Create a new serviceRuntimeCreateVolumeBackup |  |
+| `serviceRuntime.deleteBackup` | `DELETE` | `/services/{serviceId}/runtime/volumes/backups/{backupId}` | Delete serviceRuntimeDeleteVolumeBackup |  |
+| `serviceRuntime.downloadBackup` | `GET` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/download` | Get serviceRuntimeDownloadVolumeBackup by serviceId |  |
+| `serviceRuntime.drillBackup` | `POST` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/drill` | Create a new serviceRuntimeDrillVolumeBackup |  |
+| `serviceRuntime.overview` | `GET` | `/services/{serviceId}/runtime` | Get serviceRuntimeOverview by serviceId |  |
+| `serviceRuntime.placement` | `GET` | `/services/{serviceId}/runtime/placement` | Get serviceRuntimePlacement by serviceId |  |
+| `serviceRuntime.restart` | `POST` | `/services/{serviceId}/runtime/restart` | Create a new serviceRuntimeRestart |  |
+| `serviceRuntime.restoreBackup` | `POST` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/restore` | Create a new serviceRuntimeRestoreVolumeBackup |  |
+| `serviceRuntime.save` | `PATCH` | `/services/{serviceId}/runtime` | Partially update serviceRuntimeSave |  |
+| `serviceRuntime.scale` | `POST` | `/services/{serviceId}/runtime/scale` | Create a new serviceRuntimeScale |  |
+| `serviceRuntime.sleepPreview` | `PATCH` | `/services/{serviceId}/runtime/preview/sleep` | Partially update serviceRuntimeSleep |  |
+| `serviceRuntime.volumes` | `GET` | `/services/{serviceId}/runtime/volumes` | Get serviceRuntimeVolumes by serviceId |  |
+| `serviceRuntime.wakePreview` | `POST` | `/services/{serviceId}/runtime/preview/wake` | Create a new serviceRuntimeWake |  |
 
 ## services
 
-| Procedure                       | Method   | Path                                                                               | Summary                                                                                                   | Tags      |
-| ------------------------------- | -------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------- |
-| `services.addDependency`        | `POST`   | `/services/{serviceId}/dependencies`                                               | Add a declared service dependency                                                                         |           |
-| `services.applyManifest`        | `POST`   | `/services/{serviceId}/history/manifest`                                           | Apply an edited manifest (idempotent, ordered)                                                            |           |
-| `services.attachDomain`         | `POST`   | `/services/{serviceId}/domains`                                                    | Create a new servicesDomainAttach                                                                         |           |
-| `services.catalog`              | `GET`    | `/services/catalog`                                                                | Service catalog rows: owner, health and declared dependencies                                             |           |
-| `services.create`               | `POST`   | `/services`                                                                        | Create a new servicesCreate                                                                               |           |
-| `services.createDeployHook`     | `POST`   | `/services/{serviceId}/deploy-hook`                                                | Create or rotate a service deploy hook                                                                    |           |
-| `services.createVariable`       | `POST`   | `/services/{serviceId}/environments/{environmentId}/variables`                     | Create a new servicesVariableWrite                                                                        |           |
-| `services.dependencies`         | `GET`    | `/services/{serviceId}/dependencies`                                               | Declared service dependencies (namespace-aware)                                                           |           |
-| `services.dependencyGraph`      | `GET`    | `/services/{serviceId}/dependencies/graph`                                         | Resolved dependency graph (order, waves, gating)                                                          |           |
-| `services.deployHook`           | `GET`    | `/services/{serviceId}/deploy-hook`                                                | Read a service deploy hook (never returns the token)                                                      |           |
-| `services.detachDomain`         | `DELETE` | `/services/{serviceId}/domains/{mappingId}`                                        | Delete servicesUpdate                                                                                     |           |
-| `services.environments`         | `GET`    | `/services/{serviceId}/environments`                                               | Get servicesEnvironments by serviceId                                                                     |           |
-| `services.explainSetting`       | `GET`    | `/services/{serviceId}/settings/explain`                                           | Explain why a setting has its value                                                                       |           |
-| `services.get`                  | `GET`    | `/services/{serviceId}`                                                            | Get services by serviceId                                                                                 |           |
-| `services.historyDrift`         | `GET`    | `/services/{serviceId}/history/drift`                                              | Drift: repository config vs the running service, and the release in force vs the saved environment config |           |
-| `services.historyRevisions`     | `GET`    | `/services/{serviceId}/history/revisions`                                          | Dashboard config revisions of a service (newest first)                                                    |           |
-| `services.list`                 | `GET`    | `/services`                                                                        | List serviceLists                                                                                         |           |
-| `services.manifest`             | `GET`    | `/services/{serviceId}/history/manifest`                                           | Read the project manifest as YAML                                                                         |           |
-| `services.patchSettings`        | `PATCH`  | `/services/{serviceId}/settings`                                                   | Change service settings (validated, etag-guarded)                                                         |           |
-| `services.previewManifest`      | `POST`   | `/services/{serviceId}/history/manifest/plan`                                      | Diff an edited manifest (no effects)                                                                      |           |
-| `services.remove`               | `DELETE` | `/services/{serviceId}`                                                            | Delete servicesUpdate                                                                                     |           |
-| `services.removeDependency`     | `DELETE` | `/services/{serviceId}/dependencies/{dependencyId}`                                | Remove a declared service dependency                                                                      |           |
-| `services.removeVariable`       | `DELETE` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}`        | Delete servicesVariableWrite                                                                              |           |
-| `services.restoreRevision`      | `POST`   | `/services/{serviceId}/history/revisions/{revisionId}/restore`                     | Restore a config revision (appends a new revision)                                                        |           |
-| `services.revisionDiff`         | `GET`    | `/services/{serviceId}/history/revisions/{revisionId}/diff`                        | Field-level diff between a revision and its parent                                                        |           |
-| `services.revokeDeployHook`     | `DELETE` | `/services/{serviceId}/deploy-hook`                                                | Revoke a service deploy hook                                                                              |           |
-| `services.rotateVariable`       | `POST`   | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}/rotate` | Create a new servicesVariableWrite                                                                        |           |
-| `services.schedules.create`     | `POST`   | `/services/{serviceId}/schedules`                                                  | Create a new serviceSchedule                                                                              | Schedules |
-| `services.schedules.list`       | `GET`    | `/services/{serviceId}/schedules`                                                  | List serviceScheduleLists                                                                                 | Schedules |
-| `services.schedules.remove`     | `DELETE` | `/services/{serviceId}/schedules/{scheduleId}`                                     | Delete serviceSchedule                                                                                    | Schedules |
-| `services.schedules.runNow`     | `POST`   | `/services/{serviceId}/schedules/{scheduleId}/run`                                 | Create a new serviceScheduleRun                                                                           | Schedules |
-| `services.schedules.runs`       | `GET`    | `/services/{serviceId}/schedules/{scheduleId}/runs`                                | Get serviceScheduleRun by id                                                                              | Schedules |
-| `services.schedules.update`     | `PATCH`  | `/services/{serviceId}/schedules/{scheduleId}`                                     | Partially update serviceSchedule                                                                          | Schedules |
-| `services.servicePortProcesses` | `GET`    | `/services/{serviceId}/ports/processes`                                            | Processes of the containers that report a port                                                            |           |
-| `services.servicePorts`         | `GET`    | `/services/{serviceId}/ports`                                                      | Ports of a service: declared on its row, detected on its containers                                       |           |
-| `services.settings`             | `GET`    | `/services/{serviceId}/settings`                                                   | Read a service settings with provenance                                                                   |           |
-| `services.settingsImpact`       | `POST`   | `/services/{id}/settings/impact`                                                   | Predict a settings change before saving                                                                   |           |
-| `services.update`               | `PATCH`  | `/services/{serviceId}`                                                            | Partially update servicesUpdate                                                                           |           |
-| `services.updateDependency`     | `PATCH`  | `/services/{serviceId}/dependencies/{dependencyId}`                                | Update a declared service dependency                                                                      |           |
-| `services.updateVariable`       | `PATCH`  | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}`        | Partially update servicesVariableWrite                                                                    |           |
-| `services.variables`            | `GET`    | `/services/{serviceId}/environments/{environmentId}/variables`                     | Get servicesVariables by environmentId                                                                    |           |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `services.addDependency` | `POST` | `/services/{serviceId}/dependencies` | Add a declared service dependency |  |
+| `services.applyManifest` | `POST` | `/services/{serviceId}/history/manifest` | Apply an edited manifest (idempotent, ordered) |  |
+| `services.attachDomain` | `POST` | `/services/{serviceId}/domains` | Create a new servicesDomainAttach |  |
+| `services.catalog` | `GET` | `/services/catalog` | Service catalog rows: owner, health and declared dependencies |  |
+| `services.create` | `POST` | `/services` | Create a new servicesCreate |  |
+| `services.createDeployHook` | `POST` | `/services/{serviceId}/deploy-hook` | Create or rotate a service deploy hook |  |
+| `services.createVariable` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables` | Create a new servicesVariableWrite |  |
+| `services.dependencies` | `GET` | `/services/{serviceId}/dependencies` | Declared service dependencies (namespace-aware) |  |
+| `services.dependencyGraph` | `GET` | `/services/{serviceId}/dependencies/graph` | Resolved dependency graph (order, waves, gating) |  |
+| `services.deployHook` | `GET` | `/services/{serviceId}/deploy-hook` | Read a service deploy hook (never returns the token) |  |
+| `services.detachDomain` | `DELETE` | `/services/{serviceId}/domains/{mappingId}` | Delete servicesUpdate |  |
+| `services.environments` | `GET` | `/services/{serviceId}/environments` | Get servicesEnvironments by serviceId |  |
+| `services.explainSetting` | `GET` | `/services/{serviceId}/settings/explain` | Explain why a setting has its value |  |
+| `services.get` | `GET` | `/services/{serviceId}` | Get services by serviceId |  |
+| `services.historyDrift` | `GET` | `/services/{serviceId}/history/drift` | Drift: repository config vs the running service, and the release in force vs the saved environment config |  |
+| `services.historyRevisions` | `GET` | `/services/{serviceId}/history/revisions` | Dashboard config revisions of a service (newest first) |  |
+| `services.list` | `GET` | `/services` | List serviceLists |  |
+| `services.manifest` | `GET` | `/services/{serviceId}/history/manifest` | Read the project manifest as YAML |  |
+| `services.patchSettings` | `PATCH` | `/services/{serviceId}/settings` | Change service settings (validated, etag-guarded) |  |
+| `services.previewManifest` | `POST` | `/services/{serviceId}/history/manifest/plan` | Diff an edited manifest (no effects) |  |
+| `services.remove` | `DELETE` | `/services/{serviceId}` | Delete servicesUpdate |  |
+| `services.removeDependency` | `DELETE` | `/services/{serviceId}/dependencies/{dependencyId}` | Remove a declared service dependency |  |
+| `services.removeVariable` | `DELETE` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}` | Delete servicesVariableWrite |  |
+| `services.restoreRevision` | `POST` | `/services/{serviceId}/history/revisions/{revisionId}/restore` | Restore a config revision (appends a new revision) |  |
+| `services.revisionDiff` | `GET` | `/services/{serviceId}/history/revisions/{revisionId}/diff` | Field-level diff between a revision and its parent |  |
+| `services.revokeDeployHook` | `DELETE` | `/services/{serviceId}/deploy-hook` | Revoke a service deploy hook |  |
+| `services.rotateVariable` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}/rotate` | Create a new servicesVariableWrite |  |
+| `services.schedules.create` | `POST` | `/services/{serviceId}/schedules` | Create a new serviceSchedule | Schedules |
+| `services.schedules.list` | `GET` | `/services/{serviceId}/schedules` | List serviceScheduleLists | Schedules |
+| `services.schedules.remove` | `DELETE` | `/services/{serviceId}/schedules/{scheduleId}` | Delete serviceSchedule | Schedules |
+| `services.schedules.runNow` | `POST` | `/services/{serviceId}/schedules/{scheduleId}/run` | Create a new serviceScheduleRun | Schedules |
+| `services.schedules.runs` | `GET` | `/services/{serviceId}/schedules/{scheduleId}/runs` | Get serviceScheduleRun by id | Schedules |
+| `services.schedules.update` | `PATCH` | `/services/{serviceId}/schedules/{scheduleId}` | Partially update serviceSchedule | Schedules |
+| `services.servicePortProcesses` | `GET` | `/services/{serviceId}/ports/processes` | Processes of the containers that report a port |  |
+| `services.servicePorts` | `GET` | `/services/{serviceId}/ports` | Ports of a service: declared on its row, detected on its containers |  |
+| `services.settings` | `GET` | `/services/{serviceId}/settings` | Read a service settings with provenance |  |
+| `services.settingsImpact` | `POST` | `/services/{id}/settings/impact` | Predict a settings change before saving |  |
+| `services.update` | `PATCH` | `/services/{serviceId}` | Partially update servicesUpdate |  |
+| `services.updateDependency` | `PATCH` | `/services/{serviceId}/dependencies/{dependencyId}` | Update a declared service dependency |  |
+| `services.updateVariable` | `PATCH` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}` | Partially update servicesVariableWrite |  |
+| `services.variables` | `GET` | `/services/{serviceId}/environments/{environmentId}/variables` | Get servicesVariables by environmentId |  |
 
 ## settings
 
-| Procedure                          | Method | Path                                | Summary                           | Tags |
-| ---------------------------------- | ------ | ----------------------------------- | --------------------------------- | ---- |
-| `settings.accountDelete`           | `POST` | `/settings/account/delete`          | Create a new settingAccountDelete |      |
-| `settings.accountExport`           | `GET`  | `/settings/account/export`          | List settingAccountExports        |      |
-| `settings.accountGet`              | `GET`  | `/settings/account`                 | List settingAccounts              |      |
-| `settings.appInstanceRevoke`       | `POST` | `/settings/node/instances/revoke`   | Create a new settingAppInstance   |      |
-| `settings.databaseTest`            | `POST` | `/settings/node/database-test`      | Create a new settingDatabaseTest  |      |
-| `settings.managedWebOrigin`        | `POST` | `/settings/node/web/origin`         | Create a new settingManagedWeb    |      |
-| `settings.managedWebRestart`       | `POST` | `/settings/node/web/restart`        | Create a new settingManagedWeb    |      |
-| `settings.managedWebToggle`        | `POST` | `/settings/node/web/toggle`         | Create a new settingManagedWeb    |      |
-| `settings.managedWebTunnelDisable` | `POST` | `/settings/node/web/tunnel/disable` | Create a new settingManagedWeb    |      |
-| `settings.managedWebTunnelEnable`  | `POST` | `/settings/node/web/tunnel/enable`  | Create a new settingManagedWeb    |      |
-| `settings.nodeConfigUpdate`        | `POST` | `/settings/node/config`             | Create a new settingNodeConfig    |      |
-| `settings.nodeGet`                 | `GET`  | `/settings/node`                    | List settingNodes                 |      |
-| `settings.secretsGet`              | `GET`  | `/settings/secrets`                 | List settingSecretss              |      |
-| `settings.secretsRetire`           | `POST` | `/settings/secrets/retire`          | Create a new settingRetire        |      |
-| `settings.secretsRotate`           | `POST` | `/settings/secrets/rotate`          | Create a new settingRotate        |      |
-| `settings.secretsStored`           | `GET`  | `/settings/secrets/stored`          | List settingStoreds               |      |
-| `settings.stepUpGet`               | `GET`  | `/settings/account/step-up`         | List settingStepUps               |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `settings.accountDelete` | `POST` | `/settings/account/delete` | Create a new settingAccountDelete |  |
+| `settings.accountExport` | `GET` | `/settings/account/export` | List settingAccountExports |  |
+| `settings.accountGet` | `GET` | `/settings/account` | List settingAccounts |  |
+| `settings.appInstanceRevoke` | `POST` | `/settings/node/instances/revoke` | Create a new settingAppInstance |  |
+| `settings.databaseTest` | `POST` | `/settings/node/database-test` | Create a new settingDatabaseTest |  |
+| `settings.managedWebOrigin` | `POST` | `/settings/node/web/origin` | Create a new settingManagedWeb |  |
+| `settings.managedWebRestart` | `POST` | `/settings/node/web/restart` | Create a new settingManagedWeb |  |
+| `settings.managedWebToggle` | `POST` | `/settings/node/web/toggle` | Create a new settingManagedWeb |  |
+| `settings.managedWebTunnelDisable` | `POST` | `/settings/node/web/tunnel/disable` | Create a new settingManagedWeb |  |
+| `settings.managedWebTunnelEnable` | `POST` | `/settings/node/web/tunnel/enable` | Create a new settingManagedWeb |  |
+| `settings.nodeConfigUpdate` | `POST` | `/settings/node/config` | Create a new settingNodeConfig |  |
+| `settings.nodeGet` | `GET` | `/settings/node` | List settingNodes |  |
+| `settings.secretsGet` | `GET` | `/settings/secrets` | List settingSecretss |  |
+| `settings.secretsRetire` | `POST` | `/settings/secrets/retire` | Create a new settingRetire |  |
+| `settings.secretsRotate` | `POST` | `/settings/secrets/rotate` | Create a new settingRotate |  |
+| `settings.secretsStored` | `GET` | `/settings/secrets/stored` | List settingStoreds |  |
+| `settings.stepUpGet` | `GET` | `/settings/account/step-up` | List settingStepUps |  |
 
 ## statusPage
 
-| Procedure                  | Method | Path                         | Summary                                             | Tags |
-| -------------------------- | ------ | ---------------------------- | --------------------------------------------------- | ---- |
-| `statusPage.checks`        | `POST` | `/status-checks/list`        | Synthetic check state, uptime and certificate facts |      |
-| `statusPage.get`           | `GET`  | `/status/{slug}`             | Get statusPage by id                                |      |
-| `statusPage.refreshChecks` | `POST` | `/status-checks/refresh`     | Ask fleet to run the synthetic checks now           |      |
-| `statusPage.setCheck`      | `PUT`  | `/status-checks/{serviceId}` | Enable or disable a service synthetic check         |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `statusPage.checks` | `POST` | `/status-checks/list` | Synthetic check state, uptime and certificate facts |  |
+| `statusPage.get` | `GET` | `/status/{slug}` | Get statusPage by id |  |
+| `statusPage.refreshChecks` | `POST` | `/status-checks/refresh` | Ask fleet to run the synthetic checks now |  |
+| `statusPage.setCheck` | `PUT` | `/status-checks/{serviceId}` | Enable or disable a service synthetic check |  |
 
 ## system
 
-| Procedure     | Method | Path           | Summary          | Tags |
-| ------------- | ------ | -------------- | ---------------- | ---- |
-| `system.info` | `GET`  | `/system/info` | List systemInfos |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `system.info` | `GET` | `/system/info` | List systemInfos |  |
 
 ## template
 
-| Procedure                          | Method   | Path                                    | Summary                                      | Tags     |
-| ---------------------------------- | -------- | --------------------------------------- | -------------------------------------------- | -------- |
-| `template.applyVersionMigration`   | `POST`   | `/templates/version-migrations/apply`   | Create a new templateVersionMigrationApply   | Template |
-| `template.catalogue`               | `GET`    | `/templates/catalogue`                  | List templateCatalogues                      | Template |
-| `template.create`                  | `POST`   | `/templates`                            | Create a new deploymentTemplate              | Template |
-| `template.delete`                  | `DELETE` | `/templates/{id}`                       | Delete deploymentTemplate                    | Template |
-| `template.detail`                  | `POST`   | `/templates/{templateId}/detail`        | Create a new templateDetail                  | Template |
-| `template.importRegistryManifest`  | `POST`   | `/templates/registry/manifests/import`  | Create a new templateRegistryManifestImport  | Template |
-| `template.install`                 | `POST`   | `/templates/install`                    | Create a new templateInstallation            | Template |
-| `template.previewVersionMigration` | `POST`   | `/templates/version-migrations/preview` | Create a new templateVersionMigrationPreview | Template |
-| `template.update`                  | `PUT`    | `/templates/{id}`                       | Update an existing deploymentTemplate        | Template |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `template.applyVersionMigration` | `POST` | `/templates/version-migrations/apply` | Create a new templateVersionMigrationApply | Template |
+| `template.catalogue` | `GET` | `/templates/catalogue` | List templateCatalogues | Template |
+| `template.create` | `POST` | `/templates` | Create a new deploymentTemplate | Template |
+| `template.delete` | `DELETE` | `/templates/{id}` | Delete deploymentTemplate | Template |
+| `template.detail` | `POST` | `/templates/{templateId}/detail` | Create a new templateDetail | Template |
+| `template.importRegistryManifest` | `POST` | `/templates/registry/manifests/import` | Create a new templateRegistryManifestImport | Template |
+| `template.install` | `POST` | `/templates/install` | Create a new templateInstallation | Template |
+| `template.previewVersionMigration` | `POST` | `/templates/version-migrations/preview` | Create a new templateVersionMigrationPreview | Template |
+| `template.update` | `PUT` | `/templates/{id}` | Update an existing deploymentTemplate | Template |
 
 ## upgrade
 
-| Procedure          | Method | Path                | Summary                      | Tags             |
-| ------------------ | ------ | ------------------- | ---------------------------- | ---------------- |
-| `upgrade.apply`    | `POST` | `/upgrade/apply`    | Create a new upgradeApply    | Platform upgrade |
-| `upgrade.begin`    | `POST` | `/upgrade/begin`    | Create a new upgradeBegin    | Platform upgrade |
-| `upgrade.plan`     | `POST` | `/upgrade/plan`     | Create a new upgradePlan     | Platform upgrade |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `upgrade.apply` | `POST` | `/upgrade/apply` | Create a new upgradeApply | Platform upgrade |
+| `upgrade.begin` | `POST` | `/upgrade/begin` | Create a new upgradeBegin | Platform upgrade |
+| `upgrade.plan` | `POST` | `/upgrade/plan` | Create a new upgradePlan | Platform upgrade |
 | `upgrade.rollback` | `POST` | `/upgrade/rollback` | Create a new upgradeRollback | Platform upgrade |
-| `upgrade.status`   | `GET`  | `/upgrade/status`   | List upgradeStatuss          | Platform upgrade |
+| `upgrade.status` | `GET` | `/upgrade/status` | List upgradeStatuss | Platform upgrade |
 
 ## uploads
 
-| Procedure        | Method | Path                            | Summary                            | Tags |
-| ---------------- | ------ | ------------------------------- | ---------------------------------- | ---- |
-| `uploads.create` | `POST` | `/uploads/archives`             | Create a new uploadsArchiveCreate  |      |
-| `uploads.get`    | `GET`  | `/uploads/archives/{archiveId}` | Get uploadsArchiveGet by archiveId |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `uploads.create` | `POST` | `/uploads/archives` | Create a new uploadsArchiveCreate |  |
+| `uploads.get` | `GET` | `/uploads/archives/{archiveId}` | Get uploadsArchiveGet by archiveId |  |
 
 ## usage
 
-| Procedure              | Method | Path                      | Summary                          | Tags |
-| ---------------------- | ------ | ------------------------- | -------------------------------- | ---- |
-| `usage.get`            | `GET`  | `/usage`                  | List usageGets                   |      |
-| `usage.reportDelete`   | `POST` | `/usage/reports/delete`   | Create a new usageReportDelete   |      |
-| `usage.reportFile`     | `POST` | `/usage/reports/file`     | Create a new usageReportFile     |      |
-| `usage.reportGenerate` | `POST` | `/usage/reports/generate` | Create a new usageReportGenerate |      |
-| `usage.scheduleCreate` | `POST` | `/usage/schedules/create` | Create a new usageScheduleCreate |      |
-| `usage.scheduleDelete` | `POST` | `/usage/schedules/delete` | Create a new usageScheduleDelete |      |
-| `usage.scheduleUpdate` | `POST` | `/usage/schedules/update` | Create a new usageScheduleUpdate |      |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `usage.get` | `GET` | `/usage` | List usageGets |  |
+| `usage.reportDelete` | `POST` | `/usage/reports/delete` | Create a new usageReportDelete |  |
+| `usage.reportFile` | `POST` | `/usage/reports/file` | Create a new usageReportFile |  |
+| `usage.reportGenerate` | `POST` | `/usage/reports/generate` | Create a new usageReportGenerate |  |
+| `usage.scheduleCreate` | `POST` | `/usage/schedules/create` | Create a new usageScheduleCreate |  |
+| `usage.scheduleDelete` | `POST` | `/usage/schedules/delete` | Create a new usageScheduleDelete |  |
+| `usage.scheduleUpdate` | `POST` | `/usage/schedules/update` | Create a new usageScheduleUpdate |  |
 
 ## webhooks
 
-| Procedure               | Method   | Path                        | Summary                          | Tags     |
-| ----------------------- | -------- | --------------------------- | -------------------------------- | -------- |
-| `webhooks.create`       | `POST`   | `/webhooks`                 | Create a new webhookCreate       | Webhooks |
-| `webhooks.delete`       | `DELETE` | `/webhooks/{id}`            | Delete webhookDelete             | Webhooks |
-| `webhooks.deliveries`   | `GET`    | `/webhooks/deliveries`      | List webhookDeliveriess          | Webhooks |
-| `webhooks.delivery`     | `GET`    | `/webhooks/deliveries/{id}` | Get webhookDelivery by id        | Webhooks |
-| `webhooks.list`         | `GET`    | `/webhooks`                 | Get webhookList by id            | Webhooks |
-| `webhooks.rotateSecret` | `POST`   | `/webhooks/{id}/secret`     | Create a new webhookRotateSecret | Webhooks |
-| `webhooks.test`         | `POST`   | `/webhooks/{id}/test`       | Create a new webhookTest         | Webhooks |
-| `webhooks.update`       | `PATCH`  | `/webhooks/{id}`            | Partially update webhookUpdate   | Webhooks |
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `webhooks.create` | `POST` | `/webhooks` | Create a new webhookCreate | Webhooks |
+| `webhooks.delete` | `DELETE` | `/webhooks/{id}` | Delete webhookDelete | Webhooks |
+| `webhooks.deliveries` | `GET` | `/webhooks/deliveries` | List webhookDeliveriess | Webhooks |
+| `webhooks.delivery` | `GET` | `/webhooks/deliveries/{id}` | Get webhookDelivery by id | Webhooks |
+| `webhooks.list` | `GET` | `/webhooks` | Get webhookList by id | Webhooks |
+| `webhooks.rotateSecret` | `POST` | `/webhooks/{id}/secret` | Create a new webhookRotateSecret | Webhooks |
+| `webhooks.test` | `POST` | `/webhooks/{id}/test` | Create a new webhookTest | Webhooks |
+| `webhooks.update` | `PATCH` | `/webhooks/{id}` | Partially update webhookUpdate | Webhooks |
