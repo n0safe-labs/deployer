@@ -15,6 +15,7 @@ import { BuildServerProbe } from './build-server.probe'
 import { BuildServerSelector } from './build-server.selector'
 import { BuildServers } from './build-server.service'
 import { BuildServerConfigStore } from './build-server.store'
+import { RemoteBuildEngineCache } from './remote-build-engine-cache'
 
 beforeAll(() => {
     configureSchemaCodecs({
@@ -92,6 +93,7 @@ function harness(initial: Read) {
     }
     const selector = { inUse: () => 1, select: vi.fn() }
     const probe = { probe: vi.fn(() => Effect.succeed(probeResult)) }
+    const cache = { get: vi.fn(), invalidate: vi.fn() }
     const service = new BuildServers.live()
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
@@ -99,11 +101,12 @@ function harness(initial: Read) {
                 Effect.provideService(BuildServerConfigStore, store as never),
                 Effect.provideService(BuildServerSelector, selector as never),
                 Effect.provideService(BuildServerProbe, probe as never),
+                Effect.provideService(RemoteBuildEngineCache, cache as never),
                 Effect.provideService(RuntimeDb, {} as never),
                 Effect.provideService(RuntimeDatabasePort, {} as never)
             ) as Effect.Effect<A, E>
         )
-    return { service, run, saved, probe, selector }
+    return { service, run, saved, probe, selector, cache }
 }
 
 describe('BuildServers service', () => {
@@ -155,7 +158,8 @@ describe('BuildServers service', () => {
             serverVersion: '27.0.0',
         })
         expect(world.probe.probe).toHaveBeenCalledWith(
-            expect.objectContaining({ url: 'https://build.example.com:2376' })
+            expect.objectContaining({ url: 'https://build.example.com:2376' }),
+            { fresh: true }
         )
     })
 
@@ -190,5 +194,6 @@ describe('BuildServers service', () => {
             fallbackPolicy: 'local',
         })
         expect(view.name).toBe('builder-renamed')
+        expect(world.cache.invalidate).toHaveBeenCalledTimes(1)
     })
 })

@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { Agent as HttpAgent } from 'node:http'
+import { Agent as HttpsAgent } from 'node:https'
+
 import Docker from 'dockerode'
 
 import { makeDockerEngine, type DockerEngineShape } from '@deployer/docker'
@@ -21,11 +25,35 @@ import {
  * here stringifies it.
  */
 
-export type RemoteDockerClientOptions = Docker.DockerOptions
+export type RemoteDockerClientOptions = Docker.DockerOptions & {
+    /** dockerode forwards this to node:http(s); its typings omit it. */
+    readonly agent?: HttpAgent
+}
 
 export type RemoteDockerClientFactory = (
     options: RemoteDockerClientOptions
 ) => Docker
+
+/**
+ * A stable, non-reversible identity for the transport. It includes the TLS
+ * material so a rotated certificate cannot reuse a socket opened for the old
+ * one; the hash is never logged and the raw material is never stored in the
+ * cache key.
+ */
+export function buildServerEngineKey(config: BuildServerConfig): string {
+    return createHash('sha256')
+        .update(
+            JSON.stringify({
+                url: config.url,
+                allowInsecure: config.allowInsecure,
+                concurrency: config.concurrency,
+                ca: config.caCertificate,
+                cert: config.clientCertificate,
+                key: config.clientKey,
+            })
+        )
+        .digest('hex')
+}
 
 export type RemoteBuildEngineFactory = (
     config: BuildServerConfig
@@ -53,13 +81,15 @@ export function resolveBuildServerAddress(
  * certificate still verifies against Node's roots).
  */
 export function remoteDockerClientOptions(
-    config: BuildServerConfig
-): Docker.DockerOptions {
+    config: BuildServerConfig,
+    agent?: HttpAgent
+): RemoteDockerClientOptions {
     const address = resolveBuildServerAddress(config)
     return {
         host: address.host,
         port: address.port,
         protocol: address.protocol,
+        ...(agent === undefined ? {} : { agent }),
         ...(config.caCertificate !== null ? { ca: config.caCertificate } : {}),
         ...(config.clientCertificate !== null
             ? { cert: config.clientCertificate }
@@ -70,9 +100,10 @@ export function remoteDockerClientOptions(
 
 export function createRemoteDockerClient(
     config: BuildServerConfig,
-    createClient: RemoteDockerClientFactory = (options) => new Docker(options)
+    createClient: RemoteDockerClientFactory = (options) => new Docker(options),
+    agent?: HttpAgent
 ): Docker {
-    return createClient(remoteDockerClientOptions(config))
+    return createClient(remoteDockerClientOptions(config, agent))
 }
 
 /**
@@ -80,16 +111,47 @@ export function createRemoteDockerClient(
  * construction and its TLS options can be asserted without opening a socket;
  * the production path always uses `dockerode` and `makeDockerEngine`.
  */
+export type DisposableRemoteBuildEngine = {
+    readonly engine: DockerEngineShape
+    /** Close the build's keep-alive sockets after the build (and its push) finishes. */
+    readonly dispose: () => void
+}
+
+/**
+ * One transport per build. The build, tag, push and inspect calls share the
+ * connection; disposal happens after the build's outer acquire/release, so a
+ * settings save cannot destroy sockets an in-flight build is still using.
+ */
+export function createDisposableRemoteBuildEngine(
+    config: BuildServerConfig
+): DisposableRemoteBuildEngine {
+    const address = resolveBuildServerAddress(config)
+    const Agent = address.protocol === 'https' ? HttpsAgent : HttpAgent
+    const agent = new Agent({
+        keepAlive: true,
+        maxSockets: Math.max(2, config.concurrency + 1),
+        maxFreeSockets: 2,
+    })
+    return {
+        engine: createRemoteBuildEngine(config, { agent }),
+        dispose: () => {
+            agent.destroy()
+        },
+    }
+}
+
 export function createRemoteBuildEngine(
     config: BuildServerConfig,
     deps: {
         readonly createClient?: RemoteDockerClientFactory
         readonly makeEngine?: (client: Docker) => DockerEngineShape
+        readonly agent?: HttpAgent
     } = {}
 ): DockerEngineShape {
     const client = createRemoteDockerClient(
         config,
-        deps.createClient ?? ((options) => new Docker(options))
+        deps.createClient ?? ((options) => new Docker(options)),
+        deps.agent
     )
     return (deps.makeEngine ?? makeDockerEngine)(client)
 }

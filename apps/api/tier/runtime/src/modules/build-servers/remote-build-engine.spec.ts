@@ -1,3 +1,5 @@
+import { Agent as HttpAgent } from 'node:http'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
@@ -7,6 +9,7 @@ import {
 } from '@deployer/runtime-contracts'
 
 import {
+    buildServerEngineKey,
     createRemoteBuildEngine,
     createRemoteDockerClient,
     remoteDockerClientOptions,
@@ -90,6 +93,23 @@ describe('remote Docker client construction', () => {
         })
         expect(built).toBe(engine)
         expect(makeEngine).toHaveBeenCalledWith(client)
+    })
+
+    it('passes one keep-alive agent through to dockerode', () => {
+        const agent = new HttpAgent({ keepAlive: true, maxSockets: 3 })
+        expect(remoteDockerClientOptions(config(), agent)).toMatchObject({
+            agent,
+        })
+    })
+
+    it('derives a stable key from the transport material and concurrency', () => {
+        const base = buildServerEngineKey(config())
+        expect(buildServerEngineKey(config())).toBe(base)
+        expect(buildServerEngineKey(config({ concurrency: 2 }))).not.toBe(base)
+        expect(
+            buildServerEngineKey(config({ clientKey: 'other-key' }))
+        ).not.toBe(base)
+        expect(base).toMatch(/^[a-f0-9]{64}$/)
     })
 
     it('keeps IP v6 hosts unbracketed for dockerode', () => {

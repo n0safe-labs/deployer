@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import {
@@ -8,11 +8,28 @@ import {
 } from '@deployer/runtime-contracts'
 
 import { BuildServerProbe } from './build-server.probe'
+import {
+    RemoteBuildEngineCache,
+    type RemoteBuildEngineCacheShape,
+} from './remote-build-engine-cache'
 
 const config: BuildServerConfig = buildServerConfigSchema.parse({
     name: 'builder-1',
     url: 'https://build.example.com:2376',
 })
+
+function cacheFor(
+    factory: () => DockerEngineShape,
+    get = vi.fn(factory)
+): RemoteBuildEngineCacheShape {
+    return { get, invalidate: vi.fn() }
+}
+
+const provide = <A, E>(
+    effect: Effect.Effect<A, E, RemoteBuildEngineCache>,
+    cache: RemoteBuildEngineCacheShape
+) =>
+    effect.pipe(Effect.provideService(RemoteBuildEngineCache, cache as never))
 
 describe('BuildServerProbe', () => {
     it('maps the daemon /info facts without inventing missing values', async () => {
@@ -26,8 +43,11 @@ describe('BuildServerProbe', () => {
                     Images: 9,
                 }),
         } as unknown as DockerEngineShape
-        const probe = new BuildServerProbe.live(() => engine)
-        await expect(Effect.runPromise(probe.probe(config))).resolves.toEqual({
+        const cache = cacheFor(() => engine)
+        const probe = new BuildServerProbe.live(cache)
+        await expect(
+            Effect.runPromise(provide(probe.probe(config), cache))
+        ).resolves.toEqual({
             reachable: true,
             serverVersion: '27.0.0',
             os: 'Ubuntu 24.04',
@@ -42,8 +62,11 @@ describe('BuildServerProbe', () => {
         const engine = {
             info: () => Effect.fail({ reason: 'connect ECONNREFUSED' }),
         } as unknown as DockerEngineShape
-        const probe = new BuildServerProbe.live(() => engine)
-        const result = await Effect.runPromise(probe.probe(config))
+        const cache = cacheFor(() => engine)
+        const probe = new BuildServerProbe.live(cache)
+        const result = await Effect.runPromise(
+            provide(probe.probe(config), cache)
+        )
         expect(result).toMatchObject({
             reachable: false,
             error: 'connect ECONNREFUSED',
@@ -51,14 +74,29 @@ describe('BuildServerProbe', () => {
     })
 
     it('reports a client-construction failure instead of throwing', async () => {
-        const probe = new BuildServerProbe.live(() => {
+        const cache = cacheFor(() => {
             throw new Error('invalid CA')
         })
+        const probe = new BuildServerProbe.live(cache)
         await expect(
-            Effect.runPromise(probe.probe(config))
+            Effect.runPromise(provide(probe.probe(config), cache))
         ).resolves.toMatchObject({
             reachable: false,
             error: 'invalid CA',
         })
+    })
+
+    it('reuses a fresh probe result but Test connection can force a live read', async () => {
+        const info = vi.fn(() => Effect.succeed({ ServerVersion: '27.0.0' }))
+        const engine = { info } as unknown as DockerEngineShape
+        const cache = cacheFor(() => engine)
+        const probe = new BuildServerProbe.live(cache)
+        await Effect.runPromise(provide(probe.probe(config), cache))
+        await Effect.runPromise(provide(probe.probe(config), cache))
+        expect(info).toHaveBeenCalledTimes(1)
+        await Effect.runPromise(
+            provide(probe.probe(config, { fresh: true }), cache)
+        )
+        expect(info).toHaveBeenCalledTimes(2)
     })
 })

@@ -26,6 +26,9 @@ export function useBuildServer() {
     return useQuery({
         ...orpc.buildServers.get.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
     })
 }
 
@@ -33,6 +36,10 @@ export function useBuildServerStatus() {
     return useQuery({
         ...orpc.buildServers.status.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        // The status is one live probe per page open / Test, never a poll.
+        // Focus and reconnect must not turn that into a background probe.
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
     })
 }
 

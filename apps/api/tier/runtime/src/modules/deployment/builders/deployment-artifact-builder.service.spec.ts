@@ -954,6 +954,7 @@ describe('FEAT-044 build-engine routing', () => {
                 engine,
                 serverName: 'builder-1',
                 release: Effect.void,
+                dispose: Effect.void,
             })
         ),
         inUse: vi.fn(() => 1),
@@ -1142,6 +1143,7 @@ describe('FEAT-044 build-engine routing', () => {
             buildImage: vi.fn().mockRejectedValue(new Error('layer failed')),
         })
         let released = 0
+        let disposed = 0
         const selector = {
             select: vi.fn(() =>
                 Effect.succeed({
@@ -1150,6 +1152,9 @@ describe('FEAT-044 build-engine routing', () => {
                     serverName: 'builder-1',
                     release: Effect.sync(() => {
                         released += 1
+                    }),
+                    dispose: Effect.sync(() => {
+                        disposed += 1
                     }),
                 })
             ),
@@ -1185,6 +1190,7 @@ describe('FEAT-044 build-engine routing', () => {
 
         expect(failure).toBeInstanceOf(Error)
         expect(released).toBe(1)
+        expect(disposed).toBe(1)
     })
 
     it('sends a custom-command generated Dockerfile to the remote engine', async () => {

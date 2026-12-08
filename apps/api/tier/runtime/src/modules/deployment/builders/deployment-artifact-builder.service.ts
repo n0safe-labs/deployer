@@ -704,7 +704,9 @@ export class DeploymentArtifactBuilder extends Context.Service<
                         }),
                     (decision) =>
                         decision.mode === 'remote'
-                            ? decision.release
+                            ? decision.release.pipe(
+                                  Effect.andThen(decision.dispose)
+                              )
                             : Effect.void
                 )
 

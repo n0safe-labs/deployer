@@ -20,6 +20,7 @@ import {
 import { BuildServerProbe } from './build-server.probe'
 import { BuildServerSelector } from './build-server.selector'
 import { BuildServerConfigStore } from './build-server.store'
+import { RemoteBuildEngineCache } from './remote-build-engine-cache'
 
 import type {
     RuntimeDatabasePort,
@@ -32,6 +33,7 @@ export type BuildServersRequirements =
     | BuildServerConfigStore
     | BuildServerProbe
     | BuildServerSelector
+    | RemoteBuildEngineCache
     | DbRequirements
 
 export type BuildServersShape = {
@@ -46,12 +48,15 @@ export type BuildServersShape = {
     ) => Effect.Effect<
         BuildServerConfigView,
         RuntimeInvalid | DbError,
-        BuildServerConfigStore | DbRequirements
+        BuildServerConfigStore | RemoteBuildEngineCache | DbRequirements
     >
     readonly test: () => Effect.Effect<
         BuildServerTestResult,
         RuntimeInvalid,
-        BuildServerConfigStore | BuildServerProbe | DbRequirements
+        | BuildServerConfigStore
+        | BuildServerProbe
+        | RemoteBuildEngineCache
+        | DbRequirements
     >
     readonly status: () => Effect.Effect<
         BuildServerStatus,
@@ -140,6 +145,11 @@ export class BuildServers extends Context.Service<
                         }),
                 })
                 yield* store.save(merged, actorId)
+                // A save may have changed the URL or any TLS value: the next
+                // build/probe must open a new transport, never reuse sockets
+                // authenticated with the old material.
+                const cache = yield* RemoteBuildEngineCache
+                cache.invalidate()
                 const saved = yield* store.readStored()
                 return buildServerView(saved)
             })
@@ -160,7 +170,9 @@ export class BuildServers extends Context.Service<
                     )
                 }
                 const probe = yield* BuildServerProbe
-                const result = yield* probe.probe(read.config)
+                const result = yield* probe.probe(read.config, {
+                    fresh: true,
+                })
                 return {
                     ...result,
                     url: read.config.url,

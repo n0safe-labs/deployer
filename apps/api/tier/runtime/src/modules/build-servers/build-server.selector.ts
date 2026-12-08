@@ -8,8 +8,8 @@ import { registryPushConfig } from '../deployment/builders/registry-config'
 
 import { BuildServerConfigStore } from './build-server.store'
 import {
-    createRemoteBuildEngine,
-    type RemoteBuildEngineFactory,
+    createDisposableRemoteBuildEngine,
+    type DisposableRemoteBuildEngine,
 } from './remote-build-engine'
 
 import type {
@@ -40,6 +40,8 @@ export type BuildServerDecision =
            * the build fails or is interrupted.
            */
           readonly release: Effect.Effect<void>
+          /** Closes the build transport after the build; run last. */
+          readonly dispose: Effect.Effect<void>
       }
 
 /**
@@ -88,8 +90,11 @@ export class BuildServerSelector extends Context.Service<
     static readonly live = class BuildServerSelectorImpl implements BuildServerSelectorShape {
         private held = 0
 
+        /** The optional transport factory is the spec seam; production builds one per build. */
         constructor(
-            private readonly createEngine: RemoteBuildEngineFactory = createRemoteBuildEngine
+            private readonly createTransport: (
+                config: BuildServerConfig
+            ) => DisposableRemoteBuildEngine = createDisposableRemoteBuildEngine
         ) {}
 
         inUse(): number {
@@ -141,17 +146,18 @@ export class BuildServerSelector extends Context.Service<
                     )
                 }
 
-                const engine = yield* Effect.try({
-                    try: () => this.createEngine(config),
+                const transport = yield* Effect.try({
+                    try: () => this.createTransport(config),
                     catch: (cause) => describe(cause),
                 }).pipe(Effect.catch((error) => this.fallback(config, error)))
-                if ('mode' in engine) return engine
+                if ('mode' in transport) return transport
 
-                const reachable = yield* engine.ping().pipe(
+                const reachable = yield* transport.engine.ping().pipe(
                     Effect.timeout(PING_TIMEOUT),
                     Effect.catch(() => Effect.succeed(false))
                 )
                 if (!reachable) {
+                    transport.dispose()
                     return yield* this.fallback(
                         config,
                         'the Docker daemon did not answer a ping'
@@ -160,6 +166,7 @@ export class BuildServerSelector extends Context.Service<
 
                 const release = this.acquire(config.concurrency)
                 if (release === null) {
+                    transport.dispose()
                     return yield* this.fallback(
                         config,
                         'the build slots filled before this build could start'
@@ -167,9 +174,10 @@ export class BuildServerSelector extends Context.Service<
                 }
                 return {
                     mode: 'remote',
-                    engine,
+                    engine: transport.engine,
                     serverName: config.label ?? config.name,
                     release,
+                    dispose: Effect.sync(transport.dispose),
                 } as const
             })
         }

@@ -5,10 +5,11 @@ import type {
     BuildServerProbe as BuildServerProbeResult,
 } from '@deployer/runtime-contracts'
 
+import { buildServerEngineKey } from './remote-build-engine'
 import {
-    createRemoteBuildEngine,
-    type RemoteBuildEngineFactory,
-} from './remote-build-engine'
+    RemoteBuildEngineCache,
+    type RemoteBuildEngineCacheShape,
+} from './remote-build-engine-cache'
 
 /**
  * FEAT-044 — one live `GET /info` against the registered daemon.
@@ -41,25 +42,50 @@ const countOf = (value: unknown): number | null =>
 
 export type BuildServerProbeShape = {
     readonly probe: (
-        config: BuildServerConfig
-    ) => Effect.Effect<BuildServerProbeResult>
+        config: BuildServerConfig,
+        options?: { readonly fresh?: boolean }
+    ) => Effect.Effect<BuildServerProbeResult, never, RemoteBuildEngineCache>
 }
+
+/** A burst of status reads must not hammer the daemon; Test connection bypasses this. */
+const RESULT_CACHE_MS = 5_000
 
 export class BuildServerProbe extends Context.Service<
     BuildServerProbe,
     BuildServerProbeShape
 >()('runtime/BuildServerProbe') {
     static readonly live = class BuildServerProbeImpl implements BuildServerProbeShape {
-        constructor(
-            private readonly createEngine: RemoteBuildEngineFactory = createRemoteBuildEngine
-        ) {}
+        private last: {
+            readonly key: string
+            readonly at: number
+            readonly result: BuildServerProbeResult
+        } | null = null
+
+        /**
+         * The optional cache is the spec seam. Production uses the Effect tag
+         * below, so the module owns one transport cache shared with the build
+         * selector.
+         */
+        constructor(private readonly cache?: RemoteBuildEngineCacheShape) {}
 
         probe(
-            config: BuildServerConfig
-        ): Effect.Effect<BuildServerProbeResult> {
+            config: BuildServerConfig,
+            options?: { readonly fresh?: boolean }
+        ): ReturnType<BuildServerProbeShape['probe']> {
             return Effect.gen({ self: this }, function* () {
+                const key = buildServerEngineKey(config)
+                const now = Date.now()
+                if (
+                    options?.fresh !== true &&
+                    this.last?.key === key &&
+                    now - this.last.at < RESULT_CACHE_MS
+                ) {
+                    return this.last.result
+                }
+
+                const cache = this.cache ?? (yield* RemoteBuildEngineCache)
                 const engine = yield* Effect.try({
-                    try: () => this.createEngine(config),
+                    try: () => cache.get(config),
                     catch: (cause) => describe(cause),
                 }).pipe(
                     Effect.catch((error) =>
@@ -67,7 +93,7 @@ export class BuildServerProbe extends Context.Service<
                     )
                 )
                 if ('connectError' in engine) {
-                    return {
+                    const result = {
                         reachable: false,
                         serverVersion: null,
                         os: null,
@@ -75,7 +101,9 @@ export class BuildServerProbe extends Context.Service<
                         containers: null,
                         images: null,
                         error: engine.connectError,
-                    }
+                    } as const
+                    this.last = { key, at: now, result }
+                    return result
                 }
 
                 const info = yield* engine.info().pipe(
@@ -88,27 +116,27 @@ export class BuildServerProbe extends Context.Service<
                         } as const)
                     )
                 )
-                if (!info.ok) {
-                    return {
-                        reachable: false,
-                        serverVersion: null,
-                        os: null,
-                        arch: null,
-                        containers: null,
-                        images: null,
-                        error: info.error,
-                    }
-                }
-
-                return {
-                    reachable: true,
-                    serverVersion: textOf(info.value.ServerVersion),
-                    os: textOf(info.value.OperatingSystem),
-                    arch: textOf(info.value.Architecture),
-                    containers: countOf(info.value.Containers),
-                    images: countOf(info.value.Images),
-                    error: null,
-                }
+                const result = info.ok
+                    ? {
+                          reachable: true,
+                          serverVersion: textOf(info.value.ServerVersion),
+                          os: textOf(info.value.OperatingSystem),
+                          arch: textOf(info.value.Architecture),
+                          containers: countOf(info.value.Containers),
+                          images: countOf(info.value.Images),
+                          error: null,
+                      }
+                    : {
+                          reachable: false,
+                          serverVersion: null,
+                          os: null,
+                          arch: null,
+                          containers: null,
+                          images: null,
+                          error: info.error,
+                      }
+                this.last = { key, at: now, result }
+                return result
             })
         }
     }

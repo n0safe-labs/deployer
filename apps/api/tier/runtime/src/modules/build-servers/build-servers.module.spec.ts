@@ -5,6 +5,7 @@ import { BuildServerSelector } from './build-server.selector'
 import { BuildServers } from './build-server.service'
 import { BuildServerConfigStore } from './build-server.store'
 import { BuildServersModule } from './build-servers.module'
+import { RemoteBuildEngineCache } from './remote-build-engine-cache'
 
 type Provider = {
     readonly provide?: unknown
@@ -18,11 +19,9 @@ type Provider = {
  * Tag.live()` would hide the class from Nest's metadata and is not the house
  * pattern.
  */
-const providers = (
-    Reflect.getMetadata('providers', BuildServersModule) as
-        | readonly Provider[]
-        | undefined
-) ?? []
+const providers =
+    (Reflect.getMetadata('providers', BuildServersModule) as
+        readonly Provider[] | undefined) ?? []
 
 const providerFor = (token: unknown): Provider | undefined =>
     providers.find((entry) => entry.provide === token)
@@ -34,6 +33,7 @@ describe('BuildServersModule wiring', () => {
             BuildServerProbe,
             BuildServerSelector,
             BuildServers,
+            RemoteBuildEngineCache,
         ]) {
             expect(providerFor(tag)).toEqual({
                 provide: tag,
@@ -43,17 +43,16 @@ describe('BuildServersModule wiring', () => {
     })
 
     it('exports the selector and store the deployment module consumes', () => {
-        const exports = (
-            Reflect.getMetadata('exports', BuildServersModule) as
-                | readonly unknown[]
-                | undefined
-        ) ?? []
+        const exports =
+            (Reflect.getMetadata('exports', BuildServersModule) as
+                readonly unknown[] | undefined) ?? []
         expect(exports).toEqual(
             expect.arrayContaining([
                 BuildServerConfigStore,
                 BuildServerProbe,
                 BuildServerSelector,
                 BuildServers,
+                RemoteBuildEngineCache,
             ])
         )
     })
@@ -67,5 +66,8 @@ describe('BuildServersModule wiring', () => {
             BuildServerConfigStore.live
         )
         expect(new BuildServers.live()).toBeInstanceOf(BuildServers.live)
+        expect(new RemoteBuildEngineCache.live()).toBeInstanceOf(
+            RemoteBuildEngineCache.live
+        )
     })
 })

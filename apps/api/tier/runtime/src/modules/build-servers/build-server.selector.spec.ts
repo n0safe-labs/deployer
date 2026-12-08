@@ -14,6 +14,7 @@ import {
     type BuildServerDecision,
 } from './build-server.selector'
 import { BuildServerConfigStore } from './build-server.store'
+import type { DisposableRemoteBuildEngine } from './remote-build-engine'
 
 function config(
     overrides: Partial<Record<string, unknown>> = {}
@@ -36,6 +37,12 @@ const downEngine = {
     ping: () => Effect.succeed(false),
 } as unknown as DockerEngineShape
 
+function transport(
+    engine: DockerEngineShape = healthyEngine
+): DisposableRemoteBuildEngine {
+    return { engine, dispose: vi.fn() }
+}
+
 function harness(
     read:
         | { state: 'absent' }
@@ -46,9 +53,11 @@ function harness(
               stored: never
               updatedAt: string | null
           },
-    createEngine: () => DockerEngineShape = () => healthyEngine
+    createTransport: (
+        config: BuildServerConfig
+    ) => DisposableRemoteBuildEngine = () => transport()
 ) {
-    const selector = new BuildServerSelector.live(createEngine)
+    const selector = new BuildServerSelector.live(createTransport)
     const store = {
         read: () => Effect.succeed(read),
         readStored: () => Effect.succeed(read),
@@ -98,13 +107,17 @@ describe('build server selection', () => {
         expect(disabled.selector.inUse()).toBe(0)
     })
 
-    it('returns the remote engine and holds a concurrency slot until released', async () => {
-        const { selector, run } = harness({
-            state: 'ready',
-            config: config(),
-            stored: undefined as never,
-            updatedAt: null,
-        })
+    it('returns one disposable transport and holds a concurrency slot until released', async () => {
+        const disposable = transport()
+        const { selector, run } = harness(
+            {
+                state: 'ready',
+                config: config(),
+                stored: undefined as never,
+                updatedAt: null,
+            },
+            () => disposable
+        )
         const decision = (await run(selector.select())) as Extract<
             BuildServerDecision,
             { mode: 'remote' }
@@ -114,8 +127,10 @@ describe('build server selection', () => {
         expect(decision.serverName).toBe('builder-1')
         expect(selector.inUse()).toBe(1)
         await Effect.runPromise(decision.release)
+        await Effect.runPromise(decision.dispose)
+        expect(disposable.dispose).toHaveBeenCalledTimes(1)
         expect(selector.inUse()).toBe(0)
-        // Releasing twice is harmless.
+        // Releasing twice is harmless; disposing twice is the caller's bug.
         await Effect.runPromise(decision.release)
         expect(selector.inUse()).toBe(0)
     })
@@ -152,9 +167,11 @@ describe('build server selection', () => {
             reason: expect.stringMatching(/busy.*falling back/i),
         })
         await Effect.runPromise(first.release)
+        await Effect.runPromise(first.dispose)
     })
 
-    it('fails an unreachable daemon under fail and falls back under local', async () => {
+    it('fails an unreachable daemon under fail and disposes its transport', async () => {
+        const disposable = transport(downEngine)
         const failing = harness(
             {
                 state: 'ready',
@@ -162,7 +179,7 @@ describe('build server selection', () => {
                 stored: undefined as never,
                 updatedAt: null,
             },
-            () => downEngine
+            () => disposable
         )
         await expect(
             failing.run(failing.selector.select())
@@ -171,6 +188,7 @@ describe('build server selection', () => {
                 /did not answer a ping.*fallback policy is 'fail'/
             ),
         })
+        expect(disposable.dispose).toHaveBeenCalledTimes(1)
 
         const fallback = harness(
             {
@@ -179,7 +197,7 @@ describe('build server selection', () => {
                 stored: undefined as never,
                 updatedAt: null,
             },
-            () => downEngine
+            () => transport(downEngine)
         )
         await expect(
             fallback.run(fallback.selector.select())
@@ -192,7 +210,7 @@ describe('build server selection', () => {
 
     it('refuses a remote build with no registry, even under the local fallback', async () => {
         vi.stubEnv('DEPLOYER_REGISTRY', '')
-        const factory = vi.fn(() => healthyEngine)
+        const createTransport = vi.fn(() => transport())
         const { selector, run } = harness(
             {
                 state: 'ready',
@@ -200,15 +218,15 @@ describe('build server selection', () => {
                 stored: undefined as never,
                 updatedAt: null,
             },
-            factory
+            createTransport
         )
         await expect(run(selector.select())).rejects.toMatchObject({
             reason: expect.stringContaining('no image registry is configured'),
         })
-        expect(factory).not.toHaveBeenCalled()
+        expect(createTransport).not.toHaveBeenCalled()
     })
 
-    it('turns a client-construction failure into the same fallback policy', async () => {
+    it('turns a transport-construction failure into the same fallback policy', async () => {
         const { selector, run } = harness(
             {
                 state: 'ready',
