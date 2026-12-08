@@ -60,12 +60,14 @@ import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
 } from './deployment-execution-workflow.service'
+import { hashEnvironmentVariables } from './deployment-request-resolution'
 import {
     DeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
 import { PreviewTeardownService } from './preview-teardown.service'
 
+import type { DynamicEnvironmentRow } from './dynamic-environment'
 import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
 
 /**
@@ -126,6 +128,21 @@ function awaitable<T extends object>(shape: T): Awaitable<T> {
 }
 
 /* eslint-disable turbo/no-undeclared-env-vars -- specs exercise runtime env inputs */
+
+/** One `environment_variables` row as the repository returns it (decrypted). */
+const environmentVariableRow = (
+    overrides: Partial<DynamicEnvironmentRow> = {}
+): DynamicEnvironmentRow => ({
+    key: 'DATABASE_URL',
+    value: '',
+    serviceId: 'service-1',
+    isDynamic: true,
+    template: null,
+    resolutionStatus: 'resolved',
+    resolvedValue: null,
+    resolutionError: null,
+    ...overrides,
+})
 
 describe('DeploymentService', () => {
     let service: Awaitable<DeploymentServiceShape>
@@ -394,7 +411,10 @@ describe('DeploymentService', () => {
                 },
                 link: null,
             }),
-            getEnvironmentVariables: vi.fn().mockResolvedValue({}),
+            // Rows, scoped by `(environmentId, serviceId)`. The fail-closed matrix
+            // lives in `dynamic-environment.spec.ts`; this suite proves the seam asks
+            // in scope and propagates the selector's refusal.
+            getEnvironmentVariableRows: vi.fn().mockResolvedValue([]),
             // PROJ-089: the production approval gate. A spec that exercises the
             // gate overrides these; the defaults keep every other case ungated.
             createApproval: vi.fn().mockResolvedValue(null),
@@ -1937,6 +1957,92 @@ describe('DeploymentService', () => {
             await expect(
                 service.triggerDeployment(input, 'user-1')
             ).rejects.toThrow(RuntimeInvalid)
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('wires the persisted resolution of a dynamic variable into the deployment environment', async () => {
+            mockRepository.create.mockResolvedValue(mockDeployment)
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.getEnvironmentVariableRows.mockResolvedValue([
+                environmentVariableRow({
+                    template: 'postgres://${project.DB_USER}@db:5432/app',
+                    resolvedValue: 'postgres://app:s3cret@db:5432/app',
+                }),
+            ])
+
+            await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                },
+                'user-1'
+            )
+
+            // The read is scoped to the service, so a sibling's row cannot leak in.
+            expect(
+                mockRepository.getEnvironmentVariableRows
+            ).toHaveBeenCalledWith('env-production', 'service-1')
+            // The manifest holds a hash, never a value: matching the hash of the
+            // RESOLVED text (and not of the template) proves the selector's output
+            // reached the map the deployment starts with.
+            const manifest = mockRepository.create.mock.calls[0][0]
+                .releaseManifest as {
+                environmentVariables: Record<string, { hash: string }>
+            }
+            const resolvedHash = hashEnvironmentVariables({
+                DATABASE_URL: 'postgres://app:s3cret@db:5432/app',
+            }).DATABASE_URL?.hash
+            const templateHash = hashEnvironmentVariables({
+                DATABASE_URL: 'postgres://${project.DB_USER}@db:5432/app',
+            }).DATABASE_URL?.hash
+            expect(manifest.environmentVariables.DATABASE_URL?.hash).toBe(
+                resolvedHash
+            )
+            expect(manifest.environmentVariables.DATABASE_URL?.hash).not.toBe(
+                templateHash
+            )
+        })
+
+        it('refuses the deployment when a dynamic variable failed, naming the variable', async () => {
+            mockRepository.getEnvironmentVariableRows.mockResolvedValue([
+                environmentVariableRow({
+                    resolutionStatus: 'failed',
+                    resolutionError: "Reference 'DB_USER' is missing",
+                }),
+            ])
+
+            await expect(
+                service.triggerDeployment(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'production',
+                    },
+                    'user-1'
+                )
+            ).rejects.toThrow(
+                "Environment variable 'DATABASE_URL' is dynamic and could not be resolved: Reference 'DB_USER' is missing"
+            )
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses the deployment when a dynamic variable is still pending, naming the variable', async () => {
+            mockRepository.getEnvironmentVariableRows.mockResolvedValue([
+                environmentVariableRow({ resolutionStatus: 'pending' }),
+            ])
+
+            await expect(
+                service.triggerDeployment(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'production',
+                    },
+                    'user-1'
+                )
+            ).rejects.toThrow(
+                "Environment variable 'DATABASE_URL' is dynamic and its references were not resolved for this deployment"
+            )
             expect(mockRepository.create).not.toHaveBeenCalled()
         })
     })

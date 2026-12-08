@@ -128,6 +128,7 @@ import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
 } from './deployment-trigger.policy'
+import { dynamicEnvironmentValues } from './dynamic-environment'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
@@ -1828,10 +1829,12 @@ export class DeploymentServiceImpl {
             // value (secret or not) reaches untrusted code.
             const applied = previewEnvironmentOverlay({
                 base: resolvedRuntimeConfiguration.effective.environment,
-                overlay:
-                    await this.deploymentRepository.getEnvironmentVariables(
-                        environment.id
-                    ),
+                overlay: dynamicEnvironmentValues(
+                    await this.deploymentRepository.getEnvironmentVariableRows(
+                        environment.id,
+                        input.serviceId
+                    )
+                ),
                 isFork: pullRequestIsFork || sourceIsFork,
             })
             const overlaidEnvironment: Record<string, string> =
@@ -1864,10 +1867,19 @@ export class DeploymentServiceImpl {
         // Only the service-level column was read before, so a value saved for an
         // environment never reached the workload it was saved for. The service-level
         // map still wins a key, which is the documented precedence.
-        const environmentScopedVariables =
-            await this.deploymentRepository.getEnvironmentVariables(
-                environment.id
+        //
+        // A dynamic row is consumed HERE from the status the project tier persisted:
+        // `dynamicEnvironmentValues` contributes a resolved row's value and throws
+        // `RuntimeInvalid` for an unresolved one — the deployment is refused before a
+        // row, a manifest or a queue job exists, never started with a blank or an
+        // unexpanded template. The service id scopes the read, so a sibling's row
+        // cannot leak in.
+        const environmentScopedVariables = dynamicEnvironmentValues(
+            await this.deploymentRepository.getEnvironmentVariableRows(
+                environment.id,
+                input.serviceId
             )
+        )
         if (Object.keys(environmentScopedVariables).length > 0) {
             resolvedRuntimeConfiguration = {
                 ...resolvedRuntimeConfiguration,
@@ -5204,8 +5216,11 @@ export class DeploymentServiceImpl {
         const scopedEnvironment =
             environmentRow === null
                 ? {}
-                : await this.deploymentRepository.getEnvironmentVariables(
-                      environmentRow.id
+                : dynamicEnvironmentValues(
+                      await this.deploymentRepository.getEnvironmentVariableRows(
+                          environmentRow.id,
+                          serviceId
+                      )
                   )
         const withScoped =
             Object.keys(scopedEnvironment).length === 0

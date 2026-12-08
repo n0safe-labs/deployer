@@ -93,6 +93,7 @@ import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
 
 import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
+import type { DynamicEnvironmentRow } from '../services/dynamic-environment'
 
 // ─── Local types ─────────────────────────────────────────────────────────────
 
@@ -1620,23 +1621,55 @@ export class DeploymentRepository {
     }
 
     /**
-     * DEPLOY-105: a preview's OWN variables. They live on the preview environment row
-     * (`environment_variables`, encrypted at rest) and are the overlay a preview applies
-     * over the service's environment. The codec decrypts here; plaintext never leaves.
+     * DEPLOY-105: the `environment_variables` rows a deployment assembles from,
+     * read from the environment row (encrypted at rest; the codec decrypts here, so
+     * plaintext never leaves). This is the data layer: it returns the rows and lets
+     * `dynamicEnvironmentValues` decide what a workload may start with.
+     *
+     * `serviceId` scopes the read to the environment layer plus THAT service's
+     * overrides. It is optional only for the call paths that genuinely have no
+     * service id (an unprepared job), where every row is read. This is a fix: the
+     * query used to return EVERY row of the environment, so one service's row
+     * reached every sibling service. Passing the service is also what makes a
+     * dynamic reference resolve in the scope it was saved for.
      */
-    async getEnvironmentVariables(
-        environmentId: string
-    ): Promise<Record<string, string>> {
+    async getEnvironmentVariableRows(
+        environmentId: string,
+        serviceId?: string
+    ): Promise<DynamicEnvironmentRow[]> {
         const db = this.databaseService.db
         const rows = await db
             .select({
                 key: environmentVariables.key,
                 value: environmentVariables.value,
+                serviceId: environmentVariables.serviceId,
+                isDynamic: environmentVariables.isDynamic,
+                template: environmentVariables.template,
+                resolutionStatus: environmentVariables.resolutionStatus,
+                resolvedValue: environmentVariables.resolvedValue,
+                resolutionError: environmentVariables.resolutionError,
             })
             .from(environmentVariables)
-            .where(eq(environmentVariables.environmentId, environmentId))
+            .where(
+                and(
+                    eq(environmentVariables.environmentId, environmentId),
+                    serviceId === undefined
+                        ? undefined
+                        : or(
+                              isNull(environmentVariables.serviceId),
+                              eq(environmentVariables.serviceId, serviceId)
+                          )
+                )
+            )
+            // A later row wins a duplicate key, so the environment layer must come
+            // first and the service's own row last: that is the documented shadowing
+            // (a service row wins for that service only).
+            .orderBy(
+                asc(environmentVariables.key),
+                sql`${environmentVariables.serviceId} is not null`
+            )
 
-        return Object.fromEntries(rows.map((row) => [row.key, row.value]))
+        return rows
     }
 
     async create(data: DeploymentCreateInput) {
