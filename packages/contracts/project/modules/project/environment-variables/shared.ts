@@ -1,10 +1,10 @@
 import z from 'zod/v4'
 
-import { envVariableScopeSchema } from '@deployer/contracts-entities'
 import {
     environmentKindSchema,
     variableResolutionStatusSchema,
 } from '@deployer/contracts-common'
+import { envVariableScopeSchema } from '@deployer/contracts-entities'
 import { standard } from '@deployer/orpc-utils'
 
 import { manifestEnvEntrySchema } from '../../manifest/schemas'
@@ -244,7 +244,7 @@ export const environmentVariableInputSchema = z
             // source — so `''` is its correct, and only, wire state. Refusing it
             // would make a dynamic secret unsaveable; a blank FIXED secret is
             // still refused because it would be stored and read back masked.
-            if (variable.value === '' && variable.isDynamic !== true) {
+            if (variable.value === '' && !variable.isDynamic) {
                 ctx.addIssue({
                     code: 'custom',
                     path: ['value'],
@@ -415,7 +415,7 @@ export const environmentVariableCreateInputSchema = z
         // A dynamic row's literal `value` is unused — the template is the source
         // — so `''` is its correct, and only, wire state. Refusing it would make
         // a dynamic secret uncreatable; a blank FIXED secret is still refused.
-        if (variable.value === '' && variable.isDynamic !== true) {
+        if (variable.value === '' && !variable.isDynamic) {
             ctx.addIssue({
                 code: 'custom',
                 path: ['value'],

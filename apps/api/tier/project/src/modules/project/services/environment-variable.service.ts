@@ -542,7 +542,7 @@ export class EnvironmentVariableServiceImpl {
                 if (problems.length > 0) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
-                            reason: `Dynamic environment variable '${variable.key}' has an invalid template: ${problems[0]}`,
+                            reason: `Dynamic environment variable '${variable.key}' has an invalid template: ${problems[0] ?? 'invalid template'}`,
                         })
                     )
                 }
@@ -671,7 +671,7 @@ export class EnvironmentVariableServiceImpl {
                 if (problems.length > 0) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
-                            reason: `Dynamic environment variable '${input.key}' has an invalid template: ${problems[0]}`,
+                            reason: `Dynamic environment variable '${input.key}' has an invalid template: ${problems[0] ?? 'invalid template'}`,
                         })
                     )
                 }
@@ -844,7 +844,7 @@ export class EnvironmentVariableServiceImpl {
                 if (problems.length > 0) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
-                            reason: `Dynamic environment variable '${input.key ?? current.key}' has an invalid template: ${problems[0]}`,
+                            reason: `Dynamic environment variable '${input.key ?? current.key}' has an invalid template: ${problems[0] ?? 'invalid template'}`,
                         })
                     )
                 }
