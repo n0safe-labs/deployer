@@ -23,6 +23,25 @@ export type DeploymentApprovalStatus = z.infer<
     typeof deploymentApprovalStatusSchema
 >
 
+export const deploymentApprovalVoteDecisionSchema = z.enum([
+    'approved',
+    'rejected',
+    'break_glass',
+])
+export type DeploymentApprovalVoteDecision = z.infer<
+    typeof deploymentApprovalVoteDecisionSchema
+>
+
+export const deploymentApprovalVoteSchema = z.object({
+    userId: z.string(),
+    decision: deploymentApprovalVoteDecisionSchema,
+    comment: z.string().nullable(),
+    decidedAt: z.string(),
+})
+export type DeploymentApprovalVote = z.infer<
+    typeof deploymentApprovalVoteSchema
+>
+
 export const deploymentApprovalSchema = z.object({
     id: z.uuid(),
     deploymentId: z.uuid(),
@@ -31,6 +50,14 @@ export const deploymentApprovalSchema = z.object({
     requestedBySystem: z.string().nullable(),
     /** The project role a decider needs (`maintainer` or `owner`). */
     requiredRole: z.string(),
+    /** How many distinct eligible people must approve. */
+    requiredApprovals: z.number().int().min(1).max(10),
+    /** Distinct approvals recorded so far. */
+    approvals: z.number().int().min(0),
+    rejected: z.boolean(),
+    votes: z.array(deploymentApprovalVoteSchema),
+    /** Caller-specific: the service sets it when this viewer may break glass. */
+    breakGlassAllowed: z.boolean().optional(),
     decidedBy: z.string().nullable(),
     decidedAt: z.string().nullable(),
     comment: z.string().nullable(),
@@ -139,4 +166,22 @@ export const deploymentRejectContract = deploymentRejectOps
         // 403 not a project maintainer.
         ...standardDomainErrorContracts(e),
     ])
+    .build()
+
+// ─── break glass ─────────────────────────────────────────────────────────────
+
+const deploymentBreakGlassOps = standard.zod(
+    deploymentApprovalDecisionSchema,
+    'deploymentBreakGlass'
+)
+
+export const deploymentBreakGlassContract = deploymentBreakGlassOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/break-glass`)
+            .body(z.object({ reason: z.string().min(1).max(2000) }))
+    )
+    .output(deploymentApprovalDecisionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

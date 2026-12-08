@@ -158,6 +158,24 @@ export const releaseApprovalSchema = z.object({
     /** True when the caller asked for this release: the runtime will not let them approve it. */
     requestedByYou: z.boolean(),
     requiredRole: z.string(),
+    /** How many distinct eligible people must approve before the release starts. */
+    requiredApprovals: z.number().int().min(1).max(10),
+    /** Distinct approvals recorded so far; the gate opens at `requiredApprovals`. */
+    approvals: z.number().int().min(0),
+    /** True when a rejection settles the gate, whatever the approval count was. */
+    rejected: z.boolean(),
+    /** True when the runtime lets THIS caller break glass; the BFF only forwards its answer. */
+    canBreakGlass: z.boolean(),
+    /** Every decision recorded so far, oldest first. Names are resolved server-side. */
+    votes: z.array(
+        z.object({
+            userId: z.string(),
+            name: z.string().nullable(),
+            decision: z.enum(['approved', 'rejected', 'break_glass']),
+            comment: z.string().nullable(),
+            decidedAt: z.string(),
+        })
+    ),
     decidedBy: z.string().nullable(),
     decidedByName: z.string().nullable(),
     decidedAt: z.string().nullable(),
@@ -697,6 +715,27 @@ export const releaseRejectContract = releaseRejectOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const releaseBreakGlassOps = standard.zod(
+    releaseDecisionResultSchema,
+    'releaseBreakGlass'
+)
+
+/**
+ * Break glass: release without the approval gate. The runtime decides who may do it and records
+ * the reason; the BFF forwards the caller's credentials and the reason unchanged, and never
+ * decides here whether the caller qualifies.
+ */
+export const releaseBreakGlassContract = releaseBreakGlassOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/releases/run/${p('id', z.uuid())}/break-glass`)
+            .body(z.object({ reason: z.string().min(1).max(2000) }))
+    )
+    .output(releaseDecisionResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const releaseProbeOps = standard.zod(releaseVerificationSchema, 'releaseProbe')
 
 /** Re-probe the release's recorded health URL from the server. */
@@ -721,6 +760,10 @@ export const releasePendingApprovalSchema = z.object({
     requestedByName: z.string().nullable(),
     requestedByYou: z.boolean(),
     requiredRole: z.string(),
+    /** How many distinct eligible people must approve before the release starts. */
+    requiredApprovals: z.number().int().min(1).max(10),
+    /** Distinct approvals recorded so far. */
+    approvals: z.number().int().min(0),
     createdAt: z.string(),
     expiresAt: z.string(),
 })
@@ -1404,6 +1447,7 @@ export const releasesContract = oc.router({
     promote: releasePromoteContract,
     approve: releaseApproveContract,
     reject: releaseRejectContract,
+    breakGlass: releaseBreakGlassContract,
     probe: releaseProbeContract,
     approvals: releaseApprovalsContract,
     previews: releasePreviewListContract,

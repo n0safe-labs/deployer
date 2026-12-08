@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 
 import {
     deploymentApproveContract,
+    deploymentBreakGlassContract,
     deploymentGetApprovalContract,
     deploymentListPendingApprovalsContract,
     deploymentRejectContract,
@@ -152,6 +153,7 @@ export const deploymentContract = oc
         listPendingApprovals: deploymentListPendingApprovalsContract,
         approve: deploymentApproveContract,
         reject: deploymentRejectContract,
+        breakGlass: deploymentBreakGlassContract,
         getRollbackHistory: deploymentGetRollbackHistoryContract,
         getTemplateProvenance: deploymentGetTemplateProvenanceContract,
         upsertTemplateProvenance: deploymentUpsertTemplateProvenanceContract,
