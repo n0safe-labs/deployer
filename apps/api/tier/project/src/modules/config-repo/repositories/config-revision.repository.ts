@@ -761,7 +761,7 @@ async function applyProject(
 
     // Removal never deletes (IDEA-064): report what the file no longer declares
     // instead of deleting a live resource behind the operator.
-    for (const change of write.diff.view.changes as ManifestChange[]) {
+    for (const change of write.diff.view.changes) {
         if (change.action !== 'remove') continue
         skipped.push({
             name: `${change.entity}:${change.name}`,

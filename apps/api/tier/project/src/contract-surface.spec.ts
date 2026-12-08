@@ -5,7 +5,6 @@ import path from 'node:path'
 import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
-import { templateContract } from '@deployer/bff-contracts'
 import {
     domainContract,
     groupContract,
@@ -13,6 +12,7 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
+import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import { projectTransferContract } from '@deployer/project-contracts/modules/project-transfer/index'
 import {
     collectControllerRoutes,

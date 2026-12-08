@@ -11,6 +11,7 @@ export * from './modules/group-access'
 export * from './modules/manifest'
 export * from './modules/project'
 export * from './modules/service'
+export * from './modules/template'
 
 import { oc } from '@orpc/contract'
 
@@ -34,7 +35,17 @@ import { serviceContract } from './modules/service'
  * The keys are the namespaces the platform already uses, so a nested path
  * (`project.user.findById`) stays valid and matches the HTTP route.
  */
-export const projectServiceContract = oc.router({
+type ProjectServiceContractShape = {
+    configRepo: typeof configRepoContract
+    domain: typeof domainContract
+    group: typeof groupContract
+    groupAccess: typeof groupAccessContract
+    manifest: typeof manifestContract
+    project: typeof projectContract
+    service: typeof serviceContract
+}
+
+export const projectServiceContract: ProjectServiceContractShape = oc.router({
     configRepo: configRepoContract,
     domain: domainContract,
     group: groupContract,
@@ -44,4 +55,4 @@ export const projectServiceContract = oc.router({
     service: serviceContract,
 })
 
-export type ProjectServiceContract = typeof projectServiceContract
+export type ProjectServiceContract = ProjectServiceContractShape

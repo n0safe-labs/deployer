@@ -28,10 +28,18 @@ class AuthSessionServiceImpl {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
 
-            const [roles, stepUp] = yield* Effect.all(
+            const [roles, effective, stepUp] = yield* Effect.all(
                 [
                     identity.effect.role
-                        .list({ query: { scope: 'platform' } })
+                        .list({ query: {} })
+                        .pipe(Effect.catch(() => Effect.succeed(null))),
+                    identity.effect.role
+                        .effective({
+                            query: {
+                                subjectId: session.user.id,
+                                scope: 'global',
+                            },
+                        })
                         .pipe(Effect.catch(() => Effect.succeed(null))),
                     identity.effect.stepUp
                         .status({})
@@ -75,7 +83,8 @@ class AuthSessionServiceImpl {
                     critical: stepUp?.critical ?? false,
                     verifiedAt: isoOrNull(stepUp?.verifiedAt),
                 },
-                capabilities: viewer.capabilities,
+                capabilities:
+                    effective?.permissions ?? viewer.capabilities,
             }
             return answer
         })
