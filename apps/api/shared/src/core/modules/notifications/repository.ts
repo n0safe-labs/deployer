@@ -21,6 +21,18 @@ import {
     type ServiceHealthAlertConfig,
 } from './alert-rules'
 
+import type {
+    NotificationChannelConfig,
+    NotificationChannelEventRule,
+    NotificationSeverity,
+} from '@deployer/nest-schema/global/platform/notifications'
+
+import {
+    channelAcceptsEvent,
+    serializeChannelSecrets,
+    type ChannelSecrets,
+} from './channel-config'
+import type { ChannelKind } from './types'
 import type { EventContext } from './event-normalization'
 
 type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
@@ -28,31 +40,60 @@ type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
 export type NotificationChannelRow = typeof notificationChannels.$inferSelect
 export type NotificationIncidentRow = typeof notificationIncidents.$inferSelect
 
-export type ChannelConfig = {
-    readonly userIds?: readonly string[]
-    readonly recipients?: readonly string[]
-}
+export type ChannelConfig = NotificationChannelConfig
 
-/** The row shape is mutable JSON; the input is readonly. */
+const storedRule = (
+    rule: NotificationChannelEventRule
+): NotificationChannelEventRule => ({
+    enabled: rule.enabled,
+    ...(rule.minSeverity === undefined
+        ? {}
+        : { minSeverity: rule.minSeverity }),
+})
+
+/**
+ * The row shape is mutable JSON and its type is the schema's; the input is readonly.
+ * Only known keys are written, so a caller cannot smuggle a credential into the
+ * non-secret column.
+ */
 const storedConfig = (
     config: ChannelConfig
-): {
-    userIds?: string[]
-    recipients?: string[]
-} => ({
+): NotificationChannelConfig => ({
     ...(config.userIds === undefined ? {} : { userIds: [...config.userIds] }),
     ...(config.recipients === undefined
         ? {}
         : { recipients: [...config.recipients] }),
+    ...(config.topic === undefined ? {} : { topic: config.topic }),
+    ...(config.priority === undefined ? {} : { priority: config.priority }),
+    ...(config.tags === undefined ? {} : { tags: [...config.tags] }),
+    ...(config.channel === undefined ? {} : { channel: config.channel }),
+    ...(config.username === undefined ? {} : { username: config.username }),
+    ...(config.from === undefined ? {} : { from: config.from }),
+    ...(config.urls === undefined ? {} : { urls: [...config.urls] }),
+    ...(config.tag === undefined ? {} : { tag: config.tag }),
+    ...(config.eventRules === undefined
+        ? {}
+        : {
+              eventRules: Object.fromEntries(
+                  Object.entries(config.eventRules).map(([type, rule]) => [
+                      type,
+                      storedRule(rule),
+                  ])
+              ),
+          }),
+    ...(config.severityThreshold === undefined
+        ? {}
+        : { severityThreshold: config.severityThreshold }),
 })
 
 export type NewChannelInput = {
     readonly scope: 'platform' | 'project'
     readonly projectId: string | null
-    readonly kind: 'slack' | 'discord' | 'webhook' | 'push' | 'email'
+    readonly kind: ChannelKind
     readonly name: string
     readonly target: string | null
     readonly signingSecret: string | null
+    readonly secrets: ChannelSecrets
     readonly config: ChannelConfig
     readonly eventTypes: readonly string[]
     readonly enabled: boolean
@@ -63,6 +104,7 @@ export type ChannelPatch = {
     name?: string
     target?: string | null
     signingSecret?: string | null
+    secrets?: ChannelSecrets
     config?: ChannelConfig
     eventTypes?: readonly string[]
     enabled?: boolean
@@ -75,6 +117,7 @@ export type DeliveryRecord = {
     readonly status: 'delivered' | 'failed' | 'suppressed'
     readonly statusCode?: number | undefined
     readonly error?: string | undefined
+    readonly attempts?: number | undefined
 }
 
 /** One attempt as the delivery ledger reads it: durable, never a session inference. */
@@ -87,6 +130,8 @@ export type DeliveryAttemptRow = {
     readonly status: 'delivered' | 'failed' | 'suppressed'
     readonly statusCode: number | null
     readonly error: string | null
+    /** HTTP attempts the adapter made inside its bounded retry budget. */
+    readonly attempts: number
     readonly createdAt: Date
 }
 
@@ -114,10 +159,11 @@ export type NotificationRepositoryShape = {
     readonly deleteChannel: (
         id: string
     ) => Effect.Effect<boolean, StorageFailure>
-    /** Enabled channels whose scope covers the project and whose filter accepts the type. */
+    /** Enabled channels whose scope covers the project and whose filter accepts the event. */
     readonly findChannelsForEvent: (input: {
         readonly projectId: string | null
         readonly eventType: string
+        readonly severity: NotificationSeverity
     }) => Effect.Effect<NotificationChannelRow[], StorageFailure>
     readonly findOpenIncident: (
         channelId: string,
@@ -216,6 +262,7 @@ export class NotificationRepository extends Context.Service<
                         name: input.name,
                         target: input.target,
                         signingSecret: input.signingSecret,
+                        secrets: serializeChannelSecrets(input.secrets),
                         config: storedConfig(input.config),
                         eventTypes: [...input.eventTypes],
                         enabled: input.enabled,
@@ -242,6 +289,8 @@ export class NotificationRepository extends Context.Service<
                 if (patch.target !== undefined) values.target = patch.target
                 if (patch.signingSecret !== undefined)
                     values.signingSecret = patch.signingSecret
+                if (patch.secrets !== undefined)
+                    values.secrets = serializeChannelSecrets(patch.secrets)
                 if (patch.config !== undefined)
                     values.config = storedConfig(patch.config)
                 if (patch.eventTypes !== undefined)
@@ -272,9 +321,11 @@ export class NotificationRepository extends Context.Service<
         findChannelsForEvent({
             projectId,
             eventType,
+            severity,
         }: {
             readonly projectId: string | null
             readonly eventType: string
+            readonly severity: NotificationSeverity
         }): ReturnType<NotificationRepositoryShape['findChannelsForEvent']> {
             return Effect.map(
                 storage(this.database, () =>
@@ -299,13 +350,13 @@ export class NotificationRepository extends Context.Service<
                             )
                         )
                 ),
-                // The filter is a small JSON array and channels are few; filtering here keeps
-                // the query portable (jsonb containment differs between dialects/tests).
+                // The filter is a small JSON object and channels are few; filtering here keeps
+                // the query portable (jsonb containment differs between dialects/tests). The
+                // same predicate the dispatcher applies runs here, so a channel muted in the
+                // matrix never reaches the adapter.
                 (rows) =>
-                    rows.filter(
-                        (row) =>
-                            row.eventTypes.length === 0 ||
-                            row.eventTypes.includes(eventType)
+                    rows.filter((row) =>
+                        channelAcceptsEvent(row, eventType, severity)
                     )
             )
         }
@@ -430,6 +481,7 @@ export class NotificationRepository extends Context.Service<
                         status: record.status,
                         statusCode: record.statusCode ?? null,
                         error: record.error ?? null,
+                        attempts: record.attempts ?? 1,
                     })
                     .onConflictDoUpdate({
                         target: [
@@ -440,6 +492,7 @@ export class NotificationRepository extends Context.Service<
                             status: record.status,
                             statusCode: record.statusCode ?? null,
                             error: record.error ?? null,
+                            attempts: record.attempts ?? 1,
                             incidentId: record.incidentId,
                         },
                     })
@@ -486,6 +539,7 @@ export class NotificationRepository extends Context.Service<
                         status: notificationDeliveries.status,
                         statusCode: notificationDeliveries.statusCode,
                         error: notificationDeliveries.error,
+                        attempts: notificationDeliveries.attempts,
                         createdAt: notificationDeliveries.createdAt,
                     })
                     .from(notificationDeliveries)
@@ -655,6 +709,7 @@ export class NotificationRepository extends Context.Service<
                                 name: managed.name,
                                 target: managed.target,
                                 signingSecret: null,
+                                secrets: null,
                                 config: {},
                                 eventTypes: [...managed.eventTypes],
                                 enabled: managed.enabled,

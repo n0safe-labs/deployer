@@ -1,5 +1,18 @@
 import { Context, Effect } from 'effect'
 
+import {
+    CHANNEL_SPECS,
+    channelReadiness,
+    eventRulesFor,
+    parseChannelSecrets,
+    transportConfigOf,
+    type ChannelEventRuleView,
+    type ChannelSecrets,
+    type ChannelSpec,
+    type NotificationChannelConfig,
+    type NotificationChannelEventRule,
+    type NotificationSeverity,
+} from './channel-config'
 import { isValidEmailAddress, normalizeRecipients } from './channels/smtp'
 import {
     NotificationChannelInvalid,
@@ -25,6 +38,14 @@ export type NotificationChannelView = {
     readonly kind: ChannelKind
     readonly name: string
     readonly maskedTarget: string | null
+    /** Non-secret adapter configuration; credentials are never part of a read. */
+    readonly config: NotificationChannelConfig
+    /** Explicit per-event switches, including muted ones. */
+    readonly eventRules: ChannelEventRuleView[]
+    readonly severityThreshold: NotificationSeverity | null
+    /** Enough configuration to attempt a delivery (reachability is only a send's answer). */
+    readonly configured: boolean
+    readonly notConfiguredReason: string | null
     readonly eventTypes: string[]
     readonly enabled: boolean
     readonly createdAt: Date
@@ -38,10 +59,19 @@ export type CreateChannelInput = {
     readonly name: string
     readonly url?: string | undefined
     readonly signingSecret?: string | undefined
+    /** Write-only credentials; omitted fields are stored as absent. */
+    readonly secrets?: ChannelSecrets | undefined
     readonly userIds?: readonly string[] | undefined
-    /** `email` kind: non-secret addresses that receive the notification. */
+    /** `email` / `resend` kinds: non-secret addresses that receive the notification. */
     readonly recipients?: readonly string[] | undefined
+    /** Transport-specific non-secret configuration (`topic`, `from`, `priority`, …). */
+    readonly config?: NotificationChannelConfig | undefined
+    /** `[]` means every notifiable event type. */
     readonly eventTypes?: readonly string[] | undefined
+    readonly eventRules?:
+        | Readonly<Record<string, NotificationChannelEventRule>>
+        | undefined
+    readonly severityThreshold?: NotificationSeverity | null | undefined
     readonly enabled?: boolean | undefined
 }
 
@@ -50,16 +80,30 @@ export type UpdateChannelInput = {
     readonly name?: string | undefined
     readonly url?: string | undefined
     readonly signingSecret?: string | undefined
+    readonly secrets?: ChannelSecrets | undefined
     readonly userIds?: readonly string[] | undefined
     readonly recipients?: readonly string[] | undefined
+    readonly config?: NotificationChannelConfig | undefined
     readonly eventTypes?: readonly string[] | undefined
+    readonly eventRules?:
+        | Readonly<Record<string, NotificationChannelEventRule>>
+        | undefined
+    readonly severityThreshold?: NotificationSeverity | null | undefined
     readonly enabled?: boolean | undefined
 }
 
-export const HTTP_CHANNEL_KINDS: readonly ChannelKind[] = [
-    'slack',
-    'discord',
-    'webhook',
+/** Kinds whose adapter posts to an operator-supplied https URL. */
+export const HTTP_CHANNEL_KINDS: readonly ChannelKind[] = Object.values(
+    CHANNEL_SPECS
+)
+    .filter((spec: ChannelSpec) => spec.requiresTarget)
+    .map((spec) => spec.kind)
+
+const KNOWN_SEVERITIES: readonly NotificationSeverity[] = [
+    'critical',
+    'warning',
+    'info',
+    'resolved',
 ]
 
 /**
@@ -78,18 +122,31 @@ export function maskTarget(target: string | null): string | null {
     }
 }
 
-const viewOf = (row: NotificationChannelRow): NotificationChannelView => ({
-    id: row.id,
-    scope: row.scope,
-    projectId: row.projectId,
-    kind: row.kind,
-    name: row.name,
-    maskedTarget: maskTarget(row.target),
-    eventTypes: [...row.eventTypes],
-    enabled: row.enabled,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-})
+const viewOf = (row: NotificationChannelRow): NotificationChannelView => {
+    const readiness = channelReadiness({
+        kind: row.kind,
+        target: row.target,
+        config: row.config,
+        secrets: parseChannelSecrets(row.secrets),
+    })
+    return {
+        id: row.id,
+        scope: row.scope,
+        projectId: row.projectId,
+        kind: row.kind,
+        name: row.name,
+        maskedTarget: maskTarget(row.target),
+        config: { ...row.config },
+        eventRules: eventRulesFor(row.config),
+        severityThreshold: row.config.severityThreshold ?? null,
+        configured: readiness.configured,
+        notConfiguredReason: readiness.reason,
+        eventTypes: [...row.eventTypes],
+        enabled: row.enabled,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+    }
+}
 
 export type DeliveryLedgerInput = {
     readonly channelId?: string | undefined
@@ -107,6 +164,8 @@ export type DeliveryLedgerEntry = {
     readonly status: 'delivered' | 'failed' | 'suppressed'
     readonly statusCode: number | null
     readonly error: string | null
+    /** HTTP attempts made inside the adapter's bounded retry budget. */
+    readonly attempts: number
     readonly createdAt: Date
 }
 
@@ -140,6 +199,7 @@ const deliveryViewOf = (row: DeliveryAttemptRow): DeliveryLedgerEntry => ({
     status: row.status,
     statusCode: row.statusCode,
     error: row.error,
+    attempts: row.attempts,
     createdAt: row.createdAt,
 })
 
@@ -195,6 +255,145 @@ const assertRecipients = (
     return normalized.some((recipient) => !isValidEmailAddress(recipient))
         ? Effect.fail(invalid('email recipients must be valid addresses'))
         : Effect.succeed(normalized)
+}
+
+/**
+ * Validate the matrix server-side.
+ *
+ * The event taxonomy is the service's: an unknown type is refused rather than
+ * stored, because a switch that names nothing is worse than no switch. An
+ * unknown severity is refused for the same reason.
+ */
+const assertEventRules = (
+    rules: Readonly<Record<string, NotificationChannelEventRule>>
+): Effect.Effect<
+    Readonly<Record<string, NotificationChannelEventRule>>,
+    NotificationChannelInvalid
+> => {
+    const entries = Object.entries(rules)
+    const unknown = entries
+        .map(([type]) => type)
+        .filter((type) => !(NOTIFIABLE_EVENT_TYPES as readonly string[]).includes(type))
+    if (unknown.length > 0)
+        return Effect.fail(
+            invalid(`unknown event type(s): ${unknown.join(', ')}`)
+        )
+    const badSeverity = entries.find(
+        ([, rule]) =>
+            rule.minSeverity !== undefined &&
+            !KNOWN_SEVERITIES.includes(rule.minSeverity)
+    )
+    return badSeverity === undefined
+        ? Effect.succeed(rules)
+        : Effect.fail(
+              invalid(
+                  `unknown severity for ${badSeverity[0]}: ${String(badSeverity[1].minSeverity)}`
+              )
+          )
+}
+
+const assertSeverity = (
+    severity: NotificationSeverity | null
+): Effect.Effect<NotificationSeverity | null, NotificationChannelInvalid> =>
+    severity === null || KNOWN_SEVERITIES.includes(severity)
+        ? Effect.succeed(severity)
+        : Effect.fail(invalid(`unknown severity: ${severity}`))
+
+/** Merge a write-only patch over the stored credentials; an empty string clears one. */
+function mergeSecrets(
+    existing: ChannelSecrets,
+    patch: ChannelSecrets | undefined
+): ChannelSecrets {
+    if (patch === undefined) return existing
+    const cleared = new Set(
+        Object.entries(patch)
+            .filter(([, value]) => value === '')
+            .map(([key]) => key)
+    )
+    const next: Record<string, string> = {}
+    for (const [key, value] of Object.entries(existing)) {
+        if (typeof value === 'string' && value !== '' && !cleared.has(key))
+            next[key] = value
+    }
+    for (const [key, value] of Object.entries(patch)) {
+        if (typeof value === 'string' && value !== '') next[key] = value
+    }
+    return next
+}
+
+/**
+ * The final target/config/credentials a write would store, with the kind's
+ * required fields checked. The readiness error is what the operator sees, and
+ * it never echoes a credential value.
+ */
+const assertUsableChannel = (input: {
+    readonly kind: ChannelKind
+    readonly target: string | null
+    readonly config: ChannelConfig
+    readonly secrets: ChannelSecrets
+}): Effect.Effect<void, NotificationChannelInvalid> => {
+    const spec = CHANNEL_SPECS[input.kind]
+    if (spec.requiresTarget && input.target === null)
+        return Effect.fail(invalid(`${input.kind} channels need a URL`))
+    if (!spec.requiresTarget && input.target !== null)
+        return Effect.fail(invalid(`${input.kind} channels do not take a URL`))
+
+    const priority = input.config.priority
+    if (priority !== undefined) {
+        const range: readonly [number, number] | null =
+            input.kind === 'pushover'
+                ? [-2, 1]
+                : input.kind === 'ntfy'
+                  ? [1, 5]
+                  : input.kind === 'gotify'
+                    ? [0, 10]
+                    : null
+        if (
+            range !== null &&
+            (!Number.isInteger(priority) ||
+                priority < range[0] ||
+                priority > range[1])
+        )
+            return Effect.fail(
+                invalid(
+                    `${input.kind} priority must be an integer between ${range[0]} and ${range[1]}`
+                )
+            )
+    }
+
+    if (input.kind === 'ntfy') {
+        const topic = input.config.topic?.trim() ?? ''
+        if (topic === '')
+            return Effect.fail(invalid('ntfy channels need a topic'))
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic))
+            return Effect.fail(
+                invalid(
+                    'ntfy topics may only contain letters, digits, underscores and dashes'
+                )
+            )
+    }
+
+    if (input.kind === 'resend') {
+        const from = input.config.from?.trim() ?? ''
+        if (from === '')
+            return Effect.fail(invalid('resend channels need a sender address'))
+        if (!isValidEmailAddress(from))
+            return Effect.fail(invalid('resend sender must be an email address'))
+    }
+
+    const recipients = input.config.recipients ?? []
+    if (
+        (input.kind === 'email' || input.kind === 'resend') &&
+        recipients.some((recipient) => !isValidEmailAddress(recipient))
+    )
+        return Effect.fail(
+            invalid('email recipients must be valid addresses')
+        )
+
+    const readiness = channelReadiness(input)
+    return readiness.configured
+        ? Effect.succeed(undefined)
+        : Effect.fail(invalid(readiness.reason ?? 'channel is not configured'))
 }
 
 export type NotificationChannelsServiceShape = {
@@ -278,34 +477,44 @@ export class NotificationChannelsService extends Context.Service<
                 if (input.name.trim().length === 0)
                     return yield* fail('channel name is required')
 
-                const isHttp = HTTP_CHANNEL_KINDS.includes(input.kind)
                 const url =
                     input.url === undefined
                         ? null
                         : yield* assertUsableUrl(input.url)
-                if (isHttp && url === null)
-                    return yield* fail(`${input.kind} channels need a URL`)
-                if (input.kind === 'push') {
-                    if ((input.userIds ?? []).length === 0)
-                        return yield* fail(
-                            'push channels need at least one user id'
-                        )
-                    if (url !== null)
-                        return yield* fail('push channels do not take a URL')
-                }
-
                 const recipients =
                     input.recipients === undefined
-                        ? []
+                        ? null
                         : yield* assertRecipients(input.recipients)
-                if (input.kind === 'email') {
-                    if (recipients.length === 0)
-                        return yield* fail(
-                            'email channels need at least one recipient'
-                        )
-                    if (url !== null)
-                        return yield* fail('email channels do not take a URL')
+                const eventRules =
+                    input.eventRules === undefined
+                        ? {}
+                        : yield* assertEventRules(input.eventRules)
+                const severityThreshold = yield* assertSeverity(
+                    input.severityThreshold ?? null
+                )
+
+                const config: ChannelConfig = {
+                    ...(input.config === undefined
+                        ? {}
+                        : transportConfigOf(input.config)),
+                    ...(input.userIds === undefined
+                        ? {}
+                        : { userIds: [...input.userIds] }),
+                    ...(recipients === null ? {} : { recipients: [...recipients] }),
+                    ...(input.eventRules === undefined
+                        ? {}
+                        : { eventRules }),
+                    ...(severityThreshold === null
+                        ? {}
+                        : { severityThreshold }),
                 }
+                const secrets = input.secrets ?? {}
+                yield* assertUsableChannel({
+                    kind: input.kind,
+                    target: url,
+                    config,
+                    secrets,
+                })
 
                 const row = yield* repository.createChannel({
                     scope: input.scope,
@@ -314,14 +523,8 @@ export class NotificationChannelsService extends Context.Service<
                     name: input.name,
                     target: url,
                     signingSecret: input.signingSecret ?? null,
-                    config: {
-                        ...(input.userIds === undefined
-                            ? {}
-                            : { userIds: input.userIds }),
-                        ...(input.recipients === undefined
-                            ? {}
-                            : { recipients }),
-                    },
+                    secrets,
+                    config,
                     eventTypes,
                     enabled: input.enabled ?? true,
                 })
@@ -361,28 +564,67 @@ export class NotificationChannelsService extends Context.Service<
                     input.recipients === undefined
                         ? null
                         : yield* assertRecipients(input.recipients)
+                const eventRules =
+                    input.eventRules === undefined
+                        ? undefined
+                        : yield* assertEventRules(input.eventRules)
+                const severityThreshold =
+                    input.severityThreshold === undefined
+                        ? undefined
+                        : yield* assertSeverity(input.severityThreshold)
+
                 const nextKind = input.kind ?? existing.kind
-                const nextRecipients =
-                    recipients ?? existing.config.recipients ?? []
-                if (nextKind === 'email' && nextRecipients.length === 0)
-                    return yield* fail(
-                        'email channels need at least one recipient'
-                    )
-                if (input.userIds !== undefined || recipients !== null) {
-                    const config: ChannelConfig = {
-                        ...(existing.config.userIds === undefined
-                            ? {}
-                            : { userIds: existing.config.userIds }),
-                        ...(existing.config.recipients === undefined
-                            ? {}
-                            : { recipients: existing.config.recipients }),
-                        ...(input.userIds === undefined
-                            ? {}
-                            : { userIds: input.userIds }),
-                        ...(recipients === null ? {} : { recipients }),
-                    }
-                    patch.config = config
+                const nextTarget =
+                    patch.target === undefined ? existing.target : patch.target
+                const nextConfig: ChannelConfig = {
+                    ...existing.config,
+                    ...(input.config === undefined
+                        ? {}
+                        : transportConfigOf(input.config)),
+                    ...(input.userIds === undefined
+                        ? {}
+                        : { userIds: [...input.userIds] }),
+                    ...(recipients === null
+                        ? {}
+                        : { recipients: [...recipients] }),
+                    ...(eventRules === undefined ? {} : { eventRules }),
+                    ...(severityThreshold === undefined
+                        ? {}
+                        : severityThreshold === null
+                          ? { severityThreshold: null }
+                          : { severityThreshold }),
                 }
+                const nextSecrets = mergeSecrets(
+                    parseChannelSecrets(existing.secrets),
+                    input.secrets
+                )
+                // A write that only pauses the channel, renames it, or edits the
+                // matrix must not be blocked by unrelated missing credentials: the
+                // screen needs to be able to say "switched off, needs setup".
+                const transportTouched =
+                    input.kind !== undefined ||
+                    input.url !== undefined ||
+                    input.config !== undefined ||
+                    input.userIds !== undefined ||
+                    input.recipients !== undefined ||
+                    input.secrets !== undefined
+                if (transportTouched)
+                    yield* assertUsableChannel({
+                        kind: nextKind,
+                        target: nextTarget,
+                        config: nextConfig,
+                        secrets: nextSecrets,
+                    })
+
+                if (
+                    input.config !== undefined ||
+                    input.userIds !== undefined ||
+                    recipients !== null ||
+                    eventRules !== undefined ||
+                    severityThreshold !== undefined
+                )
+                    patch.config = nextConfig
+                if (input.secrets !== undefined) patch.secrets = nextSecrets
 
                 const row = yield* repository.updateChannel(channelId, patch)
                 if (row === null)

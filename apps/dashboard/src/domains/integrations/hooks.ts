@@ -15,8 +15,9 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 /**
  * Data hooks for Settings → Integrations.
  *
- * Reads keep the rows on screen while they refetch (`keepPreviousData`), so a poll or a
+ * Reads keep the rows on screen while they refetch (`keepPreviousData`), so a
  * retry never falls back to a skeleton. Every write refetches the reads it can change.
+ * There is no polling: the delivery log is a durable ledger, read when opened.
  */
 
 const GIT = orpc.integrations.gitProviders.key()
@@ -292,7 +293,6 @@ export function useDeliveries(filter: { channelId: string }) {
             getNextPageParam: (last) => last.nextCursor ?? undefined,
         }),
         placeholderData: keepPreviousData,
-        refetchInterval: 30_000,
     })
 }
 

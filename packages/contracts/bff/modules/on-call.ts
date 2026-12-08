@@ -27,7 +27,21 @@ export type OnCallUser = z.output<typeof onCallUserSchema>
 export const onCallChannelSchema = z.object({
     id: z.string(),
     name: z.string(),
-    kind: z.enum(['slack', 'discord', 'webhook', 'push', 'email']),
+    kind: z.enum([
+        'slack',
+        'discord',
+        'webhook',
+        'push',
+        'email',
+        'ntfy',
+        'gotify',
+        'pushover',
+        'mattermost',
+        'teams',
+        'lark',
+        'resend',
+        'apprise',
+    ]),
 })
 export type OnCallChannel = z.output<typeof onCallChannelSchema>
 

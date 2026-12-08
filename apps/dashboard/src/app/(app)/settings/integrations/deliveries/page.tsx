@@ -122,6 +122,13 @@ export default function DeliveryLogPage() {
                             ),
                     },
                     {
+                        id: 'attempts',
+                        header: 'Attempts',
+                        align: 'end',
+                        hideBelow: 'lg',
+                        cell: (row) => <Num value={row.attempts} />,
+                    },
+                    {
                         id: 'detail',
                         header: 'Detail',
                         hideBelow: 'lg',

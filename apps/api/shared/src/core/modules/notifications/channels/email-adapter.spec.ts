@@ -22,6 +22,8 @@ const target = (overrides: Partial<ChannelTarget> = {}): ChannelTarget => ({
     kind: 'email',
     url: null,
     signingSecret: null,
+    config: {},
+    secrets: {},
     userIds: [],
     recipients: ['ops@example.com'],
     ...overrides,

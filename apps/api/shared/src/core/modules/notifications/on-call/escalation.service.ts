@@ -406,7 +406,10 @@ export class NotificationEscalation extends Context.Service<
                     : `Escalation step ${String(step.position + 1)} — ${definition.title(escalation.resourceKey)}`
             return {
                 eventId,
-                eventType: escalation.eventType,
+                // The escalation is its own event so a channel can mute on-call pages
+                // without muting the incident that opened them. The title/severity still
+                // describe the anchor, which is what the person needs to act on.
+                eventType: 'on_call.escalated',
                 severity,
                 title,
                 body: `No acknowledgement for ${escalation.resourceKey}. This is escalation step ${String(step.position + 1)} (${String(step.afterMinutes)} min into the current cycle).`,
@@ -548,6 +551,8 @@ export class NotificationEscalation extends Context.Service<
                     kind: 'push',
                     url: null,
                     signingSecret: null,
+                    config: {},
+                    secrets: {},
                     userIds: target.userIds,
                     recipients: [],
                 }

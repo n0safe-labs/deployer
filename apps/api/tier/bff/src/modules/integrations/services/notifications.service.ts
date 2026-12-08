@@ -1,15 +1,19 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    IntegrationChannelEventRuleInput,
     IntegrationChannelKind,
+    IntegrationChannelSecrets,
     IntegrationChannels,
     IntegrationDeliveries,
     IntegrationPush,
     IntegrationPushTest,
+    IntegrationSeverity,
 } from '@deployer/bff-contracts'
 import {
     pushContract,
     type NotificationChannel,
+    type NotificationChannelConfig,
 } from '@deployer/identity-contracts'
 
 import {
@@ -68,6 +72,29 @@ function storedFilter(
         return Effect.fail(new IntegrationNoEventsError({ requested: events }))
     }
     return Effect.succeed(filterFor(chosen))
+}
+
+/**
+ * The matrix the identity contract accepts: an explicit `null` threshold is
+ * omitted, because "no threshold" is the absence of the key there.
+ */
+function storedEventRules(
+    rules: Readonly<Record<string, IntegrationChannelEventRuleInput>>
+): Record<
+    string,
+    { enabled: boolean; minSeverity?: IntegrationSeverity }
+> {
+    return Object.fromEntries(
+        Object.entries(rules).map(([type, rule]) => [
+            type,
+            {
+                enabled: rule.enabled,
+                ...(rule.minSeverity === null
+                    ? {}
+                    : { minSeverity: rule.minSeverity }),
+            },
+        ])
+    )
 }
 
 /**
@@ -138,7 +165,14 @@ class NotificationsServiceImpl {
         name: string
         url?: string | undefined
         signingSecret?: string | undefined
+        secrets?: IntegrationChannelSecrets | undefined
+        config?: NotificationChannelConfig | undefined
         userIds?: string[] | undefined
+        recipients?: string[] | undefined
+        eventRules?:
+            | Readonly<Record<string, IntegrationChannelEventRuleInput>>
+            | undefined
+        severityThreshold?: IntegrationSeverity | null | undefined
         events: string[]
         enabled: boolean
     }) {
@@ -157,9 +191,26 @@ class NotificationsServiceImpl {
                 ...(input.signingSecret === undefined
                     ? {}
                     : { signingSecret: input.signingSecret }),
+                ...(input.secrets === undefined
+                    ? {}
+                    : { secrets: input.secrets }),
+                ...(input.config === undefined
+                    ? {}
+                    : { config: input.config }),
                 ...(input.userIds === undefined
                     ? {}
                     : { userIds: input.userIds }),
+                ...(input.recipients === undefined
+                    ? {}
+                    : { recipients: input.recipients }),
+                ...(input.eventRules === undefined
+                    ? {}
+                    : {
+                          eventRules: storedEventRules(input.eventRules),
+                      }),
+                ...(input.severityThreshold === undefined
+                    ? {}
+                    : { severityThreshold: input.severityThreshold }),
             })
             return {
                 id: created.id,
@@ -177,7 +228,14 @@ class NotificationsServiceImpl {
             name?: string | undefined
             url?: string | undefined
             signingSecret?: string | undefined
+            secrets?: IntegrationChannelSecrets | undefined
+            config?: NotificationChannelConfig | undefined
             userIds?: string[] | undefined
+            recipients?: string[] | undefined
+            eventRules?:
+                | Readonly<Record<string, IntegrationChannelEventRuleInput>>
+                | undefined
+            severityThreshold?: IntegrationSeverity | null | undefined
             events?: string[] | undefined
             enabled?: boolean | undefined
         }
@@ -198,9 +256,26 @@ class NotificationsServiceImpl {
                     ...(input.signingSecret === undefined
                         ? {}
                         : { signingSecret: input.signingSecret }),
+                    ...(input.secrets === undefined
+                        ? {}
+                        : { secrets: input.secrets }),
+                    ...(input.config === undefined
+                        ? {}
+                        : { config: input.config }),
                     ...(input.userIds === undefined
                         ? {}
                         : { userIds: input.userIds }),
+                    ...(input.recipients === undefined
+                        ? {}
+                        : { recipients: input.recipients }),
+                    ...(input.eventRules === undefined
+                        ? {}
+                        : {
+                              eventRules: storedEventRules(input.eventRules),
+                          }),
+                    ...(input.severityThreshold === undefined
+                        ? {}
+                        : { severityThreshold: input.severityThreshold }),
                     ...(eventTypes === undefined ? {} : { eventTypes }),
                     ...(input.enabled === undefined
                         ? {}

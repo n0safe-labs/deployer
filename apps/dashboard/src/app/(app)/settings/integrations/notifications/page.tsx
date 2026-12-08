@@ -24,6 +24,10 @@ import {
 import { ChannelSheet } from '@/domains/integrations/components/channel-sheet'
 import { PushPanel } from '@/domains/integrations/components/push-panel'
 import {
+    ChannelConfiguredMark,
+    EventMatrix,
+} from '@/domains/notifications/components/event-matrix'
+import {
     useChannels,
     useDeleteChannel,
     useTestChannel,
@@ -40,7 +44,24 @@ import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 const SCHEMA = {
-    new: param.oneOf(['', 'slack', 'discord', 'webhook', 'push'] as const, ''),
+    new: param.oneOf(
+        [
+            '',
+            'slack',
+            'discord',
+            'webhook',
+            'push',
+            'ntfy',
+            'gotify',
+            'pushover',
+            'mattermost',
+            'teams',
+            'lark',
+            'resend',
+            'apprise',
+        ] as const,
+        ''
+    ),
     edit: param.string(),
 }
 
@@ -94,6 +115,9 @@ function LastAttempt({
             </span>
             <span className="text-muted-foreground block text-xs">
                 <Time value={attempt.at} />
+                {attempt.attempts > 1
+                    ? ` · ${String(attempt.attempts)} attempts`
+                    : ''}
             </span>
             {channel.changedSinceAttempt ? (
                 <span className="block text-xs">
@@ -118,6 +142,10 @@ export default function NotificationsPage() {
 
     const test = useTestChannel()
     const remove = useDeleteChannel()
+    const matrix = useUpdateChannel({
+        label: 'Update event routing',
+        success: 'Event routing saved',
+    })
     const [removing, setRemoving] = useState<IntegrationChannel | null>(null)
     const [testingAll, setTestingAll] = useState(false)
 
@@ -133,7 +161,9 @@ export default function NotificationsPage() {
     const testAll = async () => {
         setTestingAll(true)
         try {
-            for (const channel of channels) {
+            for (const channel of channels.filter(
+                (candidate) => candidate.configured
+            )) {
                 try {
                     await test.mutateAsync({ params: { id: channel.id } })
                 } catch {
@@ -223,6 +253,14 @@ export default function NotificationsPage() {
                             ),
                         },
                         {
+                            id: 'setup',
+                            header: 'Setup',
+                            hideBelow: 'md',
+                            cell: (channel) => (
+                                <ChannelConfiguredMark channel={channel} />
+                            ),
+                        },
+                        {
                             id: 'events',
                             header: 'Events',
                             hideBelow: 'md',
@@ -256,8 +294,13 @@ export default function NotificationsPage() {
                     }}
                     rowActions={(channel) => [
                         {
-                            label: 'Send test',
-                            disabled: test.isPending || testingAll,
+                            label: channel.configured
+                                ? 'Send test'
+                                : 'Send test (needs setup)',
+                            disabled:
+                                test.isPending ||
+                                testingAll ||
+                                !channel.configured,
                             onSelect: () => {
                                 test.mutate({ params: { id: channel.id } })
                             },
@@ -318,6 +361,40 @@ export default function NotificationsPage() {
                     }
                     maxHeight="none"
                 />
+            </Panel>
+
+            <Panel
+                title="Event routing"
+                description="One row per event, one column per channel. A switch is stored server-side; a channel marked “Needs setup” cannot deliver until it is completed."
+                meta={
+                    events.length === 0
+                        ? undefined
+                        : `${String(events.filter((event) => event.switchable).length)} routable events`
+                }
+            >
+                {channels.length === 0 || events.length === 0 ? (
+                    <div className="p-4">
+                        <p className="text-muted-foreground text-sm">
+                            Add a channel to choose which events it receives.
+                        </p>
+                    </div>
+                ) : (
+                    <EventMatrix
+                        events={events}
+                        channels={channels}
+                        pendingChannelId={
+                            matrix.isPending
+                                ? matrix.variables.params.id
+                                : null
+                        }
+                        onSave={(channelId, rules) => {
+                            matrix.mutate({
+                                params: { id: channelId },
+                                body: { eventRules: rules },
+                            })
+                        }}
+                    />
+                )}
             </Panel>
 
             <PushPanel />

@@ -377,9 +377,72 @@ export const integrationChannelKindSchema = z.enum([
     'discord',
     'webhook',
     'push',
+    'ntfy',
+    'gotify',
+    'pushover',
+    'mattermost',
+    'teams',
+    'lark',
+    'resend',
+    'apprise',
 ])
 export type IntegrationChannelKind = z.output<
     typeof integrationChannelKindSchema
+>
+
+export const integrationSeveritySchema = z.enum([
+    'critical',
+    'warning',
+    'info',
+    'resolved',
+])
+export type IntegrationSeverity = z.output<typeof integrationSeveritySchema>
+
+export const integrationChannelEventRuleSchema = z.object({
+    type: z.string(),
+    enabled: z.boolean(),
+    /** Overrides the channel-wide threshold for this event only. */
+    minSeverity: integrationSeveritySchema.nullable(),
+})
+export type IntegrationChannelEventRule = z.output<
+    typeof integrationChannelEventRuleSchema
+>
+
+export const integrationChannelEventRuleInputSchema =
+    integrationChannelEventRuleSchema.omit({ type: true })
+export type IntegrationChannelEventRuleInput = z.output<
+    typeof integrationChannelEventRuleInputSchema
+>
+
+/**
+ * Transport-specific, NON-SECRET configuration. A credential never appears
+ * here; `configured` says whether the channel can attempt a send.
+ */
+export const integrationChannelConfigSchema = z.object({
+    userIds: z.array(z.string()).optional(),
+    recipients: z.array(z.string()).optional(),
+    topic: z.string().optional(),
+    priority: z.number().int().optional(),
+    tags: z.array(z.string()).optional(),
+    channel: z.string().optional(),
+    username: z.string().optional(),
+    from: z.string().optional(),
+    urls: z.array(z.string()).optional(),
+    tag: z.string().optional(),
+})
+export type IntegrationChannelConfig = z.output<
+    typeof integrationChannelConfigSchema
+>
+
+/** Write-only credentials; an update that omits a field keeps the stored one. */
+export const integrationChannelSecretsSchema = z.object({
+    token: z.string().min(1).max(1024).optional(),
+    userKey: z.string().min(1).max(1024).optional(),
+    apiKey: z.string().min(1).max(1024).optional(),
+    larkSecret: z.string().min(1).max(1024).optional(),
+})
+export type IntegrationChannelSecrets = z.output<
+    typeof integrationChannelSecretsSchema
 >
 
 /** One event a channel can be subscribed to. */
@@ -410,6 +473,8 @@ export const integrationChannelAttemptSchema = z.object({
     /** The HTTP status the target answered with. Null when it never answered. */
     statusCode: z.number().nullable(),
     error: z.string().nullable(),
+    /** HTTP calls inside the adapter's bounded retry budget. */
+    attempts: z.number().int().nonnegative(),
     at: z.string(),
 })
 export type IntegrationChannelAttempt = z.output<
@@ -423,6 +488,15 @@ export const integrationChannelSchema = z.object({
     enabled: z.boolean(),
     /** A mask of the target. The target itself is a credential and is never read back. */
     maskedTarget: z.string().nullable(),
+    /** Non-secret transport configuration. */
+    config: integrationChannelConfigSchema,
+    /** Explicit per-event switches, including muted events. */
+    eventRules: z.array(integrationChannelEventRuleSchema),
+    /** Channel-wide minimum severity; null means every level. */
+    severityThreshold: integrationSeveritySchema.nullable(),
+    /** Enough configuration to attempt a send. Reachability is only a test's answer. */
+    configured: z.boolean(),
+    notConfiguredReason: z.string().nullable(),
     /** The switchable event types this channel receives, with "every event" already resolved. */
     receives: z.array(z.string()),
     /** The channel is not narrowed: it also receives events added later. */
@@ -456,12 +530,27 @@ export type IntegrationChannels = z.output<typeof integrationChannelsSchema>
 const integrationChannelCreateBodySchema = z.object({
     kind: integrationChannelKindSchema,
     name: z.string().min(1).max(80),
-    /** Slack, Discord and webhook channels: an https address. */
+    /** Target-address channels: an https address. */
     url: z.url().optional(),
     /** Webhook channels: the secret the payload is signed with (16 to 256 characters). */
     signingSecret: z.string().min(16).max(256).optional(),
+    /** Write-only credentials; never returned by the channel read. */
+    secrets: integrationChannelSecretsSchema.optional(),
+    /** Non-secret transport configuration (`topic`, `from`, `priority`, …). */
+    config: integrationChannelConfigSchema.optional(),
     /** Push channels: the accounts whose devices receive the alert. */
     userIds: z.array(z.string().min(1)).max(500).optional(),
+    /** Email/Resend channels: the addresses that receive the alert. */
+    recipients: z.array(z.string().min(1)).max(500).optional(),
+    /** Explicit per-event switches. */
+    eventRules: z
+        .record(
+            z.string().min(1).max(120),
+            integrationChannelEventRuleInputSchema
+        )
+        .optional(),
+    /** Channel-wide minimum severity; null clears it. */
+    severityThreshold: integrationSeveritySchema.nullable().optional(),
     /** The events to receive. At least one: the API cannot store "none". */
     events: z.array(z.string().min(1)).min(1).max(20),
     enabled: z.boolean().default(true),
@@ -472,7 +561,17 @@ const integrationChannelUpdateBodySchema = z.object({
     name: z.string().min(1).max(80).optional(),
     url: z.url().optional(),
     signingSecret: z.string().min(16).max(256).optional(),
+    secrets: integrationChannelSecretsSchema.optional(),
+    config: integrationChannelConfigSchema.optional(),
     userIds: z.array(z.string().min(1)).max(500).optional(),
+    recipients: z.array(z.string().min(1)).max(500).optional(),
+    eventRules: z
+        .record(
+            z.string().min(1).max(120),
+            integrationChannelEventRuleInputSchema
+        )
+        .optional(),
+    severityThreshold: integrationSeveritySchema.nullable().optional(),
     events: z.array(z.string().min(1)).min(1).max(20).optional(),
     enabled: z.boolean().optional(),
 })
@@ -512,6 +611,7 @@ export const integrationDeliverySchema = z.object({
     status: integrationAttemptStatusSchema,
     statusCode: z.number().nullable(),
     error: z.string().nullable(),
+    attempts: z.number().int().nonnegative(),
     createdAt: z.string(),
 })
 export type IntegrationDelivery = z.output<typeof integrationDeliverySchema>

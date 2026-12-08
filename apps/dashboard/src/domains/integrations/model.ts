@@ -14,11 +14,31 @@ export const CHANNEL_KIND_LABEL: Record<IntegrationChannelKind, string> = {
     discord: 'Discord',
     webhook: 'Webhook',
     push: 'Web push',
+    ntfy: 'ntfy',
+    gotify: 'Gotify',
+    pushover: 'Pushover',
+    mattermost: 'Mattermost',
+    teams: 'Microsoft Teams',
+    lark: 'Lark',
+    resend: 'Resend',
+    apprise: 'Apprise',
 }
 
-/** Kinds that post to an address; the others deliver to accounts' devices. */
-export function postsToAddress(kind: IntegrationChannelKind): boolean {
-    return kind !== 'push'
+/** Kinds whose adapter posts to an operator-supplied target URL. */
+const URL_KINDS: ReadonlySet<IntegrationChannelKind> = new Set([
+    'slack',
+    'discord',
+    'webhook',
+    'ntfy',
+    'gotify',
+    'mattermost',
+    'teams',
+    'lark',
+    'apprise',
+])
+
+export function requiresUrl(kind: IntegrationChannelKind): boolean {
+    return URL_KINDS.has(kind)
 }
 
 /**

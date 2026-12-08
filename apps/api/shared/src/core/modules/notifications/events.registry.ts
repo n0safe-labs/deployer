@@ -120,6 +120,16 @@ export const EVENT_REGISTRY = [
         producer: 'live',
     },
     {
+        // The fleet evacuation sweep emits this once a node's workloads have moved.
+        type: 'node.workloads.evacuated',
+        severity: 'warning',
+        recovery: false,
+        title: (label) => `Node evacuated — ${label}`,
+        link: ({ aggregateId, payload }) =>
+            `/dashboard/nodes/${encodeURIComponent(idOf(payload, 'nodeId', aggregateId))}`,
+        producer: 'live',
+    },
+    {
         type: 'mesh.link.down',
         severity: 'critical',
         recovery: false,
@@ -174,6 +184,43 @@ export const EVENT_REGISTRY = [
         title: (label) => `Certificate renewed — ${label}`,
         link: () => '/dashboard/settings/domains',
         producer: 'live',
+    },
+    {
+        // The on-call worker pages through `deliverToChannel` with this type, so an
+        // operator can mute escalations on one channel without muting every incident.
+        type: 'on_call.escalated',
+        severity: 'critical',
+        recovery: false,
+        title: (label) => `On-call escalation — ${label}`,
+        link: () => '/settings/on-call',
+        producer: 'live',
+    },
+    {
+        // A scheduled backup failure is reported by the platform metrics today; no
+        // core event producer exists yet, so it is vocabulary without a switch.
+        type: 'backup.failed',
+        severity: 'critical',
+        recovery: false,
+        title: (label) => `Backup failed — ${label}`,
+        link: () => '/settings/backups',
+        producer: 'planned',
+    },
+    {
+        // API keys carry an expiry but no sweep emits a warning yet.
+        type: 'api_token.expiring',
+        severity: 'warning',
+        recovery: false,
+        title: (label) => `API token expiring — ${label}`,
+        link: () => '/settings/account',
+        producer: 'planned',
+    },
+    {
+        type: 'api_token.expired',
+        severity: 'critical',
+        recovery: false,
+        title: (label) => `API token expired — ${label}`,
+        link: () => '/settings/account',
+        producer: 'planned',
     },
     {
         type: 'approval.requested',

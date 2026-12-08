@@ -24,6 +24,7 @@ const channel = (
     name: 'ops',
     target: 'https://hooks.slack.com/services/T/B/SECRET',
     signingSecret: null,
+                secrets: null,
     config: {},
     eventTypes: [],
     enabled: true,
@@ -227,6 +228,101 @@ describe('NotificationDispatcher', () => {
         await Effect.runPromise(dispatcher.handle(event()))
 
         expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('never calls the adapter for an event muted in the channel matrix', async () => {
+        const { repository } = makeRepository([
+            channel({
+                config: {
+                    eventRules: {
+                        'service.down': { enabled: false },
+                    },
+                },
+            }),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        expect(send).not.toHaveBeenCalled()
+    })
+
+    it('applies the channel severity threshold before the adapter', async () => {
+        const { repository } = makeRepository([
+            channel({ config: { severityThreshold: 'critical' } }),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        // `node.silent` is a warning: a critical-only channel must stay quiet.
+        await Effect.runPromise(
+            dispatcher.handle(event({ eventType: 'node.silent' }))
+        )
+
+        expect(send).not.toHaveBeenCalled()
+    })
+
+    it('never delivers through a switched-off channel', async () => {
+        const { repository } = makeRepository([channel({ enabled: false })])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        const outcome = await Effect.runPromise(
+            dispatcher.deliverToChannel({
+                channelId: 'channel-1',
+                eventId: '55555555-5555-4555-8555-555555555555',
+                incidentId: null,
+                message: {
+                    eventId: 'ignored',
+                    eventType: 'deployment.failed',
+                    severity: 'critical',
+                    title: 'Failed',
+                    body: 'body',
+                    resourceKey: 'deployment:1',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(outcome.delivered).toBe(false)
+        expect(outcome.error).toBe('channel is disabled')
+        expect(send).not.toHaveBeenCalled()
+    })
+
+    it('records a suppression when an escalation targets a muted channel', async () => {
+        const { repository, deliveries } = makeRepository([
+            channel({
+                config: {
+                    eventRules: {
+                        'on_call.escalated': { enabled: false },
+                    },
+                },
+            }),
+        ])
+        const { dispatcher } = makeDispatcher(repository)
+
+        const outcome = await Effect.runPromise(
+            dispatcher.deliverToChannel({
+                channelId: 'channel-1',
+                eventId: '44444444-4444-4444-8444-444444444444',
+                incidentId: null,
+                message: {
+                    eventId: 'ignored',
+                    eventType: 'on_call.escalated',
+                    severity: 'critical',
+                    title: 'Escalation',
+                    body: 'No acknowledgement',
+                    resourceKey: 'incident:1',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(outcome.delivered).toBe(false)
+        expect(outcome.error).toContain('muted')
+        expect([...deliveries.values()][0]?.status).toBe('suppressed')
     })
 
     it('fails the consumer on a delivery failure so the outbox retries', async () => {

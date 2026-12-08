@@ -21,6 +21,7 @@ const channel = (
     name: 'Email alerts',
     target: null,
     signingSecret: null,
+                secrets: null,
     config: { recipients: ['ops@example.com'] },
     eventTypes: [],
     enabled: true,
@@ -41,7 +42,7 @@ function harness(
                 const row = channel({
                     kind: input.kind,
                     name: input.name,
-                    config: input.config as NotificationChannelRow['config'],
+                    config: input.config,
                     enabled: input.enabled,
                 })
                 rows.push(row)

@@ -27,6 +27,14 @@ const KINDS: readonly IntegrationChannelKind[] = [
     'discord',
     'webhook',
     'push',
+    'ntfy',
+    'gotify',
+    'pushover',
+    'mattermost',
+    'teams',
+    'lark',
+    'resend',
+    'apprise',
 ]
 
 interface KindCount {
@@ -42,6 +50,14 @@ function countByKind(
         discord: { total: 0, enabled: 0 },
         webhook: { total: 0, enabled: 0 },
         push: { total: 0, enabled: 0 },
+        ntfy: { total: 0, enabled: 0 },
+        gotify: { total: 0, enabled: 0 },
+        pushover: { total: 0, enabled: 0 },
+        mattermost: { total: 0, enabled: 0 },
+        teams: { total: 0, enabled: 0 },
+        lark: { total: 0, enabled: 0 },
+        resend: { total: 0, enabled: 0 },
+        apprise: { total: 0, enabled: 0 },
     }
     for (const channel of channels) {
         counts[channel.kind].total += 1

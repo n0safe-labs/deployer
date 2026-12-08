@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { serializeChannelSecrets } from './channel-config'
 import { signWebhookPayload } from './channels/adapters'
 import { maskTarget, NotificationChannelsService } from './channels-service'
 import { NotificationChannelNotFound } from './errors'
@@ -26,6 +27,7 @@ const row = (
     name: 'ops',
     target: 'https://hooks.slack.com/services/T000/B000/SUPERSECRET',
     signingSecret: null,
+                secrets: null,
     config: {},
     eventTypes: [],
     enabled: true,
@@ -46,7 +48,9 @@ function makeService() {
                     ...input,
                     projectId: input.projectId,
                     target: input.target,
+                    secrets: serializeChannelSecrets(input.secrets),
                     config: {
+                        ...input.config,
                         ...(input.config.userIds === undefined
                             ? {}
                             : { userIds: [...input.config.userIds] }),
@@ -61,8 +65,27 @@ function makeService() {
                 rows.push(created)
                 return created
             }),
-        updateChannel: (id) =>
-            Effect.succeed(rows.find((item) => item.id === id) ?? null),
+        updateChannel: (id, patch) =>
+            Effect.sync(() => {
+                const index = rows.findIndex((item) => item.id === id)
+                const current = rows[index]
+                if (current === undefined) return null
+                const next: NotificationChannelRow = {
+                    ...current,
+                    ...patch,
+                    secrets:
+                        patch.secrets === undefined
+                            ? current.secrets
+                            : serializeChannelSecrets(patch.secrets),
+                    config: patch.config ?? current.config,
+                    eventTypes:
+                        patch.eventTypes === undefined
+                            ? current.eventTypes
+                            : [...patch.eventTypes],
+                }
+                rows[index] = next
+                return next
+            }),
         deleteChannel: () => Effect.succeed(false),
         findChannelsForEvent: () => Effect.succeed([]),
         findOpenIncident: () => Effect.succeed(null),
@@ -205,6 +228,116 @@ describe('NotificationChannelsService', () => {
         )
 
         expect(result._tag).toBe('Failure')
+    })
+
+    it('stores ntfy configuration and never exposes the sealed token', async () => {
+        const { service } = makeService()
+        const created = await Effect.runPromise(
+            service.create({
+                scope: 'platform',
+                kind: 'ntfy',
+                name: 'phone',
+                url: 'https://ntfy.example.com',
+                config: { topic: 'deployer', priority: 5 },
+                secrets: { token: 'ntfy-super-secret' },
+            })
+        )
+
+        expect(created).toMatchObject({
+            kind: 'ntfy',
+            configured: true,
+            notConfiguredReason: null,
+        })
+        expect(created.config).toMatchObject({ topic: 'deployer', priority: 5 })
+        expect(JSON.stringify(created)).not.toContain('ntfy-super-secret')
+    })
+
+    it('refuses a transport whose required credential is absent', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'gotify',
+                    name: 'gotify',
+                    url: 'https://gotify.example.com',
+                })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('validates transport-specific values server-side', async () => {
+        const { service } = makeService()
+        const badPriority = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'pushover',
+                    name: 'push',
+                    config: { priority: 9 },
+                    secrets: { token: 't', userKey: 'u' },
+                })
+                .pipe(Effect.exit)
+        )
+        expect(badPriority._tag).toBe('Failure')
+
+        const badTopic = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'ntfy',
+                    name: 'ntfy',
+                    url: 'https://ntfy.example.com',
+                    config: { topic: 'has spaces' },
+                })
+                .pipe(Effect.exit)
+        )
+        expect(badTopic._tag).toBe('Failure')
+    })
+
+    it('validates and stores the event matrix', async () => {
+        const { service, rows } = makeService()
+        const created = await Effect.runPromise(
+            service.create({
+                scope: 'platform',
+                kind: 'slack',
+                name: 'ops',
+                url: 'https://hooks.slack.com/services/x',
+                eventRules: {
+                    'deployment.failed': {
+                        enabled: false,
+                        minSeverity: 'critical',
+                    },
+                },
+                severityThreshold: 'warning',
+            })
+        )
+
+        expect(created.eventRules).toEqual([
+            {
+                type: 'deployment.failed',
+                enabled: false,
+                minSeverity: 'critical',
+            },
+        ])
+        expect(created.severityThreshold).toBe('warning')
+        expect(rows[0]?.config.eventRules?.['deployment.failed']).toEqual({
+            enabled: false,
+            minSeverity: 'critical',
+        })
+
+        const unknown = await Effect.runPromise(
+            service
+                .update(created.id, {
+                    eventRules: {
+                        'deployment.exploded': { enabled: true },
+                    },
+                })
+                .pipe(Effect.exit)
+        )
+        expect(unknown._tag).toBe('Failure')
     })
 
     it('reports a missing channel on update instead of creating one', async () => {

@@ -175,6 +175,7 @@ class EmailSettingsServiceImpl implements EmailSettingsServiceShape {
                     name: EMAIL_CHANNEL_NAME,
                     target: null,
                     signingSecret: null,
+                    secrets: {},
                     config: { recipients: [...recipients] },
                     eventTypes: [],
                     enabled: input.enabled,

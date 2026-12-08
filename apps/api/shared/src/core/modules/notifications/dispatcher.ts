@@ -6,6 +6,10 @@ import { domainError } from '@n0safe-labs/effect-core'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
+import {
+    channelAcceptsEvent,
+    parseChannelSecrets,
+} from './channel-config'
 import { NotificationChannelNotFound } from './errors'
 import { buildNotificationMessage } from './event-message'
 import {
@@ -82,6 +86,8 @@ const targetOf = (channel: NotificationChannelRow): ChannelTarget => ({
     kind: channel.kind,
     url: channel.target,
     signingSecret: channel.signingSecret,
+    config: channel.config,
+    secrets: parseChannelSecrets(channel.secrets),
     userIds: channel.config.userIds ?? [],
     recipients: channel.config.recipients ?? [],
 })
@@ -155,6 +161,7 @@ export class NotificationDispatcher extends Context.Service<
                         incidentId,
                         status: 'failed',
                         error: reason,
+                        attempts: 0,
                     })
                     return yield* new NotificationDispatchFailed({
                         channelId: channel.id,
@@ -171,6 +178,7 @@ export class NotificationDispatcher extends Context.Service<
                     status: outcome.delivered ? 'delivered' : 'failed',
                     statusCode: outcome.statusCode,
                     error: outcome.error,
+                    attempts: outcome.attempts ?? 1,
                 })
                 // A `gone` outcome is recorded as failed and NOT re-queued: the transport
                 // proved the destination can never accept another message (a retired push
@@ -214,6 +222,7 @@ export class NotificationDispatcher extends Context.Service<
                         incidentId: incident?.id ?? null,
                         status: 'suppressed',
                         error: 'inside cooldown',
+                        attempts: 0,
                     })
                     return
                 }
@@ -261,10 +270,21 @@ export class NotificationDispatcher extends Context.Service<
                     yield* this.warnEmailUnavailable(context.projectId)
                 }
 
-                const channels = yield* repository.findChannelsForEvent({
+                const eligible = yield* repository.findChannelsForEvent({
                     projectId: message.projectId,
                     eventType: message.eventType,
+                    severity: message.severity,
                 })
+                // The repository already applies the same predicate; repeating it here
+                // keeps the rule at the point of delivery even if a store implementation
+                // forgets one half of the matrix.
+                const channels = eligible.filter((channel) =>
+                    channelAcceptsEvent(
+                        channel,
+                        message.eventType,
+                        message.severity
+                    )
+                )
 
                 const failures: NotificationDispatchFailed[] = []
                 yield* Effect.forEach(
@@ -313,11 +333,30 @@ export class NotificationDispatcher extends Context.Service<
                         incidentId: input.incidentId,
                         status: 'failed',
                         error: 'channel is disabled',
+                        attempts: 0,
                     })
                     return {
                         delivered: false,
                         error: 'channel is disabled',
                     }
+                }
+                if (
+                    !channelAcceptsEvent(
+                        channel,
+                        message.eventType,
+                        message.severity
+                    )
+                ) {
+                    const error = `channel is muted for ${message.eventType}`
+                    yield* repository.recordDelivery({
+                        eventId: input.eventId,
+                        channelId: channel.id,
+                        incidentId: input.incidentId,
+                        status: 'suppressed',
+                        error,
+                        attempts: 0,
+                    })
+                    return { delivered: false, error }
                 }
                 return yield* this.send(channel, message, input.incidentId)
             })
@@ -363,6 +402,7 @@ export class NotificationDispatcher extends Context.Service<
                     status: outcome.delivered ? 'delivered' : 'failed',
                     statusCode: outcome.statusCode,
                     error: outcome.error,
+                    attempts: outcome.attempts ?? 1,
                 })
                 return outcome
             })

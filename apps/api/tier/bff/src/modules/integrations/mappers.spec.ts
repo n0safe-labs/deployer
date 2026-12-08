@@ -177,6 +177,20 @@ describe('toChannel', () => {
         kind: 'slack' as const,
         name: 'Ops',
         maskedTarget: 'https://hooks.slack.com/…',
+        config: {},
+        eventRules: [] as {
+            type: string
+            enabled: boolean
+            minSeverity?: 'critical' | 'warning' | 'info' | 'resolved'
+        }[],
+        severityThreshold: null as
+            | 'critical'
+            | 'warning'
+            | 'info'
+            | 'resolved'
+            | null,
+        configured: true,
+        notConfiguredReason: null,
         eventTypes: [] as string[],
         enabled: true,
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -200,6 +214,26 @@ describe('toChannel', () => {
             ).changedSinceAttempt
         ).toBe(false)
         expect(toChannel(row, null).changedSinceAttempt).toBe(false)
+    })
+
+    it('applies an explicit matrix rule to the received summary', () => {
+        const channel = toChannel(
+            {
+                ...row,
+                eventTypes: ['node.down'],
+                eventRules: [
+                    {
+                        type: 'deployment.failed',
+                        enabled: true,
+                        minSeverity: null,
+                    },
+                    { type: 'node.down', enabled: false, minSeverity: null },
+                ],
+            },
+            null
+        )
+
+        expect(channel.receives).toEqual(['deployment.failed'])
     })
 
     it('names stored types nothing knows', () => {

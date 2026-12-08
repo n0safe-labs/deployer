@@ -19,6 +19,26 @@ export {
     type UpdateChannelInput,
 } from './channels-service'
 export {
+    CHANNEL_SPECS,
+    CHANNEL_SECRET_FIELDS,
+    SECRET_LABELS,
+    channelAcceptsEvent,
+    channelLabel,
+    channelReadiness,
+    eventRulesFor,
+    meetsSeverityThreshold,
+    parseChannelSecrets,
+    serializeChannelSecrets,
+    type ChannelEventRuleView,
+    type ChannelReadiness,
+    type ChannelSecretField,
+    type ChannelSecrets,
+    type ChannelSpec,
+    type NotificationChannelConfig,
+    type NotificationChannelEventRule,
+    type NotificationSeverity,
+} from './channel-config'
+export {
     NotificationDispatcher,
     DEFAULT_COOLDOWN_MS,
     NotificationDispatchFailed,
@@ -103,6 +123,17 @@ export {
     webhookAdapter,
     signWebhookPayload,
 } from './channels/adapters'
+export {
+    appriseAdapter,
+    gotifyAdapter,
+    larkAdapter,
+    mattermostAdapter,
+    ntfyAdapter,
+    providerChannelAdapters,
+    pushoverAdapter,
+    resendAdapter,
+    teamsAdapter,
+} from './channels/providers'
 export { createEmailChannelAdapter } from './channels/email-adapter'
 export {
     buildMimeMessage,
@@ -124,7 +155,7 @@ export {
     UnsafeNotificationTarget,
     type TargetGuardOptions,
 } from './ssrf'
-export { postJson } from './channels/http'
+export { postForm, postJson, type PostResult, type RetryOptions } from './channels/http'
 export {
     OperatorWebhookNotifier,
     OPERATOR_WEBHOOK_TIMEOUT_MS,
@@ -159,7 +190,6 @@ export {
     type ChannelTarget,
     type DeliveryOutcome,
     type NotificationMessage,
-    type NotificationSeverity,
 } from './types'
 
 export {

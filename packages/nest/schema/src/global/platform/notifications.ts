@@ -17,6 +17,61 @@ import { user } from '../identity/auth'
 import { projects } from '../project/deployment'
 
 /**
+ * The severity vocabulary shared by the channel matrix and the dispatcher.
+ *
+ * `resolved` is a recovery, not a level: a threshold never silences it, because
+ * that is the message that closes an incident.
+ */
+export type NotificationSeverity =
+    | 'critical'
+    | 'warning'
+    | 'info'
+    | 'resolved'
+
+/**
+ * One per-event switch. `enabled: false` mutes the event for this channel;
+ * `minSeverity` overrides the channel-wide threshold for that event only.
+ */
+export type NotificationChannelEventRule = {
+    enabled: boolean
+    minSeverity?: NotificationSeverity
+}
+
+/**
+ * Non-secret channel configuration.
+ *
+ * Every field here is safe to return in a read response. Credentials are the
+ * separate, sealed `secrets` column; a URL is the `target` (also sealed).
+ * `eventRules` is the per-event × per-channel matrix the settings screen edits.
+ */
+export type NotificationChannelConfig = {
+    /** `push` kind: the accounts whose devices receive the notification. */
+    userIds?: string[]
+    /** `email` / `resend` kinds: the addresses that receive the notification. */
+    recipients?: string[]
+    /** `ntfy` kind: the topic on the configured server. */
+    topic?: string
+    /** `ntfy`, `gotify`, `pushover` kinds: the transport's priority. */
+    priority?: number
+    /** `ntfy` kind: tags rendered by the client (`warning`, `deploy`). */
+    tags?: string[]
+    /** `mattermost` kind: an optional channel override. */
+    channel?: string
+    /** `mattermost` kind: an optional display name. */
+    username?: string
+    /** `resend` kind: the verified sender address. */
+    from?: string
+    /** `apprise` kind: explicit destinations, when the endpoint takes a key only. */
+    urls?: string[]
+    /** `apprise` kind: the tag selector for the configured key. */
+    tag?: string
+    /** Per-event switches. An event absent here uses `eventTypes` / the default. */
+    eventRules?: Record<string, NotificationChannelEventRule>
+    /** The channel-wide minimum severity; null/absent delivers every level. */
+    severityThreshold?: NotificationSeverity | null
+}
+
+/**
  * Notification delivery — channels, incidents and delivery attempts.
  *
  * ── WHY THE TARGET IS ENCRYPTED ─────────────────────────────────────────────
@@ -41,17 +96,37 @@ export const notificationChannels = pgTable(
             onDelete: 'cascade',
         }),
         kind: text('kind', {
-            enum: ['slack', 'discord', 'webhook', 'push', 'email'],
+            enum: [
+                'slack',
+                'discord',
+                'webhook',
+                'push',
+                'email',
+                'ntfy',
+                'gotify',
+                'pushover',
+                'mattermost',
+                'teams',
+                'lark',
+                'resend',
+                'apprise',
+            ],
         }).notNull(),
         /** A label the operator picks, safe to show in a list. */
         name: text('name').notNull(),
-        /** The delivery target: an https URL, or null for the push adapter (which uses `config.userIds`). */
+        /** The delivery target: an https URL, or null for adapters that address accounts (push/email). */
         target: encryptedText('target'),
-        /** HMAC secret for the `webhook` kind's `X-Deployer-Signature`. */
+        /** HMAC secret for the `webhook` kind's `X-Deployer-Signature` (and Lark's sign). */
         signingSecret: encryptedText('signing_secret'),
-        /** Non-secret adapter configuration (`userIds` for push, `recipients` for email). */
+        /**
+         * Sealed credentials as a JSON object (`token`, `userKey`, `apiKey`,
+         * `larkSecret`). Sealed as a whole so a new transport does not need a
+         * column, and a read response never sees the plaintext.
+         */
+        secrets: encryptedText('secrets'),
+        /** Non-secret adapter configuration and the event matrix. */
         config: jsonb('config')
-            .$type<{ userIds?: string[]; recipients?: string[] }>()
+            .$type<NotificationChannelConfig>()
             .notNull()
             .default({}),
         /** Empty means every notifiable event type (`notificationEventTypes`). */
@@ -118,6 +193,8 @@ export const notificationDeliveries = pgTable(
         /** The HTTP status the target answered, when there was one. */
         statusCode: integer('status_code'),
         error: text('error'),
+        /** HTTP attempts this delivery made inside the adapter's bounded retry budget. */
+        attempts: integer('attempts').notNull().default(1),
         createdAt: timestamp('created_at').notNull().defaultNow(),
     },
     (table) => [

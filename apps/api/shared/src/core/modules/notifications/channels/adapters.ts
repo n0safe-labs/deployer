@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto'
 import { Effect } from 'effect'
 
 import { postJson } from './http'
+import { providerChannelAdapters } from './providers'
 
 import type {
     ChannelAdapter,
@@ -114,9 +115,15 @@ export const webhookAdapter: ChannelAdapter = {
         }),
 }
 
-/** The adapters the platform ships with. `push` is registered by the identity service. */
+/**
+ * The adapters the platform ships with. `push` is registered by the identity
+ * service and `email` by the notifications module (it reads SMTP from env); the
+ * vendor adapters beside the chat/webhook set share the same registry, HTTP
+ * guard and delivery ledger — there is no second notification path.
+ */
 export const builtInChannelAdapters: readonly ChannelAdapter[] = [
     slackAdapter,
     discordAdapter,
     webhookAdapter,
+    ...providerChannelAdapters,
 ]

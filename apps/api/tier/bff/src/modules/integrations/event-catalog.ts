@@ -44,6 +44,59 @@ const WORDS: Readonly<Record<string, { label: string; description: string }>> =
             label: 'Machine silent',
             description: 'A machine has not reported for five minutes.',
         },
+        'node.workloads.evacuated': {
+            label: 'Machine evacuated',
+            description:
+                "A machine's workloads were moved off it before maintenance or removal.",
+        },
+        'on_call.escalated': {
+            label: 'On-call escalation',
+            description:
+                'Nobody acknowledged an incident, so the on-call policy paged the next step.',
+        },
+        'backup.failed': {
+            label: 'Backup failed',
+            description:
+                'A scheduled database backup did not finish. Not offered until a producer emits it.',
+        },
+        'api_token.expiring': {
+            label: 'API token expiring',
+            description:
+                'An API token is close to its expiry date. Not offered until a producer emits it.',
+        },
+        'api_token.expired': {
+            label: 'API token expired',
+            description:
+                'An API token has expired and its calls are refused. Not offered until a producer emits it.',
+        },
+        'mesh.link.down': {
+            label: 'Mesh link down',
+            description: 'A private mesh link stopped carrying traffic.',
+        },
+        'mesh.link.up': {
+            label: 'Mesh link recovered',
+            description: 'A private mesh link answers again.',
+        },
+        'mesh.link.relayed': {
+            label: 'Mesh link relayed',
+            description: 'A direct link is unavailable and traffic is relaying.',
+        },
+        'mesh.handshake.stale': {
+            label: 'Mesh handshake stale',
+            description: 'A mesh peer has not completed a handshake recently.',
+        },
+        'certificate.expiring': {
+            label: 'Certificate expiring',
+            description: 'A domain certificate is close to expiry.',
+        },
+        'certificate.expired': {
+            label: 'Certificate expired',
+            description: 'A domain certificate has expired.',
+        },
+        'certificate.renewed': {
+            label: 'Certificate renewed',
+            description: 'A certificate that was expiring is valid again.',
+        },
         'approval.requested': {
             label: 'Approval requested',
             description:

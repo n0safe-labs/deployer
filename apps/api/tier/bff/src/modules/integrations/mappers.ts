@@ -1,6 +1,8 @@
 import type {
     IntegrationChannel,
     IntegrationChannelAttempt,
+    IntegrationChannelConfig,
+    IntegrationChannelEventRule,
     IntegrationDelivery,
     IntegrationGiteaAccount,
     IntegrationGithubApp,
@@ -8,7 +10,12 @@ import type {
     IntegrationPushDevice,
 } from '@deployer/bff-contracts'
 
-import { eventLabel, resolveReceives, unknownTypes } from './event-catalog'
+import {
+    SWITCHABLE_TYPES,
+    eventLabel,
+    resolveReceives,
+    unknownTypes,
+} from './event-catalog'
 
 /** An ISO string from whatever a service sent: a Date, or the string it already was. */
 export function toIso(value: string | Date): string {
@@ -117,6 +124,7 @@ export type DeliveryRow = {
     status: 'delivered' | 'failed' | 'suppressed'
     statusCode: number | null
     error: string | null
+    attempts?: number
     createdAt: string | Date
 }
 
@@ -126,6 +134,7 @@ export function toAttempt(row: DeliveryRow): IntegrationChannelAttempt {
         kind: row.kind,
         statusCode: row.statusCode,
         error: row.error,
+        attempts: row.attempts ?? 1,
         at: toIso(row.createdAt),
     }
 }
@@ -141,6 +150,7 @@ export function toDelivery(row: DeliveryRow): IntegrationDelivery {
         status: row.status,
         statusCode: row.statusCode,
         error: row.error,
+        attempts: row.attempts ?? 1,
         createdAt: toIso(row.createdAt),
     }
 }
@@ -174,10 +184,36 @@ export type ChannelRow = {
     kind: IntegrationChannel['kind']
     name: string
     maskedTarget: string | null
+    config: IntegrationChannelConfig
+    eventRules: readonly {
+        type: string
+        enabled: boolean
+        minSeverity?: IntegrationChannelEventRule['minSeverity']
+    }[]
+    severityThreshold: IntegrationChannelEventRule['minSeverity']
+    configured: boolean
+    notConfiguredReason: string | null
     eventTypes: readonly string[]
     enabled: boolean
     createdAt: string | Date
     updatedAt: string | Date
+}
+
+/**
+ * The events the channel will get after the explicit matrix rules are applied.
+ *
+ * `resolveReceives` answers the stored allow-list; a rule can then turn one
+ * switchable event on or off without rewriting that list. The summary stays in
+ * registry order so two reads of the same row are stable.
+ */
+function effectiveReceives(row: ChannelRow): string[] {
+    const base = new Set(resolveReceives(row.eventTypes))
+    for (const rule of row.eventRules) {
+        if (!SWITCHABLE_TYPES.includes(rule.type)) continue
+        if (rule.enabled) base.add(rule.type)
+        else base.delete(rule.type)
+    }
+    return SWITCHABLE_TYPES.filter((type) => base.has(type))
 }
 
 export function toChannel(
@@ -194,7 +230,16 @@ export function toChannel(
         kind: row.kind,
         enabled: row.enabled,
         maskedTarget: row.maskedTarget,
-        receives: resolveReceives(row.eventTypes),
+        config: row.config,
+        eventRules: row.eventRules.map((rule) => ({
+            type: rule.type,
+            enabled: rule.enabled,
+            minSeverity: rule.minSeverity ?? null,
+        })),
+        severityThreshold: row.severityThreshold,
+        configured: row.configured,
+        notConfiguredReason: row.notConfiguredReason,
+        receives: effectiveReceives(row),
         allEvents: row.eventTypes.length === 0,
         unknownEventTypes: unknownTypes(row.eventTypes),
         lastAttempt,
