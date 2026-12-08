@@ -86,6 +86,12 @@ export interface ServiceTestConfigOptions {
     readonly service: string
     /** App-local aliases that must win over the `@/` catch-all (e.g. a module-wide `core`). */
     readonly extraAliases?: readonly { find: string; replacement: string }[]
+    /**
+     * Run this service's test FILES one at a time. Needed by suites that start real
+     * sockets or share a process-global registry: parallel files race for ports and
+     * leave each other's peers behind.
+     */
+    readonly fileParallelism?: boolean
 }
 
 /**
@@ -211,6 +217,9 @@ export const createServiceTestConfig = (
                             ],
                             testTimeout: 60000,
                             hookTimeout: 60000,
+                            ...(options.fileParallelism === undefined
+                                ? {}
+                                : { fileParallelism: options.fileParallelism }),
                         },
                     },
                     ...(e2eEnabled()
