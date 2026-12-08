@@ -38,7 +38,7 @@ import { servicesContract } from './modules/services'
 import { settingsContract } from './modules/settings'
 import { statusPageContract } from './modules/status-page'
 import { systemContract } from './modules/system'
-import { templateContract } from './modules/template'
+import { bffTemplateContract } from './modules/template'
 import { upgradeContract } from './modules/upgrade'
 import { uploadsContract } from './modules/uploads'
 import { usageContract } from './modules/usage'
@@ -49,8 +49,9 @@ import { usageContract } from './modules/usage'
  * Every procedure is SCREEN-shaped: it composes the services that own the data and
  * returns what one screen renders. None forwards a service's response, and none
  * exposes a service namespace — the dashboard never learns the service topology.
- * The template catalogue is the deliberate exception: its contract is defined here,
- * the project service owns the rows and the checks, and the BFF mounts it to delegate.
+ * The template namespace is the same rule: `catalogue` and `detail` are composed
+ * edge reads, and the owner procedures it reuses (catalogue writes, migration
+ * preview/apply, install) are actions whose rules and access the edge must gate.
  *
  * Routes carry no version prefix: this package IS the new surface, and the old one
  * is deleted at cutover (docs/architecture/bff-migration.md, phase 6).
@@ -101,7 +102,7 @@ type BffContractShape = {
     serviceObservability: typeof serviceObservabilityContract
     serviceHealth: typeof serviceHealthContract
     statusPage: typeof statusPageContract
-    template: typeof templateContract
+    template: typeof bffTemplateContract
     upgrade: typeof upgradeContract
     platform: typeof bffPlatformContract
     config: typeof configContract
@@ -146,7 +147,7 @@ export const bffContract: BffContractShape = oc.router({
     serviceObservability: serviceObservabilityContract,
     serviceHealth: serviceHealthContract,
     statusPage: statusPageContract,
-    template: templateContract,
+    template: bffTemplateContract,
     upgrade: upgradeContract,
     platform: bffPlatformContract,
     config: configContract,
@@ -182,8 +183,9 @@ export * from './modules/secrets-providers'
 export * from './modules/uploads'
 export * from './modules/provisioning'
 // The setup module is the BFF's own (the wizard's client surface and the preflight report it
-// renders). The template contract is defined here but served by the project service, which
-// owns the catalogue checks; the BFF mounts it and delegates.
+// renders). The template namespace is the edge's screen contract: two composed reads plus the
+// owner procedures that need the edge gate. The project service owns and serves the full
+// template contract (`@deployer/project-contracts`).
 export * from './modules/setup'
 export * from './modules/template'
 export * from './modules/usage'

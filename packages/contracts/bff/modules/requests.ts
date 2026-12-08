@@ -56,7 +56,7 @@ export type RequestsQueryInput = z.input<typeof requestsQuerySchema>
 
 const requestsOps = standard.zod(requestsScreenSchema, 'requests')
 
-export const requestsGetContract = requestsOps
+export const bffRequestsGetContract = requestsOps
     .list()
     .path('/requests')
     .input((builder) => builder.query(requestsQuerySchema))
@@ -65,7 +65,7 @@ export const requestsGetContract = requestsOps
     .build()
 
 export const bffRequestsContract = oc.router({
-    get: requestsGetContract,
+    get: bffRequestsGetContract,
 })
 
 export {

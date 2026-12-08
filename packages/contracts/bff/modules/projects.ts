@@ -225,7 +225,7 @@ const reportOps = standard.zod(
  * serialization; the answer carries the content and its checksum so the browser
  * can save the file without a second request.
  */
-export const projectTransferExportContract = exportOps
+export const bffProjectTransferExportContract = exportOps
     .read({ idFieldName: 'projectId', idSchema: z.uuid() })
     .path('/projects/{projectId}/transfer/export')
     .input((b) =>
@@ -240,7 +240,7 @@ export const projectTransferExportContract = exportOps
     .build()
 
 /** Validate an upload and report what an import WOULD do. No rows are written. */
-export const projectTransferPreviewImportContract = reportOps
+export const bffProjectTransferPreviewImportContract = reportOps
     .create()
     .path('/projects/transfer/import/preview')
     .input((b) => b.body(projectTransferImportInputSchema))
@@ -249,7 +249,7 @@ export const projectTransferPreviewImportContract = reportOps
     .build()
 
 /** Import into an existing project, or create one when no target is named. */
-export const projectTransferImportContract = reportOps
+export const bffProjectTransferImportContract = reportOps
     .create()
     .path('/projects/transfer/import')
     .input((b) => b.body(projectTransferImportInputSchema))
@@ -258,7 +258,7 @@ export const projectTransferImportContract = reportOps
     .build()
 
 /** Clone one project through the same export/import pipeline. */
-export const projectTransferCloneContract = reportOps
+export const bffProjectTransferCloneContract = reportOps
     .create()
     .path('/projects/{projectId}/transfer/clone')
     .input((b) =>
@@ -273,7 +273,7 @@ export const projectTransferCloneContract = reportOps
     .build()
 
 /** Move one service (and its subtree) to another project. */
-export const projectTransferMoveServiceContract = reportOps
+export const bffProjectTransferMoveServiceContract = reportOps
     .create()
     .path('/projects/transfer/services/{serviceId}/move')
     .input((b) =>
@@ -289,7 +289,7 @@ export const projectTransferMoveServiceContract = reportOps
     .build()
 
 /** Move one group (and its subtree) to another project. */
-export const projectTransferMoveGroupContract = reportOps
+export const bffProjectTransferMoveGroupContract = reportOps
     .create()
     .path('/projects/transfer/groups/{groupId}/move')
     .input((b) =>
@@ -304,13 +304,13 @@ export const projectTransferMoveGroupContract = reportOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const projectTransferContract = oc.router({
-    export: projectTransferExportContract,
-    previewImport: projectTransferPreviewImportContract,
-    import: projectTransferImportContract,
-    clone: projectTransferCloneContract,
-    moveService: projectTransferMoveServiceContract,
-    moveGroup: projectTransferMoveGroupContract,
+export const bffProjectTransferContract = oc.router({
+    export: bffProjectTransferExportContract,
+    previewImport: bffProjectTransferPreviewImportContract,
+    import: bffProjectTransferImportContract,
+    clone: bffProjectTransferCloneContract,
+    moveService: bffProjectTransferMoveServiceContract,
+    moveGroup: bffProjectTransferMoveGroupContract,
 })
 
 export const projectsContract = oc.router({
@@ -321,7 +321,7 @@ export const projectsContract = oc.router({
     verifyDomain: projectVerifyDomainContract,
     removeDomain: projectRemoveDomainContract,
     resourceConfig: resourceConfigContract,
-    transfer: projectTransferContract,
+    transfer: bffProjectTransferContract,
 })
 
 export type ProjectsContract = typeof projectsContract

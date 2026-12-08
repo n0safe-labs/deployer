@@ -2,63 +2,52 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
 import {
-    templateGetCompatibilityMatrixContract,
-    templateValidateCompatibilityContract,
-} from './compatibility'
-import { templateCreateContract } from './create'
-import { templateDeleteContract } from './delete'
-import { templateFindByIdContract } from './findById'
-import {
-    templateInstallContract,
-    templateListInstallationsContract,
-} from './install'
-import { templateListContract } from './list'
-import {
     templateApplyVersionMigrationContract,
-    templateListVersionMigrationsContract,
+    templateCreateContract,
+    templateDeleteContract,
+    templateInstallContract,
     templatePreviewVersionMigrationContract,
-} from './migration'
-import { templateResolveContract, templateResolveSetContract } from './resolver'
-import { templateUpdateContract } from './update'
-import {
-    templateValidateContract,
-    templateValidateSemanticContract,
-    templateValidateSetContract,
-    templateValidateStructuralContract,
-} from './validation'
+    templateUpdateContract,
+} from '@deployer/project-contracts/modules/template/index'
 
-export const templateContract = oc
+import { templateCatalogueContract } from './catalogue'
+import { templateDetailContract } from './detail'
+
+/**
+ * Templates — the dashboard's screen contract.
+ *
+ * ── WHAT THE EDGE OWNS ──────────────────────────────────────────────────────
+ * Two composed reads (`catalogue`, `detail`) answer what the list and detail
+ * pages render, including validation and compatibility. They are not the
+ * project service's procedures: the owner keeps `list`/`findById`/`validate`/
+ * `validateCompatibility`/`listInstallations`/`listVersionMigrations` for its own
+ * surface, and the edge calls them concurrently.
+ *
+ * ── WHAT THE EDGE FORWARDS ──────────────────────────────────────────────────
+ * The catalogue writes (`create`/`update`/`delete`), the migration preview/apply
+ * pair, and `install`. Those are ACTIONS with rules the owner must enforce and
+ * an edge gate the BFF must apply; re-declaring their shape here would drift.
+ * The input/output schemas are the project contract's own.
+ */
+export const bffTemplateContract = oc
     .meta(openapi({ tags: ['Template'], prefix: '/templates' }))
     .router({
-        list: templateListContract,
-        findById: templateFindByIdContract,
+        catalogue: templateCatalogueContract,
+        detail: templateDetailContract,
         create: templateCreateContract,
         update: templateUpdateContract,
         delete: templateDeleteContract,
-        getCompatibilityMatrix: templateGetCompatibilityMatrixContract,
-        validateCompatibility: templateValidateCompatibilityContract,
-        validate: templateValidateContract,
-        validateStructural: templateValidateStructuralContract,
-        validateSemantic: templateValidateSemanticContract,
-        validateSet: templateValidateSetContract,
-        resolve: templateResolveContract,
-        resolveSet: templateResolveSetContract,
-        listVersionMigrations: templateListVersionMigrationsContract,
         previewVersionMigration: templatePreviewVersionMigrationContract,
         applyVersionMigration: templateApplyVersionMigrationContract,
         install: templateInstallContract,
-        listInstallations: templateListInstallationsContract,
     })
 
-export type TemplateContract = typeof templateContract
+export type BffTemplateContract = typeof bffTemplateContract
 
-export * from './list'
-export * from './findById'
-export * from './create'
-export * from './update'
-export * from './delete'
-export * from './compatibility'
-export * from './validation'
-export * from './resolver'
-export * from './migration'
-export * from './install'
+export * from './catalogue'
+export * from './detail'
+
+export type {
+    TemplateInstallInput,
+    TemplateListInput,
+} from '@deployer/project-contracts/modules/template/index'

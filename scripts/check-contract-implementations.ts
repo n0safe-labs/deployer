@@ -678,7 +678,7 @@ function resolveReference(
 function localAliases(source: string): Map<string, string[]> {
     const aliases = new Map<string, string[]>()
     const pattern =
-        /(?:^|\n)[ \t]*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)[ \t]*;?[ \t]*(?:\n|$)/g
+        /(?:^|\n)[ \t]*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)[ \t]*;?[ \t]*(?:\n|$)/g
     for (const match of source.matchAll(pattern)) {
         aliases.set(match[1] ?? '', (match[2] ?? '').split('.'))
     }
@@ -781,7 +781,15 @@ for (const app of IMPLEMENTATION_ROOTS) {
 for (const { file, line, service, namespace } of delegations) {
     const decl = byName.get(namespace)
     if (decl === undefined) continue
-    const owners = implementedBy.get(namespace)
+    // A screen package may re-export another package's contract under a local
+    // name (the BFF's `webhooksContract` is the runtime's `webhookContract`).
+    // The implementation set is keyed by the name the controller uses, so look
+    // at both the local alias and the declaration it resolves to.
+    const canonical = resolveAlias(decl) ?? decl
+    const owners = new Set([
+        ...(implementedBy.get(namespace) ?? []),
+        ...(implementedBy.get(canonical.name) ?? []),
+    ])
     const where = `${relative(ROOT, file)}:${String(line)}  effectFor("${service}", ${namespace})`
     if (!existsSync(resolve(TIER, service))) {
         problems.push({
@@ -792,16 +800,16 @@ for (const { file, line, service, namespace } of delegations) {
     }
     // Derive the expected owner from the implementations; fall back to the package name when
     // the namespace is served nowhere (that gap is reported by the coverage pass anyway).
-    if (owners !== undefined && owners.size > 0) {
+    if (owners.size > 0) {
         if (!owners.has(service))
             problems.push({
                 kind: 'delegation',
                 message: `${where} — \`${namespace}\` is served by ${[...owners].sort().join(', ')}, not by ${service}`,
             })
-    } else if (decl.pkg !== service) {
+    } else if (canonical.pkg !== service) {
         problems.push({
             kind: 'delegation',
-            message: `${where} — \`${namespace}\` belongs to @deployer/${decl.pkg}-contracts, not to ${service}`,
+            message: `${where} — \`${namespace}\` belongs to @deployer/${canonical.pkg}-contracts, not to ${service}`,
         })
     }
 }
