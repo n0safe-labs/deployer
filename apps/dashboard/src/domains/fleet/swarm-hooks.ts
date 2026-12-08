@@ -37,21 +37,15 @@ const FLEET = [orpc.fleet.key()] as const
 export function useFleetSwarmServices() {
     return useQuery({
         ...orpc.fleet.swarmServices.queryOptions(),
-        refetchInterval: 5_000,
         placeholderData: keepPreviousData,
     })
 }
 
-export function useFleetSwarmService(
-    serviceName: string,
-    /** Milliseconds, or `false` to freeze the read (the Logs tab's Pause). */
-    refetchInterval: number | false = 5_000
-) {
+export function useFleetSwarmService(serviceName: string) {
     return useQuery({
         ...orpc.fleet.swarmService.queryOptions({
             input: { query: { serviceName } },
         }),
-        refetchInterval,
         // No previous-data placeholder: it would paint another service under this URL while
         // the new one loads.
     })
@@ -62,7 +56,6 @@ export function useFleetSwarmNetworks() {
         ...orpc.fleet.swarmNetworks.queryOptions({
             input: { query: { limit: 500, offset: 0 } },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -90,7 +83,6 @@ export function useFleetSwarmEvents(args: {
                 },
             },
         }),
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
     })
 }

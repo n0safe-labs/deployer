@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
@@ -282,14 +283,24 @@ export default function ReleasesPage() {
                 title="Releases"
                 description="Every attempt to put a service into an environment, newest first."
                 actions={
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            setStarting(true)
-                        }}
-                    >
-                        New release
-                    </Button>
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setStarting(true)
+                            }}
+                        >
+                            New release
+                        </Button>
+                    </>
                 }
             />
             <ReleasesTabs />

@@ -1,5 +1,7 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import {
     Badge,
     Button,
@@ -60,6 +62,16 @@ export default function ReleaseQueuePage() {
                 <PageHeader
                     title="Release queue"
                     description="What the runtime is waiting to build or roll out, and the retry policies it will use."
+                    actions={
+                        <Button
+                            variant="secondary"
+                            loading={queue.isFetching}
+                            onClick={() => void queue.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                    }
                 />
                 <ReleasesTabs pendingApprovals={undefined} />
                 <ReadError
@@ -100,9 +112,20 @@ export default function ReleaseQueuePage() {
                 title="Release queue"
                 description="What the runtime is waiting to build or roll out, and the retry policies it will use."
                 actions={
-                    <Button size="sm" variant="secondary" asChild>
-                        <AppLink href="/releases">All releases</AppLink>
-                    </Button>
+                    <>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={queue.isFetching}
+                            onClick={() => void queue.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Button size="sm" variant="secondary" asChild>
+                            <AppLink href="/releases">All releases</AppLink>
+                        </Button>
+                    </>
                 }
             />
             <ReleasesTabs pendingApprovals={undefined} />

@@ -21,7 +21,6 @@ const PROVISIONING = [orpc.provisioning.key()] as const
 export function useProvisioningOverview() {
     return useQuery({
         ...orpc.provisioning.overview.queryOptions(),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }

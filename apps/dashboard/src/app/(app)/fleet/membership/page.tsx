@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type { FleetGuest, FleetJoinToken } from '@deployer/bff-contracts'
@@ -90,7 +91,19 @@ export default function FleetMembershipPage() {
             <PageHeader
                 title="Membership"
                 description="Who is connected to the mesh, how a new node joins, and the guests who are let in for a while."
-                actions={<IssueTokenButton kind="node" variant="primary" />}
+                actions={
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <IssueTokenButton kind="node" variant="primary" />
+                    </>
+                }
             />
             <FleetTabs />
 

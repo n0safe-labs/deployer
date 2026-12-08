@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useMemo } from 'react'
 
 import {
@@ -139,6 +140,20 @@ export default function AlertsPage() {
                             />
                         )}
                     </span>
+                }
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={
+                            query.isFetching ||
+                            blocking.isFetching ||
+                            action.isFetching
+                        }
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
                 }
             />
 

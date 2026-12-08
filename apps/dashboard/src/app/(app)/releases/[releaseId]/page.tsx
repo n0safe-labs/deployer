@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
@@ -146,15 +147,23 @@ export default function ReleasePage() {
         )
     }
 
-    return <ReleaseView release={release} refresh={retryRead} />
+    return (
+        <ReleaseView
+            release={release}
+            refresh={retryRead}
+            refreshing={query.isFetching}
+        />
+    )
 }
 
 function ReleaseView({
     release,
     refresh,
+    refreshing,
 }: {
     release: ReleaseDetail
     refresh: () => void
+    refreshing: boolean
 }) {
     const router = useRouter()
     const title = release.serviceName ?? release.name
@@ -335,6 +344,14 @@ function ReleaseView({
                 }
                 actions={
                     <>
+                        <Button
+                            variant="secondary"
+                            loading={refreshing}
+                            onClick={refresh}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
                         {release.status === 'failed' ? (
                             <Button
                                 variant="secondary"
@@ -1002,7 +1019,7 @@ const LEVEL_OPTIONS = [
     { value: 'debug', label: 'Debug' },
 ] as const
 
-/** The release's output. Re-read every two seconds while the release moves; the last read stays when it settles. */
+/** The release's output. An in-flight release is followed on its stream; a settled one is read once. */
 function LogsPanel({
     releaseId,
     inFlight,
@@ -1023,7 +1040,7 @@ function LogsPanel({
     // A live release is a stream, not a poll: the connection stays open and appends.
     // A settled one is read once — its log will not grow.
     const stream = useReleaseLogStream(releaseId, filter, inFlight)
-    const history = useReleaseLogs(releaseId, filter, false)
+    const history = useReleaseLogs(releaseId, filter)
     const download = useDownloadReleaseLogs()
     const data = inFlight ? undefined : history.data
     const entries = useMemo(

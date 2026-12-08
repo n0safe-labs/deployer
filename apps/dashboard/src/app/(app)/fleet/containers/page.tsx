@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -119,9 +120,20 @@ function ContainerLogs({
                     : undefined
             }
             actions={
-                <Button size="sm" variant="secondary" onClick={onClose}>
-                    Close logs
-                </Button>
+                <>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={logs.isFetching}
+                        onClick={() => void logs.refetch()}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={onClose}>
+                        Close logs
+                    </Button>
+                </>
             }
         >
             {unread ? (
@@ -202,6 +214,16 @@ export default function FleetContainersPage() {
             <PageHeader
                 title="Containers"
                 description="The containers on this node’s Docker engine, including ones the platform did not deploy."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <FleetTabs />
             <DataTable

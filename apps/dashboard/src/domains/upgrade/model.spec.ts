@@ -15,7 +15,6 @@ import {
     rollbackBody,
     stepProgress,
     upgradeActions,
-    upgradeRefreshInterval,
     upgradeStatusMark,
 } from './model'
 
@@ -66,18 +65,8 @@ describe('upgrade access vocabulary', () => {
     })
 })
 
-describe('live status, without a tight poll', () => {
-    it('rereads only an in-flight run, and never a terminal one', () => {
-        expect(upgradeRefreshInterval(null)).toBe(false)
-        expect(upgradeRefreshInterval('idle')).toBe(false)
-        expect(upgradeRefreshInterval('planned')).toBe(5_000)
-        expect(upgradeRefreshInterval('tier_rolling')).toBe(5_000)
-        expect(upgradeRefreshInterval('succeeded')).toBe(false)
-        expect(upgradeRefreshInterval('failed')).toBe(false)
-        expect(upgradeRefreshInterval('rolled_back')).toBe(false)
-    })
-
-    it('does not draw a percentage when the stage is unknown', () => {
+describe('live status, without a poll', () => {
+    it('never draws a percentage when the stage is unknown', () => {
         expect(
             stepProgress([
                 { id: 'planned', label: 'Plan', state: 'done', detail: null },

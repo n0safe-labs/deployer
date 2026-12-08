@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronRight, File as FileIcon, Folder } from 'lucide-react'
+import { ChevronRight, File as FileIcon, Folder, RefreshCw } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 
 import type { ContainerFileEntry } from '@deployer/bff-contracts'
@@ -159,16 +159,27 @@ export function FilesTab({
                 title="Files"
                 meta={`${String(entries.length)} ${entries.length === 1 ? 'item' : 'items'}`}
                 actions={
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                            setFolderOpen(true)
-                        }}
-                        disabled={unread}
-                    >
-                        New folder
-                    </Button>
+                    <>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={listing.isFetching}
+                            onClick={() => void listing.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                                setFolderOpen(true)
+                            }}
+                            disabled={unread}
+                        >
+                            New folder
+                        </Button>
+                    </>
                 }
             >
                 <nav

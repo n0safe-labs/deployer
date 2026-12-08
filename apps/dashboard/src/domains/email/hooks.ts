@@ -16,7 +16,6 @@ export function useEmailSettings() {
     return useQuery({
         queryKey: EMAIL_KEY,
         queryFn: () => orpcClient.email.status({}),
-        refetchInterval: 30_000,
     })
 }
 

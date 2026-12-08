@@ -57,19 +57,6 @@ export function isTerminalStatus(status: UpgradeRunStatus): boolean {
     )
 }
 
-/**
- * The status read has no stream. A run in flight is reread every five seconds;
- * every other state (including a failure) waits for the operator's Refresh.
- * Never a tight poll, and never polling in a background tab.
- */
-export function upgradeRefreshInterval(
-    status: UpgradeRunStatus | null | undefined
-): number | false {
-    if (status === null || status === undefined) return false
-    if (isTerminalStatus(status) || status === 'idle') return false
-    return 5_000
-}
-
 /** How many canonical steps are done, for the one determinate bar this screen shows. */
 export function completedSteps(steps: readonly UpgradeStep[]): number {
     return steps.filter((step) => step.state === 'done').length

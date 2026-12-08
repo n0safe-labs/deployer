@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
+import type { ReleaseLogs } from '@deployer/bff-contracts'
+
 import {
     changeSentence,
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
     ledgerInput,
+    mergeReleaseLogLines,
     percentLabel,
     rangeWords,
     releaseFailure,
@@ -248,5 +251,46 @@ describe('diagnosis labels', () => {
         expect(diagnosisCount([])).toBe('No specific pattern')
         expect(diagnosisCount([{}])).toBe('1 finding')
         expect(diagnosisCount([{}, {}])).toBe('2 findings')
+    })
+})
+
+describe('mergeReleaseLogLines', () => {
+    const line = (
+        id: string,
+        at: string,
+        text = id
+    ): ReleaseLogs['lines'][number] => ({
+        id,
+        at,
+        level: 'info',
+        phase: 'deploying',
+        step: null,
+        text,
+    })
+
+    it('keeps a re-delivered line once, with the incoming text', () => {
+        const merged = mergeReleaseLogLines(
+            [line('a', '2026-01-01T00:00:01.000Z', 'building')],
+            [line('a', '2026-01-01T00:00:01.000Z', 'built')]
+        )
+
+        expect(merged).toHaveLength(1)
+        expect(merged[0]?.text).toBe('built')
+    })
+
+    it('orders a reconnect replay by time and caps the window', () => {
+        const merged = mergeReleaseLogLines(
+            [
+                line('b', '2026-01-01T00:00:02.000Z'),
+                line('c', '2026-01-01T00:00:03.000Z'),
+            ],
+            [
+                line('a', '2026-01-01T00:00:01.000Z'),
+                line('d', '2026-01-01T00:00:04.000Z'),
+            ],
+            3
+        )
+
+        expect(merged.map((entry) => entry.id)).toEqual(['b', 'c', 'd'])
     })
 })

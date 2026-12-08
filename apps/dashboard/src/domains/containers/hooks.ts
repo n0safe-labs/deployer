@@ -41,7 +41,6 @@ export function useContainer(containerId: string) {
         ...orpc.containers.detail.queryOptions({
             input: { query: { containerId } },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
     return {
@@ -123,7 +122,6 @@ export function useContainerProcesses(containerId: string, enabled: boolean) {
             input: { query: { containerId } },
         }),
         enabled,
-        refetchInterval: 3_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -145,7 +143,6 @@ export function useContainerFiles(
             },
         }),
         enabled,
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
     })
 }

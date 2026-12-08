@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import {
@@ -93,7 +94,22 @@ export default function ProvidersPage() {
             <PageHeader
                 title="Providers"
                 description="The accounts the platform holds a token for. What an account can do decides which pages it has: DNS zones and records, domains, tunnels."
-                actions={addButton}
+                actions={
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={providers.isFetching || tunnels.isFetching}
+                            onClick={() => {
+                                void providers.refetch()
+                                void tunnels.refetch()
+                            }}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        {addButton}
+                    </>
+                }
             />
 
             {data === undefined ? (

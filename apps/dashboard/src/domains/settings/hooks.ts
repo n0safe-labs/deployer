@@ -411,7 +411,6 @@ const refreshNode = [orpc.settings.nodeGet.key()] as const
 export function useNode() {
     return useQuery({
         ...orpc.settings.nodeGet.queryOptions(),
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -513,7 +512,6 @@ const refreshSecrets = [orpc.settings.secretsGet.key()] as const
 export function useSecrets() {
     return useQuery({
         ...orpc.settings.secretsGet.queryOptions(),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }

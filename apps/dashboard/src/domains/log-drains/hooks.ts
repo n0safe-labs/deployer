@@ -25,7 +25,6 @@ export function useLogDrains() {
     return useQuery({
         ...orpc.logDrains.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
-        refetchInterval: 10_000,
     })
 }
 
@@ -49,7 +48,6 @@ export function useLogDrainDeliveries(input: {
             },
         }),
         placeholderData: keepPreviousData,
-        refetchInterval: 10_000,
     })
 }
 

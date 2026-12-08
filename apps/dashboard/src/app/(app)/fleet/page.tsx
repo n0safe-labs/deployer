@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
@@ -102,7 +103,19 @@ export default function FleetPage() {
             <PageHeader
                 title="Fleet"
                 description="The machines that run your services, who may join them, and the Docker engine on this one."
-                actions={<IssueTokenButton kind="node" variant="primary" />}
+                actions={
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <IssueTokenButton kind="node" variant="primary" />
+                    </>
+                }
             />
             <FleetTabs />
 

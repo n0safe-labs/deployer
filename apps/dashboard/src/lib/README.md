@@ -60,6 +60,37 @@ Conventions for non-oRPC queries (oRPC procedures already give you `.queryOption
 `[scope, kind, ...params]`. `queryKeys.scope('releases')`, `queryKeys.list('releases', filters)`,
 `queryKeys.detail('releases', id)`. Invalidating a scope refreshes everything under it.
 
+## Reads: no client polling
+
+A screen reads a durable/ledger snapshot on open, after a mutation invalidates its scope, or from an explicit
+Refresh button. It never adds `refetchInterval` or a `setInterval` that fetches. A screen that must move in
+real time subscribes to the existing procedure stream instead:
+
+```ts
+// A chunk stream (release logs, fleet activity): accumulate, then de-duplicate and cap.
+const query = useQuery({
+    ...liveOrpc.releases.logStream.experimental_streamedObservableOptions({
+        input: { params: { id }, query: {} },
+        enabled,
+        initialData: [],
+        isComplete: () => false, // an endless feed: a clean end is a drop, so retry
+    }),
+    select: (lines) => mergeReleaseLogLines([], lines),
+})
+
+// A snapshot stream (one value replaces the last): `experimental_liveObservableOptions`.
+```
+
+`liveOrpc` (`src/lib/live-orpc.ts`) is `orpc` with those two helpers attached; both are built from the same
+client and therefore share keys with the plain queries. The TanStack Query retry policy owns reconnection — do not
+hand-write a retry loop. `useNow` is for clocks only, never for scheduling a data read.
+
+## stream-feed.ts
+
+`mergeStreamItems` is the pure reducer behind a live feed: de-duplicate by `id` (incoming wins), order by the
+event time, and keep the newest `limit`. Use it in `select` or a hook so a reconnect replay cannot duplicate a
+row; `domains/releases` and `domains/fleet/activity-model` wrap it for their own order/window.
+
 ## nav.ts
 
 `WORK` and `ADMIN` are the rail sections (Board, Groups, Infrastructure, Shared services, Databases,

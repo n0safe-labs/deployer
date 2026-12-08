@@ -1,6 +1,9 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import {
+    Button,
     NotChecked,
     PageFrame,
     PageHeader,
@@ -33,6 +36,16 @@ export default function NetworkPage() {
             <PageHeader
                 title="Network"
                 description="Every way into the stack: one always-on loopback lane, one opt-in mesh lane, and one optional public edge that no node opens a port for."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={() => void query.refetch()}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             {overview === undefined ? (
                 query.isError ? (

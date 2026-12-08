@@ -1,8 +1,10 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import {
+    Button,
     LogViewer,
     Panel,
     ReadError,
@@ -13,7 +15,7 @@ import { useFleetContainerLogs } from '@/domains/fleet/hooks'
 
 import { formatLogTime } from '../../../_utils/log-time'
 
-/** The container's logs, read for real from the node's engine and refreshed every 3 s. */
+/** The container's logs, read on open and on Refresh; there is no log stream in this contract. */
 export function LogsTab({
     containerId,
     name,
@@ -35,14 +37,25 @@ export function LogsTab({
                     : undefined
             }
             actions={
-                <SearchInput
-                    className="w-56"
-                    aria-label="Search the logs"
-                    placeholder="Search the logs"
-                    value={query}
-                    onValueChange={setQuery}
-                    debounceMs={200}
-                />
+                <>
+                    <SearchInput
+                        className="w-56"
+                        aria-label="Search the logs"
+                        placeholder="Search the logs"
+                        value={query}
+                        onValueChange={setQuery}
+                        debounceMs={200}
+                    />
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={logs.isFetching}
+                        onClick={() => void logs.refetch()}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                </>
             }
         >
             {unread ? (

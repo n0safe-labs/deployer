@@ -77,19 +77,29 @@ export default function SecretsPage() {
                 title="Secrets"
                 description="Where each secret is held across the fleet, by fingerprint. A value is never shown here."
                 actions={
-                    canAct && hasPlatform ? (
+                    <>
                         <Button
-                            variant="primary"
-                            iconStart={
-                                <RefreshCw aria-hidden className="size-4" />
-                            }
-                            onClick={() => {
-                                setRotating(true)
-                            }}
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
                         >
-                            Rotate platform secret
+                            <RefreshCw aria-hidden className="size-4" />
+                            Refresh
                         </Button>
-                    ) : undefined
+                        {canAct && hasPlatform ? (
+                            <Button
+                                variant="primary"
+                                iconStart={
+                                    <RefreshCw aria-hidden className="size-4" />
+                                }
+                                onClick={() => {
+                                    setRotating(true)
+                                }}
+                            >
+                                Rotate platform secret
+                            </Button>
+                        ) : null}
+                    </>
                 }
             />
 

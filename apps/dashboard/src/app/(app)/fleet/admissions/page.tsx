@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type { FleetAdmissionRequest } from '@deployer/bff-contracts'
@@ -149,6 +150,16 @@ export default function FleetAdmissionsPage() {
             <PageHeader
                 title="Admissions"
                 description="Capacity requests from people who want to deploy. A request is approved onto a node that has room."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <FleetTabs />
             {partial.length > 0 ? (

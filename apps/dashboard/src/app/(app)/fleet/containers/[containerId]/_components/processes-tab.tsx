@@ -1,9 +1,11 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import type { ContainerProcess } from '@deployer/bff-contracts'
 import {
+    Button,
     DataTable,
     EmptyState,
     InlineAlert,
@@ -82,7 +84,18 @@ export function ProcessesTab({
             ) : (
                 <Panel
                     title="Processes"
-                    meta={`${String(rows.length)} running, refreshed every 3 s`}
+                    meta={`${String(rows.length)} running`}
+                    actions={
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                    }
                 >
                     {denied ? (
                         <EmptyState

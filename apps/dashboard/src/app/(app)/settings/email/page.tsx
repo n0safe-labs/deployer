@@ -1,6 +1,6 @@
 'use client'
 
-import { Mail, Send } from 'lucide-react'
+import { Mail, RefreshCw, Send } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -64,6 +64,16 @@ export default function EmailSettingsPage() {
             <PageHeader
                 title="Email"
                 description="The platform's SMTP transport and the addresses that receive alerts."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={() => void query.refetch()}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
 
             {data?.misconfigured === true ? (

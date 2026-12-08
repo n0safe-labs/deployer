@@ -271,7 +271,7 @@ export function ImageScanPanel({
     const selectedHistory =
         historyItems.find((item) => item.id === selectedHistoryId) ?? null
 
-    // A finished scan wrote a history row; read it once, without waiting for the poll interval.
+    // A finished scan wrote a history row; read it once, without waiting for a manual refresh.
     const lastScanStatus = useRef(scan.status)
     useEffect(() => {
         if (

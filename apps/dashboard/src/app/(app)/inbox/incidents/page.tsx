@@ -1,5 +1,7 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import {
     Button,
     clampOffset,
@@ -65,6 +67,16 @@ export default function IncidentsPage() {
             <PageHeader
                 title="Incidents"
                 description="Each outage as one history: the alert, the releases and rollbacks around it, the notes your team added and whether it recovered."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <InboxTabs />
 

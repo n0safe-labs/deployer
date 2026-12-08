@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { NeedsYou, Release } from '@deployer/bff-contracts'
@@ -98,7 +99,7 @@ function NeedsYouRow({ item }: { item: NeedsYou }) {
  * The board's one loud line: how many departures are moving and how many things wait on a person,
  * in the display face at sign size. Orange is reserved for motion, so only the rolling-out count
  * takes it, and only while something is rolling. It is a sentence, not a row of tiles, so it reads
- * the way a departures board announces itself. Polled data, hence `aria-live`.
+ * the way a departures board announces itself. The numbers are a snapshot, hence `aria-live`.
  */
 function BoardHeadline({
     rolling,
@@ -109,7 +110,7 @@ function BoardHeadline({
     rolling: number
     needs: number
     generatedAt: string
-    /** The last poll failed: the numbers are the last known ones, not the current ones. */
+    /** The last read failed: the numbers are the last known ones, not the current ones. */
     stale: boolean
 }) {
     const quiet = rolling === 0 && needs === 0
@@ -156,7 +157,7 @@ function BoardHeadline({
             )}
             <p className="text-muted-foreground ml-auto text-xs">
                 {stale ? (
-                    // Polled data that stopped arriving must not keep claiming to be current.
+                    // A read that failed must not keep claiming to be current.
                     <span className="text-fault font-medium">
                         Not updating since{' '}
                     </span>
@@ -175,6 +176,10 @@ export default function BoardPage() {
     const board = query.data
     const retry = () => void query.refetch()
     const fleet = useFleetOverview()
+    const refresh = () => {
+        void query.refetch()
+        void fleet.refetch()
+    }
     const fleetUnread =
         (fleet.isError && !fleet.data) ||
         (fleet.data?.notChecked.includes('nodes') === true &&
@@ -202,14 +207,24 @@ export default function BoardPage() {
             <PageHeader
                 title="Board"
                 actions={
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            setStarting(true)
-                        }}
-                    >
-                        New release
-                    </Button>
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching || fleet.isFetching}
+                            onClick={refresh}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setStarting(true)
+                            }}
+                        >
+                            New release
+                        </Button>
+                    </>
                 }
             />
 

@@ -2,8 +2,11 @@ import type {
     ReleaseDiagnosisEvidence,
     ReleaseDiagnosisSeverity,
     ReleaseListInput,
+    ReleaseLogs,
 } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
+
+import { mergeStreamItems } from '@/lib/stream-feed'
 
 /** Every status the ledger can filter by, with the operator's word for it. */
 export const STATUS_OPTIONS = [
@@ -278,4 +281,17 @@ export function changeSentence(
 /** A rate as "93%", or null when nothing backs it. */
 export function percentLabel(rate: number | null): string | null {
     return rate === null ? null : `${String(Math.round(rate))}%`
+}
+
+/** The live log window: oldest first, de-duplicated by row id, bounded like the read. */
+export function mergeReleaseLogLines(
+    previous: ReleaseLogs['lines'],
+    incoming: ReleaseLogs['lines'],
+    limit = 1000
+): ReleaseLogs['lines'] {
+    return mergeStreamItems(previous, incoming, {
+        limit,
+        at: (line) => line.at,
+        order: 'oldest-first',
+    })
 }

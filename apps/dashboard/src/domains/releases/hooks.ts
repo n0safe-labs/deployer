@@ -1,13 +1,16 @@
 'use client'
 
 import { keepPreviousData, useMutation } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { ReleaseListInput, ReleaseLogs } from '@deployer/bff-contracts'
 
+import { liveOrpc } from '@/lib/live-orpc'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { mergeReleaseLogLines } from './models'
 
 /** Every releases query: invalidating it refreshes the ledger, a release, its logs and the queue. */
 const ALL = [orpc.releases.key()] as const
@@ -17,35 +20,34 @@ const STARTED = [orpc.releases.key(), orpc.board.key()] as const
 
 /**
  * The ledger, one filtered page. A new filter keeps the rows on screen while the next page
- * loads. It refreshes on its own because releases move: a rollout lands while you watch.
+ * loads. It is a durable read: refreshed on open, after a write, or by the page's Refresh.
  */
 export function useReleases(input: ReleaseListInput) {
     return useQuery({
         ...orpc.releases.list.queryOptions({ input: { query: input } }),
-        refetchInterval: 10_000,
-        placeholderData: keepPreviousData,
-    })
-}
-
-/** One release. Polled quickly while it moves, slowly once it has settled. */
-export function useRelease(id: string) {
-    return useQuery({
-        ...orpc.releases.get.queryOptions({ input: { params: { id } } }),
-        refetchInterval: (query) =>
-            query.state.data?.inFlight === true ? 3_000 : 15_000,
         placeholderData: keepPreviousData,
     })
 }
 
 /**
- * The newest lines of a release's log. While the release is in flight the log is re-read every
- * two seconds (the runtime's own stream is not exposed through the edge); once it settles it
- * stops, and the last read stays on screen.
+ * One release. The first read is what marks it in flight; after that the page reads it
+ * again after an action or when the operator presses Refresh. The live log and usage
+ * panels keep their own streams, so the detail itself is never polled.
+ */
+export function useRelease(id: string) {
+    return useQuery({
+        ...orpc.releases.get.queryOptions({ input: { params: { id } } }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The newest lines of a settled release's log. An in-flight release is followed through
+ * `useReleaseLogStream`; once it settles the log will not grow, so this is one read.
  */
 export function useReleaseLogs(
     id: string,
-    filter: { level?: 'debug' | 'info' | 'warn' | 'error'; phase?: string },
-    live: boolean
+    filter: { level?: 'debug' | 'info' | 'warn' | 'error'; phase?: string }
 ) {
     return useQuery({
         ...orpc.releases.logs.queryOptions({
@@ -62,7 +64,6 @@ export function useReleaseLogs(
                 },
             },
         }),
-        refetchInterval: live ? 2_000 : false,
         placeholderData: keepPreviousData,
     })
 }
@@ -83,22 +84,19 @@ export function useDiagnoseRelease() {
 export function useReleaseApprovals() {
     return useQuery({
         ...orpc.releases.approvals.queryOptions(),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
 
 /**
  * The runtime's deployment queue: waiting and running jobs, the retry-policy catalogue and the
- * per-source gaps. Polled every five seconds because jobs move; the rows stay while the next
- * read loads.
+ * per-source gaps. A durable snapshot read on open, after an action, or on Refresh.
  */
 export function useReleaseQueue() {
     return useQuery({
         ...orpc.releases.queueSnapshot.queryOptions({
             input: { query: { limit: 100 } },
         }),
-        refetchInterval: 5_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -108,7 +106,6 @@ export function useReleasePreviews(projectId: string | undefined) {
         ...orpc.releases.previews.queryOptions({
             input: { query: projectId === undefined ? {} : { projectId } },
         }),
-        refetchInterval: 30_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -291,10 +288,11 @@ export function useDestroyPreview() {
 /**
  * One release's log as it is written (SSE).
  *
- * The page keeps one connection open and appends; there is no poll. Each event carries
- * its log row id, so a reconnect resumes from the last line seen (`afterId`, and
- * `Last-Event-ID` when the transport carries it). A dropped connection is retried after
- * a short pause with the same cursor, so nothing is lost by a proxy timeout.
+ * The page keeps one connection open while the release moves; there is no poll and no
+ * hand-written reconnect loop. TanStack owns the subscription: the stream's own cache is
+ * updated as events arrive, a dropped connection rejects and is retried, and the latest
+ * window is merged by id so a replay after a reconnect never duplicates a line. The
+ * log-row id rides on every event, which is what makes that de-duplication exact.
  */
 export function useReleaseLogStream(
     id: string,
@@ -305,79 +303,35 @@ export function useReleaseLogStream(
     streaming: boolean
     failed: boolean
 } {
-    const [lines, setLines] = useState<ReleaseLogs['lines']>([])
-    const [streaming, setStreaming] = useState(false)
-    const [failed, setFailed] = useState(false)
-    const cursor = useRef<string | null>(null)
-    const level = filter.level
-    const phase = filter.phase
+    const query = useQuery<ReleaseLogs['lines'], Error, ReleaseLogs['lines']>({
+        ...liveOrpc.releases.logStream.experimental_streamedObservableOptions({
+            input: {
+                params: { id },
+                query: {
+                    ...(filter.level === undefined
+                        ? {}
+                        : { level: filter.level }),
+                    ...(filter.phase === undefined
+                        ? {}
+                        : { phase: filter.phase }),
+                },
+            },
+            enabled,
+            initialData: [],
+            // The log stream is endless while the release is in flight: a clean end is a
+            // dropped connection, not completion, so TanStack retries it.
+            isComplete: () => false,
+            retry: 3,
+            refetchOnWindowFocus: false,
+        }),
+        select: (lines) => mergeReleaseLogLines([], lines),
+    })
 
-    useEffect(() => {
-        if (!enabled) return
-        const controller = new AbortController()
-        cursor.current = null
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log stream resets its buffer when the stream key changes
-        setLines([])
-        setFailed(false)
-
-        const run = async () => {
-            while (!controller.signal.aborted) {
-                try {
-                    setStreaming(true)
-                    const observable = await orpcClient.releases.logStream(
-                        {
-                            params: { id },
-                            query: {
-                                ...(level === undefined ? {} : { level }),
-                                ...(phase === undefined ? {} : { phase }),
-                                ...(cursor.current === null
-                                    ? {}
-                                    : { afterId: cursor.current }),
-                            },
-                        },
-                        { signal: controller.signal }
-                    )
-                    await new Promise<void>((resolve) => {
-                        observable.subscribe({
-                            next: (event) => {
-                                if (controller.signal.aborted) return
-                                setFailed(false)
-                                cursor.current = event.id
-                                setLines((previous) =>
-                                    previous.some(
-                                        (line) => line.id === event.id
-                                    )
-                                        ? previous
-                                        : [...previous, event].slice(-1000)
-                                )
-                            },
-                            error: () => {
-                                if (!controller.signal.aborted) setFailed(true)
-                                resolve()
-                            },
-                            complete: () => {
-                                resolve()
-                            },
-                        })
-                    })
-                } catch {
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the cleanup aborts the controller after this async body; TypeScript cannot see the cross-closure mutation
-                    if (controller.signal.aborted) return
-                    setFailed(true)
-                }
-                setStreaming(false)
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the cleanup aborts the controller after this async body; TypeScript cannot see the cross-closure mutation
-                if (controller.signal.aborted) return
-                await new Promise((resolve) => setTimeout(resolve, 1500))
-            }
-        }
-        void run()
-        return () => {
-            controller.abort()
-        }
-    }, [id, level, phase, enabled])
-
-    return { lines, streaming, failed }
+    return {
+        lines: query.data ?? [],
+        streaming: enabled && query.fetchStatus === 'fetching',
+        failed: enabled && query.isError,
+    }
 }
 
 /**

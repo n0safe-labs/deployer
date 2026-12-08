@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -430,6 +431,14 @@ export default function FleetProvisionPage() {
                 description="Cloud accounts, the machines this platform created, and the join path a new node boots with."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {

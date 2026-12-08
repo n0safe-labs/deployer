@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
@@ -227,16 +228,26 @@ export default function FleetNodePage() {
                     </span>
                 }
                 actions={
-                    node.swarmNodeId === null ? undefined : (
+                    <>
                         <Button
                             variant="secondary"
-                            onClick={() => {
-                                setSheet('settings')
-                            }}
+                            loading={query.isFetching}
+                            onClick={retry}
                         >
-                            Edit node settings
+                            <RefreshCw aria-hidden />
+                            Refresh
                         </Button>
-                    )
+                        {node.swarmNodeId === null ? null : (
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setSheet('settings')
+                                }}
+                            >
+                                Edit node settings
+                            </Button>
+                        )}
+                    </>
                 }
             />
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useMemo } from 'react'
 
 import {
@@ -75,13 +76,26 @@ export default function FleetNetworksPage() {
                 title="Networks"
                 description="Docker networks on this node, and the containers attached to each."
                 actions={
-                    <Tooltip content="The API does not serve network writes yet; create, connect and remove are unavailable.">
-                        <span tabIndex={0} className="inline-block rounded-md">
-                            <Button variant="primary" disabled>
-                                Create network
-                            </Button>
-                        </span>
-                    </Tooltip>
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Tooltip content="The API does not serve network writes yet; create, connect and remove are unavailable.">
+                            <span
+                                tabIndex={0}
+                                className="inline-block rounded-md"
+                            >
+                                <Button variant="primary" disabled>
+                                    Create network
+                                </Button>
+                            </span>
+                        </Tooltip>
+                    </>
                 }
             />
             <FleetTabs />

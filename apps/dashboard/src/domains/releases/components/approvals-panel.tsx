@@ -1,5 +1,7 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import {
     Badge,
     Button,
@@ -49,6 +51,17 @@ export function ApprovalsPanel() {
         <Panel
             title="Waiting for approval"
             meta={unread ? undefined : `${String(data.items.length)} waiting`}
+            actions={
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={query.isFetching}
+                    onClick={retry}
+                >
+                    <RefreshCw aria-hidden />
+                    Refresh
+                </Button>
+            }
         >
             {data.notChecked.length > 0 ? (
                 <div className="px-4 pt-3">

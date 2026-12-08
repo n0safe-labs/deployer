@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -82,6 +82,14 @@ export default function OnCallPage() {
                 description="Who is paged, when the next step fires, and what the escalation worker actually attempted."
                 actions={
                     <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
                         <Button
                             variant="primary"
                             onClick={() => {

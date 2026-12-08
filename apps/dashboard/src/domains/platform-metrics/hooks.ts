@@ -8,14 +8,13 @@ import { useQuery } from '@/lib/query'
 /**
  * The operational summary.
  *
- * Thirty seconds is the floor: a platform snapshot fans out to several
- * services, and the manual Refresh is the preferred way to re-read it. There is
- * no SSE for this surface yet.
+ * A durable snapshot: read when the page opens, or when the operator asks for
+ * Refresh. There is no stream for this surface, and the page never rereads it on
+ * a timer or in a background tab.
  */
 export function usePlatformMetrics() {
     return useQuery({
         ...orpc.metrics.summary.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
-        refetchInterval: 30_000,
     })
 }

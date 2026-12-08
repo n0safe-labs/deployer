@@ -4,14 +4,17 @@ import { keepPreviousData } from '@tanstack/react-query'
 
 import type {
     ClusterTriggerNodeEvacuationInput,
+    FleetActivityItem,
     FleetContainerAction,
     FleetNodeAction,
 } from '@deployer/bff-contracts'
 
+import { liveOrpc } from '@/lib/live-orpc'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { mergeActivityItems } from './activity-model'
 import { evacuationReason, evacuationSummarySentence } from './evacuation-model'
 import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './labels'
 
@@ -29,7 +32,6 @@ const FLEET = [orpc.fleet.key()] as const
 export function useFleetOverview() {
     return useQuery({
         ...orpc.fleet.overview.queryOptions(),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -37,7 +39,6 @@ export function useFleetOverview() {
 export function useFleetNode(nodeId: string) {
     return useQuery({
         ...orpc.fleet.node.queryOptions({ input: { query: { nodeId } } }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -49,7 +50,6 @@ export function useFleetAdmissions(
         ...orpc.fleet.admissions.queryOptions({
             input: { query: status === undefined ? {} : { status } },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -57,8 +57,6 @@ export function useFleetAdmissions(
 export function useFleetMembership() {
     return useQuery({
         ...orpc.fleet.membership.queryOptions(),
-        // A join token flips to expired on the clock, with no write to refetch it.
-        refetchInterval: 30_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -104,7 +102,6 @@ export function useFleetContainers(args: {
             },
         }),
         enabled: args.enabled ?? true,
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -118,7 +115,6 @@ export function useFleetContainerLogs(
             input: { query: { containerId: containerId ?? '-', tail } },
         }),
         enabled: containerId !== null,
-        refetchInterval: 3_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -186,9 +182,61 @@ export function useFleetActivity(args: {
                 },
             },
         }),
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
     })
+}
+
+/**
+ * The engine's activity feed, followed instead of polled.
+ *
+ * `fleet.activityStream` is the oRPC observable sibling of the paged read: the server
+ * re-evaluates the engine's activity list, emits only rows the connection has not
+ * delivered, and stops when the last subscriber leaves. The stream has no offset, so it
+ * is used for the live first page; older pages stay a one-shot read behind Refresh.
+ */
+export function useFleetActivityStream(
+    args: { status: string; source: string },
+    enabled: boolean
+): {
+    items: readonly FleetActivityItem[]
+    streaming: boolean
+    failed: boolean
+} {
+    const status =
+        args.status === 'queued' ||
+        args.status === 'running' ||
+        args.status === 'completed' ||
+        args.status === 'error' ||
+        args.status === 'info'
+            ? args.status
+            : undefined
+
+    const query = useQuery<FleetActivityItem[], Error, FleetActivityItem[]>({
+        ...liveOrpc.fleet.activityStream.experimental_streamedObservableOptions(
+            {
+                input: {
+                    query: {
+                        ...(status === undefined ? {} : { status }),
+                        ...(args.source === '' ? {} : { source: args.source }),
+                    },
+                },
+                enabled,
+                initialData: [],
+                // The feed is endless while the page is open: a clean end is a drop,
+                // not completion, so TanStack retries and the connection resumes.
+                isComplete: () => false,
+                retry: 3,
+                refetchOnWindowFocus: false,
+            }
+        ),
+        select: (items) => mergeActivityItems([], items),
+    })
+
+    return {
+        items: query.data ?? [],
+        streaming: enabled && query.fetchStatus === 'fetching',
+        failed: enabled && query.isError,
+    }
 }
 
 /**

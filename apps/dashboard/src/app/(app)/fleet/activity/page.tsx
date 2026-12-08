@@ -1,5 +1,7 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import type { FleetActivityItem } from '@deployer/bff-contracts'
 import {
     Badge,
@@ -16,7 +18,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useFleetActivity } from '@/domains/fleet/hooks'
+import { mergeActivityItems } from '@/domains/fleet/activity-model'
+import { useFleetActivity, useFleetActivityStream } from '@/domains/fleet/hooks'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -76,19 +79,60 @@ export default function FleetActivityPage() {
         limit: state.limit,
         offset: state.offset,
     })
+    const live = useFleetActivityStream(
+        {
+            status: state.status === 'all' ? '' : state.status,
+            source: state.source === 'all' ? '' : state.source,
+        },
+        state.offset === 0
+    )
     const data = query.data
     const retry = () => void query.refetch()
+    const rows =
+        state.offset === 0
+            ? mergeActivityItems(data?.items ?? [], live.items, state.limit)
+            : (data?.items ?? [])
 
     return (
         <PageFrame>
             <PageHeader
                 title="Activity"
                 description="What this node’s Docker engine did lately: containers started, images pulled, scans run."
+                meta={
+                    state.offset !== 0 ? undefined : (
+                        <StatusMark
+                            tone={
+                                live.failed
+                                    ? 'fault'
+                                    : live.streaming
+                                      ? 'motion'
+                                      : 'idle'
+                            }
+                            word={
+                                live.failed
+                                    ? 'Not updating'
+                                    : live.streaming
+                                      ? 'Following live'
+                                      : 'Read'
+                            }
+                        />
+                    )
+                }
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <FleetTabs />
             <DataTable
                 caption="Engine activity on this node"
-                rows={data?.items ?? []}
+                rows={rows}
                 getRowId={(entry) => entry.id}
                 columns={[
                     {
@@ -171,9 +215,9 @@ export default function FleetActivityPage() {
                         />
                     </div>
                 }
-                loading={query.isPending}
+                loading={query.isPending && rows.length === 0}
                 error={
-                    query.isError && !data ? (
+                    query.isError && !data && rows.length === 0 ? (
                         <ReadError what="the engine activity" onRetry={retry} />
                     ) : undefined
                 }
@@ -201,8 +245,8 @@ export default function FleetActivityPage() {
                         offset={state.offset}
                         limit={state.limit}
                         {...(data?.total == null
-                            ? { count: data?.items.length ?? 0 }
-                            : { total: data.total })}
+                            ? { count: rows.length }
+                            : { total: Math.max(data.total, rows.length) })}
                         disabled={query.isFetching}
                         onOffsetChange={(offset) => {
                             set({ offset })

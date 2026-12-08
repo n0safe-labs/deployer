@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, Download } from 'lucide-react'
+import { ChevronDown, Download, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import {
@@ -168,19 +168,29 @@ export default function FleetEventsPage() {
                 title="Events"
                 description="What this node's Docker engine reports as it happens: containers starting and dying, images pulled, networks and services changing."
                 actions={
-                    <Button
-                        variant="secondary"
-                        iconStart={<Download aria-hidden />}
-                        disabled={rows.length === 0}
-                        onClick={() => {
-                            download(
-                                `engine-events-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`,
-                                JSON.stringify(rows, null, 2)
-                            )
-                        }}
-                    >
-                        Export page
-                    </Button>
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            iconStart={<Download aria-hidden />}
+                            disabled={rows.length === 0}
+                            onClick={() => {
+                                download(
+                                    `engine-events-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`,
+                                    JSON.stringify(rows, null, 2)
+                                )
+                            }}
+                        >
+                            Export page
+                        </Button>
+                    </>
                 }
             />
             <FleetTabs />

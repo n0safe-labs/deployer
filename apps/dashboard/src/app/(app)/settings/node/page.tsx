@@ -1,7 +1,10 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
+
 import type { SettingNodeSource } from '@deployer/bff-contracts'
 import {
+    Button,
     NotChecked,
     PageFrame,
     PageHeader,
@@ -85,6 +88,16 @@ export default function NodePage() {
             <PageHeader
                 title="This node"
                 description="The web app, mesh agent and configuration of the node this dashboard talks to."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
 
             {data && data.notChecked.length > 0 ? (

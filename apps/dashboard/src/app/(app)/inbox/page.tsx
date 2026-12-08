@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type { InboxItem } from '@deployer/bff-contracts'
@@ -139,21 +140,33 @@ export default function InboxPage() {
                 title="Inbox"
                 description="Everything that needs a person: decisions, capacity requests and faults the platform found."
                 actions={
-                    state.state === 'open' ? (
+                    <>
                         <Button
                             variant="secondary"
-                            loading={markSeen.pending}
-                            disabled={unseen === 0}
-                            title={
-                                unseen === 0 ? 'Nothing new to mark' : undefined
-                            }
-                            onClick={() => {
-                                markSeen.mutate({})
-                            }}
+                            loading={query.isFetching}
+                            onClick={retry}
                         >
-                            Mark all as seen
+                            <RefreshCw aria-hidden />
+                            Refresh
                         </Button>
-                    ) : undefined
+                        {state.state === 'open' ? (
+                            <Button
+                                variant="secondary"
+                                loading={markSeen.pending}
+                                disabled={unseen === 0}
+                                title={
+                                    unseen === 0
+                                        ? 'Nothing new to mark'
+                                        : undefined
+                                }
+                                onClick={() => {
+                                    markSeen.mutate({})
+                                }}
+                            >
+                                Mark all as seen
+                            </Button>
+                        ) : null}
+                    </>
                 }
             />
             <InboxTabs />

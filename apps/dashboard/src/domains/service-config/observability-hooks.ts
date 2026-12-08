@@ -245,7 +245,6 @@ export function useServiceMetrics(serviceId: string): ServiceMetricsWindow {
             input: { params: { serviceId } },
         }),
         enabled: serviceId !== '',
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 

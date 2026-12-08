@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import type { ReleasePreview } from '@deployer/bff-contracts'
@@ -246,6 +247,16 @@ export default function PreviewsPage() {
             <PageHeader
                 title="Previews"
                 description="Previews belong to services: a service with preview mode on runs one extra deployment of itself for each change. This lists them across projects; open a project to see how each one is wired."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <ReleasesTabs />
 

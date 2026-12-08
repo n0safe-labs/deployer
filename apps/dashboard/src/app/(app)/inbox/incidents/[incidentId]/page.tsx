@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
@@ -190,6 +191,14 @@ export default function IncidentPage() {
                 }
                 actions={
                     <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
                         <Button
                             variant="secondary"
                             loading={acknowledge.pending}

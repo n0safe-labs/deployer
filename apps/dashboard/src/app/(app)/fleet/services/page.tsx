@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
@@ -71,6 +72,7 @@ export default function FleetServicesPage() {
     const query = useFleetSwarmServices()
     const { nodes } = useFleetPlacementNodes()
     const data = query.data?.items
+    const retry = () => void query.refetch()
     const [target, setTarget] = useState<ServiceActionTarget | null>(null)
 
     const rows = useMemo(() => {
@@ -93,6 +95,16 @@ export default function FleetServicesPage() {
             <PageHeader
                 title="Services"
                 description="Swarm services across the fleet: what should run, what does, and where."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={query.isFetching}
+                        onClick={retry}
+                    >
+                        <RefreshCw aria-hidden />
+                        Refresh
+                    </Button>
+                }
             />
             <FleetTabs />
             <DataTable

@@ -265,7 +265,6 @@ export function useImageScanHistory(
                 },
             },
         }),
-        refetchInterval: 30_000,
         placeholderData: keepPreviousData,
     })
 }

@@ -19,7 +19,6 @@ export function useBackups() {
     return useQuery({
         ...orpc.backups.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
-        refetchInterval: 15_000,
     })
 }
 

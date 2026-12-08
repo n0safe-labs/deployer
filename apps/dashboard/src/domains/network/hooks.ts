@@ -26,11 +26,10 @@ const NETWORK = [orpc.network.key()] as const
 
 // ─── Reads ────────────────────────────────────────────────────────────────
 
-/** The lanes page in one call. Polled: link paths, doors and edge health move on their own. */
+/** The lanes page in one call: link paths, doors and edge health, read on open or Refresh. */
 export function useNetworkOverview() {
     return useQuery({
         ...orpc.network.overview.queryOptions(),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -38,7 +37,6 @@ export function useNetworkOverview() {
 export function useNetworkTunnels() {
     return useQuery({
         ...orpc.network.tunnels.queryOptions(),
-        refetchInterval: 30_000,
         placeholderData: keepPreviousData,
     })
 }

@@ -12,7 +12,8 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * Everything the inbox section reads and writes.
  *
  * Writes refetch the whole `inbox` scope (rows, approvals, incidents) and the Board, whose
- * "needs you" panel shows the same rows. Reads keep their rows on screen while they refetch.
+ * "needs you" panel shows the same rows. Reads keep their rows on screen while they refetch,
+ * and reread when the page opens or after a write; no timer reads in a background tab.
  */
 const refreshAll = [orpc.inbox.key(), orpc.board.key()] as const
 
@@ -20,7 +21,6 @@ const refreshAll = [orpc.inbox.key(), orpc.board.key()] as const
 export function useInbox(state: InboxFilter) {
     return useQuery({
         ...orpc.inbox.list.queryOptions({ input: { query: { state } } }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -108,7 +108,6 @@ export function useIncidents(params: IncidentListParams) {
                 },
             },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -119,7 +118,6 @@ export function useIncident(incidentId: string) {
         ...orpc.inbox.incidentGet.queryOptions({
             input: { params: { incidentId } },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
     })
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { Pause, Play } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
@@ -290,8 +290,8 @@ function LogsTab({
     isError,
     unread,
     onRetry,
-    paused,
-    onPausedChange,
+    onRefresh,
+    refreshing,
 }: {
     serviceName: string
     logs: FleetSwarmLogLine[]
@@ -299,8 +299,8 @@ function LogsTab({
     isError: boolean
     unread: boolean
     onRetry: () => void
-    paused: boolean
-    onPausedChange: (paused: boolean) => void
+    onRefresh: () => void
+    refreshing: boolean
 }) {
     const [q, setQ] = useState('')
     const lines = useMemo<LogLine[]>(
@@ -316,24 +316,21 @@ function LogsTab({
     return (
         <Panel
             title="Output of every running task"
-            description="The last lines of each running task's container, merged by time. The API keeps no log history."
+            description="The last lines of each running task's container, merged by time. The API keeps no log history, so this is the read taken when the panel opened or was last refreshed."
             meta={
-                paused ? (
-                    <StatusMark tone="idle" word="Paused" />
+                pending ? (
+                    <StatusMark tone="motion" word="Reading" />
                 ) : (
-                    <StatusMark tone="live" word="Reading" />
+                    <StatusMark tone="idle" word="Snapshot" />
                 )
             }
             actions={
                 <Button
-                    iconStart={
-                        paused ? <Play aria-hidden /> : <Pause aria-hidden />
-                    }
-                    onClick={() => {
-                        onPausedChange(!paused)
-                    }}
+                    iconStart={<RefreshCw aria-hidden />}
+                    loading={refreshing}
+                    onClick={onRefresh}
                 >
-                    {paused ? 'Resume' : 'Pause'}
+                    Refresh
                 </Button>
             }
         >
@@ -453,8 +450,7 @@ export default function FleetServiceDetailPage() {
     const name = safeDecode(params.serviceName)
     const router = useRouter()
     const { state, set } = useUrlState(VIEW)
-    const [paused, setPaused] = useState(false)
-    const query = useFleetSwarmService(name, paused ? false : 5_000)
+    const query = useFleetSwarmService(name)
     const { nodes } = useFleetPlacementNodes()
     const [target, setTarget] = useState<ServiceActionTarget | null>(null)
     const detail = query.data
@@ -540,6 +536,14 @@ export default function FleetServiceDetailPage() {
                 }
                 actions={
                     <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
                         <Button
                             variant="secondary"
                             disabled={service.mode === 'global'}
@@ -671,8 +675,8 @@ export default function FleetServiceDetailPage() {
                         (detail?.notChecked.includes('tasks') ?? false)
                     }
                     onRetry={() => void query.refetch()}
-                    paused={paused}
-                    onPausedChange={setPaused}
+                    onRefresh={() => void query.refetch()}
+                    refreshing={query.isFetching}
                 />
             ) : (
                 <HistoryTab tasks={tasks} />

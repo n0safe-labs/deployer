@@ -31,7 +31,6 @@ export function useOnCallOverview() {
     return useQuery({
         ...orpc.onCall.overview.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
-        refetchInterval: 30_000,
     })
 }
 

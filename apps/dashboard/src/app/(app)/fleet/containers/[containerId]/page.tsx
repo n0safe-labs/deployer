@@ -1,5 +1,6 @@
 'use client'
 
+import { RefreshCw } from 'lucide-react'
 import { useParams } from 'next/navigation'
 
 import {
@@ -109,7 +110,19 @@ export default function ContainerDetailPage() {
                         <MonoId value={container.id} short />
                     </span>
                 }
-                actions={<ContainerActions container={container} />}
+                actions={
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={retry}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                        <ContainerActions container={container} />
+                    </>
+                }
             />
             <SegmentedControl
                 aria-label="Container view"

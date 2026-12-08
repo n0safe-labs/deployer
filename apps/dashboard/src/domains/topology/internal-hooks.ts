@@ -23,8 +23,8 @@ import {
  *
  * Every container the platform did not deploy for a customer is grouped into a service
  * (`groupInternal`); the links come from the platform's compose definitions (`linksFor`).
- * The list refetches every 10 s. Only the first 200 containers are read: a node running more
- * than that shows a partial list, and `truncated` says so.
+ * The list is read on open and when the operator refreshes. Only the first 200 containers
+ * are read: a node running more than that shows a partial list, and `truncated` says so.
  */
 
 const LIMIT = 200
@@ -156,7 +156,6 @@ export function usePlatformServices(): InternalServices & {
 } {
     const query = useQuery({
         ...orpc.fleet.platformServices.queryOptions(),
-        refetchInterval: 10_000,
         placeholderData: keepPreviousData,
         retry: (count, error) => !isMissingProcedure(error) && count < 2,
     })
