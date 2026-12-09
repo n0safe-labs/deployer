@@ -1,9 +1,13 @@
 /**
  * Pure Kubernetes manifest builder.
  *
- * The runner turns a prepared artifact into a Deployment + Service here, with no
- * cluster contact, so the exact payload it applies is testable and reviewable.
- * The API client only sends what this module returns.
+ * The runner turns a prepared artifact into a workload here, with no cluster
+ * contact, so the exact payload it applies is testable and reviewable. The API
+ * client only sends what this module returns.
+ *
+ * Every optional piece of the workload (Ingress/HTTPRoute, PVCs, HPA, secret
+ * refs) is emitted only when it is configured: a missing feature is absent from
+ * the manifest, never approximated by a claim the runner cannot back.
  */
 
 export type KubernetesResourceRequirements = {
@@ -31,6 +35,44 @@ export type KubernetesProbe = {
     readonly failureThreshold?: number | undefined
 }
 
+/** An Ingress host. `scheme` is only used to build the published URL. */
+export type KubernetesIngressConfig = {
+    readonly host: string
+    readonly className?: string | undefined
+    readonly tlsSecretName?: string | undefined
+    readonly scheme?: 'http' | 'https' | undefined
+}
+
+/** A Gateway API parent. An HTTPRoute is emitted instead of an Ingress. */
+export type KubernetesGatewayConfig = {
+    readonly name: string
+    readonly namespace: string
+    readonly host: string
+}
+
+/** One PVC-backed storage entry, mounted into the app container. */
+export type KubernetesStorageConfig = {
+    readonly name: string
+    readonly size: string
+    readonly storageClassName?: string | undefined
+    readonly mountPath: string
+    readonly readOnly?: boolean | undefined
+}
+
+/** A tmpfs mount: an `emptyDir` with `medium: Memory`, not a PVC. */
+export type KubernetesEmptyDirConfig = {
+    readonly name: string
+    readonly mountPath: string
+    readonly readOnly?: boolean | undefined
+}
+
+export type KubernetesAutoscalingConfig = {
+    readonly minReplicas: number
+    readonly maxReplicas: number
+    /** Average CPU utilization target; defaults to 70. */
+    readonly targetCpuUtilization?: number | undefined
+}
+
 export type KubernetesManifestInput = {
     /** Deployment and Service name (already DNS-1123 valid). */
     readonly name: string
@@ -50,6 +92,18 @@ export type KubernetesManifestInput = {
     readonly livenessProbe?: KubernetesProbe | null | undefined
     /** Whole-rollout budget; Kubernetes fails a stuck rollout after it. */
     readonly progressDeadlineSeconds?: number | undefined
+    /** Ingress host. Ignored when a gateway is configured. */
+    readonly ingress?: KubernetesIngressConfig | null | undefined
+    /** Gateway API parent. Emits an HTTPRoute instead of an Ingress. */
+    readonly gateway?: KubernetesGatewayConfig | null | undefined
+    /** PVC-backed mounts; one PVC per entry. */
+    readonly storage?: readonly KubernetesStorageConfig[] | undefined
+    /** tmpfs mounts; one memory-backed `emptyDir` per entry. */
+    readonly emptyDirs?: readonly KubernetesEmptyDirConfig[] | undefined
+    /** Secret names injected with `envFrom`; values never appear in a manifest. */
+    readonly secretRefs?: readonly string[] | undefined
+    /** HPA bounds; an HPA is emitted only when `maxReplicas > minReplicas`. */
+    readonly autoscaling?: KubernetesAutoscalingConfig | null | undefined
 }
 
 export type KubernetesManifests = {
@@ -57,9 +111,16 @@ export type KubernetesManifests = {
     readonly service: Record<string, unknown>
     /** Labels the Deployment's selector uses; also the Service's pod selector. */
     readonly selector: Readonly<Record<string, string>>
+    readonly ingress?: Record<string, unknown>
+    readonly httpRoute?: Record<string, unknown>
+    readonly persistentVolumeClaims?: readonly Record<string, unknown>[]
+    readonly horizontalPodAutoscaler?: Record<string, unknown>
 }
 
+export type KubernetesRouteReachability = 'public' | 'cluster-local'
+
 const MAX_KUBERNETES_NAME_LENGTH = 63
+const DEFAULT_HPA_CPU_UTILIZATION = 70
 
 /** A DNS-1123 label Kubernetes accepts for a Deployment/Service. */
 export function kubernetesName(value: string, fallback = 'app'): string {
@@ -203,6 +264,177 @@ function envManifest(
         .map(([name, value]) => ({ name, value }))
 }
 
+function persistentVolumeClaimManifest(
+    input: KubernetesManifestInput,
+    storage: KubernetesStorageConfig,
+    labels: Readonly<Record<string, string>>
+): Record<string, unknown> {
+    return {
+        apiVersion: 'v1',
+        kind: 'PersistentVolumeClaim',
+        metadata: {
+            name: storage.name,
+            namespace: input.namespace,
+            labels,
+        },
+        spec: {
+            accessModes: ['ReadWriteOnce'],
+            resources: { requests: { storage: storage.size } },
+            ...(storage.storageClassName === undefined ||
+            storage.storageClassName === null ||
+            storage.storageClassName === ''
+                ? {}
+                : { storageClassName: storage.storageClassName }),
+            volumeMode: 'Filesystem',
+        },
+    }
+}
+
+function horizontalPodAutoscalerManifest(
+    input: KubernetesManifestInput,
+    autoscaling: KubernetesAutoscalingConfig,
+    labels: Readonly<Record<string, string>>
+): Record<string, unknown> | null {
+    const minReplicas = Math.max(0, Math.trunc(autoscaling.minReplicas))
+    const maxReplicas = Math.max(0, Math.trunc(autoscaling.maxReplicas))
+    if (maxReplicas <= minReplicas || maxReplicas < 1) return null
+    const target = Math.min(
+        100,
+        Math.max(
+            1,
+            Math.trunc(
+                autoscaling.targetCpuUtilization ?? DEFAULT_HPA_CPU_UTILIZATION
+            )
+        )
+    )
+    return {
+        apiVersion: 'autoscaling/v2',
+        kind: 'HorizontalPodAutoscaler',
+        metadata: {
+            name: input.name,
+            namespace: input.namespace,
+            labels,
+        },
+        spec: {
+            scaleTargetRef: {
+                apiVersion: 'apps/v1',
+                kind: 'Deployment',
+                name: input.name,
+            },
+            minReplicas,
+            maxReplicas,
+            metrics: [
+                {
+                    type: 'Resource',
+                    resource: {
+                        name: 'cpu',
+                        target: {
+                            type: 'Utilization',
+                            averageUtilization: target,
+                        },
+                    },
+                },
+            ],
+        },
+    }
+}
+
+function ingressManifest(
+    input: KubernetesManifestInput,
+    ingress: KubernetesIngressConfig,
+    labels: Readonly<Record<string, string>>
+): Record<string, unknown> {
+    const host = ingress.host.trim()
+    return {
+        apiVersion: 'networking.k8s.io/v1',
+        kind: 'Ingress',
+        metadata: {
+            name: input.name,
+            namespace: input.namespace,
+            labels,
+        },
+        spec: {
+            ...(ingress.className === undefined ||
+            ingress.className.trim() === ''
+                ? {}
+                : { ingressClassName: ingress.className.trim() }),
+            rules: [
+                {
+                    host,
+                    http: {
+                        paths: [
+                            {
+                                path: '/',
+                                pathType: 'Prefix',
+                                backend: {
+                                    service: {
+                                        name: input.name,
+                                        port: { number: input.port },
+                                    },
+                                },
+                            },
+                        ],
+                    },
+                },
+            ],
+            ...(ingress.tlsSecretName === undefined ||
+            ingress.tlsSecretName.trim() === ''
+                ? {}
+                : {
+                      tls: [
+                          {
+                              hosts: [host],
+                              secretName: ingress.tlsSecretName.trim(),
+                          },
+                      ],
+                  }),
+        },
+    }
+}
+
+function httpRouteManifest(
+    input: KubernetesManifestInput,
+    gateway: KubernetesGatewayConfig,
+    labels: Readonly<Record<string, string>>
+): Record<string, unknown> {
+    return {
+        apiVersion: 'gateway.networking.k8s.io/v1',
+        kind: 'HTTPRoute',
+        metadata: {
+            name: input.name,
+            namespace: input.namespace,
+            labels,
+        },
+        spec: {
+            parentRefs: [
+                {
+                    name: gateway.name,
+                    namespace: gateway.namespace,
+                },
+            ],
+            hostnames: [gateway.host.trim()],
+            rules: [
+                {
+                    matches: [
+                        {
+                            path: {
+                                type: 'PathPrefix',
+                                value: '/',
+                            },
+                        },
+                    ],
+                    backendRefs: [
+                        {
+                            name: input.name,
+                            port: input.port,
+                        },
+                    ],
+                },
+            ],
+        },
+    }
+}
+
 export function buildKubernetesManifests(
     input: KubernetesManifestInput
 ): KubernetesManifests {
@@ -217,6 +449,11 @@ export function buildKubernetesManifests(
     }
     const resources = kubernetesResources(input.resources)
     const env = envManifest(input.env)
+    const storage = input.storage ?? []
+    const emptyDirs = input.emptyDirs ?? []
+    const secretRefs = (input.secretRefs ?? [])
+        .map((name) => name.trim())
+        .filter((name) => name !== '')
     const container = {
         name: 'app',
         image: input.image,
@@ -234,8 +471,35 @@ export function buildKubernetesManifests(
             ? {}
             : { args: [...input.args] }),
         ...(env.length === 0 ? {} : { env }),
+        ...(secretRefs.length === 0
+            ? {}
+            : {
+                  envFrom: secretRefs.map((name) => ({
+                      secretRef: { name },
+                  })),
+              }),
         ports: [{ name: 'http', containerPort: input.port, protocol: 'TCP' }],
         ...(resources === null ? {} : { resources }),
+        ...(storage.length === 0 && emptyDirs.length === 0
+            ? {}
+            : {
+                  volumeMounts: [
+                      ...storage.map((entry) => ({
+                          name: entry.name,
+                          mountPath: entry.mountPath,
+                          ...(entry.readOnly === true
+                              ? { readOnly: true }
+                              : {}),
+                      })),
+                      ...emptyDirs.map((entry) => ({
+                          name: entry.name,
+                          mountPath: entry.mountPath,
+                          ...(entry.readOnly === true
+                              ? { readOnly: true }
+                              : {}),
+                      })),
+                  ],
+              }),
         ...(input.readinessProbe === undefined || input.readinessProbe === null
             ? {}
             : { readinessProbe: probeManifest(input.readinessProbe) }),
@@ -243,6 +507,17 @@ export function buildKubernetesManifests(
             ? {}
             : { livenessProbe: probeManifest(input.livenessProbe) }),
     }
+
+    const podVolumes = [
+        ...storage.map((entry) => ({
+            name: entry.name,
+            persistentVolumeClaim: { claimName: entry.name },
+        })),
+        ...emptyDirs.map((entry) => ({
+            name: entry.name,
+            emptyDir: { medium: 'Memory' },
+        })),
+    ]
 
     const deployment = {
         apiVersion: 'apps/v1',
@@ -269,6 +544,7 @@ export function buildKubernetesManifests(
                         : {
                               serviceAccountName: input.serviceAccountName,
                           }),
+                    ...(podVolumes.length === 0 ? {} : { volumes: podVolumes }),
                     containers: [container],
                 },
             },
@@ -297,7 +573,38 @@ export function buildKubernetesManifests(
         },
     }
 
-    return { deployment, service, selector }
+    const persistentVolumeClaims = storage.map((entry) =>
+        persistentVolumeClaimManifest(input, entry, labels)
+    )
+    const horizontalPodAutoscaler =
+        input.autoscaling === undefined || input.autoscaling === null
+            ? null
+            : horizontalPodAutoscalerManifest(input, input.autoscaling, labels)
+    const gateway = input.gateway ?? null
+    const ingress =
+        gateway === null &&
+        input.ingress !== undefined &&
+        input.ingress !== null
+            ? input.ingress
+            : null
+
+    return {
+        deployment,
+        service,
+        selector,
+        ...(ingress === null
+            ? {}
+            : { ingress: ingressManifest(input, ingress, labels) }),
+        ...(gateway === null
+            ? {}
+            : { httpRoute: httpRouteManifest(input, gateway, labels) }),
+        ...(persistentVolumeClaims.length === 0
+            ? {}
+            : { persistentVolumeClaims }),
+        ...(horizontalPodAutoscaler === null
+            ? {}
+            : { horizontalPodAutoscaler }),
+    }
 }
 
 /**
@@ -314,4 +621,48 @@ export function kubernetesServiceUrl(input: {
     const base = input.routeBaseUrl?.trim() ?? ''
     if (base !== '') return base
     return `http://${input.serviceName}.${input.namespace}.svc.cluster.local:${String(input.port)}`
+}
+
+/**
+ * The published route target and whether the platform ingress can actually
+ * reach it.
+ *
+ * Precedence mirrors what the runner applies: an Ingress host (or an HTTPRoute
+ * host) is public; an operator-provided `routeBaseUrl` is public; otherwise the
+ * only honest answer is the in-cluster Service DNS name, which is
+ * `cluster-local` and must be reported as such.
+ */
+export function kubernetesRouteUrl(input: {
+    readonly serviceName: string
+    readonly namespace: string
+    readonly port: number
+    readonly ingress?:
+        | {
+              readonly host: string
+              readonly scheme?: 'http' | 'https' | undefined
+          }
+        | null
+        | undefined
+    readonly routeBaseUrl?: string | null | undefined
+}): {
+    readonly url: string
+    readonly reachability: KubernetesRouteReachability
+} {
+    const host = input.ingress?.host.trim() ?? ''
+    if (host !== '') {
+        const scheme = input.ingress?.scheme ?? 'https'
+        return { url: `${scheme}://${host}`, reachability: 'public' }
+    }
+    const base = input.routeBaseUrl?.trim().replace(/\/+$/, '') ?? ''
+    if (base !== '') {
+        return { url: base, reachability: 'public' }
+    }
+    return {
+        url: kubernetesServiceUrl({
+            serviceName: input.serviceName,
+            namespace: input.namespace,
+            port: input.port,
+        }),
+        reachability: 'cluster-local',
+    }
 }

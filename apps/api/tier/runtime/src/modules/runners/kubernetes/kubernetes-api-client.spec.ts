@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { run } from '../testing'
 
-import { KubernetesApiClient } from './kubernetes-api-client'
+import {
+    KubernetesApiClient,
+    type KubernetesWebSocket,
+    type KubernetesWebSocketFactory,
+    type KubernetesWebSocketOptions,
+} from './kubernetes-api-client'
 import {
     resolveKubernetesClusterConfig,
     type KubernetesEnvKey,
@@ -236,5 +241,188 @@ describe('KubernetesApiClient', () => {
                 })
             )
         ).rejects.toThrow(/HTTP 403.*forbidden/)
+    })
+
+    it('uses the right API group for ingress, route, PVC and HPA kinds', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            return Promise.resolve(jsonResponse({}))
+        })
+        const client = new KubernetesApiClient({ ...config, fetchImpl })
+
+        for (const kind of [
+            'ingresses',
+            'httproutes',
+            'persistentvolumeclaims',
+            'horizontalpodautoscalers',
+        ] as const) {
+            await run(
+                client.applyResource(kind, 'deployer', {
+                    metadata: { name: 'web' },
+                })
+            )
+        }
+
+        expect(urls).toEqual([
+            'https://k8s.example.com/apis/networking.k8s.io/v1/namespaces/deployer/ingresses/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/gateway.networking.k8s.io/v1/namespaces/deployer/httproutes/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/api/v1/namespaces/deployer/persistentvolumeclaims/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/autoscaling/v2/namespaces/deployer/horizontalpodautoscalers/web?fieldManager=deployer&force=true',
+        ])
+    })
+
+    it('reads /version and a pod log as text', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            if (input.endsWith('/version')) {
+                return Promise.resolve(jsonResponse({ gitVersion: 'v1.31.0' }))
+            }
+            return Promise.resolve(
+                new Response('line 1\nline 2\n', { status: 200 })
+            )
+        })
+        const client = new KubernetesApiClient({ ...config, fetchImpl })
+
+        const version = await run(client.getVersion())
+        expect(version).toEqual({ gitVersion: 'v1.31.0' })
+        expect(urls[0]).toBe('https://k8s.example.com/version')
+
+        const logs = await run(
+            client.getPodLogs('deployer', 'web', {
+                container: 'app',
+                tailLines: 10,
+                sinceSeconds: 60,
+                previous: true,
+            })
+        )
+        expect(logs).toBe('line 1\nline 2\n')
+        expect(urls[1]).toBe(
+            'https://k8s.example.com/api/v1/namespaces/deployer/pods/web/log?container=app&tailLines=10&sinceSeconds=60&previous=true'
+        )
+    })
+})
+
+class FakeSocket implements KubernetesWebSocket {
+    onopen: ((event: unknown) => void) | null = null
+    onmessage: ((event: { readonly data: unknown }) => void) | null = null
+    onerror: ((event: unknown) => void) | null = null
+    onclose: ((event: unknown) => void) | null = null
+    readonly sent: unknown[] = []
+    readonly send = vi.fn((data: unknown) => {
+        this.sent.push(data)
+    })
+    readonly close = vi.fn()
+
+    emit(channel: number, payload: string): void {
+        const body = new TextEncoder().encode(payload)
+        const frame = new Uint8Array(body.length + 1)
+        frame[0] = channel
+        frame.set(body, 1)
+        this.onmessage?.({ data: frame })
+    }
+
+    emitStatus(status: Record<string, unknown>): void {
+        this.emit(3, JSON.stringify(status))
+    }
+}
+
+function fakeSockets(): {
+    readonly factory: KubernetesWebSocketFactory
+    readonly sockets: {
+        readonly url: string
+        readonly options: KubernetesWebSocketOptions
+        readonly socket: FakeSocket
+    }[]
+} {
+    const sockets: {
+        url: string
+        options: KubernetesWebSocketOptions
+        socket: FakeSocket
+    }[] = []
+    return {
+        sockets,
+        factory: (url, options) => {
+            const socket = new FakeSocket()
+            sockets.push({ url, options, socket })
+            return socket
+        },
+    }
+}
+
+describe('KubernetesApiClient exec', () => {
+    const config = {
+        apiUrl: 'https://k8s.example.com',
+        token: 'token',
+        caCert: null,
+        namespace: 'deployer',
+        routeBaseUrl: null,
+    }
+
+    it('opens the v4 exec channel and collects stdout/stderr until Success', async () => {
+        const { factory, sockets } = fakeSockets()
+        const client = new KubernetesApiClient({
+            ...config,
+            webSocketFactory: factory,
+        })
+
+        const pending = run(
+            client.exec('deployer', 'web', ['sh', '-c', 'echo hi'], {
+                container: 'app',
+            })
+        )
+        expect(sockets).toHaveLength(1)
+        const opened = sockets[0]!
+        expect(opened.url).toBe(
+            'wss://k8s.example.com/api/v1/namespaces/deployer/pods/web/exec?command=sh&command=-c&command=echo+hi&stdout=1&stderr=1&tty=0&container=app'
+        )
+        expect(opened.options.protocols).toEqual(['v4.channel.k8s.io'])
+        expect(opened.options.headers.Authorization).toBe('Bearer token')
+
+        opened.socket.emit(1, 'hello ')
+        opened.socket.emit(2, 'warn')
+        opened.socket.emit(1, 'world')
+        opened.socket.emitStatus({ status: 'Success' })
+
+        await expect(pending).resolves.toEqual({
+            stdout: 'hello world',
+            stderr: 'warn',
+        })
+        expect(opened.socket.close).toHaveBeenCalled()
+    })
+
+    it('rejects on a Failure status and carries its message', async () => {
+        const { factory, sockets } = fakeSockets()
+        const client = new KubernetesApiClient({
+            ...config,
+            webSocketFactory: factory,
+        })
+
+        const pending = run(client.exec('deployer', 'web', ['false']))
+        sockets[0]!.socket.emitStatus({
+            status: 'Failure',
+            message: 'command terminated with non-zero exit code',
+        })
+
+        await expect(pending).rejects.toBeInstanceOf(RuntimeInvalid)
+        await expect(pending).rejects.toThrow(/non-zero exit code/)
+    })
+
+    it('times out and closes the socket when no status arrives', async () => {
+        const { factory, sockets } = fakeSockets()
+        const client = new KubernetesApiClient({
+            ...config,
+            webSocketFactory: factory,
+        })
+
+        const pending = run(
+            client.exec('deployer', 'web', ['sleep', '60'], {
+                timeoutMs: 5,
+            })
+        )
+
+        await expect(pending).rejects.toThrow(/timed out after 5ms/)
+        expect(sockets[0]!.socket.close).toHaveBeenCalled()
     })
 })

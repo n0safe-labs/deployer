@@ -46,6 +46,7 @@ import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
+import { KubernetesModule } from './modules/kubernetes/kubernetes.module'
 import { LogDrainsModule } from './modules/log-drains/log-drains.module'
 import { LogsModule } from './modules/logs/logs.module'
 import { MeshModule } from './modules/mesh/mesh.module'
@@ -237,6 +238,7 @@ export class BffModule extends createModuleContext({
         OnCallModule,
         LogDrainsModule,
         LogsModule,
+        KubernetesModule,
 
         // ── CLIENT SURFACE (public handshake + roll-up) ────────────────────
         AuthSessionModule,

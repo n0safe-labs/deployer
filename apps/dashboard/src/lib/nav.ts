@@ -211,6 +211,12 @@ export const ADMIN: readonly NavItem[] = [
         key: 's',
         description: 'Your account, company defaults and the platform',
     },
+    {
+        href: '/settings/kubernetes',
+        label: 'Kubernetes',
+        icon: Boxes,
+        description: 'Clusters the runtime deploys to, and their default',
+    },
 ]
 
 /**

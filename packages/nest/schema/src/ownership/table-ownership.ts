@@ -246,6 +246,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     webhook_subscriptions: 'runtime',
     webhook_deliveries: 'runtime',
     webhook_delivery_attempts: 'runtime',
+    kubernetes_clusters: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
@@ -255,6 +256,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     cluster_server_allocations: 'fleet',
     cluster_admission_requests: 'fleet',
     cluster_migration_state: 'fleet',
+    region_failover_decisions: 'fleet',
     resource_ownership_index: 'fleet',
     node_network_config: 'fleet',
     dns_providers: 'fleet',
@@ -300,6 +302,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     seed_version: 'platform',
     core_event_streams: 'platform',
     core_event_logs: 'platform',
+    control_plane_leases: 'platform',
 
     // ── bff: platform telemetry + console views (B04; migrations 0128–0130) ─
     // Short-retention raw samples and the rollups built from them. Not tenant

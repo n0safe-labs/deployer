@@ -17,6 +17,7 @@ import { identitySsoContract } from './modules/identity-sso'
 import { inboxContract } from './modules/inbox'
 import { bffIngressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
+import { kubernetesContract } from './modules/kubernetes'
 import { logDrainsContract } from './modules/log-drains'
 import { bffLogsContract } from './modules/logs'
 import { bffMeshContract } from './modules/mesh'
@@ -79,6 +80,7 @@ type BffContractShape = {
     services: typeof servicesContract
     releases: typeof releasesContract
     fleet: typeof fleetContract
+    kubernetes: typeof kubernetesContract
     email: typeof emailContract
     mesh: typeof bffMeshContract
     ingress: typeof bffIngressContract
@@ -131,6 +133,7 @@ export const bffContract: BffContractShape = oc.router({
     services: servicesContract,
     releases: releasesContract,
     fleet: fleetContract,
+    kubernetes: kubernetesContract,
     email: emailContract,
     mesh: bffMeshContract,
     ingress: bffIngressContract,
@@ -187,6 +190,7 @@ export * from './modules/schedules'
 export * from './modules/service-schemas'
 export * from './modules/releases'
 export * from './modules/fleet'
+export * from './modules/kubernetes'
 export * from './modules/email'
 export * from './modules/ingress'
 export * from './modules/network'

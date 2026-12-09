@@ -5,6 +5,7 @@ import {
     kubernetesLabelValue,
     kubernetesName,
     kubernetesResources,
+    kubernetesRouteUrl,
     kubernetesSafeLabels,
     kubernetesServiceUrl,
 } from './kubernetes-manifests'
@@ -247,5 +248,281 @@ describe('kubernetesServiceUrl', () => {
                 routeBaseUrl: 'https://apps.example.com',
             })
         ).toBe('https://apps.example.com')
+    })
+})
+
+function containerOf(manifests: ReturnType<typeof buildKubernetesManifests>) {
+    const spec = manifests.deployment.spec as Record<string, unknown>
+    const template = spec.template as Record<string, unknown>
+    const podSpec = template.spec as Record<string, unknown>
+    return {
+        podSpec,
+        container: (podSpec.containers as Record<string, unknown>[])[0]!,
+    }
+}
+
+describe('optional Kubernetes objects', () => {
+    it('renders an Ingress with the Service backend and TLS host', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            ingress: {
+                host: 'web.example.com',
+                className: 'nginx',
+                tlsSecretName: 'web-tls',
+                scheme: 'https',
+            },
+        })
+
+        expect(manifests.ingress).toMatchObject({
+            apiVersion: 'networking.k8s.io/v1',
+            kind: 'Ingress',
+            metadata: {
+                name: 'deployer-service-production',
+                namespace: 'deployer',
+            },
+            spec: {
+                ingressClassName: 'nginx',
+                rules: [
+                    {
+                        host: 'web.example.com',
+                        http: {
+                            paths: [
+                                {
+                                    path: '/',
+                                    pathType: 'Prefix',
+                                    backend: {
+                                        service: {
+                                            name: 'deployer-service-production',
+                                            port: { number: 3000 },
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                ],
+                tls: [
+                    {
+                        hosts: ['web.example.com'],
+                        secretName: 'web-tls',
+                    },
+                ],
+            },
+        })
+        expect(manifests.httpRoute).toBeUndefined()
+    })
+
+    it('renders an HTTPRoute instead of an Ingress when a gateway is configured', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            ingress: { host: 'ignored.example.com', className: 'nginx' },
+            gateway: {
+                name: 'public-gateway',
+                namespace: 'gateway-system',
+                host: 'web.example.com',
+            },
+        })
+
+        expect(manifests.ingress).toBeUndefined()
+        expect(manifests.httpRoute).toMatchObject({
+            apiVersion: 'gateway.networking.k8s.io/v1',
+            kind: 'HTTPRoute',
+            metadata: {
+                name: 'deployer-service-production',
+                namespace: 'deployer',
+            },
+            spec: {
+                parentRefs: [
+                    { name: 'public-gateway', namespace: 'gateway-system' },
+                ],
+                hostnames: ['web.example.com'],
+                rules: [
+                    {
+                        matches: [{ path: { type: 'PathPrefix', value: '/' } }],
+                        backendRefs: [
+                            {
+                                name: 'deployer-service-production',
+                                port: 3000,
+                            },
+                        ],
+                    },
+                ],
+            },
+        })
+    })
+
+    it('renders one ReadWriteOnce PVC per storage entry and mounts it', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            storage: [
+                {
+                    name: 'data',
+                    size: '10Gi',
+                    storageClassName: 'fast',
+                    mountPath: '/var/lib/data',
+                },
+            ],
+        })
+
+        expect(manifests.persistentVolumeClaims).toHaveLength(1)
+        expect(manifests.persistentVolumeClaims?.[0]).toMatchObject({
+            apiVersion: 'v1',
+            kind: 'PersistentVolumeClaim',
+            metadata: { name: 'data', namespace: 'deployer' },
+            spec: {
+                accessModes: ['ReadWriteOnce'],
+                resources: { requests: { storage: '10Gi' } },
+                storageClassName: 'fast',
+                volumeMode: 'Filesystem',
+            },
+        })
+        const { podSpec, container } = containerOf(manifests)
+        expect(container.volumeMounts).toEqual([
+            { name: 'data', mountPath: '/var/lib/data' },
+        ])
+        expect(podSpec.volumes).toEqual([
+            { name: 'data', persistentVolumeClaim: { claimName: 'data' } },
+        ])
+    })
+
+    it('renders a memory-backed emptyDir for a tmpfs mount', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            emptyDirs: [{ name: 'cache', mountPath: '/tmp/cache' }],
+        })
+
+        const { podSpec, container } = containerOf(manifests)
+        expect(container.volumeMounts).toEqual([
+            { name: 'cache', mountPath: '/tmp/cache' },
+        ])
+        expect(podSpec.volumes).toEqual([
+            { name: 'cache', emptyDir: { medium: 'Memory' } },
+        ])
+        expect(manifests.persistentVolumeClaims).toBeUndefined()
+    })
+
+    it('renders an HPA only when maxReplicas exceeds minReplicas', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            autoscaling: {
+                minReplicas: 2,
+                maxReplicas: 6,
+                targetCpuUtilization: 65,
+            },
+        })
+
+        expect(manifests.horizontalPodAutoscaler).toMatchObject({
+            apiVersion: 'autoscaling/v2',
+            kind: 'HorizontalPodAutoscaler',
+            metadata: {
+                name: 'deployer-service-production',
+                namespace: 'deployer',
+            },
+            spec: {
+                scaleTargetRef: {
+                    apiVersion: 'apps/v1',
+                    kind: 'Deployment',
+                    name: 'deployer-service-production',
+                },
+                minReplicas: 2,
+                maxReplicas: 6,
+                metrics: [
+                    {
+                        type: 'Resource',
+                        resource: {
+                            name: 'cpu',
+                            target: {
+                                type: 'Utilization',
+                                averageUtilization: 65,
+                            },
+                        },
+                    },
+                ],
+            },
+        })
+    })
+
+    it('defaults the HPA CPU target to 70 and omits an HPA at a fixed replica count', () => {
+        const autoscaled = buildKubernetesManifests({
+            ...baseInput,
+            autoscaling: { minReplicas: 1, maxReplicas: 4 },
+        })
+        expect(
+            (
+                (
+                    (
+                        autoscaled.horizontalPodAutoscaler?.spec as Record<
+                            string,
+                            unknown
+                        >
+                    ).metrics as Record<string, unknown>[]
+                )[0] as Record<string, unknown>
+            ).resource
+        ).toEqual({
+            name: 'cpu',
+            target: { type: 'Utilization', averageUtilization: 70 },
+        })
+
+        const fixed = buildKubernetesManifests({
+            ...baseInput,
+            autoscaling: { minReplicas: 1, maxReplicas: 1 },
+        })
+        expect(fixed.horizontalPodAutoscaler).toBeUndefined()
+    })
+
+    it('injects secret refs with envFrom and never inline values', () => {
+        const manifests = buildKubernetesManifests({
+            ...baseInput,
+            secretRefs: ['app-env', 'db-env'],
+        })
+        const { container } = containerOf(manifests)
+        expect(container.envFrom).toEqual([
+            { secretRef: { name: 'app-env' } },
+            { secretRef: { name: 'db-env' } },
+        ])
+        expect(container.env).toBeUndefined()
+    })
+})
+
+describe('kubernetesRouteUrl', () => {
+    it('publishes the ingress host with its scheme', () => {
+        expect(
+            kubernetesRouteUrl({
+                serviceName: 'web',
+                namespace: 'deployer',
+                port: 3000,
+                ingress: { host: 'web.example.com', scheme: 'https' },
+            })
+        ).toEqual({
+            url: 'https://web.example.com',
+            reachability: 'public',
+        })
+    })
+
+    it('publishes the route base URL as public', () => {
+        expect(
+            kubernetesRouteUrl({
+                serviceName: 'web',
+                namespace: 'deployer',
+                port: 3000,
+                routeBaseUrl: 'https://apps.example.com/',
+            })
+        ).toEqual({
+            url: 'https://apps.example.com',
+            reachability: 'public',
+        })
+    })
+
+    it('reports the in-cluster Service URL as cluster-local', () => {
+        expect(
+            kubernetesRouteUrl({
+                serviceName: 'web',
+                namespace: 'deployer',
+                port: 3000,
+            })
+        ).toEqual({
+            url: 'http://web.deployer.svc.cluster.local:3000',
+            reachability: 'cluster-local',
+        })
     })
 })

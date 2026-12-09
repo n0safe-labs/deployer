@@ -5,6 +5,7 @@ import { TraefikService } from '@deployer/shared/core/modules/traefik/services/t
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeInvalid } from '../../core/runtime.errors'
+import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 
 import { DelegatedRunner } from './base/delegated-runner'
 import { prepareBuildpackExecutionInput } from './buildpack/buildpack-runtime-runner.service'
@@ -18,6 +19,11 @@ import {
 } from './docker/docker-runtime-runner.service'
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
 import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
+import {
+    KubernetesClusterRegistry,
+    type KubernetesClusterRegistryRequirements,
+} from './kubernetes/registry/kubernetes-cluster-registry.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
 import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
@@ -61,6 +67,11 @@ export type RunnerRegistryServices =
     | ComposeRunnerServices
     | SwarmComposeRealizer
     | KubernetesRuntimeRunner
+    | KubernetesClusterRegistry
+    | KubernetesClusterRepository
+    | KubernetesClusterRegistryRequirements
+    | RuntimeDb
+    | RuntimeDatabasePort
     | NomadRuntimeRunner
     | DockerEngine
     | TraefikService

@@ -30,10 +30,13 @@ import {
 } from '../docker/domains/containers/mesh/docker-node-mesh'
 
 import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
+import { KubernetesClustersController } from './controllers/kubernetes-clusters.controller'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
 import { NodeAgentLink } from './egress/node-agent-link'
 import { WorkloadEgress } from './egress/workload-egress.service'
 import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
+import { KubernetesClusterRegistry } from './kubernetes/registry/kubernetes-cluster-registry.service'
 import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
 import { RegistryCredentials } from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
@@ -62,6 +65,7 @@ export class RunnersDomainModule extends createModuleContext({
         RuntimeDatabaseModule,
         DatabaseModule,
     ],
+    controllers: [KubernetesClustersController],
     providers: [
         // The host is the one place this module starts Effect work off a request; it owns the runtime injection.
         effectHostProvider(),
@@ -101,6 +105,17 @@ export class RunnersDomainModule extends createModuleContext({
             provide: KubernetesRuntimeRunner,
             useClass: KubernetesRuntimeRunner.live,
         },
+        // The multi-cluster registry is a runtime-owned table: the repository yields
+        // `RuntimeDb` when a method runs, and the service resolves/probes a row for
+        // the Kubernetes runner and (later) the cluster CRUD contract.
+        {
+            provide: KubernetesClusterRepository,
+            useClass: KubernetesClusterRepository.live,
+        },
+        {
+            provide: KubernetesClusterRegistry,
+            useClass: KubernetesClusterRegistry.live,
+        },
         { provide: NomadRuntimeRunner, useClass: NomadRuntimeRunner.live },
         // DEPLOY-047: the compose runner realizes the project as a swarm stack instead of
         // delegating to the single-container runner.
@@ -116,5 +131,10 @@ export class RunnersDomainModule extends createModuleContext({
         // this tag, so the module that declares them must provide it.
         { provide: RegistryCredentials, useClass: RegistryCredentials.live },
     ],
-    exports: [RuntimeRunnerRegistry, RegistryCredentials],
+    exports: [
+        RuntimeRunnerRegistry,
+        RegistryCredentials,
+        // The contract module for cluster CRUD/probe composes this tag (B05 notes).
+        KubernetesClusterRegistry,
+    ],
 }) {}

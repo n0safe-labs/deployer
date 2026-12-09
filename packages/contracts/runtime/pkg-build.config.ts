@@ -9,6 +9,7 @@ export default build({
         'modules/requests.ts',
         'modules/webhooks.ts',
         'modules/secrets-providers.ts',
+        'modules/kubernetes-clusters.ts',
         'modules/storage-buckets.ts',
     ],
     formats: ['esm'],
