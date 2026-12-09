@@ -4,9 +4,18 @@ import { normalizeConfig } from '../normalize'
 import { parseDeployerConfig } from '../parse'
 import { planConfig } from '../plan'
 
+import {
+    importPlanHash,
+    planImportApply,
+    renderImportApplyPlan,
+} from './apply-plan'
 import { importComposeConfig } from './compose'
 import { importCoolifyConfig } from './coolify'
 import { importDokployConfig } from './dokploy'
+import { importFlyConfig } from './fly'
+import { importHerokuAppJson } from './heroku'
+import { importRenderYaml } from './render-yaml'
+import { importVercelConfig } from './vercel'
 import { renderImportWarnings, renderNeedsValue } from './warnings'
 
 import type { ConfigPlan } from '../plan'
@@ -52,6 +61,22 @@ export function importDeployerConfig(
         case 'dokploy':
             draft = importDokployConfig(text, options)
             break
+        case 'heroku':
+            draft = importHerokuAppJson(text, options)
+            break
+        case 'render':
+            draft = importRenderYaml(text, options)
+            break
+        case 'vercel':
+            draft = importVercelConfig(text, options)
+            break
+        case 'fly':
+            draft = importFlyConfig(text, options)
+            break
+        default: {
+            const exhaustive: never = source
+            throw new Error(`unknown import source ${String(exhaustive)}`)
+        }
     }
     return {
         ...draft,
@@ -84,13 +109,14 @@ export function renderImportSummary(result: ConfigImportResult): string {
     }
     return [
         `Imported ${result.source}: ${String(result.config.projects.length)} project(s), ${String(groups)} group(s), ${String(services)} service(s), ${String(variables)} environment variable(s)`,
-        `${String(result.warnings.length)} warning(s); ${String(result.needsValue.length)} value(s) need to be supplied`,
+        `${String(result.warnings.length)} warning(s); ${String(result.needsValue.length)} value(s) need to be supplied; plan ${importPlanHash(result)}`,
     ].join('\n')
 }
 
 /** A complete human report: summary, warnings table, needs-value list, plan. */
 export function renderImportReport(result: ConfigImportResult): string {
     const plan = importedConfigPlan(result)
+    const applyPlan = planImportApply(result)
     const planLines = [
         `Plan for ${plan.metadataName}`,
         `${String(plan.summary.create)} to create, ${String(plan.summary.update)} to update, ${String(plan.summary.blocked)} blocked`,
@@ -110,5 +136,8 @@ export function renderImportReport(result: ConfigImportResult): string {
         '',
         'PLAN',
         ...planLines,
+        '',
+        'APPLY / CUTOVER / ROLLBACK',
+        renderImportApplyPlan(applyPlan),
     ].join('\n')
 }

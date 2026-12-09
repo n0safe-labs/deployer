@@ -1,7 +1,15 @@
 import type { DeployerConfig } from '../schema'
 
 /** The bounded set of external sources this package can read today. */
-export const CONFIG_IMPORT_SOURCES = ['compose', 'coolify', 'dokploy'] as const
+export const CONFIG_IMPORT_SOURCES = [
+    'compose',
+    'coolify',
+    'dokploy',
+    'heroku',
+    'render',
+    'vercel',
+    'fly',
+] as const
 export type ConfigImportSource = (typeof CONFIG_IMPORT_SOURCES)[number]
 
 /**
@@ -70,6 +78,12 @@ export type ConfigImportOptions = {
     readonly projectName?: string
     /** Group that receives the imported services. Defaults to the compose project name. */
     readonly groupName?: string
+    /**
+     * A git repository for formats that do not carry one (`vercel.json`, a
+     * Render blueprint without `repo`, a Fly file without a build image). The
+     * importer never invents a repository; without this it warns and skips.
+     */
+    readonly repository?: string
 }
 
 /** The importer output before the YAML rendering step. */

@@ -12,6 +12,37 @@ export {
 export { importComposeConfig } from './compose'
 export { importCoolifyConfig } from './coolify'
 export { importDokployConfig } from './dokploy'
+export { importHerokuAppJson, mapHerokuAppJson } from './heroku'
+export { importRenderYaml, mapRenderBlueprint } from './render-yaml'
+export { importVercelConfig, mapVercelConfig } from './vercel'
+export { importFlyConfig, mapFlyModel, type FlyLiveModel } from './fly'
+export { importConfigToManifest, type ImportManifestDocument } from './manifest'
+export { detectImportSource } from './detect'
+export {
+    TomlParseError,
+    parseToml,
+    type TomlIssue,
+    type TomlTable,
+    type TomlValue,
+} from './toml'
+export {
+    IMPORT_APPLY_PHASES,
+    IMPORT_CUTOVER_STATEMENT,
+    hashImportYaml,
+    importPlanHash,
+    isRiskyImportWarning,
+    planImportApply,
+    renderImportApplyPlan,
+    unresolvedImportSecrets,
+    type ImportApplyOptions,
+    type ImportApplyPhase,
+    type ImportApplyPlan,
+    type ImportApplyRisk,
+    type ImportApplyStep,
+    type ImportCutoverStep,
+    type ImportRollbackStep,
+    type ImportRollbackStrategy,
+} from './apply-plan'
 export {
     importDeployerConfig,
     importedConfigPlan,
@@ -29,3 +60,17 @@ export {
     isVariableKey,
     looksLikeSecretKey,
 } from './util'
+export {
+    LiveImportError,
+    fetchLiveImport,
+    fetchHerokuLiveImport,
+    fetchRenderLiveImport,
+    fetchVercelLiveImport,
+    fetchFlyLiveImport,
+    type LiveFetch,
+    type LiveFetchInit,
+    type LiveFetchResponse,
+    type LiveImportOptions,
+    type LiveImportResult,
+    type LiveProvider,
+} from './live'
