@@ -57,6 +57,8 @@ export const needsYouSchema = z.object({
         'edge',
         'mesh',
     ]),
+    /** The approval request behind an `approval` row, so the row can open its decision sheet. */
+    approvalId: z.string().nullable(),
     /** A dashboard route, e.g. `/fleet`. */
     to: z.string(),
     createdAt: z.string(),

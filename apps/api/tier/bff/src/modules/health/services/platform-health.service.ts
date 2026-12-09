@@ -31,7 +31,7 @@ type Probe = Readonly<{
     latencyMs?: number
 }>
 
-class PlatformHealthServiceImpl {
+export class PlatformHealthServiceImpl {
     constructor(private readonly fetchReady: typeof fetch = globalThis.fetch) {}
 
     private async probe(
@@ -88,17 +88,24 @@ class PlatformHealthServiceImpl {
                 )
             )
 
-            const reachable = results.filter(
-                (result) => result.latencyMs !== undefined
+            const services: PlatformServiceHealth[] = results.map((result) => ({
+                ...result,
+                required: !OPTIONAL_SERVICES.has(result.name),
+            }))
+            const required = services.filter((service) => service.required)
+            const reachableRequired = required.filter(
+                (service) => service.latencyMs !== undefined
             )
-            const required = results.filter(
-                (result) => !OPTIONAL_SERVICES.has(result.name)
-            )
-            const state = required.every((result) => result.healthy)
-                ? 'healthy'
-                : reachable.length === 0
-                  ? 'unreachable'
-                  : 'degraded'
+            // An empty required set is not a clean bill of health: it means the
+            // deployment has not been verified, so it is degraded, not healthy.
+            const state =
+                required.length === 0
+                    ? 'degraded'
+                    : required.every((service) => service.healthy)
+                      ? 'healthy'
+                      : reachableRequired.length === 0
+                        ? 'unreachable'
+                        : 'degraded'
 
             const publicUrl = process.env.NEXT_PUBLIC_API_URL ?? null
             const privateUrl = process.env.DEPLOYER_API_URL ?? null
@@ -112,8 +119,6 @@ class PlatformHealthServiceImpl {
                           },
                           private: { url: privateUrl },
                       }
-
-            const services: PlatformServiceHealth[] = results
 
             return {
                 state,

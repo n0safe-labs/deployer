@@ -10,6 +10,7 @@ const ROUTES: readonly (readonly [prefix: string, to: string])[] = [
     ['/dashboard/nodes', '/fleet'],
     ['/dashboard/docker', '/fleet'],
     ['/dashboard/network', '/network'],
+    ['/dashboard/operations', '/inbox'],
     ['/dashboard/deployments', '/releases'],
     ['/dashboard/projects', '/projects'],
     ['/dashboard/services', '/projects'],
@@ -18,7 +19,14 @@ const ROUTES: readonly (readonly [prefix: string, to: string])[] = [
 
 export function toDashboardRoute(href: string): string {
     for (const [prefix, to] of ROUTES) {
-        if (href === prefix || href.startsWith(`${prefix}/`)) return to
+        // A legacy href may carry a query (`?type=approval`); the path before it is the match.
+        if (
+            href === prefix ||
+            href.startsWith(`${prefix}/`) ||
+            href.startsWith(`${prefix}?`)
+        ) {
+            return to
+        }
     }
     // Already a v2 route (a run link carries `?run=`): leave it exactly as written.
     if (

@@ -35,6 +35,8 @@ import { platformOperationalSummaryContract } from './platform-metrics'
 export const platformServiceHealthSchema = z.object({
     name: z.string(),
     healthy: z.boolean(),
+    /** False for a service that is probed and listed but deliberately excluded from the verdict (e.g. node-agent: one-per-node, not always scheduled). */
+    required: z.boolean(),
     url: z.string(),
     /** Why it is unhealthy, when it is. One line the operator can act on. */
     reason: z.string().optional(),

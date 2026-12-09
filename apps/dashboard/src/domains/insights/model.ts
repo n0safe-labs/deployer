@@ -2,6 +2,7 @@ import type {
     FleetNode,
     FleetTask,
     ReleaseInsights,
+    ReleaseInsightTotals,
 } from '@deployer/bff-contracts'
 import type { Tone } from '@deployer/ui/dashboard'
 
@@ -28,65 +29,51 @@ export function percentOf(fraction: number | null): number | null {
 
 export interface ActivityDay {
     /** UTC day, `2026-11-25`. */
-    day: string
-    total: number
-    succeeded: number
-    failed: number
-    /** Started but with no finished outcome to count (success rate unknown). */
-    open: number
+    readonly day: string
+    readonly total: number
 }
 
 /**
  * The last `days` UTC days ending today, filled from the insights series. A day the series does
- * not mention had no releases. Success and failure are derived from the day's success rate:
- * `releases` counts everything started, `successRate` only what finished.
+ * not mention had no releases. The server's series carries one window-wide success rate, not a
+ * per-bucket outcome split, so this model counts releases and never manufactures a daily
+ * success/failure breakdown from `point.successRate`.
  */
 export function activityDays(
     points: ReleaseInsights['series'],
     days = 14,
     now: number = Date.now()
 ): ActivityDay[] {
-    const byDay = new Map<string, ReleaseInsights['series'][number]>()
-    for (const point of points) byDay.set(point.at.slice(0, 10), point)
+    const byDay = new Map<string, number>()
+    for (const point of points) byDay.set(point.at.slice(0, 10), point.releases)
     const out: ActivityDay[] = []
     for (let offset = days - 1; offset >= 0; offset -= 1) {
         const day = new Date(now - offset * 86_400_000)
             .toISOString()
             .slice(0, 10)
-        const point = byDay.get(day)
-        const total = point?.releases ?? 0
-        if (point === undefined || total === 0) {
-            out.push({ day, total: 0, succeeded: 0, failed: 0, open: 0 })
-            continue
-        }
-        if (point.successRate === null) {
-            out.push({ day, total, succeeded: 0, failed: 0, open: total })
-            continue
-        }
-        const succeeded = Math.min(
-            total,
-            Math.round((total * point.successRate) / 100)
-        )
-        out.push({ day, total, succeeded, failed: total - succeeded, open: 0 })
+        out.push({ day, total: byDay.get(day) ?? 0 })
     }
     return out
 }
 
-/** "14 days: 22 releases, 19 live, 3 failed. Busiest day …": the text twin of the strip. */
+/** "Last 14 days: 22 deployments. Busiest day …": the text twin of the strip. */
 export function activitySummary(days: readonly ActivityDay[]): string {
     const total = days.reduce((sum, day) => sum + day.total, 0)
-    const succeeded = days.reduce((sum, day) => sum + day.succeeded, 0)
-    const failed = days.reduce((sum, day) => sum + day.failed, 0)
-    if (total === 0)
-        return `No deployments in the last ${String(days.length)} days.`
     const first = days[0]
-    if (first === undefined)
+    if (total === 0 || first === undefined)
         return `No deployments in the last ${String(days.length)} days.`
     const busiest = days.reduce(
         (best, day) => (day.total > best.total ? day : best),
         first
     )
-    return `Last ${String(days.length)} days: ${String(total)} ${total === 1 ? 'deployment' : 'deployments'}, ${String(succeeded)} live, ${String(failed)} failed. Busiest day ${busiest.day} with ${String(busiest.total)}.`
+    return `Last ${String(days.length)} days: ${String(total)} ${total === 1 ? 'deployment' : 'deployments'}. Busiest day ${busiest.day} with ${String(busiest.total)}.`
+}
+
+/** The window-wide rate the server measured; never derived from the per-day series. */
+export function windowSuccessRate(
+    totals: ReleaseInsightTotals | null | undefined
+): number | null {
+    return totals?.successRate ?? null
 }
 
 // ─── Placement (real) ───────────────────────────────────────────────────────

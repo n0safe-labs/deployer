@@ -11,7 +11,7 @@ import {
 import { AppLink } from '@/lib/app-link'
 
 import { useReleaseActivity } from '../hooks'
-import { activitySummary, type ActivityDay } from '../model'
+import { activitySummary, windowSuccessRate, type ActivityDay } from '../model'
 
 const BAR_HEIGHT = 96
 
@@ -25,25 +25,21 @@ function dayWords(day: string): string {
 
 function barTitle(day: ActivityDay): string {
     if (day.total === 0) return `${dayWords(day.day)}: no deployments`
-    const parts = [
-        `${String(day.total)} ${day.total === 1 ? 'deployment' : 'deployments'}`,
-    ]
-    if (day.succeeded > 0) parts.push(`${String(day.succeeded)} live`)
-    if (day.failed > 0) parts.push(`${String(day.failed)} failed`)
-    if (day.open > 0) parts.push(`${String(day.open)} not finished`)
-    return `${dayWords(day.day)}: ${parts.join(', ')}`
+    return `${dayWords(day.day)}: ${String(day.total)} ${day.total === 1 ? 'deployment' : 'deployments'}`
 }
 
 /**
- * The last 14 days of releases, one column per day: live below, failed above. Real data (the
- * release insights); the failed share is derived from each day's success rate. Plain divs, with
- * the same numbers as a sentence for a screen reader and a title on every column.
+ * The last 14 days of releases, one column per day. The server's series carries one window-wide
+ * success rate, not a per-day outcome split, so the columns show totals and the rate is stated
+ * once below the chart. Plain divs, with the same numbers as a sentence for a screen reader and
+ * a title on every column.
  */
 export function ReleaseActivityPanel() {
     const { query, rows, unread, notChecked } = useReleaseActivity(14)
     const max = Math.max(1, ...rows.map((day) => day.total))
     const total = rows.reduce((sum, day) => sum + day.total, 0)
     const summary = activitySummary(rows)
+    const rate = windowSuccessRate(query.data?.totals)
 
     return (
         <Panel
@@ -74,7 +70,7 @@ export function ReleaseActivityPanel() {
             ) : total === 0 ? (
                 <EmptyState
                     title="No deployment in the last 14 days"
-                    hint="Each day a service ships, a column appears here: live deployments below, failed ones above."
+                    hint="Each day a service ships, a column appears here."
                 />
             ) : (
                 <figure className="space-y-3">
@@ -92,29 +88,14 @@ export function ReleaseActivityPanel() {
                                           4,
                                           (day.total / max) * BAR_HEIGHT
                                       )
-                            const part = (count: number) =>
-                                day.total === 0
-                                    ? 0
-                                    : (count / day.total) * height
                             return (
+                                // Neutral fill: the column counts deployments, not outcomes.
                                 <div
                                     key={day.day}
                                     title={barTitle(day)}
-                                    className="flex h-full min-w-0 flex-1 flex-col-reverse"
-                                >
-                                    <div
-                                        className="bg-live w-full"
-                                        style={{ height: part(day.succeeded) }}
-                                    />
-                                    <div
-                                        className="bg-muted-foreground w-full"
-                                        style={{ height: part(day.open) }}
-                                    />
-                                    <div
-                                        className="bg-fault w-full"
-                                        style={{ height: part(day.failed) }}
-                                    />
-                                </div>
+                                    className="bg-muted-foreground min-w-0 flex-1"
+                                    style={{ height }}
+                                />
                             )
                         })}
                     </div>
@@ -125,22 +106,13 @@ export function ReleaseActivityPanel() {
                         <span>{dayWords(rows[0]?.day ?? '')}</span>
                         <span>Today</span>
                     </div>
-                    <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                        <span className="inline-flex items-center gap-1.5">
-                            <span
-                                aria-hidden
-                                className="bg-live inline-block size-2.5"
-                            />
-                            Live
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                            <span
-                                aria-hidden
-                                className="bg-fault inline-block size-2.5"
-                            />
-                            Failed
-                        </span>
-                        <span className="text-muted-foreground">{summary}</span>
+                    <figcaption className="text-muted-foreground space-y-1 text-sm">
+                        <p>{summary}</p>
+                        <p>
+                            {rate === null
+                                ? 'No finished deployment in the 30-day window.'
+                                : `Success rate over the 30-day window: ${String(Math.round(rate))}%`}
+                        </p>
                     </figcaption>
                 </figure>
             )}

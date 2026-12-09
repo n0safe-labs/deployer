@@ -15,19 +15,33 @@ import type {
  * the rows a person reads: one state per subsystem, each with the sentence that
  * explains it and the page that can act on it.
  *
- * `unknown` is a first-class state. A subsystem the roll-up did not report is
- * not healthy, and rendering it as one would make a partial answer look like a
- * clean bill of health.
+ * An absent source is not a health state. `platformOmissions` names it beside
+ * the rows, so a partial answer is never rendered as an `unknown` health row and
+ * never mistaken for a clean bill of health.
  */
 
-export type SubsystemState = 'healthy' | 'degraded' | 'unreachable' | 'unknown'
+export type SubsystemState =
+    'healthy' | 'degraded' | 'unreachable' | 'configured'
 
 export interface PlatformSubsystem {
     readonly key: string
     readonly label: string
     readonly state: SubsystemState
     readonly detail: string
-    readonly href: string
+    /** A dashboard route this screen can open; null for a probed service with no route. */
+    readonly href: string | null
+    /** A service's internal probe address. Rendered as text, never as a link. */
+    readonly address: string | null
+    /** True only for rows the server verdict was computed from. */
+    readonly partOfVerdict: boolean
+    /** A quiet qualifier for rows outside the verdict: "optional, not counted", "configuration only", "not in the verdict". */
+    readonly note: string | null
+}
+
+export interface PlatformOmission {
+    readonly key: string
+    readonly label: string
+    readonly detail: string
 }
 
 export type VerdictTone = 'live' | 'motion' | 'fault' | 'idle'
@@ -44,13 +58,13 @@ const VERDICTS: Readonly<Record<PlatformHealthView['state'], PlatformVerdict>> =
             tone: 'live',
             word: 'Healthy',
             description:
-                'Every reported service answered, and the ingress and engine report a converged platform.',
+                'Every required service answered. Optional services are listed but do not change the verdict.',
         },
         degraded: {
             tone: 'motion',
             word: 'Degraded',
             description:
-                'The platform is reachable, but at least one subsystem is not ready or did not answer.',
+                'The platform is reachable, but at least one required service is not ready or did not answer.',
         },
         unreachable: {
             tone: 'fault',
@@ -73,7 +87,7 @@ export function subsystemTone(state: SubsystemState): VerdictTone {
             return 'motion'
         case 'unreachable':
             return 'fault'
-        case 'unknown':
+        case 'configured':
             return 'idle'
     }
 }
@@ -86,8 +100,8 @@ export function subsystemStateLabel(state: SubsystemState): string {
             return 'Degraded'
         case 'unreachable':
             return 'Unreachable'
-        case 'unknown':
-            return 'Unknown'
+        case 'configured':
+            return 'Configured'
     }
 }
 
@@ -110,44 +124,29 @@ function serviceDetail(service: PlatformServiceHealth): string {
         : `Answered in ${String(Math.round(service.latencyMs))} ms. ${reason}`
 }
 
-function ingressState(ingress: PlatformHealthIngress | null): SubsystemState {
-    if (ingress === null) return 'unknown'
-    if (ingress.public.url === null && ingress.private.url === null) {
-        return 'unreachable'
-    }
-    return 'healthy'
-}
-
-function ingressDetail(ingress: PlatformHealthIngress | null): string {
-    if (ingress === null) return 'The roll-up did not report the ingress.'
+function ingressDetail(ingress: PlatformHealthIngress): string {
     const publicUrl = ingress.public.url ?? 'not published'
     const privateUrl = ingress.private.url ?? 'not published'
     const edge = ingress.public.edge ?? 'no edge reported'
     return `Public ${publicUrl} via ${edge}; private ${privateUrl}.`
 }
 
-function engineState(engine: PlatformHealthEngine | null): SubsystemState {
-    if (engine === null) return 'unknown'
+function engineState(engine: PlatformHealthEngine): SubsystemState {
     if (engine.docker === null && engine.swarm === null) return 'unreachable'
     return engine.swarm === null ? 'degraded' : 'healthy'
 }
 
-function engineDetail(engine: PlatformHealthEngine | null): string {
-    if (engine === null) return 'The roll-up did not report the engine.'
+function engineDetail(engine: PlatformHealthEngine): string {
     return `Docker ${engine.docker ?? 'unknown'}; swarm ${engine.swarm ?? 'not a member'}; ${String(engine.managers ?? 0)} manager${engine.managers === 1 ? '' : 's'} / ${String(engine.nodes ?? 0)} node${engine.nodes === 1 ? '' : 's'}.`
 }
 
 function artifactsState(artifacts: readonly ArtifactRef[]): SubsystemState {
-    if (artifacts.length === 0) return 'unknown'
     return artifacts.every((artifact) => artifact.present)
         ? 'healthy'
         : 'degraded'
 }
 
 function artifactsDetail(artifacts: readonly ArtifactRef[]): string {
-    if (artifacts.length === 0) {
-        return 'No resolved artifacts were reported; a local CLI merges its own list.'
-    }
     const missing = artifacts.filter((artifact) => !artifact.present)
     if (missing.length === 0) {
         return `All ${String(artifacts.length)} resolved artifacts are present.`
@@ -157,51 +156,110 @@ function artifactsDetail(artifacts: readonly ArtifactRef[]): string {
 
 /**
  * Every row the screen renders, in one stable order: services first, then the
- * ingress, engine and artifacts. A caller never has to guess which subsystems
- * were reported — an absent one is an `unknown` row.
+ * ingress, engine and artifacts. A source the roll-up did not report gets no
+ * row; it is named by `platformOmissions` instead.
  */
 export function platformSubsystems(
     view: PlatformHealthView
 ): readonly PlatformSubsystem[] {
-    return [
-        ...view.services.map((service): PlatformSubsystem => ({
+    const rows: PlatformSubsystem[] = view.services.map(
+        (service): PlatformSubsystem => ({
             key: `service:${service.name}`,
             label: service.name,
             state: serviceState(service),
             detail: serviceDetail(service),
-            href: service.url,
-        })),
-        {
+            href: null,
+            address: service.url,
+            partOfVerdict: service.required,
+            note: service.required ? null : 'optional, not counted',
+        })
+    )
+    const { ingress } = view
+    if (
+        ingress !== null &&
+        (ingress.public.url !== null || ingress.private.url !== null)
+    ) {
+        rows.push({
             key: 'ingress',
             label: 'Ingress',
-            state: ingressState(view.ingress),
-            detail: ingressDetail(view.ingress),
+            state: 'configured',
+            detail: ingressDetail(ingress),
             href: '/network/routes',
-        },
-        {
+            address: null,
+            partOfVerdict: false,
+            note: 'configuration only',
+        })
+    }
+    if (view.engine !== null) {
+        rows.push({
             key: 'engine',
             label: 'Container engine',
             state: engineState(view.engine),
             detail: engineDetail(view.engine),
-            href: '/fleet/nodes',
-        },
-        {
+            href: '/fleet',
+            address: null,
+            partOfVerdict: false,
+            note: 'not in the verdict',
+        })
+    }
+    if (view.artifacts.length > 0) {
+        rows.push({
             key: 'artifacts',
             label: 'Release artifacts',
             state: artifactsState(view.artifacts),
             detail: artifactsDetail(view.artifacts),
             href: '/releases',
-        },
-    ]
+            address: null,
+            partOfVerdict: false,
+            note: 'not in the verdict',
+        })
+    }
+    return rows
+}
+
+/** The sources the roll-up did not report, named below the verdict. */
+export function platformOmissions(
+    view: PlatformHealthView
+): readonly PlatformOmission[] {
+    const omissions: PlatformOmission[] = []
+    const { ingress } = view
+    if (
+        ingress === null ||
+        (ingress.public.url === null && ingress.private.url === null)
+    ) {
+        omissions.push({
+            key: 'ingress',
+            label: 'Ingress',
+            detail: 'The public roll-up did not report ingress addresses, so reachability is not shown.',
+        })
+    }
+    if (view.engine === null) {
+        omissions.push({
+            key: 'engine',
+            label: 'Container engine',
+            detail: 'Engine facts need the authenticated fleet read; this public roll-up does not compose them.',
+        })
+    }
+    if (view.artifacts.length === 0) {
+        omissions.push({
+            key: 'artifacts',
+            label: 'Release artifacts',
+            detail: 'Artifact presence is resolved by the CLI, not this endpoint.',
+        })
+    }
+    return omissions
 }
 
 export interface SubsystemCounts {
     healthy: number
     degraded: number
     unreachable: number
-    unknown: number
 }
 
+/**
+ * Counts the rows the verdict was computed from. Optional services and
+ * configuration-only rows are listed, but never inflate the header.
+ */
 export function subsystemCounts(
     subsystems: readonly PlatformSubsystem[]
 ): SubsystemCounts {
@@ -209,8 +267,11 @@ export function subsystemCounts(
         healthy: 0,
         degraded: 0,
         unreachable: 0,
-        unknown: 0,
     }
-    for (const subsystem of subsystems) counts[subsystem.state] += 1
+    for (const subsystem of subsystems) {
+        if (!subsystem.partOfVerdict) continue
+        if (subsystem.state === 'configured') continue
+        counts[subsystem.state] += 1
+    }
     return counts
 }

@@ -4,12 +4,12 @@ import type { Board, Release } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
 
 import { AttentionService } from '../../attention/services/attention.service'
-import { toDashboardRoute } from '../../dashboard-routes'
 import {
     optional,
     ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
+import { toNeedsYou } from '../board-items'
 
 /** Runs that have not finished: they belong under "Rolling out", not "Just left". */
 const IN_FLIGHT = new Set<Deployment['status']>([
@@ -85,16 +85,7 @@ class BoardServiceImpl {
                     items: finished.slice(0, RECENT_LIMIT).map(toRelease),
                     total: page?.meta.total ?? 0,
                 },
-                needsYou: (queue?.items ?? []).map((item) => ({
-                    id: item.id,
-                    title: item.title,
-                    detail: item.detail,
-                    severity: item.severity,
-                    kind: item.kind,
-                    to: toDashboardRoute(item.href),
-                    createdAt: item.createdAt,
-                    seenAt: item.seenAt,
-                })),
+                needsYou: queue?.items.map(toNeedsYou) ?? [],
                 notChecked: sections.flatMap((section) =>
                     section.ok
                         ? []

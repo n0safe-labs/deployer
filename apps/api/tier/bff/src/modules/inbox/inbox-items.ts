@@ -1,18 +1,10 @@
 import type { AttentionItem, InboxItem } from '@deployer/bff-contracts'
 
+import { approvalIdOf } from '../attention/approval-id'
 import { toDashboardRoute } from '../dashboard-routes'
 
-/** The `approval:` prefix the attention derivation puts on an approval row's id. */
-const APPROVAL_PREFIX = 'approval:'
-
-/** The approval request behind a row, or null for every other kind. */
-export function approvalIdOf(item: AttentionItem): string | null {
-    if (item.kind !== 'approval' || !item.id.startsWith(APPROVAL_PREFIX)) {
-        return null
-    }
-    const id = item.id.slice(APPROVAL_PREFIX.length)
-    return id === '' ? null : id
-}
+// Kept as a re-export so existing importers of this module keep working.
+export { approvalIdOf }
 
 /**
  * One attention row as the Inbox screen renders it.
