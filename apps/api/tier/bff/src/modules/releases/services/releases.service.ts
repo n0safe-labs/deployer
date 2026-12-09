@@ -14,8 +14,10 @@ import type {
     ReleaseLogsFile,
     ReleaseQueueDeadLetterSource,
     ReleaseQueueDeadLetters,
+    ReleaseQueueDeadLetterReason,
     ReleaseQueueReplayResult,
     ReleasePolicyWriteInput,
+    ReleaseQueueJobType,
     ReleaseQueueSnapshot,
     ReleaseQueueSource,
     ReleaseStarted,
@@ -1151,6 +1153,8 @@ class ReleasesServiceImpl {
      *
      * The slots come from the runtime's live concurrency read (`/deployments/queue/concurrency`);
      * a failed read leaves `globalMax`/`perProject` null and names `queue`, never a default.
+     * `counts.running` and `slots.running` are null unless both the claimed and running pages
+     * answered: an unread queue is not an idle one.
      */
     queueSnapshot(query: { limit: number }) {
         return Effect.gen(function* () {
@@ -1268,6 +1272,9 @@ class ReleasesServiceImpl {
             const queuedTotal = queuedPage?.total ?? 0
             const runningTotal =
                 (claimedPage?.total ?? 0) + (runningPage?.total ?? 0)
+            // A count is only a platform fact when BOTH status pages answered. One failed read
+            // leaves running unknown, never 0.
+            const queueRead = claimedPage !== null && runningPage !== null
             // Availability has no server-side count: only a COMPLETE queued page can tell how
             // many wait out a backoff. A cut-short page leaves both figures unknown, never a
             // window count presented as a platform fact.
@@ -1302,14 +1309,18 @@ class ReleasesServiceImpl {
                         (a, b) =>
                             Date.parse(a.createdAt) - Date.parse(b.createdAt)
                     ),
-                counts: { waiting, running: runningTotal, blocked },
+                counts: {
+                    waiting,
+                    running: queueRead ? runningTotal : null,
+                    blocked,
+                },
                 slots: {
                     // The runtime's live limits; a failed concurrency read leaves both null
                     // and names `queue` in `notChecked`/`denied`, never a default.
                     globalMax: concurrency?.globalMax ?? null,
                     perProject: concurrency?.perProject ?? null,
-                    running: runningTotal,
-                    waiting: queuedTotal,
+                    running: queueRead ? runningTotal : null,
+                    waiting: queuedPage === null ? null : queuedTotal,
                 },
                 policies: (catalog?.policies ?? []).map((policy) => ({
                     id: policy.id,
@@ -1335,7 +1346,12 @@ class ReleasesServiceImpl {
     }
 
     /** The dead-letter list: jobs whose retries were exhausted or that were moved by hand. */
-    queueDeadLetters(query: { limit: number }) {
+    queueDeadLetters(query: {
+        limit: number
+        offset: number
+        reason?: ReleaseQueueDeadLetterReason | undefined
+        type?: ReleaseQueueJobType | undefined
+    }) {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
@@ -1364,7 +1380,16 @@ class ReleasesServiceImpl {
             const page = yield* read(
                 'deadLetters',
                 deployments.queueListDeadLetterJobs({
-                    query: { limit: query.limit },
+                    query: {
+                        limit: query.limit,
+                        offset: query.offset,
+                        ...(query.reason === undefined
+                            ? {}
+                            : { reason: query.reason }),
+                        ...(query.type === undefined
+                            ? {}
+                            : { type: query.type }),
+                    },
                 })
             )
             const rows = page?.items ?? []

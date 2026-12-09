@@ -417,9 +417,24 @@ export type ConfigRepoFileDraft = z.infer<typeof configRepoFileDraftSchema>
 export const configPublishModeSchema = z.enum(['push', 'pull-request'])
 export type ConfigPublishMode = z.infer<typeof configPublishModeSchema>
 
+export const configPublishFileDiffSchema = z.object({
+    /** Repository-relative path the publish would write. */
+    path: z.string().min(1),
+    /**
+     * How the draft differs from the base commit: `added` (not in the base),
+     * `modified` (different bytes) or `unchanged` (identical bytes). The content
+     * itself is deliberately absent: the preview is reviewable without shipping
+     * every document back to the caller.
+     */
+    status: z.enum(['added', 'modified', 'unchanged']),
+})
+export type ConfigPublishFileDiff = z.infer<typeof configPublishFileDiffSchema>
+
 export const configPublishPreviewSchema = z.object({
     /** The canonical files the server would write, in layout order. */
     files: z.array(configRepoFileDraftSchema),
+    /** Per-file change status against `baseCommit` (paths and status only). */
+    fileDiff: z.array(configPublishFileDiffSchema).default([]),
     /** Hash of the approved file set; `publish` refuses a different one. */
     previewHash: z.string().min(1),
     /** The commit the write is based on; null for an empty repository. */
@@ -442,10 +457,17 @@ export const configPublishResultSchema = z.object({
     branch: z.string(),
     pushed: z.boolean(),
     /**
-     * The provider's compare URL for a pull-request publish. Deterministic from
-     * the remote URL, so it is available without an API token.
+     * A real pull/merge request created through the provider API when a token
+     * exists, or the provider's compare URL when no token is configured. Null
+     * for a plain push.
      */
     pullRequestUrl: z.string().nullable(),
+    /** True only when the provider API created the pull/merge request. */
+    pullRequestCreated: z.boolean().default(false),
+    /**
+     * The provider's compare URL, deterministic from the remote URL. Also the
+     * honest degraded path when a pull-request publish has no API token.
+     */
     compareUrl: z.string().nullable(),
     previewHash: z.string().min(1),
     publishedAt: z.string(),
