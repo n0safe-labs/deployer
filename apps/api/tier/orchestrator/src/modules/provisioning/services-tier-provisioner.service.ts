@@ -87,10 +87,86 @@ export const SERVICE_TIER = [
 export interface ScheduledApp {
     /** The swarm service name, which is also the DNS name on the overlay. */
     name: string
+    /** The bare catalog name (`health`, `bff`, …), used to choose the replica policy. */
+    bareName: string
     /** The image tag the orchestrator schedules (built by compose, or pulled from a registry). */
     image: string
     /** The in-container port the app binds. */
     port: number
+}
+
+/**
+ * How the tier is allowed to scale, read from the deployment environment.
+ *
+ * These flags are not in the shared `apiEnvSchema` yet (B05 integration note): the provisioner only forwards them,
+ * and the apps read their own copy. Defaults describe a single-node install: no HA, and `local` SSE fan-out.
+ */
+export type TierReplicaFlags = {
+    readonly ha: boolean
+    readonly statelessReplicas: number
+    readonly statefulReplicas: number
+    readonly sseFanout: 'local' | 'redis'
+}
+
+/** Apps whose request handling holds no stream: safe to replicate whenever HA is on. */
+const STATELESS_TIER_APPS: ReadonlySet<string> = new Set([
+    'health',
+    'identity',
+    'project',
+])
+
+/** Read the HA flags from an environment record (the process's own, by default). Pure, so a spec can drive it. */
+export function tierReplicaFlags(
+    env: NodeJS.ProcessEnv = process.env
+): TierReplicaFlags {
+    const count = (raw: string | undefined, fallback: number): number => {
+        if (raw === undefined || raw.trim() === '') return fallback
+        const parsed = Number(raw)
+        return Number.isFinite(parsed) && parsed >= 1
+            ? Math.trunc(parsed)
+            : fallback
+    }
+    const flag = (raw: string | undefined): boolean =>
+        raw !== undefined &&
+        ['1', 'true', 'yes', 'on'].includes(raw.trim().toLowerCase())
+
+    return {
+        ha: flag(env.DEPLOYER_TIER_HA),
+        statelessReplicas: count(env.DEPLOYER_TIER_STATELESS_REPLICAS, 2),
+        statefulReplicas: count(env.DEPLOYER_TIER_STATEFUL_REPLICAS, 2),
+        sseFanout:
+            env.DEPLOYER_SSE_FANOUT?.trim().toLowerCase() === 'redis'
+                ? 'redis'
+                : 'local',
+    }
+}
+
+/**
+ * How many replicas one tier app gets.
+ *
+ * ── WHY STATELESS APPS SCALE FIRST ──────────────────────────────────────────
+ * `health`, `identity` and `project` answer request/response calls and keep no per-client stream, so HA means simply
+ * running `statelessReplicas` of them behind the service VIP. Their singleton duties (migrations, the default admin,
+ * supervisor convergence) are already leader-gated by `ControlPlaneLeaderService`, so extra replicas cannot double-run
+ * them.
+ *
+ * ── WHY SSE APPS STAY AT ONE UNTIL FAN-OUT EXISTS ───────────────────────────
+ * `bff`, `fleet` and `runtime` hold SSE streams and an in-memory event bus. A second replica without a shared bus
+ * splits events: a subscriber connected to replica A never sees an event published on replica B, and a streaming
+ * response started on a task that is then rolled disappears. `DEPLOYER_SSE_FANOUT=redis` is the operator's statement
+ * that the shared fan-out is wired, and only then do these apps take `statefulReplicas`. The singleton duties inside
+ * them are leader-gated either way, so this is about event delivery, not about double execution.
+ *
+ * An app outside the catalog is treated as stateful: the conservative answer for a name this file does not know.
+ */
+export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
+    if (!flags.ha) return 1
+    if (STATELESS_TIER_APPS.has(app))
+        return Math.max(1, Math.trunc(flags.statelessReplicas))
+    // `bff`, `fleet`, `runtime` — and any name this file does not know, the conservative answer.
+    if (flags.sseFanout === 'redis')
+        return Math.max(1, Math.trunc(flags.statefulReplicas))
+    return 1
 }
 
 /**
@@ -212,6 +288,7 @@ class ServicesTierProvisionerImpl {
     private bffApp(): ScheduledApp {
         return {
             name: this.serviceName('bff'),
+            bareName: 'bff',
             // OPTIONAL by schema so a dev stack that never schedules the tier need not set
             // it; `ApiServiceProvisioner` refuses to hand over in prod without it. Narrowed
             // to a string here because `ensureApp` rejects an empty image by name.
@@ -224,6 +301,7 @@ class ServicesTierProvisionerImpl {
     private serviceApp(service: (typeof SERVICE_TIER)[number]): ScheduledApp {
         return {
             name: this.serviceName(service.name),
+            bareName: service.name,
             // One tag per service, so an operator can pin ONE service without
             // rebuilding the other five. OPTIONAL by schema; an empty value is
             // rejected by name in `ensureApp` rather than becoming an unpullable
@@ -279,13 +357,11 @@ class ServicesTierProvisionerImpl {
             name: app.name,
             image: app.image,
             mode: 'replicated',
-            // ONE replica per app by default. These are stateful in the sense that
-            // matters here — each holds SSE streams and an in-memory event bus — so
-            // more replicas would need sticky routing that does not exist yet. The
-            // operator can raise it; the tier stays correct at 1.
-            // One replica: each app holds SSE streams and an in-memory event bus,
-            // so more replicas need sticky routing that does not exist yet.
-            replicas: 1,
+            // HA is opt-in and stateful-aware: `planTierReplicas` keeps an SSE app at ONE
+            // unless the operator has wired the Redis fan-out that makes a second replica
+            // correct. Singleton duties are leader-gated either way, so the decision here
+            // is about event delivery, not about double execution.
+            replicas: planTierReplicas(app.bareName, tierReplicaFlags()),
             env: this.appEnvironment(app, managedWeb),
             // ── ROOT, FOR TWO STRUCTURAL REASONS ─────────────────────────────
             // 1. THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
@@ -557,6 +633,32 @@ class ServicesTierProvisionerImpl {
             env.push(
                 `MANAGED_WEB_APP_EXTERNAL=${String(this.env.get('MANAGED_WEB_APP_EXTERNAL'))}`
             )
+        }
+
+        // ── HA, SSE FAN-OUT AND THE SHARED LIMITER ───────────────────────────
+        // These are the SAME decisions this provisioner just used for `replicas`, forwarded so an app can wire its
+        // own half. They are read from `process.env` directly because the shared `apiEnvSchema` does not declare
+        // them yet (B05 integration note): inventing a schema key here would make this app's boot fail on a flag it
+        // only forwards.
+        //
+        // Only non-empty values travel. An absent flag keeps each app's own default, which is the single-node answer:
+        // no HA, local SSE fan-out, process-local limiter. `RATE_LIMIT_STORE=redis` is sent ONLY with a URL, so a
+        // deployment cannot tell its apps to use a shared limiter it never configured.
+        const haFlag = process.env.DEPLOYER_TIER_HA?.trim()
+        if (haFlag !== undefined && haFlag !== '')
+            env.push(`DEPLOYER_TIER_HA=${haFlag}`)
+        const sseFanout = process.env.DEPLOYER_SSE_FANOUT?.trim()
+        if (sseFanout !== undefined && sseFanout !== '')
+            env.push(`DEPLOYER_SSE_FANOUT=${sseFanout}`)
+        // The operator's limiter URL wins over a generic `REDIS_URL`; both name the same Redis the SSE fan-out uses.
+        const preferredRedisUrl =
+            process.env.DEPLOYER_RATE_LIMIT_REDIS_URL?.trim() ?? ''
+        const fallbackRedisUrl = process.env.REDIS_URL?.trim() ?? ''
+        const redisUrl =
+            preferredRedisUrl !== '' ? preferredRedisUrl : fallbackRedisUrl
+        if (redisUrl !== '') {
+            env.push(`REDIS_URL=${redisUrl}`)
+            env.push(`RATE_LIMIT_STORE=redis`)
         }
 
         return env

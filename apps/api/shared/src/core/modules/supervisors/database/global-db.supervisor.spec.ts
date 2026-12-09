@@ -128,6 +128,7 @@ async function makeSupervisor(mocks: ReturnType<typeof makeMocks>) {
         env,
         managed,
         bus: testBus(),
+        availableNodes: () => 1,
     })
     return harness(
         selectManagedSupervisor(managed, 'globalDb', {

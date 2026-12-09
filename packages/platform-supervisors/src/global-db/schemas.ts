@@ -27,6 +27,28 @@ export const globalDbSupervisorPayloadSchema = z.discriminatedUnion('mode', [
             })
             .nullable(),
         publishedPort: z.number().int().min(1).nullable(),
+        /**
+         * HA status. Nullable/defaulted so a payload written before HA existed still parses; `replicas` is
+         * the real per-service task count, which is what stops a single running task being reported as HA.
+         */
+        ha: z
+            .object({
+                requested: z.boolean().default(false),
+                state: z
+                    .enum(['single', 'replicas-converged', 'refused'])
+                    .default('single'),
+                reason: z.string().nullable().default(null),
+                replicas: z
+                    .array(
+                        z.object({
+                            name: z.string(),
+                            runningTasks: z.number().int().min(0),
+                        })
+                    )
+                    .default([]),
+            })
+            .nullable()
+            .default(null),
     }),
     baseSupervisorPayloadSchema.extend({
         mode: z.literal('external'),

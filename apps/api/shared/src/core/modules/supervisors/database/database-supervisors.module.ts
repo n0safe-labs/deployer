@@ -11,9 +11,16 @@
  * importing it alone never pull Docker/Env machinery.
  */
 
+import { Effect, Schedule } from 'effect'
+
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import { createGlobalModule } from '@deployer/nest-effect'
+import {
+    createGlobalModule,
+    EffectHost,
+    type EffectHostShape,
+} from '@deployer/nest-effect'
 import type { LocalDb } from '@deployer/node-state'
+import { RECONCILE_SWEEP_INTERVAL_MS } from '@deployer/supervision'
 
 import { EnvModule, EnvService } from '../../../../config/env/env.module'
 import { LOCAL_DATABASE_CONNECTION } from '../../database/database-connection'
@@ -41,6 +48,46 @@ import { makeLocalDbRegistration } from './local-db.supervisor'
 
 const DATABASE_SUPERVISORS = Symbol('DATABASE_SUPERVISORS')
 
+/** A synchronous view of the ready, active swarm nodes: the global-db HA plan is a sync callback. */
+type AvailableNodesCache = {
+    readonly count: () => number
+}
+
+/**
+ * Count the nodes a Postgres replica can be placed on, refreshed on the drift cadence.
+ *
+ * The supervisor's `ha()` callback is synchronous and cannot await `engine.swarmNodes.list()`, so the
+ * count is cached here and refreshed in the background; the first read is primed before the first
+ * convergence so an HA plan is not refused for one sweep after every boot.
+ */
+function makeAvailableNodesCache(
+    engine: DockerEngineShape,
+    host: EffectHostShape
+): AvailableNodesCache {
+    let ready = 0
+    const refresh = Effect.gen(function* () {
+        const nodes = yield* engine.swarmNodes.list()
+        ready = nodes.filter(
+            (node) =>
+                node.Spec.Availability === 'active' &&
+                node.Status.State === 'ready'
+        ).length
+    }).pipe(Effect.catch(() => Effect.void))
+
+    void host.run(refresh).catch(() => undefined)
+    host.fork(
+        'database/available-nodes',
+        Effect.gen(function* () {
+            yield* refresh
+            yield* Effect.repeat(
+                refresh,
+                Schedule.spaced(RECONCILE_SWEEP_INTERVAL_MS)
+            )
+        })
+    )
+    return { count: () => ready }
+}
+
 export const SupervisorsDatabaseModule = createGlobalModule({
     imports: [CoreDockerModule, EnvModule, ManagedServicesModule],
     providers: supervisorProviders({
@@ -52,6 +99,7 @@ export const SupervisorsDatabaseModule = createGlobalModule({
             ManagedServices,
             SupervisorEventBus,
             LOCAL_DATABASE_CONNECTION,
+            EffectHost,
         ],
         build: (
             engine: DockerEngineShape,
@@ -59,14 +107,17 @@ export const SupervisorsDatabaseModule = createGlobalModule({
             env: EnvService,
             managed: ManagedServicesShape,
             bus: SupervisorEventBusFacade,
-            db: LocalDb
+            db: LocalDb,
+            host: EffectHostShape
         ) => {
+            const availableNodes = makeAvailableNodesCache(engine, host)
             const globalDb = makeGlobalDbRegistration({
                 engine,
                 snapshot,
                 env,
                 managed,
                 bus,
+                availableNodes: availableNodes.count,
             })
             const localDb = makeLocalDbRegistration({ db, bus })
             const database = makeDatabaseServiceRegistration({

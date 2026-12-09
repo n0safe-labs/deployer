@@ -1,4 +1,5 @@
 export * from './compliance'
+export * from './control-plane-lease'
 export * from './retention'
 export * from './alert-evaluator'
 export * from './app-config'

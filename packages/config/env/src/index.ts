@@ -400,6 +400,33 @@ export const apiEnvSchema = zod.object({
     DEPLOYER_SVC_FLEET_IMAGE: zod.string().optional(),
     DEPLOYER_SVC_RUNTIME_IMAGE: zod.string().optional(),
     DEPLOYER_DIRECT_PROXY_IMAGE: zod.string().optional(),
+    // ── TIER HA / SHARED RATE LIMIT ──────────────────────────────────────
+    // Opt-in HA. The orchestrator reads the flag to choose replica counts and
+    // forwards it; each app uses it only for its own non-leader duties.
+    DEPLOYER_TIER_HA: booleanEnv().default(false),
+    // Stateless apps (health, identity, project). Only used when HA is on.
+    DEPLOYER_TIER_STATELESS_REPLICAS: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .default(2),
+    // bff, fleet, runtime. Only used when HA is on AND sseFanout is redis.
+    DEPLOYER_TIER_STATEFUL_REPLICAS: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .default(2),
+    // `local`: one replica of each SSE app (default). `redis`: the operator
+    // states the shared pub/sub fan-out is wired; only then are they scaled.
+    DEPLOYER_SSE_FANOUT: zod.enum(['local', 'redis']).default('local'),
+    // The shared limiter's Redis. Prefer the explicit key; REDIS_URL is the
+    // conventional fallback the tier provisioner forwards.
+    DEPLOYER_RATE_LIMIT_REDIS_URL: emptyableString().optional(),
+    REDIS_URL: emptyableString().optional(),
+    // `local` keeps the process-local limiter. `redis` makes `rateLimit()`
+    // build a RedisSlidingWindowStore and report `redis-degraded` when Redis
+    // is unreachable (never fail-open).
+    RATE_LIMIT_STORE: zod.enum(['local', 'redis']).default('local'),
     // The BFF's internal port: both the task's APP_PORT/API_PORT and the
     // address setup points the ingress at.
     SETUP_API_PORT: zod.coerce.number().int().min(1).max(65535).default(3005),

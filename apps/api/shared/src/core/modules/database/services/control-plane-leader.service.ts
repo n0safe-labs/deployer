@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
@@ -20,9 +22,68 @@ export type ControlPlaneLease = string
 /** The supervisor/control-plane duty's lease, held by the process that converges infrastructure. */
 export const CONTROL_PLANE_LEASE: ControlPlaneLease = 'control-plane'
 
+/**
+ * How long a recorded hold is trusted after its last renewal.
+ *
+ * The advisory lock itself lives until the session dies, so this deadline is for PEERS and operators: a row
+ * whose `expiresAt` has passed is abandoned even before the engine notices the dead session. `heartbeat`
+ * pushes it forward; an acquire records a fresh one.
+ */
+export const CONTROL_PLANE_LEASE_TTL_MS = 30_000
+
+/** One successful acquisition of a named lease, as the recorder persists it. */
+export type ControlPlaneLeaseAcquired = {
+    readonly lease: ControlPlaneLease
+    readonly holderId: string
+    /** Fencing counter for this lease: every acquisition increments it, starting at 1. */
+    readonly epoch: number
+    readonly acquiredAt: Date
+    readonly expiresAt: Date
+}
+
+/** A released lease. The row stays; `releasedAt` is the evidence. */
+export type ControlPlaneLeaseReleased = {
+    readonly lease: ControlPlaneLease
+    readonly holderId: string
+    readonly epoch: number
+    readonly releasedAt: Date
+}
+
+/** A heartbeat that proved the holder alive and pushed its deadline forward. */
+export type ControlPlaneLeaseRenewed = {
+    readonly lease: ControlPlaneLease
+    readonly holderId: string
+    readonly epoch: number
+    readonly renewedAt: Date
+    readonly expiresAt: Date
+}
+
+/**
+ * The optional side channel that records holds for observers (the `control_plane_leases` table).
+ *
+ * It is deliberately allowed to fail and return a promise: a recorder write is observability plus fencing
+ * evidence, and a database blip must never cost this process the leadership the advisory lock already gave it.
+ * The service logs a warning and continues.
+ */
+export type ControlPlaneLeaseRecorder = {
+    readonly recordAcquired: (
+        record: ControlPlaneLeaseAcquired
+    ) => void | Promise<void>
+    readonly recordReleased: (
+        record: ControlPlaneLeaseReleased
+    ) => void | Promise<void>
+    readonly recordRenewed: (
+        record: ControlPlaneLeaseRenewed
+    ) => void | Promise<void>
+}
+
 export type ControlPlaneLeaderShape = ServiceLifecycleShape & {
+    /** This process's stable identity for the lease rows (`<uuid>`). */
+    readonly holderId: string
     /** Whether THIS process currently holds the named lease (the control-plane lease by default). */
     readonly isLeader: (lease?: ControlPlaneLease) => boolean
+    /** The current fencing epoch for the lease; `0` when this process does not hold it. */
+    readonly epoch: (lease?: ControlPlaneLease) => number
     /**
      * Try to take the named lease. `true` when this process now holds it; `false` when a
      * peer does.
@@ -30,6 +91,12 @@ export type ControlPlaneLeaderShape = ServiceLifecycleShape & {
     readonly tryAcquire: (
         lease?: ControlPlaneLease
     ) => Effect.Effect<boolean, AdvisoryLockFailed>
+    /**
+     * Prove a held lease is still alive, drop it when the session is gone, and record the renewal.
+     * `true` when this process is still the leader; `false` when there was nothing to renew or the
+     * session died. Never fails: a failed ping is an answer (`false`), not an error.
+     */
+    readonly heartbeat: (lease?: ControlPlaneLease) => Effect.Effect<boolean>
     /**
      * Give one named lease up, or every lease this process holds when no name is given
      * (idempotent). Never fails.
@@ -58,6 +125,13 @@ function leaseObjectId(lease: ControlPlaneLease): number {
     return 2 + ((hash >>> 0) % 2_147_483_645)
 }
 
+/** A message from a failed recorder write, without leaking the cause object into the log line. */
+function causeMessage(cause: unknown): string {
+    if (cause instanceof Error) return cause.message
+    if (typeof cause === 'string') return cause
+    return 'unknown error'
+}
+
 /**
  * Leader election for the duties that must have exactly one owner.
  *
@@ -81,6 +155,13 @@ function leaseObjectId(lease: ControlPlaneLease): number {
  * Several singleton duties can run in different processes (the supervisor drift control, a fleet
  * scheduler). Naming the lease gives each one its own advisory-lock key on this same election, held on
  * its own session. A duty never waits behind another, and no module needs to invent its own lock.
+ *
+ * ── WHY THE EPOCH AND THE RECORDER ──────────────────────────────────────────
+ * The lock stops two processes acting at once, but a process whose session died can keep running with a
+ * stale view. `holderId` + a per-lease, per-process fencing `epoch` (incremented on each acquisition) are
+ * the facts a consumer can compare before committing a singleton side effect. The optional recorder writes
+ * them to `control_plane_leases`; it is a WARNING channel — if the write fails, leadership still stands,
+ * because the lock is the authority and the record must not be able to take it away.
  */
 export class ControlPlaneLeaderService extends Context.Service<
     ControlPlaneLeaderService,
@@ -95,10 +176,54 @@ export class ControlPlaneLeaderService extends Context.Service<
          */
         private readonly holders = new Map<ControlPlaneLease, PoolClient>()
 
-        constructor(private readonly pool: Pool) {}
+        /**
+         * The fencing counter per duty, kept after release so a later acquisition increments instead of
+         * restarting at 1. `epoch()` still reads 0 once the lease is not held.
+         */
+        private readonly epochs = new Map<ControlPlaneLease, number>()
+
+        readonly holderId: string
+
+        constructor(
+            private readonly pool: Pool,
+            private readonly recorder?: ControlPlaneLeaseRecorder
+        ) {
+            this.holderId = randomUUID()
+        }
 
         isLeader(lease: ControlPlaneLease = CONTROL_PLANE_LEASE): boolean {
             return this.holders.has(lease)
+        }
+
+        epoch(lease: ControlPlaneLease = CONTROL_PLANE_LEASE): number {
+            return this.holders.has(lease) ? (this.epochs.get(lease) ?? 0) : 0
+        }
+
+        /**
+         * A recorder write, demoted to a warning.
+         *
+         * The call is an abortable boundary: a shutdown between statements stops before the next write instead of
+         * starting one the interrupt cannot cancel. A synchronous throw and an async rejection both become the same
+         * warning; the caller's result — leadership — is never touched.
+         */
+        private persist(
+            operation: string,
+            write: () => void | Promise<void>
+        ): Effect.Effect<void> {
+            return fromAbortable(
+                async (signal) => {
+                    signal.throwIfAborted()
+                    await write()
+                    signal.throwIfAborted()
+                },
+                (cause) => cause
+            ).pipe(
+                Effect.catch((cause: unknown) =>
+                    Effect.logWarning(
+                        `Control-plane lease recorder failed (${operation}): ${causeMessage(cause)}`
+                    )
+                )
+            )
         }
 
         release(
@@ -110,6 +235,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                 for (const key of leases) {
                     const client = this.holders.get(key)
                     if (client === undefined) continue
+                    const epoch = this.epochs.get(key) ?? 0
                     this.holders.delete(key)
                     yield* Effect.tryPromise(() =>
                         client.query('SELECT pg_advisory_unlock($1, $2)', [
@@ -128,7 +254,61 @@ export class ControlPlaneLeaderService extends Context.Service<
                             })
                         )
                     )
+                    yield* this.persist('release', () =>
+                        this.recorder?.recordReleased({
+                            lease: key,
+                            holderId: this.holderId,
+                            epoch,
+                            releasedAt: new Date(),
+                        })
+                    )
                 }
+            })
+        }
+
+        heartbeat(
+            lease: ControlPlaneLease = CONTROL_PLANE_LEASE
+        ): ReturnType<ControlPlaneLeaderShape['heartbeat']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = this.holders.get(lease)
+                if (client === undefined) return false
+
+                const alive = yield* fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        await client.query('SELECT 1')
+                        signal.throwIfAborted()
+                    },
+                    (cause) => new AdvisoryLockFailed({ cause })
+                ).pipe(
+                    Effect.match({
+                        onFailure: () => false,
+                        onSuccess: () => true,
+                    })
+                )
+                if (!alive) {
+                    // The session is gone. Drop it so the next tryAcquire elects instead of trusting a
+                    // connection the database already closed.
+                    this.holders.delete(lease)
+                    yield* Effect.sync(() => {
+                        client.release()
+                    })
+                    return false
+                }
+
+                const renewedAt = new Date()
+                yield* this.persist('renew', () =>
+                    this.recorder?.recordRenewed({
+                        lease,
+                        holderId: this.holderId,
+                        epoch: this.epochs.get(lease) ?? 0,
+                        renewedAt,
+                        expiresAt: new Date(
+                            renewedAt.getTime() + CONTROL_PLANE_LEASE_TTL_MS
+                        ),
+                    })
+                )
+                return true
             })
         }
 
@@ -149,7 +329,23 @@ export class ControlPlaneLeaderService extends Context.Service<
                             onSuccess: () => true,
                         })
                     )
-                    if (alive) return true
+                    if (alive) {
+                        // A retry is also the renewal a long-lived leader needs; record the same heartbeat.
+                        const renewedAt = new Date()
+                        yield* this.persist('renew', () =>
+                            this.recorder?.recordRenewed({
+                                lease,
+                                holderId: this.holderId,
+                                epoch: this.epochs.get(lease) ?? 0,
+                                renewedAt,
+                                expiresAt: new Date(
+                                    renewedAt.getTime() +
+                                        CONTROL_PLANE_LEASE_TTL_MS
+                                ),
+                            })
+                        )
+                        return true
+                    }
                     this.holders.delete(lease)
                     yield* Effect.sync(() => {
                         held.release()
@@ -185,6 +381,20 @@ export class ControlPlaneLeaderService extends Context.Service<
                     return false
                 }
                 this.holders.set(lease, client)
+                const epoch = (this.epochs.get(lease) ?? 0) + 1
+                this.epochs.set(lease, epoch)
+                const acquiredAt = new Date()
+                yield* this.persist('acquire', () =>
+                    this.recorder?.recordAcquired({
+                        lease,
+                        holderId: this.holderId,
+                        epoch,
+                        acquiredAt,
+                        expiresAt: new Date(
+                            acquiredAt.getTime() + CONTROL_PLANE_LEASE_TTL_MS
+                        ),
+                    })
+                )
                 return true
             })
         }

@@ -1,9 +1,20 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ControlPlaneLeaderService } from './control-plane-leader.service'
+import {
+    ControlPlaneLeaderService,
+    type ControlPlaneLeaseRecorder,
+} from './control-plane-leader.service'
 
 import type { Pool } from 'pg'
+
+function recordingRecorder() {
+    return {
+        recordAcquired: vi.fn(),
+        recordReleased: vi.fn(),
+        recordRenewed: vi.fn(),
+    } satisfies ControlPlaneLeaseRecorder
+}
 
 /** A pool whose connection answers the try-lock with `locked`, and pings with `alive`. */
 function fakePool(locked: boolean, alive = true) {
@@ -185,5 +196,142 @@ describe('ControlPlaneLeaderService', () => {
 
         await Effect.runPromise(service.release())
         expect(client.release).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('ControlPlaneLeaderService fencing and recorder', () => {
+    it('starts at epoch 0 and records epoch 1 on the first acquisition', async () => {
+        const recorder = recordingRecorder()
+        const { pool } = fakePool(true)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        expect(service.epoch()).toBe(0)
+        expect(service.holderId).toMatch(/^[0-9a-f-]{36}$/)
+
+        await Effect.runPromise(service.tryAcquire())
+
+        expect(service.epoch()).toBe(1)
+        expect(recorder.recordAcquired).toHaveBeenCalledTimes(1)
+        expect(recorder.recordAcquired).toHaveBeenCalledWith({
+            lease: 'control-plane',
+            holderId: service.holderId,
+            epoch: 1,
+            acquiredAt: expect.any(Date),
+            expiresAt: expect.any(Date),
+        })
+    })
+
+    it('increments the epoch when the dead session is replaced by a fresh one', async () => {
+        const recorder = recordingRecorder()
+        // The single fake client's liveness ping always fails, so the second acquire must replace it.
+        const { pool } = fakePool(true, false)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await Effect.runPromise(service.tryAcquire())
+        await Effect.runPromise(service.tryAcquire())
+
+        expect(service.isLeader()).toBe(true)
+        expect(service.epoch()).toBe(2)
+        expect(recorder.recordAcquired).toHaveBeenCalledTimes(2)
+        expect(
+            recorder.recordAcquired.mock.calls.map((call) => call[0].epoch)
+        ).toEqual([1, 2])
+    })
+
+    it('does not lose leadership when the recorder throws or rejects', async () => {
+        const recorder: ControlPlaneLeaseRecorder = {
+            recordAcquired: () => {
+                throw new Error('control_plane_leases is unavailable')
+            },
+            recordReleased: () => Promise.reject(new Error('down')),
+            recordRenewed: () => Promise.reject(new Error('down')),
+        }
+        const { pool } = fakePool(true)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await expect(Effect.runPromise(service.tryAcquire())).resolves.toBe(
+            true
+        )
+        expect(service.isLeader()).toBe(true)
+        expect(service.epoch()).toBe(1)
+
+        await expect(Effect.runPromise(service.heartbeat())).resolves.toBe(true)
+        await expect(
+            Effect.runPromise(service.release())
+        ).resolves.toBeUndefined()
+    })
+
+    it('records a release with the held epoch and returns epoch 0 afterwards', async () => {
+        const recorder = recordingRecorder()
+        const { pool } = fakePool(true)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await Effect.runPromise(service.tryAcquire())
+        await Effect.runPromise(service.release())
+
+        expect(service.epoch()).toBe(0)
+        expect(recorder.recordReleased).toHaveBeenCalledWith({
+            lease: 'control-plane',
+            holderId: service.holderId,
+            epoch: 1,
+            releasedAt: expect.any(Date),
+        })
+    })
+
+    it('heartbeat renews a live session, then drops a dead one', async () => {
+        let alive = true
+        const client = {
+            query: vi.fn((sql: string) => {
+                if (sql === 'SELECT 1' && !alive)
+                    return Promise.reject(new Error('connection lost'))
+                if (sql.includes('pg_try_advisory_lock'))
+                    return Promise.resolve({ rows: [{ locked: true }] })
+                return Promise.resolve({ rows: [] })
+            }),
+            release: vi.fn(),
+        }
+        const pool = { connect: vi.fn(() => Promise.resolve(client)) }
+        const recorder = recordingRecorder()
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await Effect.runPromise(service.tryAcquire())
+
+        await expect(Effect.runPromise(service.heartbeat())).resolves.toBe(true)
+        expect(service.isLeader()).toBe(true)
+        expect(recorder.recordRenewed).toHaveBeenCalledWith({
+            lease: 'control-plane',
+            holderId: service.holderId,
+            epoch: 1,
+            renewedAt: expect.any(Date),
+            expiresAt: expect.any(Date),
+        })
+
+        alive = false
+        await expect(Effect.runPromise(service.heartbeat())).resolves.toBe(
+            false
+        )
+        expect(service.isLeader()).toBe(false)
+        expect(service.epoch()).toBe(0)
+        expect(client.release).toHaveBeenCalledTimes(1)
+
+        // Nothing held: a heartbeat is an answer, not an error.
+        await expect(Effect.runPromise(service.heartbeat())).resolves.toBe(
+            false
+        )
     })
 })

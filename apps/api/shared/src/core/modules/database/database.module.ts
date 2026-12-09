@@ -32,6 +32,7 @@ import {
 import { GlobalDatabaseModule } from './global/global-database.module'
 import { LocalDatabaseModule } from './local/local-database.module'
 import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
+import { PostgresControlPlaneLeaseRecorder } from './services/control-plane-lease.recorder'
 import { ControlPlaneLeaderService } from './services/control-plane-leader.service'
 import { DatabaseFailureTracker } from './services/database-failure-tracker.service'
 import {
@@ -105,10 +106,15 @@ export const DatabaseModule = createGlobalModule({
         serviceLifecycle(BootstrapAdvisoryLockService),
         // Elects the ONE replica that runs the control-plane duties (supervisors). Same mechanism as the boot lock, a
         // different key: this one is a LEASE held for the process's life, re-acquired after the leader's session dies.
+        // The recorder is observability + fencing evidence in `control_plane_leases`; a recorder failure logs a
+        // warning and never takes leadership away (see `ControlPlaneLeaderService.persist`).
         {
             provide: ControlPlaneLeaderService,
             useFactory: (pool: Pool) =>
-                new ControlPlaneLeaderService.live(pool),
+                new ControlPlaneLeaderService.live(
+                    pool,
+                    new PostgresControlPlaneLeaseRecorder(pool)
+                ),
             inject: [GLOBAL_DATABASE_POOL],
         },
         serviceLifecycle(ControlPlaneLeaderService),

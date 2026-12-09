@@ -7,7 +7,11 @@ import type { NodeDoorClient, NodeDoorStatus } from '@deployer/mesh-client'
 
 import { testEnvService } from '../../test-support/env'
 
-import { ServicesTierProvisioner } from './services-tier-provisioner.service'
+import {
+    planTierReplicas,
+    ServicesTierProvisioner,
+    tierReplicaFlags,
+} from './services-tier-provisioner.service'
 
 const IMAGES = {
     DEPLOYER_BFF_IMAGE: 'svc-bff:t',
@@ -21,6 +25,7 @@ const IMAGES = {
 
 type CreatedSpec = {
     Name: string
+    Mode: { Replicated: { Replicas: number } }
     TaskTemplate: {
         ContainerSpec: {
             Env: string[]
@@ -39,6 +44,33 @@ type CreatedSpec = {
         Delay?: number
         Order?: string
         FailureAction?: string
+    }
+}
+
+/**
+ * Run `run` with exactly these HA flags in `process.env`.
+ *
+ * The tier provisioner forwards these keys verbatim, and the shared env schema does not declare them yet, so their
+ * only source is the process environment. The restore keeps one test's flags out of the next.
+ */
+async function withProcessEnv<T>(
+    values: Record<string, string | undefined>,
+    run: () => Promise<T>
+): Promise<T> {
+    const saved = new Map<string, string | undefined>()
+    for (const [key, value] of Object.entries(values)) {
+        saved.set(key, process.env[key])
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+    }
+    try {
+        return await run()
+    } finally {
+        for (const [key, value] of saved) {
+            // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- keys saved above, verbatim.
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        }
     }
 }
 
@@ -283,6 +315,204 @@ describe('ServicesTierProvisioner', () => {
                 'MANAGED_WEB_APP_ENABLED=true',
                 'MANAGED_WEB_APP_EXTERNAL=false',
             ])
+        })
+    })
+
+    describe('replica policy', () => {
+        const replicaCounts = (created: CreatedSpec[]) =>
+            Object.fromEntries(
+                created.map((spec) => [
+                    spec.Name,
+                    spec.Mode.Replicated.Replicas,
+                ])
+            )
+
+        it('runs one replica per app on a single-node install', async () => {
+            const { created } = await withProcessEnv(
+                {
+                    DEPLOYER_TIER_HA: undefined,
+                    DEPLOYER_TIER_STATELESS_REPLICAS: undefined,
+                    DEPLOYER_TIER_STATEFUL_REPLICAS: undefined,
+                    DEPLOYER_SSE_FANOUT: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(replicaCounts(created)).toEqual({
+                'svc-health': 1,
+                'svc-identity': 1,
+                'svc-project': 1,
+                'svc-fleet': 1,
+                'svc-runtime': 1,
+                'svc-bff': 1,
+            })
+        })
+
+        it('scales stateless apps under HA, and keeps SSE apps at one without Redis fan-out', async () => {
+            const { created } = await withProcessEnv(
+                {
+                    DEPLOYER_TIER_HA: 'true',
+                    DEPLOYER_TIER_STATELESS_REPLICAS: '3',
+                    DEPLOYER_TIER_STATEFUL_REPLICAS: '2',
+                    DEPLOYER_SSE_FANOUT: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(replicaCounts(created)).toEqual({
+                'svc-health': 3,
+                'svc-identity': 3,
+                'svc-project': 3,
+                'svc-fleet': 1,
+                'svc-runtime': 1,
+                'svc-bff': 1,
+            })
+        })
+
+        it('scales the SSE apps only when the operator wired Redis fan-out', async () => {
+            const { created } = await withProcessEnv(
+                {
+                    DEPLOYER_TIER_HA: 'true',
+                    DEPLOYER_TIER_STATELESS_REPLICAS: '2',
+                    DEPLOYER_TIER_STATEFUL_REPLICAS: '3',
+                    DEPLOYER_SSE_FANOUT: 'redis',
+                },
+                () => schedule({})
+            )
+
+            expect(replicaCounts(created)).toEqual({
+                'svc-health': 2,
+                'svc-identity': 2,
+                'svc-project': 2,
+                'svc-fleet': 3,
+                'svc-runtime': 3,
+                'svc-bff': 3,
+            })
+        })
+
+        it('is a pure decision: no HA means one replica even with counts configured', () => {
+            expect(
+                planTierReplicas('health', {
+                    ha: false,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'redis',
+                })
+            ).toBe(1)
+            expect(
+                planTierReplicas('bff', {
+                    ha: true,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'local',
+                })
+            ).toBe(1)
+            // An unknown name is treated as stateful: conservative.
+            expect(
+                planTierReplicas('mystery', {
+                    ha: true,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'redis',
+                })
+            ).toBe(4)
+        })
+
+        it('reads the flags with single-node defaults and tolerates a malformed count', () => {
+            expect(tierReplicaFlags({})).toEqual({
+                ha: false,
+                statelessReplicas: 2,
+                statefulReplicas: 2,
+                sseFanout: 'local',
+            })
+            expect(
+                tierReplicaFlags({
+                    DEPLOYER_TIER_HA: 'yes',
+                    DEPLOYER_TIER_STATELESS_REPLICAS: 'not-a-number',
+                    DEPLOYER_TIER_STATEFUL_REPLICAS: '0',
+                    DEPLOYER_SSE_FANOUT: 'REDIS',
+                })
+            ).toEqual({
+                ha: true,
+                statelessReplicas: 2,
+                statefulReplicas: 2,
+                sseFanout: 'redis',
+            })
+        })
+    })
+
+    describe('HA and shared-limiter environment', () => {
+        const relevantEnv = (env: string[]) =>
+            env.filter(
+                (entry) =>
+                    entry.startsWith('DEPLOYER_TIER_HA=') ||
+                    entry.startsWith('DEPLOYER_SSE_FANOUT=') ||
+                    entry.startsWith('REDIS_URL=') ||
+                    entry.startsWith('RATE_LIMIT_STORE=')
+            )
+
+        it('forwards the HA flags and the shared Redis URL to EVERY app', async () => {
+            const { apps, envOf } = await withProcessEnv(
+                {
+                    DEPLOYER_TIER_HA: 'true',
+                    DEPLOYER_SSE_FANOUT: 'redis',
+                    DEPLOYER_RATE_LIMIT_REDIS_URL:
+                        'redis://redis.internal:6379',
+                    REDIS_URL: undefined,
+                },
+                () => schedule({})
+            )
+
+            for (const app of apps) {
+                expect(relevantEnv(envOf(app.name))).toEqual([
+                    'DEPLOYER_TIER_HA=true',
+                    'DEPLOYER_SSE_FANOUT=redis',
+                    'REDIS_URL=redis://redis.internal:6379',
+                    'RATE_LIMIT_STORE=redis',
+                ])
+            }
+        })
+
+        it('prefers DEPLOYER_RATE_LIMIT_REDIS_URL over a generic REDIS_URL', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    DEPLOYER_RATE_LIMIT_REDIS_URL: 'redis://preferred:6379',
+                    REDIS_URL: 'redis://generic:6379',
+                },
+                () => schedule({})
+            )
+
+            const env = envOf('svc-bff')
+            expect(env).toContain('REDIS_URL=redis://preferred:6379')
+            expect(env).not.toContain('REDIS_URL=redis://generic:6379')
+            expect(env).toContain('RATE_LIMIT_STORE=redis')
+        })
+
+        it('falls back to REDIS_URL and forwards nothing when the values are empty', async () => {
+            const fallback = await withProcessEnv(
+                {
+                    DEPLOYER_RATE_LIMIT_REDIS_URL: undefined,
+                    REDIS_URL: 'redis://generic:6379',
+                },
+                () => schedule({})
+            )
+            expect(fallback.envOf('svc-bff')).toContain(
+                'REDIS_URL=redis://generic:6379'
+            )
+
+            const empty = await withProcessEnv(
+                {
+                    DEPLOYER_TIER_HA: '',
+                    DEPLOYER_SSE_FANOUT: '',
+                    DEPLOYER_RATE_LIMIT_REDIS_URL: '',
+                    REDIS_URL: '',
+                },
+                () => schedule({})
+            )
+            expect(relevantEnv(empty.envOf('svc-bff'))).toEqual([])
+            expect(empty.envOf('svc-bff')).not.toContain(
+                'RATE_LIMIT_STORE=redis'
+            )
         })
     })
 })

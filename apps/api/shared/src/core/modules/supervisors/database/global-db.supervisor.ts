@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 
 import { MANAGED_POSTGRES_IMAGE } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
+import type { PostgresArchiveConfig } from '@deployer/docker/provisioning/postgres'
 import {
     GLOBAL_DB_SUPERVISOR_ID,
     makeGlobalDbSupervisor,
@@ -27,6 +28,8 @@ export type GlobalDbSupervisorDeps = {
     readonly env: EnvService
     readonly managed: ManagedServicesShape
     readonly bus: SupervisorEventBusFacade
+    /** Ready, active swarm nodes, refreshed by the supervisor host (config callbacks are synchronous). */
+    readonly availableNodes: () => number
 }
 
 /**
@@ -45,6 +48,7 @@ export function makeGlobalDbRegistration({
     env,
     managed,
     bus,
+    availableNodes,
 }: GlobalDbSupervisorDeps): SupervisorRegistration {
     const logger = new Logger('GlobalDbSupervisor')
     const globalDb = makeGlobalDbSupervisor({
@@ -66,6 +70,13 @@ export function makeGlobalDbRegistration({
             provisioning: () => snapshot.current()?.databaseProvisioning,
             // The persisted DSN; empty when nothing was written yet, which consumers gate on.
             databaseUrl: () => snapshot.current()?.databaseUrl ?? '',
+            ha: () => ({
+                requested: env.get('DEPLOYER_TIER_HA'),
+                // One standby is the HA floor; the plan refuses when the swarm has no second node.
+                replicaCount: 1,
+                availableNodes: availableNodes(),
+                archive: postgresArchiveFromEnv(),
+            }),
         },
     })
     return {
@@ -91,5 +102,16 @@ export function makeGlobalDbRegistration({
                 return null
             })
         ),
+    }
+}
+
+/** PITR is opt-in: without archiveCommand there is no destination, and the plan refuses it. */
+function postgresArchiveFromEnv(): PostgresArchiveConfig | undefined {
+    const archiveCommand =
+        process.env.DEPLOYER_POSTGRES_ARCHIVE_COMMAND?.trim() ?? ''
+    if (archiveCommand === '') return undefined
+    return {
+        archiveCommand,
+        restoreCommand: process.env.DEPLOYER_POSTGRES_RESTORE_COMMAND,
     }
 }

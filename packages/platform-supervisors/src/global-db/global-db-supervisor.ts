@@ -27,6 +27,11 @@ import {
     type PostgresIdentity,
 } from '@deployer/docker'
 import {
+    managedPostgresReplicaServiceName,
+    resolvePostgresHaPlan,
+    type PostgresArchiveConfig,
+} from '@deployer/docker/provisioning/postgres'
+import {
     withBackoff,
     type ProbeResult,
     type SupervisorSpec,
@@ -58,6 +63,17 @@ export type GlobalDbConfig = {
     readonly provisioning: () => string | null | undefined
     /** The persisted database DSN; empty when nothing was written yet. */
     readonly databaseUrl: () => string
+    /** Optional HA request; absent keeps the single-primary behavior every existing registration has. */
+    readonly ha?: () => GlobalDbHaConfig
+}
+
+/** What the operator asked for, and how many nodes the swarm can actually place a replica on. */
+export type GlobalDbHaConfig = {
+    readonly requested: boolean
+    readonly replicaCount: number
+    readonly archive?: PostgresArchiveConfig
+    /** Ready, active nodes at the time the config was built; the plan refuses HA without one extra. */
+    readonly availableNodes: number
 }
 
 export type GlobalDbDeps = {
@@ -119,14 +135,73 @@ export function makeGlobalDbSupervisor({
             )
         }
 
+        const haConfig = config.ha?.()
+        const haPlan =
+            haConfig === undefined
+                ? undefined
+                : resolvePostgresHaPlan({
+                      requested: haConfig.requested,
+                      replicaCount: haConfig.replicaCount,
+                      availableNodes: haConfig.availableNodes,
+                      archive: haConfig.archive ?? null,
+                  })
+        if (haConfig?.requested === true && haPlan?.ok === false) {
+            // Keep the single primary serving. HA is a topology that cannot exist on this swarm yet, not a
+            // reason to take the database down; the probe reports the refusal instead of claiming HA.
+            const reason = haPlan.reason
+            logger.log(
+                `Global-DB HA refused: ${reason} Keeping the single primary.`
+            )
+        }
+        const haReplicaCount =
+            haPlan !== undefined && haPlan.ok ? haPlan.replicaCount : 0
+        const haArchive =
+            haPlan !== undefined && haPlan.ok ? haPlan.archive : null
+
         const swarm = Effect.gen(function* () {
             // Clean the container-era incarnation an older install left behind: swarm owns the database now.
             yield* engine.containers.removeIfExists(
                 MANAGED_POSTGRES_CONTAINER_NAME
             )
-            const spec = attachPostgresOverlay(swarmSpec(), config.prefix())
-            yield* provisioner.ensureOverlay(config.prefix())
-            yield* engine.swarmServices.reconcile(spec)
+            let spec: SwarmServiceSpecInput
+            if (haConfig?.requested === true && haReplicaCount > 0) {
+                // The provisioner owns both the primary settings and the replica services, so converge can
+                // never build a primary that its replicas cannot stream from.
+                spec = yield* provisioner.ensure({
+                    prefix: config.prefix(),
+                    identity: config.identity(),
+                    ha: {
+                        replicaCount: haReplicaCount,
+                        archive: haArchive ?? undefined,
+                    },
+                })
+            } else if (
+                haConfig?.requested === true &&
+                haReplicaCount === 0 &&
+                haConfig.archive !== undefined
+            ) {
+                // PITR is independent of replication: `archive_mode`/`archive_command` are PRIMARY settings, so a
+                // refused replica plan (no second node) must not drop an archive the operator configured.
+                // `provisioner.ensure` refuses `replicaCount: 0` as "HA without replicas", so this path reconciles
+                // the same `buildPostgresSpec` primary directly, creating no replica services.
+                spec = attachPostgresOverlay(
+                    buildPostgresSpec({
+                        prefix: config.prefix(),
+                        identity: config.identity(),
+                        ha: {
+                            replicaCount: 0,
+                            archive: haConfig.archive,
+                        },
+                    }),
+                    config.prefix()
+                )
+                yield* provisioner.ensureOverlay(config.prefix())
+                yield* engine.swarmServices.reconcile(spec)
+            } else {
+                spec = attachPostgresOverlay(swarmSpec(), config.prefix())
+                yield* provisioner.ensureOverlay(config.prefix())
+                yield* engine.swarmServices.reconcile(spec)
+            }
             const service = yield* engine.swarmServices.inspect(spec.name)
             if (!service.ID)
                 return yield* Effect.fail(
@@ -141,8 +216,11 @@ export function makeGlobalDbSupervisor({
     })
 
     /**
-     * The locally-managed Postgres SWARM SERVICE + data volume + published port. A service whose inspect
+     * The locally-managed Postgres SWARM SERVICE + data volume + replica services. A service whose inspect
      * fails is reported as absent: the payload records what failed instead of the probe throwing.
+     *
+     * HA is reported from REAL task counts: `replicas-converged` requires every planned replica to have a
+     * running task. A single-task database with HA requested is `single` (and unhealthy), never "HA".
      */
     const probeManaged = Effect.gen(function* () {
         const service = yield* ops.serviceHealth(serviceName()).pipe(
@@ -170,11 +248,55 @@ export function makeGlobalDbSupervisor({
                       mountpoint: inspected.Mountpoint,
                       sizeBytes: inspected.UsageData?.Size ?? null,
                   }
+
+        const haConfig = config.ha?.()
+        const requested = haConfig?.requested === true
+        const plan =
+            haConfig === undefined
+                ? undefined
+                : resolvePostgresHaPlan({
+                      requested: haConfig.requested,
+                      replicaCount: haConfig.replicaCount,
+                      availableNodes: haConfig.availableNodes,
+                      archive: haConfig.archive ?? null,
+                  })
+        const replicas: { name: string; runningTasks: number }[] = []
+        let state: 'single' | 'replicas-converged' | 'refused' = 'single'
+        let reason: string | null = null
+        if (requested) {
+            if (plan !== undefined && !plan.ok) {
+                state = 'refused'
+                reason = plan.reason
+            } else if (plan !== undefined && plan.ok && plan.replicaCount > 0) {
+                for (let index = 1; index <= plan.replicaCount; index += 1) {
+                    const name = managedPostgresReplicaServiceName(
+                        config.prefix(),
+                        index
+                    )
+                    const health = yield* ops
+                        .serviceHealth(name)
+                        .pipe(Effect.orElseSucceed(() => null))
+                    replicas.push({
+                        name,
+                        runningTasks: health?.runningTasks ?? 0,
+                    })
+                }
+                const converged = replicas.every(
+                    (replica) => replica.runningTasks > 0
+                )
+                state = converged ? 'replicas-converged' : 'single'
+                reason = converged
+                    ? null
+                    : 'HA is requested but not every replica has a running task'
+            }
+        }
+
         return {
             mode: 'managed' as const,
             service,
             volume,
             publishedPort: swarmSpec().endpointPorts[0]?.publishedPort ?? null,
+            ha: { requested, state, reason, replicas },
         }
     })
 
@@ -208,14 +330,21 @@ export function makeGlobalDbSupervisor({
         const managed = yield* probeManaged
         const runningTasks = managed.service?.runningTasks ?? 0
         const exists = managed.service?.exists === true
-        const healthy = exists && runningTasks > 0
+        const haConverged =
+            !managed.ha.requested || managed.ha.state === 'replicas-converged'
+        const healthy = exists && runningTasks > 0 && haConverged
+        const haNote = managed.ha.requested
+            ? `; HA ${managed.ha.state}${managed.ha.reason === null ? '' : `: ${managed.ha.reason}`}`
+            : ''
         return {
             healthy,
             detail: healthy
-                ? `managed Postgres service running (tasks=${String(runningTasks)}, host :${String(managed.publishedPort ?? '?')}, volume ${String(managed.volume?.sizeBytes ?? '?')} B)`
-                : exists
-                  ? `managed Postgres service exists but has no running task (tasks=${String(runningTasks)})`
-                  : 'managed Postgres swarm service missing',
+                ? `managed Postgres service running (tasks=${String(runningTasks)}, host :${String(managed.publishedPort ?? '?')}, volume ${String(managed.volume?.sizeBytes ?? '?')} B${haNote})`
+                : !exists
+                  ? 'managed Postgres swarm service missing'
+                  : runningTasks > 0
+                    ? `managed Postgres primary is running but HA is not converged (tasks=${String(runningTasks)}${haNote})`
+                    : `managed Postgres service exists but has no running task (tasks=${String(runningTasks)})${haNote}`,
             payload: { ...stamp(startedAt), ...managed },
         }
     })
