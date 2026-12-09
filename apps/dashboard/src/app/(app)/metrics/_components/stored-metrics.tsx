@@ -17,12 +17,14 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import { MetricSeriesChart } from '@/domains/platform-metrics/components/metric-series-chart'
 import {
     useMetricCatalog,
     useMetricSeries,
     useMetricStoreStatus,
 } from '@/domains/platform-metrics/hooks'
+import { readErrorFacts } from '@/domains/platform-metrics/model'
 import {
     RANGE_PRESETS,
     coverageWords,
@@ -99,8 +101,8 @@ export function StoredMetricsPanel() {
 
     return (
         <Panel
-            title="Stored container metrics"
-            description="One metric from the sampler's store. A break in the line is a bucket with no sample, never a zero."
+            title="Stored metrics"
+            description="One metric from the sampler's store. The catalog spans platform and container metrics; a break in the line is a bucket with no sample, never a zero."
             meta={
                 series.data === undefined ? undefined : (
                     <span className="flex flex-wrap items-center gap-x-2">
@@ -153,12 +155,18 @@ export function StoredMetricsPanel() {
                     </p>
                 )}
 
-                {catalog.isError ? (
+                {catalog.isError && isForbiddenError(catalog.error) ? (
+                    <EmptyState
+                        title="You may not read the metric catalog"
+                        hint="Reading stored metric history requires the analytics:read capability; retrying will not change it."
+                    />
+                ) : catalog.isError ? (
                     <ReadError
                         what="the metric catalog"
                         onRetry={() => {
                             void catalog.refetch()
                         }}
+                        {...readErrorFacts(catalog.error)}
                     />
                 ) : catalog.data === undefined ? (
                     <Skeleton className="h-52 w-full" />
@@ -232,12 +240,18 @@ export function StoredMetricsPanel() {
                             </InlineAlert>
                         ) : null}
 
-                        {series.isError ? (
+                        {series.isError && isForbiddenError(series.error) ? (
+                            <EmptyState
+                                title="You may not read this series"
+                                hint="Reading stored metric history requires the analytics:read capability; retrying will not change it."
+                            />
+                        ) : series.isError ? (
                             <ReadError
                                 what="the stored series"
                                 onRetry={() => {
                                     void series.refetch()
                                 }}
+                                {...readErrorFacts(series.error)}
                             />
                         ) : series.data === undefined ? (
                             <Skeleton className="h-52 w-full" />

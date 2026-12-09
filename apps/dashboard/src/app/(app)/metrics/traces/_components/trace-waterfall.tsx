@@ -15,7 +15,9 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import { useTraceDetail } from '@/domains/platform-metrics/hooks'
+import { readErrorFacts } from '@/domains/platform-metrics/model'
 import {
     formatDurationMs,
     traceLinks,
@@ -51,6 +53,16 @@ export function TraceWaterfall({
     const query = useTraceDetail(traceId)
     const [selectedId, setSelectedId] = useState<string | null>(null)
 
+    if (query.isError && isForbiddenError(query.error)) {
+        return (
+            <Panel title="Trace" padded>
+                <EmptyState
+                    title="You may not read this trace"
+                    hint="The server refused this read. Reading a trace requires the analytics:read capability; retrying will not change it."
+                />
+            </Panel>
+        )
+    }
     if (query.isError) {
         return (
             <Panel title="Trace" padded>
@@ -59,6 +71,7 @@ export function TraceWaterfall({
                     onRetry={() => {
                         void query.refetch()
                     }}
+                    {...readErrorFacts(query.error)}
                 />
             </Panel>
         )
@@ -72,11 +85,13 @@ export function TraceWaterfall({
     }
 
     const detail = query.data
-    if (!detail.status.reachable) {
+    // An HTTP error from the store (404, 500) arrives as an empty span list; say
+    // that before the empty state, which would otherwise imply retention eviction.
+    if (!detail.status.reachable || detail.status.error !== null) {
         return (
             <Panel title="Trace" padded>
                 <InlineAlert tone="warn" title="Trace store">
-                    {`Trace store unreachable: ${detail.status.error ?? 'no reason given'}. Search is disabled.`}
+                    {`Trace store error: ${detail.status.error ?? 'the store did not answer'}. This is not the same as a trace with no spans.`}
                 </InlineAlert>
             </Panel>
         )

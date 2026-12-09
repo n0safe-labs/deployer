@@ -23,16 +23,19 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import {
     useTraceSearch,
     useTraceStatus,
 } from '@/domains/platform-metrics/hooks'
+import { readErrorFacts } from '@/domains/platform-metrics/model'
 import {
     RANGE_PRESETS,
     formatDurationMs,
     rangeOfPreset,
     type RangePreset,
 } from '@/domains/platform-metrics/observability.model'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -191,23 +194,39 @@ export default function TracesPage() {
                     )
                 }
                 actions={
-                    <Button
-                        variant="secondary"
-                        onClick={refresh}
-                        loading={status.isFetching || search.isFetching}
-                    >
-                        <RefreshCw aria-hidden />
-                        Refresh
-                    </Button>
+                    <>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics">Metrics</AppLink>
+                        </Button>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics/dashboards">
+                                Dashboards
+                            </AppLink>
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={refresh}
+                            loading={status.isFetching || search.isFetching}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                    </>
                 }
             />
 
-            {status.isError ? (
+            {status.isError && isForbiddenError(status.error) ? (
+                <EmptyState
+                    title="You may not read traces"
+                    hint="The server refused the trace-store status read. Trace search requires the analytics:read capability; retrying will not change it."
+                />
+            ) : status.isError ? (
                 <ReadError
                     what="the trace store status"
                     onRetry={() => {
                         void status.refetch()
                     }}
+                    {...readErrorFacts(status.error)}
                 />
             ) : status.data === undefined ? (
                 <Skeleton className="h-24 w-full" />
@@ -327,13 +346,19 @@ export default function TracesPage() {
                     }
                     description="Newest first, at most 50. Select a trace to read its spans."
                 >
-                    {search.isError ? (
+                    {search.isError && isForbiddenError(search.error) ? (
+                        <EmptyState
+                            title="You may not read traces"
+                            hint="The server refused this search. Trace search requires the analytics:read capability; retrying will not change it."
+                        />
+                    ) : search.isError ? (
                         <div className="p-4">
                             <ReadError
                                 what="the traces"
                                 onRetry={() => {
                                     void search.refetch()
                                 }}
+                                {...readErrorFacts(search.error)}
                             />
                         </div>
                     ) : search.data === undefined ? (
@@ -342,13 +367,13 @@ export default function TracesPage() {
                         </div>
                     ) : (
                         <>
-                            {!search.data.status.reachable ? (
+                            {search.data.status.error !== null ? (
                                 <div className="p-4">
                                     <InlineAlert
                                         tone="warn"
                                         title="Trace store"
                                     >
-                                        {`Trace store unreachable: ${search.data.status.error ?? 'no reason given'}. Search is disabled.`}
+                                        {`Trace store error: ${search.data.status.error}. The result may be empty or incomplete; that is not the same as no matching trace.`}
                                     </InlineAlert>
                                 </div>
                             ) : (

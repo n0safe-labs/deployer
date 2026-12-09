@@ -22,6 +22,8 @@ export function usePlatformMetrics() {
     return useQuery({
         ...orpc.metrics.summary.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
     })
 }
 
@@ -36,6 +38,8 @@ export function usePlatformHealth() {
     return useQuery({
         ...orpc.platform.health.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
     })
 }
 
@@ -49,6 +53,8 @@ export function useMetricCatalog() {
     return useQuery({
         ...orpc.metrics.catalog.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
     })
 }
 
@@ -66,6 +72,8 @@ export function useMetricSeries(input: MetricSeriesQuery | null) {
         }),
         enabled: input !== null,
         placeholderData: keepPreviousData,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
     })
 }
 
@@ -98,6 +106,8 @@ export function useObservabilityDashboards() {
     return useQuery({
         ...orpc.metrics.dashboards.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
     })
 }
 

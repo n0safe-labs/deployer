@@ -81,6 +81,23 @@ describe('persisted runtime logs', () => {
         )
     })
 
+    it('redacts a credential from the stored line but fingerprints the raw line', () => {
+        // Built from parts so this fixture is not itself a repository secret.
+        const token = ['ghp_0123456789', 'abcdefghijklmnopqrstuvwxyz'].join('')
+        const raw = `GITHUB_TOKEN=${token}`
+        const parsed = parseRuntimeLogLines({
+            text: raw,
+            container: CONTAINER,
+            stream: 'stdout',
+            now: NOW,
+        })
+
+        expect(parsed[0]?.message).toBe('GITHUB_TOKEN=[REDACTED:github-token]')
+        expect(parsed[0]?.fingerprint).toBe(
+            runtimeLogFingerprint(CONTAINER.id, NOW, raw)
+        )
+    })
+
     it('reads the deployer labels from an engine container', () => {
         const container = runtimeLogContainerOf({
             Id: 'abc',

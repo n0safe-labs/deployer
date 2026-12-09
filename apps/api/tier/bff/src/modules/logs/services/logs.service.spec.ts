@@ -10,6 +10,7 @@ import {
 
 import { ScreenReadService } from '../../shared/services/screen-read.service'
 import { LogsClientsPort } from '../logs.ports'
+
 import { LogsService } from './logs.service'
 
 import type { ScreenReadServiceShape } from '../../shared/services/screen-read.service'
@@ -22,7 +23,8 @@ const SERVICES = [{ id: VISIBLE, name: 'api', projectId: 'p-1' }]
 function run(
     explore: ReturnType<typeof vi.fn>,
     services: readonly { id: string; name: string; projectId: string }[],
-    query: Partial<LogsExplorerQuery> = {}
+    query: Partial<LogsExplorerQuery> = {},
+    findService: ReturnType<typeof vi.fn> = vi.fn(() => Effect.succeed(null))
 ) {
     const clients = {
         effectFor: vi.fn(() => ({ explore })),
@@ -31,18 +33,19 @@ function run(
         listServices: vi.fn(() =>
             Effect.succeed({
                 data: services,
-                meta: { limit: 100, hasMore: false },
+                meta: { limit: 200, hasMore: false },
             })
         ),
         listProjectServices: vi.fn(() =>
             Effect.succeed({
                 data: services,
-                meta: { limit: 100, hasMore: false },
+                meta: { limit: 200, hasMore: false },
             })
         ),
         listDeployments: vi.fn(() =>
             Effect.succeed({ data: [], meta: { limit: 100, hasMore: false } })
         ),
+        findService,
     } as unknown as ScreenReadServiceShape
 
     return Effect.runPromise(
@@ -112,5 +115,53 @@ describe('the log explorer screen read', () => {
         expect(explore).not.toHaveBeenCalled()
         expect(page.lines).toEqual([])
         expect(page.denied).toEqual([])
+        expect(page.retentionFrom).toBe(new Date(0).toISOString())
+    })
+
+    it('resolves a visible service that is not in the first visible page', async () => {
+        const explore = vi.fn((_input: unknown) => Effect.succeed({}))
+        const findService = vi.fn(() =>
+            Effect.succeed({ id: OTHER, name: 'worker', projectId: 'p-2' })
+        )
+
+        const page = await run(
+            explore,
+            SERVICES,
+            { serviceIds: [VISIBLE, OTHER] },
+            findService
+        )
+
+        expect(findService).toHaveBeenCalledWith(OTHER)
+        expect(page.services.map((service) => service.id)).toEqual([
+            VISIBLE,
+            OTHER,
+        ])
+        expect(page.denied).toEqual([])
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [VISIBLE, OTHER] },
+        })
+    })
+
+    it('marks a requested id denied only when it still does not resolve', async () => {
+        const findService = vi.fn(() => Effect.fail(new Error('forbidden')))
+
+        const page = await run(
+            vi.fn(() => Effect.succeed({})),
+            SERVICES,
+            { serviceIds: [OTHER] },
+            findService
+        )
+
+        expect(page.services.map((service) => service.id)).toEqual([VISIBLE])
+        expect(page.denied).toEqual(['services'])
+    })
+
+    it('reports no retention when the runtime read failed', async () => {
+        const explore = vi.fn(() => Effect.fail(new Error('runtime down')))
+
+        const page = await run(explore, SERVICES)
+
+        expect(page.retentionFrom).toBe(new Date(0).toISOString())
+        expect(page.notChecked).toEqual(['logs'])
     })
 })

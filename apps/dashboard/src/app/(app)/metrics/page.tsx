@@ -23,12 +23,14 @@ import {
     NotChecked,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import { usePlatformMetrics } from '@/domains/platform-metrics/hooks'
 import {
     alertHref,
     alertLabel,
     countLabel,
     isAlertSource,
+    readErrorFacts,
     sloBudgetLabel,
     sloBurnLabel,
     sloKindLabel,
@@ -168,8 +170,18 @@ export default function MetricsPage() {
                 }
             />
 
-            {query.isError ? (
-                <ReadError what="the platform metrics" onRetry={refresh} />
+            {query.isError && isForbiddenError(query.error) ? (
+                <EmptyState
+                    icon={Activity}
+                    title="You may not read platform metrics"
+                    hint="The server refused this read. Platform metrics require the analytics:read capability; retrying will not change it."
+                />
+            ) : query.isError ? (
+                <ReadError
+                    what="the platform metrics"
+                    onRetry={refresh}
+                    {...readErrorFacts(query.error)}
+                />
             ) : data === undefined ? (
                 <div
                     role="status"
@@ -241,7 +253,7 @@ export default function MetricsPage() {
                                 ? 'Not checked'
                                 : `${String(data.slo.exhausted)} exhausted · ${String(data.slo.atRisk)} at risk`
                         }
-                        description="Thirty-day objectives computed from stored probe and release samples. Burn rate is the observed bad ratio divided by the budget's allowed bad ratio; a fast window above 14.4× is on course to spend the budget in two days."
+                        description="Thirty-day objectives computed from stored probe and release samples. Burn rate is the observed bad ratio divided by the budget's allowed bad ratio; a fast window above 14.4× is on course to spend the budget in two days. The evaluator considers at most 250 objectives."
                     >
                         {data.slo === null ? (
                             <p className="text-muted-foreground">Not checked</p>

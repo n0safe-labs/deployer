@@ -12,11 +12,13 @@ import {
 } from '@deployer/runtime-contracts/modules/logs'
 
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-
 import { LogsClientsPort } from '../logs.ports'
 
-const SERVICE_PAGE = 100
+const SERVICE_PAGE = 200
 const DEPLOYMENT_PAGE = 100
+
+/** The epoch the runtime uses for "no retention window"; the screen reads it as "off". */
+const NO_RETENTION = new Date(0).toISOString()
 
 function now(): string {
     return new Date().toISOString()
@@ -78,14 +80,51 @@ class LogsServiceImpl {
             )
 
             const requestedIds = new Set(input.serviceIds ?? [])
+            // A deep link names one service, which may be beyond the first page
+            // of the visible list. Resolve it through the same project-tier read
+            // (which enforces visibility); an id that still does not resolve is
+            // the only kind marked denied.
+            const resolved: LogsExplorerService[] = []
+            const unresolved: string[] = []
+            if (requestedIds.size > 0) {
+                for (const id of requestedIds) {
+                    if (visible.some((service) => service.id === id)) continue
+                    const found = yield* Effect.match(reads.findService(id), {
+                        onFailure: () => null,
+                        onSuccess: (service) => service,
+                    })
+                    if (found === null) {
+                        unresolved.push(id)
+                        continue
+                    }
+                    resolved.push({
+                        id: found.id,
+                        name: found.name,
+                        projectId: found.projectId,
+                    })
+                }
+            }
             const services =
                 requestedIds.size === 0
                     ? visible
-                    : visible.filter((service) => requestedIds.has(service.id))
-            const deniedServices =
-                requestedIds.size > 0 && services.length < requestedIds.size
-                    ? ['services']
-                    : []
+                    : [
+                          ...visible.filter((service) =>
+                              requestedIds.has(service.id)
+                          ),
+                          ...resolved,
+                      ]
+            const deniedServices = unresolved.length > 0 ? ['services'] : []
+            // The facets stay the visible page plus any explicitly named service
+            // that resolved; a filter must be able to show the deep-linked value.
+            const facetServices = [
+                ...visible,
+                ...resolved.filter(
+                    (service) =>
+                        !visible.some(
+                            (candidate) => candidate.id === service.id
+                        )
+                ),
+            ]
             const serviceIds = services.map((service) => service.id)
 
             const deploymentPage =
@@ -116,8 +155,8 @@ class LogsServiceImpl {
                     lines: [],
                     nextCursor: null,
                     truncated: false,
-                    retentionFrom: now(),
-                    services: visible,
+                    retentionFrom: NO_RETENTION,
+                    services: facetServices,
                     deployments: deploymentOptions,
                     notChecked: [],
                     denied: deniedServices,
@@ -165,7 +204,7 @@ class LogsServiceImpl {
             )
 
             const names = new Map(
-                visible.map((service) => [service.id, service.name])
+                facetServices.map((service) => [service.id, service.name])
             )
             return {
                 lines: (page?.lines ?? []).map((line) => ({
@@ -177,8 +216,8 @@ class LogsServiceImpl {
                 })),
                 nextCursor: page?.nextCursor ?? null,
                 truncated: page?.truncated ?? false,
-                retentionFrom: page?.retentionFrom ?? now(),
-                services: visible,
+                retentionFrom: page?.retentionFrom ?? NO_RETENTION,
+                services: facetServices,
                 deployments: deploymentOptions,
                 notChecked,
                 denied: deniedServices,

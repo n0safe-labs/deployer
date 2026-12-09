@@ -25,8 +25,10 @@ import {
     logLineText,
     logLinesToText,
     logRangeLabel,
+    logRetentionLabel,
     type LogRange,
 } from '@/domains/logs/model'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -34,6 +36,8 @@ import { SavedLogViews } from './_components/saved-views'
 
 const LEVELS = ['all', 'info', 'warn', 'error'] as const
 const STREAMS = ['all', 'stdout', 'stderr'] as const
+/** The viewer's in-memory page cap; older lines are not loaded past it. */
+const LOADED_LINE_CAP = 5_000
 
 /** The screen's address: filters and window survive a reload and can be shared. */
 const FILTERS = {
@@ -72,7 +76,9 @@ export default function LogsPage() {
         range: state.range,
     })
 
-    const pages = query.data?.pages ?? []
+    // Keep the flattened-page dependencies stable: a fresh `[]` per render would
+    // invalidate both memos below on every parent render.
+    const pages = useMemo(() => query.data?.pages ?? [], [query.data?.pages])
     const newest = pages[0]
     const services = newest?.services ?? []
     const deployments = newest?.deployments ?? []
@@ -139,6 +145,12 @@ export default function LogsPage() {
 
     const unavailable = [...(newest?.notChecked ?? [])]
     const denied = [...(newest?.denied ?? [])]
+    const retention = logRetentionLabel({
+        retentionFrom: newest?.retentionFrom,
+        storeRead: newest !== undefined && !unavailable.includes('logs'),
+        hasServices: services.length > 0,
+    })
+    const atCap = rawLines.length >= LOADED_LINE_CAP
     const filtering =
         state.service !== '' ||
         state.environment !== '' ||
@@ -151,9 +163,26 @@ export default function LogsPage() {
         <PageFrame>
             <PageHeader
                 title="Logs"
-                description="One window across every service you can see: search the persisted lines, narrow by service, environment or deployment, and page backwards from the newest. Retention is bounded; the runtime states where its window starts."
+                description="One window across the services you can see (the filter lists up to 200): search the persisted lines, narrow by service, environment or deployment, and page backwards from the newest."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <Button asChild variant="quiet" size="sm">
+                            <AppLink href="/settings/log-drains">
+                                Log drains
+                            </AppLink>
+                        </Button>
+                        <Button asChild variant="quiet" size="sm">
+                            <AppLink href="/audit">Retention</AppLink>
+                        </Button>
+                        {state.service === '' ? null : (
+                            <Button asChild variant="quiet" size="sm">
+                                <AppLink
+                                    href={`/services/${encodeURIComponent(state.service)}/logs`}
+                                >
+                                    Live tail
+                                </AppLink>
+                            </Button>
+                        )}
                         <StatusMark
                             tone={query.isError ? 'fault' : 'idle'}
                             word={query.isError ? 'Read failed' : 'Persisted'}
@@ -165,7 +194,7 @@ export default function LogsPage() {
                             }
                             iconStart={<RefreshCw aria-hidden />}
                             onClick={() => {
-                                void query.refetch()
+                                void query.resetToNewest()
                             }}
                         >
                             Refresh
@@ -174,6 +203,7 @@ export default function LogsPage() {
                             size="sm"
                             variant="secondary"
                             iconStart={<Download aria-hidden />}
+                            title="Download the loaded lines"
                             disabled={rawLines.length === 0}
                             onClick={() => {
                                 download(
@@ -325,6 +355,11 @@ export default function LogsPage() {
                         Clear
                     </Button>
                 </div>
+                <p className="text-muted-foreground mt-3 text-xs">
+                    Levels are inferred from the message text
+                    (error/fatal/panic, warn/warning), not a structured
+                    severity.
+                </p>
             </Panel>
 
             {query.isError && query.data === undefined ? (
@@ -339,15 +374,15 @@ export default function LogsPage() {
                     title="Lines"
                     meta={
                         <span className="text-muted-foreground text-xs">
-                            {newest?.retentionFrom !== undefined
-                                ? `History kept from ${new Date(newest.retentionFrom).toLocaleString()}`
-                                : 'Reading the store…'}
+                            {newest === undefined && !query.isError
+                                ? 'Reading the store…'
+                                : retention}
                         </span>
                     }
                     actions={
                         <Button
                             variant="quiet"
-                            disabled={!query.hasNextPage}
+                            disabled={!query.hasNextPage || atCap}
                             loading={query.isFetchingNextPage}
                             onClick={() => {
                                 void query.fetchNextPage()
@@ -358,8 +393,9 @@ export default function LogsPage() {
                     }
                 >
                     <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
-                        Newest last. Deployments keep writing while you read;
-                        Refresh re-reads the newest window.
+                        This is persisted history, not a live tail. Newest last.
+                        Deployments keep writing while you read; Refresh
+                        re-reads the newest window.
                         {unavailable.length > 0
                             ? ` Not read: ${unavailable.join(', ')}.`
                             : ''}
@@ -368,6 +404,9 @@ export default function LogsPage() {
                             : ''}
                         {query.isError
                             ? ' The newest read failed; the lines below are the last page that answered.'
+                            : ''}
+                        {atCap
+                            ? ' The viewer keeps the newest 5,000 loaded lines; older lines are not loaded.'
                             : ''}
                     </p>
                     <LogViewer

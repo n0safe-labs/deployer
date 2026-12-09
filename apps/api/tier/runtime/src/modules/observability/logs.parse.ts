@@ -4,6 +4,7 @@ import type {
     RuntimeLogLevel,
     RuntimeLogStream,
 } from '@deployer/runtime-contracts'
+import { redactSecrets } from '@deployer/shared/core/modules/secrets/scan'
 
 /** The container metadata a persisted line carries; all of it is a deployer label. */
 export type RuntimeLogContainer = {
@@ -79,13 +80,12 @@ export function parseRuntimeLogLines(input: {
         .filter((line) => line.trim() !== '')
         .map((line) => {
             const { at, text } = timestampOf(line, input.now)
-            const message = text.trimEnd()
+            // The fingerprint is the raw line's identity, so a replayed read
+            // deduplicates even after masking; only the stored text is redacted.
+            const raw = text.trimEnd()
+            const message = redactSecrets(raw).text
             return {
-                fingerprint: runtimeLogFingerprint(
-                    input.container.id,
-                    at,
-                    message
-                ),
+                fingerprint: runtimeLogFingerprint(input.container.id, at, raw),
                 containerId: input.container.id,
                 containerName: input.container.name,
                 serviceId: input.container.serviceId,
@@ -93,7 +93,7 @@ export function parseRuntimeLogLines(input: {
                 deploymentId: input.container.deploymentId,
                 environment: input.container.environment,
                 stream: input.stream,
-                level: runtimeLogLevelOf(message),
+                level: runtimeLogLevelOf(raw),
                 message,
                 occurredAt: at,
             }

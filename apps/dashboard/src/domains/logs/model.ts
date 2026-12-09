@@ -1,6 +1,11 @@
 import type { LogsExplorerLine } from '@deployer/bff-contracts/modules/logs'
 
-/** The windows the explorer offers. The runtime keeps seven days. */
+/**
+ * The windows the explorer offers.
+ *
+ * The runtime enforces the configured retention policy; these are the windows
+ * the screen offers.
+ */
 export const LOG_RANGES = [
     { value: '15m', label: '15 min', ms: 15 * 60_000 },
     { value: '1h', label: '1 hour', ms: 60 * 60_000 },
@@ -21,6 +26,38 @@ export function logRangeLabel(range: LogRange): string {
 export function logRangeSince(range: LogRange, now = new Date()): Date {
     const entry = LOG_RANGES.find((candidate) => candidate.value === range)
     return new Date(now.getTime() - (entry?.ms ?? 24 * 60 * 60_000))
+}
+
+/** The epoch the runtime uses for "retention is off". */
+const NO_RETENTION = new Date(0).getTime()
+
+/**
+ * What the store's retention answer means, without inventing a window.
+ *
+ * The runtime reports the start of the window it keeps (epoch when pruning by age
+ * is off). An unread store, an unseen service list or a missing field is unknown,
+ * never "history starts now".
+ */
+export function logRetentionLabel(input: {
+    readonly retentionFrom: string | undefined
+    readonly storeRead: boolean
+    readonly hasServices: boolean
+}): string {
+    if (
+        input.retentionFrom === undefined ||
+        !input.storeRead ||
+        !input.hasServices
+    ) {
+        return 'Retention window unknown — the store did not answer.'
+    }
+    const from = new Date(input.retentionFrom)
+    if (Number.isNaN(from.getTime())) {
+        return 'Retention window unknown — the store did not answer.'
+    }
+    if (from.getTime() === NO_RETENTION) {
+        return 'Retention is off; the store is not pruning by age.'
+    }
+    return `History kept from ${from.toLocaleDateString()}`
 }
 
 /** One log line as the viewer renders it: the service and replica are part of the text. */
@@ -141,7 +178,8 @@ export function explorerQuery(input: {
     levels: readonly ('info' | 'warn' | 'error')[]
     streams: readonly ('stdout' | 'stderr')[]
     search: string
-    range: LogRange
+    /** Pinned once per range by the caller so the query key cannot drift. */
+    since: Date
     before?: string | undefined
 }) {
     return {
@@ -158,9 +196,10 @@ export function explorerQuery(input: {
         ...(input.levels.length === 0 ? {} : { levels: [...input.levels] }),
         ...(input.streams.length === 0 ? {} : { streams: [...input.streams] }),
         ...(input.search.trim() === '' ? {} : { search: input.search.trim() }),
-        since: logRangeSince(input.range),
+        // Older pages are bounded by `before`; applying a freshly computed
+        // `since` there would silently drop rows that aged out of the window.
         ...(input.before === undefined
-            ? {}
+            ? { since: input.since }
             : { before: new Date(input.before) }),
         limit: 300,
     }

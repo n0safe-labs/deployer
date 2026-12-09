@@ -149,6 +149,12 @@ export function storeStatusWords(status: MetricStoreStatus): string {
 
     const age = ageWords(status.lastSuccessAt, status.generatedAt)
     if (status.lastError !== null) {
+        // A tick that wrote samples while one leg failed is a partial tick, not
+        // a failed one: saying "the last tick failed" would hide the samples
+        // that did land and invite a hunt for a dead sampler.
+        if (status.writtenSamples > 0) {
+            return `The last tick wrote ${String(status.writtenSamples)} sample${status.writtenSamples === 1 ? '' : 's'}, but one source was unavailable: ${status.lastError}. The last success was ${age} ago.`
+        }
         return `The sampler's last tick failed: ${status.lastError}. The last success was ${age} ago.`
     }
     if (!status.running) {

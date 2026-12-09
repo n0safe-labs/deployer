@@ -129,11 +129,29 @@ describe('the sampler words', () => {
         )
     })
 
-    it('reports a failure with the last success age', () => {
+    it('reports a failure with zero written samples and the last success age', () => {
         expect(
-            storeStatusWords(storeStatus({ lastError: 'connection refused' }))
+            storeStatusWords(
+                storeStatus({
+                    lastError: 'connection refused',
+                    writtenSamples: 0,
+                })
+            )
         ).toBe(
             "The sampler's last tick failed: connection refused. The last success was 5 min ago."
+        )
+    })
+
+    it('reports a partial tick that still wrote samples', () => {
+        expect(
+            storeStatusWords(
+                storeStatus({
+                    lastError: 'container metrics unavailable',
+                    writtenSamples: 12,
+                })
+            )
+        ).toBe(
+            'The last tick wrote 12 samples, but one source was unavailable: container metrics unavailable. The last success was 5 min ago.'
         )
     })
 

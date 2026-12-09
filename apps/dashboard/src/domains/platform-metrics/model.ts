@@ -36,11 +36,11 @@ const ALERTS: Readonly<
     },
     'slo-budget-exhausted': {
         label: 'SLO budget exhausted',
-        href: '/platform-health',
+        href: '/metrics',
     },
     'slo-burn-rate': {
         label: 'SLO burning too fast',
-        href: '/platform-health',
+        href: '/metrics',
     },
 }
 
@@ -91,6 +91,45 @@ export function countLabel(
 ): string {
     if (!checked) return 'Not checked'
     return value === null || value === undefined ? 'Not checked' : String(value)
+}
+
+/** The machine-readable facts `ReadError` can show, when the failure carries them. */
+export interface ReadErrorFacts {
+    readonly status?: number
+    readonly code?: string
+}
+
+/**
+ * Pull the HTTP status and contract code out of an oRPC failure.
+ *
+ * A plain `Error` has neither, and a blank string is not a fact; the helper
+ * returns only what is actually present so `ReadError` never prints "undefined".
+ */
+export function readErrorFacts(error: unknown): ReadErrorFacts {
+    if (typeof error !== 'object' || error === null) return {}
+    const candidate = error as {
+        readonly status?: unknown
+        readonly code?: unknown
+        readonly data?: {
+            readonly status?: unknown
+            readonly code?: unknown
+        } | null
+    }
+    const status =
+        typeof candidate.status === 'number'
+            ? candidate.status
+            : typeof candidate.data?.status === 'number'
+              ? candidate.data.status
+              : undefined
+    const rawCode = candidate.code ?? candidate.data?.code
+    const code =
+        typeof rawCode === 'string' && rawCode.trim() !== ''
+            ? rawCode
+            : undefined
+    return {
+        ...(status === undefined ? {} : { status }),
+        ...(code === undefined ? {} : { code }),
+    }
 }
 
 // ─── SLO presentation ────────────────────────────────────────────────────

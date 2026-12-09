@@ -21,13 +21,16 @@ import {
     Skeleton,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import {
     useDeleteDashboard,
     useMetricCatalog,
     useObservabilityDashboards,
     useUpdateDashboard,
 } from '@/domains/platform-metrics/hooks'
+import { readErrorFacts } from '@/domains/platform-metrics/model'
 import { RANGE_PRESETS } from '@/domains/platform-metrics/observability.model'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -85,6 +88,12 @@ export default function DashboardsPage() {
                 }
                 actions={
                     <>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics">Metrics</AppLink>
+                        </Button>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics/traces">Traces</AppLink>
+                        </Button>
                         <Button
                             variant="quiet"
                             onClick={refresh}
@@ -106,19 +115,33 @@ export default function DashboardsPage() {
                 }
             />
 
-            {catalog.isError ? (
+            {catalog.isError && isForbiddenError(catalog.error) ? (
+                <InlineAlert
+                    tone="warn"
+                    title="You may not read the metric catalog"
+                >
+                    Panels cannot pick a metric until your role holds
+                    analytics:read. The saved dashboards below are unaffected.
+                </InlineAlert>
+            ) : catalog.isError ? (
                 <InlineAlert tone="warn" title="Metric catalog unavailable">
                     Panels cannot pick a metric until the catalog is readable.
                     The saved dashboards below are unaffected.
                 </InlineAlert>
             ) : null}
 
-            {list.isError ? (
+            {list.isError && isForbiddenError(list.error) ? (
+                <EmptyState
+                    title="You may not read dashboards"
+                    hint="The server refused this read. Saved metric views require the analytics:read capability; retrying will not change it."
+                />
+            ) : list.isError ? (
                 <ReadError
                     what="the saved dashboards"
                     onRetry={() => {
                         void list.refetch()
                     }}
+                    {...readErrorFacts(list.error)}
                 />
             ) : list.data === undefined ? (
                 <Skeleton className="h-64 w-full" />
