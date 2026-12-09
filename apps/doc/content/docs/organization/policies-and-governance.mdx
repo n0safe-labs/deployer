@@ -1,45 +1,86 @@
 ---
 title: Policies and governance
-description: "How policies set on groups, limited by environment kind, will control deploys, shells, approvals and images, with the audit log as the graph's history."
+description: 'The controls that hold a release today — approvals, freeze windows, roles and the audit log — and the enforced policy model planned for the group tree.'
 order: 2
 ---
 
-<DocCallout tone="warning" title="Planned">
-    Everything on this page is planned. Deployer does not yet enforce policies or keep an audit log. The page describes what it will do, so you can judge whether it fits how your company works.
+<DocCallout tone="info" title="Available today, enforced inheritance planned">
+    Approvals, freeze windows, scoped roles, API-key scopes and the audit log
+    are available now. What is not built yet is the enforced policy model: a
+    setting on a group that every group and service below inherits and none may
+    loosen. Today you set these controls on the project, environment or service
+    they apply to.
 </DocCallout>
 
-A policy is an enforced setting on a group: a rule about who may do what, and where it applies. It covers everything below the group, and it can be limited to an environment kind, so the strictest rules sit on production while staging stays open.
+A policy is an enforced setting on a group: a rule about who may do what, and
+where it applies. It covers everything below the group, and it can be limited to
+an environment kind, so the strictest rules sit on production while staging
+stays open.
 
-## How enforcement works
+## What you can set today
 
-Every group carries the same settings sections, and each section is resolved down the tree in one of four modes: override, merge, default, or enforce. A policy is a setting in the enforce mode. Whoever sets it on a group, nothing below may loosen it. A subgroup or a service can only tighten it, and only the group that set it, or one above, can change it. Every effective value shows which group it came from.
+| Control          | Where it lives                                                              | What it does                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approval gate    | `releases.approvals`, `releases.approvers`, the environment's approval flag | Parks a release in **Waiting for approval**. One to ten distinct approvers, an optional allow list, delegations, a 24-hour expiry and a recorded break-glass override |
+| Freeze windows   | `releases.freezeWindows`                                                    | Up to twenty recurring local-time windows with a time zone. A window **blocks** a release or **queues** it until the window ends. Break-glass is recorded             |
+| Preview policy   | `previews.*` on the project or service                                      | Whether previews are allowed, how long they live, their address pattern, concurrency, protection and which shared systems they may reach                              |
+| Roles and scopes | Access → Roles                                                              | Built-in and custom roles assigned at the platform, project, environment or node scope, with an effective-permission preview                                          |
+| API keys         | Access → Keys                                                               | Keys with an expiry and an optional scope; rotate or revoke without changing the person's account                                                                     |
+| Audit log        | Access → Audit                                                              | Changes to people, roles, keys and invitations, filterable, exportable and hash-chain verified                                                                        |
 
-So "production needs approval" set once on the company group applies to every service in every team, and a team that wants two approvers adds that on its own group.
+The release sheet resolves the approval and freeze verdicts before you confirm,
+so a hold is visible rather than a surprise. See
+[Releases](/docs/operate/releases) and
+[Rollouts and rollback](/docs/operate/rollouts-and-rollback).
+
+## How enforcement will work
+
+Every group will carry the same settings sections, and each section will resolve
+down the tree in one of four modes: override, merge, default, or enforce. A
+policy is a setting in the enforce mode. Whoever sets it on a group, nothing
+below may loosen it. A subgroup or a service can only tighten it, and only the
+group that set it, or one above, can change it. Every effective value will show
+which group it came from.
+
+So "production needs approval" set once on the company group will apply to every
+service in every team, and a team that wants two approvers can add that on its
+own group.
 
 ## What policies will cover
 
-| Policy | What it will decide |
-| --- | --- |
-| Who may deploy | Which people, teams or tokens can start a release in an environment kind |
-| Who may open a shell in production | A shell is a separate permission, not a side effect of being allowed to deploy |
-| Approvals | Which releases need a person to approve them, with the change shown to review. Promoting an image from staging to production can require one |
-| Freeze windows | Production is frozen at set times, one-off or weekly, with a time zone. An override needs a role, and it is logged |
-| Previews | Whether previews are allowed, how long they live, and the sign-in in front of them |
-| Scheduled stop | Environments of a kind, such as previews and staging, stop at night and on weekends |
-| Accepted images | Which images may run: for example only signed images, and no container running as root in production. These are checked at release time |
-| Compliance modes | A group setting that turns on a set of policies together, such as for HIPAA or SOC 2 |
+| Policy                             | What it will decide                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Who may deploy                     | Which people, teams or tokens can start a release in an environment kind                                                                |
+| Who may open a shell in production | A shell is a separate permission, not a side effect of being allowed to deploy                                                          |
+| Inherited approvals                | Which releases need a person to approve them, with the change shown to review. Today the setting is per project, environment or service |
+| Inherited freeze windows           | Production is frozen at set times, one-off or weekly, with a time zone. Today the window list is per project or service                 |
+| Scheduled stop                     | Environments of a kind, such as previews and staging, stop at night and on weekends                                                     |
+| Accepted images                    | Which images may run: for example only signed images, and no container running as root in production. These are checked at release time |
+| Compliance modes                   | A group setting that turns on a set of policies together, such as for HIPAA or SOC 2                                                    |
 
-Because policies are limited by environment kind, the same service is released freely to staging and held for approval in production with no change to the service. The kind is what a policy keys on, so a group that names its environment prod gets the same rule as one that names it production.
+Because policies will be limited by environment kind, the same service can be
+released freely to staging and held for approval in production with no change to
+the service. The kind is what a policy keys on, so a group that names its
+environment prod gets the same rule as one that names it production.
 
 ## The audit log
 
-Every change to the model and every override will be recorded as an event on the node it touched. That makes the audit log the graph's own history: open a group, a service, a domain or a database and see what changed on it, by whom and when. The log will have filters and can be exported, for example to the security team.
+Changes to access — people, roles, assignments, keys, invitations and sessions —
+are recorded and readable in Access → Audit. The log can be filtered by time,
+actor and action, exported, and its hash chain verified so a missing or edited
+entry is visible. Break-glass overrides of an approval or freeze travel with the
+release attempt.
 
-For Northwind, this is the answer to an auditor who asks who changed the production checkout, and what was approved before it.
+For Northwind, this is the answer to an auditor who asks who changed the
+production checkout, and what was approved before it.
 
 ## Where to start today
 
-Today, access is by group membership. See [People and access](/docs/organization/people-and-access). Release controls such as approvals and freezes are described in [Rollouts and rollback](/docs/operate/rollouts-and-rollback) and are planned too.
+Use [People and access](/docs/organization/people-and-access) for accounts, SSO
+and roles. Use the `releases.approvals` and `releases.freezeWindows` settings for
+the release holds described in [Rollouts and rollback](/docs/operate/rollouts-and-rollback).
+The access, release and audit procedures are listed in the
+[API reference](/docs/reference/api) under `access`, `releases` and `inbox`.
 
 ## Next
 

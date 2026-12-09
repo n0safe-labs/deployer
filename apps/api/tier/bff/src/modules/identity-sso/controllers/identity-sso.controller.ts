@@ -107,4 +107,24 @@ export class IdentitySsoController {
                 return yield* sso.revokeScimToken(input.params.id)
             })
     }
+
+    @Implement(contract.securityPolicy.get)
+    getMfaPolicy() {
+        return procedure(contract.securityPolicy.get)
+            .use(requireAuth())
+            .effect(function* () {
+                const sso = yield* IdentitySsoService
+                return yield* sso.getMfaPolicy()
+            })
+    }
+
+    @Implement(contract.securityPolicy.update)
+    updateMfaPolicy() {
+        return procedure(contract.securityPolicy.update)
+            .use(requireAuth())
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.updateMfaPolicy(input)
+            })
+    }
 }

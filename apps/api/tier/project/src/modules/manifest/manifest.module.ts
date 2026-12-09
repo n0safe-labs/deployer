@@ -10,7 +10,9 @@ import { ServiceDomainModule } from '@/modules/service/service.module'
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { ManifestController } from './controllers/manifest.controller'
+import { ReleasePolicyRepository } from './repositories/release-policy.repository'
 import { ManifestService } from './services/manifest.service'
+import { ReleasePolicyService } from './services/release-policy.service'
 
 /**
  * `deployer.yaml` — a project described by a file (`FEAT-087`, `PROJ-053`).
@@ -35,6 +37,14 @@ export class ManifestDomainModule extends createModuleContext(
             effectHostProvider(),
             { provide: GroupStore, useValue: GroupStore.live },
             { provide: ManifestService, useValue: ManifestService.live },
+            {
+                provide: ReleasePolicyRepository,
+                useValue: ReleasePolicyRepository.live,
+            },
+            {
+                provide: ReleasePolicyService,
+                useValue: ReleasePolicyService.live,
+            },
         ],
         exports: [],
     },

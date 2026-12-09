@@ -274,6 +274,8 @@ export const releaseSecurityScanSchema = z.object({
     /** Names only (`trivy`, `grype`, `dive`). */
     scanners: z.array(z.string()),
     failOnScannerError: z.boolean(),
+    /** Why no scan ran, when the verdict is `disabled`. */
+    skipReason: z.string().nullable().optional(),
 })
 export type ReleaseSecurityScan = z.output<typeof releaseSecurityScanSchema>
 

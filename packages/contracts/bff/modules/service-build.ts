@@ -24,6 +24,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * a second history table would duplicate the ledger; the BFF derives the run view from
  * the rows that already exist.
  *
+ * ── WHY THE RULES ARE MUTABLE HERE ─────────────────────────────────────────
+ * Deployment rules belong to the PROJECT, not the service: the project service owns
+ * the table and validates every write. This screen reads them through `triggers` and
+ * edits them through `createTrigger`/`updateTrigger`/`deleteTrigger`, which resolve the
+ * project from the service row. The panel warns that a change is project-wide; the BFF
+ * never trusts a project id from the client.
+ *
  * Every exported symbol is prefixed `serviceBuild…`: `index.ts` re-exports every module
  * with `export *`.
  */
@@ -76,7 +83,15 @@ export type ServiceBuildSettings = z.output<typeof serviceBuildSettingsSchema>
 export const serviceBuildTriggerSchema = z.object({
     id: z.uuid(),
     name: z.string(),
-    event: z.enum(['push', 'pull_request', 'tag']),
+    description: z.string().nullable(),
+    event: z.enum([
+        'push',
+        'pull_request',
+        'tag',
+        'release',
+        'schedule',
+        'manual',
+    ]),
     action: z.enum(['deploy', 'preview', 'skip']),
     enabled: z.boolean(),
     priority: z.number().int(),
@@ -84,9 +99,59 @@ export const serviceBuildTriggerSchema = z.object({
     tagPattern: z.string().nullable(),
     /** The rule's include globs, kept separate from the service's own watch list. */
     watchPaths: z.array(z.string()),
+    excludePaths: z.array(z.string()),
+    /** When true every include glob must match, not just one. */
+    requireAllPaths: z.boolean(),
+    /** The provider-neutral custom condition, when the rule has one. */
+    customCondition: z.string().nullable(),
     bypassCache: z.boolean(),
 })
 export type ServiceBuildTrigger = z.output<typeof serviceBuildTriggerSchema>
+
+/**
+ * The editable deployment rule. `event` and `action` are the PR/branch/skip
+ * policy: `pull_request` + `deploy|preview|skip` decides what a PR does, a
+ * `push` rule with `skip` is the explicit skip rule, and a `tag` rule gates
+ * releases cut from a tag.
+ */
+export const serviceBuildTriggerWriteSchema = z.object({
+    name: z.string().trim().min(1).max(200),
+    description: z.string().max(500).nullable().optional(),
+    event: z.enum([
+        'push',
+        'pull_request',
+        'tag',
+        'release',
+        'schedule',
+        'manual',
+    ]),
+    action: z.enum(['deploy', 'preview', 'skip']),
+    enabled: z.boolean().optional(),
+    priority: z.number().int().min(0).optional(),
+    branchPattern: z.string().min(1).max(300).nullable().optional(),
+    tagPattern: z.string().min(1).max(300).nullable().optional(),
+    watchPaths: z.array(z.string().min(1).max(300)).max(50).optional(),
+    excludePaths: z.array(z.string().min(1).max(300)).max(50).optional(),
+    requireAllPaths: z.boolean().optional(),
+    customCondition: z.string().max(2_000).nullable().optional(),
+    bypassCache: z.boolean().optional(),
+})
+export type ServiceBuildTriggerWriteInput = z.input<
+    typeof serviceBuildTriggerWriteSchema
+>
+
+export const serviceBuildTriggerPatchSchema =
+    serviceBuildTriggerWriteSchema.partial()
+export type ServiceBuildTriggerPatchInput = z.input<
+    typeof serviceBuildTriggerPatchSchema
+>
+
+export const serviceBuildTriggerDeletedSchema = z.object({
+    deleted: z.boolean(),
+})
+export type ServiceBuildTriggerDeleted = z.output<
+    typeof serviceBuildTriggerDeletedSchema
+>
 
 /** The one source this screen reads besides the service row. */
 export const serviceBuildOverviewSourceSchema = z.enum(['triggers'])
@@ -243,10 +308,77 @@ export const serviceBuildSaveContract = serviceBuildSaveOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Deployment rules: read + CRUD ──────────────────────────────────────────
+
+const serviceBuildTriggerOps = standard.zod(
+    serviceBuildTriggerSchema,
+    'serviceBuildTrigger'
+)
+
+export const serviceBuildTriggersContract = serviceBuildTriggerOps
+    .list()
+    .summary('Deployment rules the project applies to this service')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceBuildIdSchema)}/build/triggers`
+        )
+    )
+    .output(z.object({ triggers: z.array(serviceBuildTriggerSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceBuildCreateTriggerContract = serviceBuildTriggerOps
+    .create()
+    .summary('Create a deployment rule')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceBuildIdSchema)}/build/triggers`
+            )
+            .body(serviceBuildTriggerWriteSchema)
+    )
+    .output(serviceBuildTriggerSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceBuildUpdateTriggerContract = serviceBuildTriggerOps
+    .update({ idFieldName: 'triggerId', idSchema: z.uuid() })
+    .summary('Update a deployment rule')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceBuildIdSchema)}/build/triggers/${p('triggerId', z.uuid())}`
+            )
+            .body(serviceBuildTriggerPatchSchema)
+    )
+    .output(serviceBuildTriggerSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceBuildDeleteTriggerContract = serviceBuildTriggerOps
+    .delete({ idFieldName: 'triggerId', idSchema: z.uuid() })
+    .summary('Delete a deployment rule')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceBuildIdSchema)}/build/triggers/${p('triggerId', z.uuid())}`
+        )
+    )
+    .output(serviceBuildTriggerDeletedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const serviceBuildContract = oc.router({
     overview: serviceBuildOverviewContract,
     runs: serviceBuildRunsContract,
     save: serviceBuildSaveContract,
+    triggers: serviceBuildTriggersContract,
+    createTrigger: serviceBuildCreateTriggerContract,
+    updateTrigger: serviceBuildUpdateTriggerContract,
+    deleteTrigger: serviceBuildDeleteTriggerContract,
 })
 
 export type ServiceBuildContract = typeof serviceBuildContract

@@ -45,10 +45,12 @@ import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
 import { LogDrainsModule } from './modules/log-drains/log-drains.module'
+import { LogsModule } from './modules/logs/logs.module'
 import { MeshModule } from './modules/mesh/mesh.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
+import { AlertsModule } from './modules/alerts/alerts.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
@@ -205,6 +207,7 @@ export class BffModule extends createModuleContext({
         MeshViewModule,
         NetworkModule,
         NotificationsModule,
+        AlertsModule,
         IngressModule,
         AccessModule,
         IdentitySsoModule,
@@ -227,6 +230,7 @@ export class BffModule extends createModuleContext({
         IntegrationsModule,
         OnCallModule,
         LogDrainsModule,
+        LogsModule,
 
         // ── CLIENT SURFACE (public handshake + roll-up) ────────────────────
         AuthSessionModule,

@@ -27,6 +27,7 @@ export function useUpdateMeteringQuota() {
         success: 'Project quota saved',
         mutationFn: (input: {
             projectId: string
+            planId?: 'free' | 'starter' | 'team' | 'enterprise'
             maxCpuLimit?: string | null
             maxMemoryLimit?: string | null
             maxReplicasPerService?: number | null

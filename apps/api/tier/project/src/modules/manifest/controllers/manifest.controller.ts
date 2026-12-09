@@ -9,6 +9,7 @@ import { Project } from '@project/core/access/project.resources'
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
 import { ManifestService } from '../services/manifest.service'
+import { ReleasePolicyService } from '../services/release-policy.service'
 
 /**
  * The `deployer.yaml` surface: plan (no effects), apply, generate, drift.
@@ -89,6 +90,44 @@ export class ManifestController {
                 const manifests = yield* ManifestService
                 return yield* manifests.drift(
                     input.params.projectId,
+                    actorFromContext(context)
+                )
+            })
+    }
+
+    @Implement(manifestContract.releasePolicy.read)
+    readReleasePolicy() {
+        return procedure(manifestContract.releasePolicy.read)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.projectId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const policies = yield* ReleasePolicyService
+                return yield* policies.read(
+                    input.params.projectId,
+                    input.params.serviceId
+                )
+            })
+    }
+
+    @Implement(manifestContract.releasePolicy.write)
+    writeReleasePolicy() {
+        return procedure(manifestContract.releasePolicy.write)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.projectId)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const policies = yield* ReleasePolicyService
+                return yield* policies.write(
+                    input.params.projectId,
+                    input.params.serviceId,
+                    input.body,
                     actorFromContext(context)
                 )
             })

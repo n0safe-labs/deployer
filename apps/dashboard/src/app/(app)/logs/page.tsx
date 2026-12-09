@@ -1,0 +1,392 @@
+'use client'
+
+import { Download, RefreshCw } from 'lucide-react'
+import { useMemo } from 'react'
+
+import {
+    Button,
+    LogViewer,
+    PageFrame,
+    PageHeader,
+    Panel,
+    ReadError,
+    SearchInput,
+    SegmentedControl,
+    Select,
+    StatusMark,
+    type LogLine,
+} from '@deployer/ui/dashboard'
+
+import { useLogExplorer } from '@/domains/logs/hooks'
+import {
+    LOG_RANGES,
+    LOG_RANGE_VALUES,
+    logClock,
+    logLineText,
+    logLinesToText,
+    logRangeLabel,
+    type LogRange,
+} from '@/domains/logs/model'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import { SavedLogViews } from './_components/saved-views'
+
+const LEVELS = ['all', 'info', 'warn', 'error'] as const
+const STREAMS = ['all', 'stdout', 'stderr'] as const
+
+/** The screen's address: filters and window survive a reload and can be shared. */
+const FILTERS = {
+    service: param.string(),
+    environment: param.string(),
+    deployment: param.string(),
+    level: param.oneOf(LEVELS, 'all'),
+    stream: param.oneOf(STREAMS, 'all'),
+    q: param.string(),
+    range: param.oneOf(LOG_RANGE_VALUES, '24h'),
+}
+
+function download(name: string, text: string) {
+    const url = URL.createObjectURL(
+        new Blob([text], { type: 'text/plain;charset=utf-8' })
+    )
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = name
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+}
+
+export default function LogsPage() {
+    const { state, set, reset } = useUrlState(FILTERS)
+    const query = useLogExplorer({
+        projectId: '',
+        serviceIds: state.service === '' ? [] : [state.service],
+        environment: state.environment,
+        deploymentId: state.deployment,
+        levels: state.level === 'all' ? [] : [state.level],
+        streams: state.stream === 'all' ? [] : [state.stream],
+        search: state.q,
+        range: state.range,
+    })
+
+    const pages = query.data?.pages ?? []
+    const newest = pages[0]
+    const services = newest?.services ?? []
+    const deployments = newest?.deployments ?? []
+
+    // Page 0 is the newest window and every later page is older, so reversing the
+    // page order gives the viewer one oldest-first scrollback.
+    const lines = useMemo(
+        () =>
+            [...pages]
+                .reverse()
+                .flatMap((page) => page.lines)
+                .map<LogLine>((line) => ({
+                    id: line.id,
+                    at: logClock(line.occurredAt),
+                    level: line.level,
+                    text: logLineText(line),
+                })),
+        [pages]
+    )
+    const rawLines = useMemo(
+        () => [...pages].reverse().flatMap((page) => page.lines),
+        [pages]
+    )
+
+    const serviceOptions = [
+        { value: '', label: 'All services' },
+        ...services.map((service) => ({
+            value: service.id,
+            label: service.name,
+        })),
+    ]
+
+    const environments = [
+        ...new Set(deployments.map((deployment) => deployment.environment)),
+    ].sort()
+    const environmentOptions = [
+        { value: '', label: 'All environments' },
+        ...environments.map((environment) => ({
+            value: environment,
+            label: environment,
+        })),
+        ...(state.environment !== '' &&
+        !environments.includes(state.environment)
+            ? [{ value: state.environment, label: state.environment }]
+            : []),
+    ]
+
+    const serviceName = new Map(
+        services.map((service) => [service.id, service.name])
+    )
+    const deploymentOptions = [
+        { value: '', label: 'All deployments' },
+        ...deployments
+            .filter(
+                (deployment) =>
+                    state.service === '' ||
+                    deployment.serviceId === state.service
+            )
+            .map((deployment) => ({
+                value: deployment.id,
+                label: `${serviceName.get(deployment.serviceId) ?? deployment.serviceId} · ${deployment.environment} · ${deployment.status} · ${deployment.createdAt.slice(0, 10)}`,
+            })),
+    ]
+
+    const unavailable = [...(newest?.notChecked ?? [])]
+    const denied = [...(newest?.denied ?? [])]
+    const filtering =
+        state.service !== '' ||
+        state.environment !== '' ||
+        state.deployment !== '' ||
+        state.level !== 'all' ||
+        state.stream !== 'all' ||
+        state.q.trim() !== ''
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Logs"
+                description="One window across every service you can see: search the persisted lines, narrow by service, environment or deployment, and page backwards from the newest. Retention is bounded; the runtime states where its window starts."
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <StatusMark
+                            tone={query.isError ? 'fault' : 'idle'}
+                            word={query.isError ? 'Read failed' : 'Persisted'}
+                        />
+                        <Button
+                            size="sm"
+                            loading={
+                                query.isFetching && !query.isFetchingNextPage
+                            }
+                            iconStart={<RefreshCw aria-hidden />}
+                            onClick={() => {
+                                void query.refetch()
+                            }}
+                        >
+                            Refresh
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            iconStart={<Download aria-hidden />}
+                            disabled={rawLines.length === 0}
+                            onClick={() => {
+                                download(
+                                    `logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
+                                    logLinesToText(rawLines)
+                                )
+                            }}
+                        >
+                            Download
+                        </Button>
+                        <SavedLogViews
+                            current={{
+                                projectId: '',
+                                serviceIds:
+                                    state.service === '' ? [] : [state.service],
+                                environment: state.environment,
+                                deploymentId: state.deployment,
+                                levels:
+                                    state.level === 'all' ? '' : state.level,
+                                streams:
+                                    state.stream === 'all' ? '' : state.stream,
+                                search: state.q,
+                                range: state.range,
+                            }}
+                            onApply={(view) => {
+                                set({
+                                    service: view.serviceIds[0] ?? '',
+                                    environment: view.environment,
+                                    deployment: view.deploymentId,
+                                    level: (
+                                        LEVELS as readonly string[]
+                                    ).includes(view.levels)
+                                        ? (view.levels as (typeof LEVELS)[number])
+                                        : 'all',
+                                    stream: (
+                                        STREAMS as readonly string[]
+                                    ).includes(view.streams)
+                                        ? (view.streams as (typeof STREAMS)[number])
+                                        : 'all',
+                                    q: view.search,
+                                    range: view.range,
+                                })
+                            }}
+                        />
+                    </div>
+                }
+            />
+
+            <Panel
+                title="Filters"
+                meta={
+                    <span className="text-muted-foreground text-xs">
+                        {logRangeLabel(state.range)} ·{' '}
+                        {rawLines.length} line
+                        {rawLines.length === 1 ? '' : 's'} loaded
+                    </span>
+                }
+                padded
+            >
+                <div className="flex flex-wrap items-center gap-3">
+                    <SearchInput
+                        className="w-full sm:max-w-xs"
+                        aria-label="Search logs"
+                        placeholder="Search log lines"
+                        value={state.q}
+                        onValueChange={(next) => {
+                            set({ q: next })
+                        }}
+                        debounceMs={250}
+                    />
+                    <Select
+                        aria-label="Service"
+                        className="w-full sm:w-56"
+                        value={state.service}
+                        onValueChange={(next) => {
+                            set({ service: next, deployment: '' })
+                        }}
+                        options={serviceOptions}
+                    />
+                    <Select
+                        aria-label="Environment"
+                        className="w-full sm:w-44"
+                        value={state.environment}
+                        onValueChange={(next) => {
+                            set({ environment: next })
+                        }}
+                        options={environmentOptions}
+                    />
+                    <Select
+                        aria-label="Deployment"
+                        className="w-full sm:w-80"
+                        value={state.deployment}
+                        onValueChange={(next) => {
+                            set({ deployment: next })
+                        }}
+                        options={deploymentOptions}
+                    />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <SegmentedControl
+                        aria-label="Log level"
+                        size="sm"
+                        value={state.level}
+                        onValueChange={(next) => {
+                            set({
+                                level: next as (typeof LEVELS)[number],
+                            })
+                        }}
+                        options={[
+                            { value: 'all', label: 'All levels' },
+                            { value: 'info', label: 'Info' },
+                            { value: 'warn', label: 'Warnings' },
+                            { value: 'error', label: 'Errors' },
+                        ]}
+                    />
+                    <SegmentedControl
+                        aria-label="Output stream"
+                        size="sm"
+                        value={state.stream}
+                        onValueChange={(next) => {
+                            set({
+                                stream: next as (typeof STREAMS)[number],
+                            })
+                        }}
+                        options={[
+                            { value: 'all', label: 'All streams' },
+                            { value: 'stdout', label: 'stdout' },
+                            { value: 'stderr', label: 'stderr' },
+                        ]}
+                    />
+                    <SegmentedControl
+                        aria-label="Window"
+                        size="sm"
+                        value={state.range}
+                        onValueChange={(next) => {
+                            set({ range: next as LogRange })
+                        }}
+                        options={LOG_RANGES.map((entry) => ({
+                            value: entry.value,
+                            label: entry.label,
+                        }))}
+                    />
+                    <Button
+                        variant="quiet"
+                        size="sm"
+                        onClick={() => {
+                            reset()
+                        }}
+                    >
+                        Clear
+                    </Button>
+                </div>
+            </Panel>
+
+            {query.isError && query.data === undefined ? (
+                <ReadError
+                    what="the log explorer"
+                    onRetry={() => {
+                        void query.refetch()
+                    }}
+                />
+            ) : (
+                <Panel
+                    title="Lines"
+                    meta={
+                        <span className="text-muted-foreground text-xs">
+                            {newest?.retentionFrom !== undefined
+                                ? `History kept from ${new Date(newest.retentionFrom).toLocaleString()}`
+                                : 'Reading the store…'}
+                        </span>
+                    }
+                    actions={
+                        <Button
+                            variant="quiet"
+                            disabled={!query.hasNextPage}
+                            loading={query.isFetchingNextPage}
+                            onClick={() => {
+                                void query.fetchNextPage()
+                            }}
+                        >
+                            Load older
+                        </Button>
+                    }
+                >
+                    <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
+                        Newest last. Deployments keep writing while you read;
+                        Refresh re-reads the newest window.
+                        {unavailable.length > 0
+                            ? ` Not read: ${unavailable.join(', ')}.`
+                            : ''}
+                        {denied.length > 0
+                            ? ` Refused: ${denied.join(', ')}.`
+                            : ''}
+                        {query.isError
+                            ? ' The newest read failed; the lines below are the last page that answered.'
+                            : ''}
+                    </p>
+                    <LogViewer
+                        label="Cross-service logs"
+                        lines={lines}
+                        query={state.q.trim()}
+                        lineNumbers
+                        className="rounded-none border-0"
+                        emptyLabel={
+                            query.isPending
+                                ? 'Reading the persisted log store…'
+                                : filtering
+                                  ? 'No line matches these filters. Widen the window or clear a filter.'
+                                  : 'No persisted line in this window. Deployments write here as they run.'
+                        }
+                    />
+                </Panel>
+            )}
+        </PageFrame>
+    )
+}

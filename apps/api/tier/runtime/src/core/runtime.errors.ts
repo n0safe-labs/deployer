@@ -26,7 +26,7 @@ export class RuntimeInvalid extends domainError(
 
 /** Which project quota a request would exceed. */
 export type RuntimeQuotaResource =
-    'cpu' | 'memory' | 'replicas' | 'services' | 'storage'
+    'cpu' | 'memory' | 'replicas' | 'services' | 'storage' | 'deploys'
 
 /**
  * A request exceeds a project/service quota. Separate from `RuntimeInvalid` so a
@@ -77,6 +77,7 @@ export type DeploymentRefusalCode =
     | 'branch_not_tracked'
     | 'watch_paths_unmatched'
     | 'freeze_window'
+    | 'maintenance_window'
     | 'deployment_policy_invalid'
     | 'approval_policy_unsatisfiable'
 

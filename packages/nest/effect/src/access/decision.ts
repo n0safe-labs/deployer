@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 
 import {
     decide,
+    type Actor,
     type Decision,
     type Permission,
     type ScopeKind,
@@ -31,8 +32,9 @@ export type LineageOf<R> = (
     id: string
 ) => Effect.Effect<readonly ScopeRef[], ScopeNotFound, R>
 
-/** What the decision needs to know about the caller: who they are, and the role the legacy capability store reads. */
-export type Caller = { readonly id: string; readonly role: string }
+/** What the decision needs to know about the caller: who they are, the role the legacy capability store reads, and
+ * the credential's own ceiling when the caller authenticated with an API key (`AUTH-056`). */
+export type Caller = Actor
 
 /**
  * The one decision, used by the middleware and by `Resource.require(...)`.

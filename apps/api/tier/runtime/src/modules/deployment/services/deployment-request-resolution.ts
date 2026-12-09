@@ -17,6 +17,8 @@ import type {
     ServiceProviderExecution,
     ServiceSidecar,
     SecurityScanPolicy,
+    SupplyChainEvidence,
+    SupplyChainPolicy,
 } from '@deployer/contracts-entities'
 import {
     SERVICE_PROVIDER_EXECUTIONS,
@@ -41,6 +43,7 @@ import {
 } from '../builders/service-patches'
 
 import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
+import { resolveSupplyChainPolicy } from './deployment-supply-chain.policy'
 
 /**
  * DEPLOY-002: the deployment request is resolved from the SAVED service, not from the
@@ -69,6 +72,18 @@ export type SavedServiceConfig = {
     readonly healthCheckExpectedText?: string | null
     readonly healthCheckCommand?: string | null
     readonly environmentVariables: Record<string, string> | null
+    /**
+     * C10: the group boundary settings resolved by the trigger's seed (egress mode, range,
+     * suffix). Absent on legacy/fake seeds, which keep the platform defaults.
+     */
+    readonly networkSettings?: {
+        readonly egress?: unknown
+        readonly range?: unknown
+        readonly dnsSuffix?: unknown
+        readonly staticDestinations?: readonly string[]
+        readonly dnsResolvers?: readonly string[]
+        readonly interfaceName?: string | null
+    } | null
     /**
      * PROJ-025: keys of `environmentVariables` that are write-only, and the
      * per-key `build|runtime|both` scope. Both decide the build/runtime split;
@@ -1057,6 +1072,7 @@ function resolveRuntimeRunnerOptions(input: {
     updateConfig: Record<string, unknown> | null
     mounts: NonNullable<RuntimeRunnerOptions['mounts']>
     placement: NonNullable<RuntimeRunnerOptions['placement']> | null
+    supplyChain: SupplyChainPolicy
     kubernetes: {
         namespace: string | null
         deploymentName: string | null
@@ -1192,6 +1208,7 @@ function resolveRuntimeRunnerOptions(input: {
         ...(updateMaxFailureRatio !== null ? { updateMaxFailureRatio } : {}),
         ...(input.mounts.length > 0 ? { mounts: input.mounts } : {}),
         ...(input.placement === null ? {} : { placement: input.placement }),
+        supplyChain: input.supplyChain,
     }
 
     // Keep the saved service readable even when it uses a runner this milestone does not
@@ -1306,6 +1323,7 @@ function resolveEffectiveConfig(input: {
     sidecars: ServiceSidecar[]
     configFiles: ServiceConfigFile[]
     patches: readonly ServicePatch[]
+    network: WorkloadNetworkSettings | null
 }): Record<string, unknown> {
     const providerConfig = input.service.providerConfig
     const builderConfig = input.service.builderConfig
@@ -1380,6 +1398,106 @@ function resolveEffectiveConfig(input: {
             memory: input.service.resourceLimits?.memory ?? null,
             reservations: input.service.resourceLimits?.reservations ?? null,
         },
+        ...(input.network === null ? {} : { network: input.network }),
+    }
+}
+
+/**
+ * C10: the boundary network the runner enforces. The mode is the `network.egress` group
+ * setting; the interface/destinations are operator values, never guessed from a running
+ * container. `platform` is the fallback so a service with no boundary keeps today's NAT.
+ */
+export type WorkloadNetworkSettings = {
+    readonly egress: {
+        readonly mode: 'platform' | 'static' | 'none'
+        readonly interfaceName: string
+        readonly subnet: string | null
+        readonly staticDestinations: readonly string[]
+        readonly dnsResolvers: readonly string[]
+    }
+    readonly range: string | null
+    readonly dnsSuffix: string | null
+}
+
+const DEFAULT_EGRESS_INTERFACE = 'eth0'
+const DEFAULT_DNS_RESOLVERS = ['1.1.1.1', '8.8.8.8'] as const
+
+function stringList(value: unknown): string[] {
+    if (Array.isArray(value)) {
+        return value
+            .filter((entry): entry is string => typeof entry === 'string')
+            .map((entry) => entry.trim())
+            .filter((entry) => entry !== '')
+    }
+    if (typeof value === 'string') {
+        return value
+            .split(',')
+            .map((entry) => entry.trim())
+            .filter((entry) => entry !== '')
+    }
+    return []
+}
+
+/**
+ * Resolve the `network.*` boundary values into the shape the runners seal. Static
+ * destinations come from the group setting/env; an empty list leaves the mode
+ * enforceable=false, which the runner refuses rather than deploying an open network
+ * labelled "static".
+ */
+export function resolveWorkloadNetworkSettings(
+    input: SavedServiceConfig['networkSettings']
+): WorkloadNetworkSettings | null {
+    if (input === null || input === undefined) return null
+    const rawMode = typeof input.egress === 'string' ? input.egress : 'platform'
+    const mode: WorkloadNetworkSettings['egress']['mode'] =
+        rawMode === 'static' || rawMode === 'none' ? rawMode : 'platform'
+    const staticDestinations = [
+        ...new Set([
+            ...stringList(input.staticDestinations),
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- operator knob, not a build input
+            ...stringList(process.env.DEPLOYER_EGRESS_STATIC_DESTINATIONS),
+        ]),
+    ].sort()
+    const dnsResolvers = [
+        ...new Set([
+            ...stringList(input.dnsResolvers),
+            ...(input.dnsResolvers === undefined
+                ? [...DEFAULT_DNS_RESOLVERS]
+                : []),
+        ]),
+    ]
+    const configuredInterface =
+        typeof input.interfaceName === 'string' &&
+        input.interfaceName.trim() !== ''
+            ? input.interfaceName.trim()
+            : undefined
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- operator knob, not a build input
+    const envInterface = process.env.DEPLOYER_EGRESS_INTERFACE?.trim()
+    const interfaceName =
+        configuredInterface !== undefined && configuredInterface !== ''
+            ? configuredInterface
+            : envInterface !== undefined && envInterface !== ''
+              ? envInterface
+              : DEFAULT_EGRESS_INTERFACE
+    return {
+        egress: {
+            mode,
+            interfaceName,
+            subnet:
+                typeof input.range === 'string' && input.range.trim() !== ''
+                    ? input.range.trim()
+                    : null,
+            staticDestinations,
+            dnsResolvers,
+        },
+        range:
+            typeof input.range === 'string' && input.range.trim() !== ''
+                ? input.range.trim()
+                : null,
+        dnsSuffix:
+            typeof input.dnsSuffix === 'string' && input.dnsSuffix.trim() !== ''
+                ? input.dnsSuffix.trim()
+                : null,
     }
 }
 
@@ -1482,6 +1600,7 @@ export function resolveDeploymentRequest(input: {
                 : null,
             mounts: parseVolumeMounts(builderConfig),
             placement: parsePlacement(builderConfig),
+            supplyChain: resolveSupplyChainPolicy(builderConfig?.supplyChain),
             kubernetes: resolveKubernetesRunnerOptions(builderConfig),
             nomad: resolveNomadRunnerOptions(builderConfig),
         }),
@@ -1498,6 +1617,9 @@ export function resolveDeploymentRequest(input: {
             sidecars,
             configFiles,
             patches,
+            network: resolveWorkloadNetworkSettings(
+                input.service.networkSettings
+            ),
         }),
     }
 }
@@ -1625,6 +1747,11 @@ export type ReleaseManifest = {
         applied: readonly AppliedServicePatch[]
         recordedAt: string
     }
+    /**
+     * C10: the SBOM + cosign evidence the builder recorded after this release's image
+     * existed. Absent for releases built before the gate (or with the policy off).
+     */
+    supplyChain?: SupplyChainEvidence
     planHash: string
 }
 

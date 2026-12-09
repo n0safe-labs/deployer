@@ -1,4 +1,7 @@
-import { projectSchema } from '@deployer/contracts-entities'
+import {
+    projectPlanIdSchema,
+    projectSchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 const projectOps = standard.zod(projectSchema, 'project')
@@ -20,6 +23,9 @@ export const projectCreateInputSchema = projectSchema
         updatedAt: true,
         // Archive state is an update verb, never part of a create body.
         archivedAt: true,
+        // Capacity is assigned by the platform (`project.setPlan`), never chosen
+        // by a project creator.
+        planId: true,
     })
     .extend({
         description: projectSchema.shape.description.optional(),
@@ -27,6 +33,12 @@ export const projectCreateInputSchema = projectSchema
         settings: projectSchema.shape.settings.optional(),
         // network is optional at create — defaults to null (inherit platform defaults)
         network: projectSchema.shape.network.optional(),
+        /**
+         * Platform-admin only: create on an explicit plan. Omitted means "inherit
+         * the owner's current plan"; the service refuses a different plan from a
+         * non-admin caller.
+         */
+        planId: projectPlanIdSchema.optional(),
     })
 
 export const projectCreateContract = projectOps

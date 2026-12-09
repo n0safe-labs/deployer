@@ -15,6 +15,8 @@ import {
     type ManifestPreviewView,
     type ManifestResolvedConfig,
     type ManifestService,
+    type ReleasePolicy,
+    toReleasePolicyManifest,
 } from '@deployer/project-contracts'
 
 import {
@@ -114,6 +116,8 @@ export type ManifestStateService = {
     healthCheckRetries: number | null
     customDomains: string[] | null
     preview: unknown
+    /** The saved release policy, when one exists; printed by `generateManifest`. */
+    release?: ReleasePolicy | null
     metadata: Record<string, unknown> | null
     dependsOn: ManifestStateDependency[]
 }
@@ -1577,6 +1581,11 @@ export function generateManifest(
                     }
                 }),
                 domains: service.customDomains ?? [],
+                ...(service.release !== null && service.release !== undefined
+                    ? {
+                          release: toReleasePolicyManifest(service.release),
+                      }
+                    : {}),
                 ...(service.preview
                     ? {
                           preview:

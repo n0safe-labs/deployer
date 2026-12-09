@@ -1,40 +1,97 @@
 ---
 title: Monitoring and alerts
-description: "Health probes, logs, metrics, alert rules, notification channels and the status page, and the observability that is planned."
+description: 'Health probes, logs, service objectives and error budgets, the alerts the platform derives, notification channels, and the observability that is still planned.'
 order: 6
 ---
 
-Deployer watches what it runs on three levels: whether a component is healthy, what it says in its logs and metrics, and who gets told when something is wrong.
+Deployer watches what it runs on three levels: whether a component is healthy,
+what it says in its logs, and which objectives and alerts say something needs an
+operator.
 
 ## Health probes
 
-A runner can declare a health probe. It is one of four kinds: an HTTP request to a path, a port that must be open, a command that must succeed, or none. The probe has an interval, a timeout, a number of failures allowed and a start period that gives a slow service time to boot.
+A runner can declare a health probe. It is one of four kinds: an HTTP request to
+a path, a port that must be open, a command that must succeed, or none. The probe
+has an interval, a timeout, a number of failures allowed and a start period that
+gives a slow service time to boot.
 
-The probe does more than report. When a component has several copies, its balancer takes the same probe, so a copy that fails stops getting traffic. A component that crashes is restarted according to its restart setting. Scheduled tasks and one-off jobs have no probe, because they run to completion.
+The probe does more than report. When a component has several copies, its
+balancer takes the same probe, so a copy that fails stops getting traffic. A
+component that crashes is restarted according to its restart setting. Scheduled
+tasks and one-off jobs have no probe, because they run to completion.
 
-## Logs and metrics
+## Logs
 
-Every container on the fleet has its logs. Open a service to read the logs of its containers. Metrics and some of the health detail are still growing, so do not rely on them for every component yet.
+Every container on the fleet has its logs. Open a service to read the logs of its
+containers. The platform also keeps a probe history per service, which is the
+evidence behind the objectives below.
+
+## Service objectives and error budgets
+
+The Metrics screen computes four objectives from evidence the platform already
+stores. Nothing asks a service for a new metric: an objective is a statement
+about samples that exist.
+
+| Objective           | Scope       | Target                                   | Evidence             |
+| ------------------- | ----------- | ---------------------------------------- | -------------------- |
+| Availability        | One service | 99.9% of checks healthy over 30 days     | Health-probe history |
+| Probe latency       | One service | 95% of checks answer within 1 second     | Health-probe history |
+| Deployment success  | One project | 95% of releases succeed                  | Release rows         |
+| Deployment duration | One project | 90% of releases finish within 15 minutes | Release rows         |
+
+Each objective carries a thirty-day error budget: the bad samples the target
+allows, how many are consumed, and how much remains. The screen also shows burn
+rates over one hour, six hours and one day. A fast burn that would spend the
+budget in about two days is the critical case; a slower burn that would spend it
+over the month is an action item. Below ten samples the state stays **not enough
+samples**, never a silent healthy.
+
+The state is one of **meeting**, **at risk**, **exhausted** or **unknown**. An
+exhausted budget raises the blocking `slo-budget-exhausted` alert; a fast burn
+raises `slo-burn-rate`.
+
+<DocCallout tone="info" title="Computed, not declared">
+    These four objectives are computed by the platform with fixed targets. A
+    per-service objective editor and custom targets are not available yet; the
+    screen tells you which objective it evaluated rather than pretending the
+    service declared one.
+</DocCallout>
 
 ## Alert rules and notification channels
 
-An alert rule says what is worth telling someone about. A notification channel says where the message goes.
+The platform derives a fixed set of alerts from the same reads: a node that is
+down, a streak of failed releases, a failed or overdue backup, a certificate
+that is expiring or expired, an API key that is expiring or expired, a scanner
+gate that blocked a release, and the two SLO alerts above. Each alert has a
+stable code, a subject, a severity and a safe message.
 
-| Channel | Used for |
-| --- | --- |
-| Slack | A channel per team, such as the Storefront team's alerts channel |
-| E-mail | People who should know, with or without Slack |
+A notification channel says where the message goes.
+
+| Channel  | Used for                                                          |
+| -------- | ----------------------------------------------------------------- |
+| Slack    | A channel per team, such as the Storefront team's alerts channel  |
+| E-mail   | People who should know, with or without Slack                     |
 | Web push | A notification in the browser for people signed in to the console |
 
-Create channels once and reuse them across rules. A critical service raises alerts to its owner, so the right team is told first. See [Ownership and tiers](/docs/organization/ownership-and-tiers).
+Create channels once and choose which events each one receives; a channel can
+override the threshold for one event. The delivery log shows every attempt. Each
+alert names its subject, and the channel subscriptions decide who is told.
+Routing automatically by the service's owner and tier is planned; see
+[Ownership and tiers](/docs/organization/ownership-and-tiers). Maintenance
+windows silence alerts for a planned period without deleting the rule.
 
 ## The status page
 
-The status page gives people who depend on you a place to see the state of your services without asking you.
+The status page gives people who depend on you a place to see the state of your
+services without asking you. Publish it from Settings → Status page, choose what
+it shows, and share its address.
 
 ## What the graph adds
 
-The infrastructure graph answers "what is affected" when something fails. It shows the blast radius of a node and the findings the model computes, such as a failing service that has dependents. See [The infrastructure graph](/docs/operate/the-infrastructure-graph).
+The infrastructure graph answers "what is affected" when something fails. It
+shows the blast radius of a node and the findings the model computes, such as a
+failing service that has dependents. See
+[The infrastructure graph](/docs/operate/the-infrastructure-graph).
 
 ## Planned
 
@@ -42,20 +99,28 @@ The infrastructure graph answers "what is affected" when something fails. It sho
     The following are not available yet.
 </DocCallout>
 
-| Capability | What it will do |
-| --- | --- |
-| Objectives and error budgets | A component declares objectives for availability and latency. An error budget tracks how much failure remains, and alerts and release gates read it |
-| Burn-rate alerts | Alert when the budget is being used up too fast |
-| Telemetry export | Logs, metrics and traces leave over OpenTelemetry; log drains are providers connected on a group, and a group or service streams to them |
-| Live traffic on the graph | Request rates and errors drawn on the edges between services, not only the declared links |
-| Alerts routed by owner and tier | Alerts for crash loops, out of memory, exit codes and metric thresholds follow the component's owner and tier |
-| Tracing without code changes | A tool that attaches to components by language |
+| Capability                      | What it will do                                                                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Custom objectives               | A service declares its own availability or latency target, and a release gate reads it                                                   |
+| Telemetry export                | Logs, metrics and traces leave over OpenTelemetry; log drains are providers connected on a group, and a group or service streams to them |
+| Live traffic on the graph       | Request rates and errors drawn on the edges between services, not only the declared links                                                |
+| Alerts routed by owner and tier | Alert routing follows the component's owner and tier automatically, including crash loops, out of memory and exit codes                  |
+| Tracing without code changes    | A tool that attaches to components by language                                                                                           |
 
 ### Alerts, objectives and backups as group sections
 
 <DocCallout tone="warning" title="Planned">
-    Operations will be a section that every group carries: alerts, objectives, backups and budgets. Services inherit them. Set the crash-loop alert and the availability objective once on the company group, and every service below has them; a team group adds its own channel, and a service tightens a threshold. Alerts route by the owner and tier the service inherits from its group. Stopping environments on a schedule, such as previews and staging at night, will be a policy on a group matched by environment kind.
+    Operations will be a section that every group carries: alerts, objectives,
+    backups and budgets. Services inherit them. Set the crash-loop alert and the
+    availability objective once on the company group, and every service below
+    has them; a team group adds its own channel, and a service tightens a
+    threshold. Stopping environments on a schedule, such as previews and staging
+    at night, will be a policy on a group matched by environment kind.
 </DocCallout>
+
+The procedures behind the Metrics and alert screens are listed in the
+[API reference](/docs/reference/api) under `metrics`, `alerts` and
+`integrations`.
 
 ## Next
 

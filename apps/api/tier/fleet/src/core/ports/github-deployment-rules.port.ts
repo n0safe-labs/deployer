@@ -8,7 +8,12 @@ import type { GithubDeploymentRulesRepositoryShape } from '@deployer/shared/core
  */
 export type GithubDeploymentRulesShape = Pick<
     GithubDeploymentRulesRepositoryShape,
-    'findActiveByProjectId' | 'findByProjectId' | 'create' | 'update' | 'delete'
+    | 'findActiveByProjectId'
+    | 'findByProjectId'
+    | 'create'
+    | 'update'
+    | 'delete'
+    | 'recordTriggerState'
 >
 
 export class GithubDeploymentRules extends Context.Service<

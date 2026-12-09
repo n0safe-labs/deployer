@@ -29,11 +29,21 @@ import type {
     HealthGateMode,
     RuntimeConvergenceConfig,
     RuntimeRunnerExecutionOptions,
+    RuntimeWorkloadNetworkSettings,
     ServiceHealthCheckConfig,
 } from '@/modules/runners/runtime-runner.interface'
 
 import { attempt } from '../../../core/effects'
-import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+    RuntimeQuotaExceeded,
+} from '../../../core/runtime.errors'
+import { projectQuotaFromSettings } from '../../metering/quota.policy'
+import {
+    evaluateStorageQuota,
+    serviceStorageLimitBytes,
+} from '../../runners/storage/storage-quota.policy'
 import { redactSecrets } from '../builders/build-output.log'
 import {
     TERMINAL_DEPLOYMENT_STATUSES,
@@ -48,6 +58,7 @@ import { DeploymentCommand } from './deployment-command.service'
 import {
     evaluateSecurityScan,
     resolveSecurityScanPolicy,
+    skippedSecurityScan,
 } from './deployment-security-scan.policy'
 
 import type {
@@ -305,19 +316,31 @@ export class DeploymentExecutionWorkflowImpl {
     }
 
     /**
-     * FEAT-067: the policy SEALED with the release.
+     * FEAT-067: the policy SEALED with the release, plus why no scan runs when
+     * it did not seal one.
      *
-     * A manifest written before the field existed resolves to the disabled default:
-     * adding the gate must not retroactively scan (and maybe block) an old release.
+     * An absent `plan.securityScan` is NOT the same answer as an explicit
+     * `enabled: false`: the first means the release predates the gate (or was
+     * written by a path that did not seal it), the second means the operator
+     * opted out. Both run no scan, but only the second may be reported as a
+     * policy decision — the verdict records the difference in `skipReason`.
      */
-    private resolveSealedSecurityScanPolicy(deployment: {
+    private sealedSecurityScanPolicy(deployment: {
         releaseManifest?: unknown
-    }): SecurityScanPolicy {
+    }): { policy: SecurityScanPolicy; skipReason: string } {
         const manifest = isRecord(deployment.releaseManifest)
             ? deployment.releaseManifest
             : null
         const plan = isRecord(manifest?.plan) ? manifest.plan : null
-        return resolveSecurityScanPolicy(plan?.securityScan)
+        const sealedPolicy = plan?.securityScan
+        const sealed = sealedPolicy !== undefined && sealedPolicy !== null
+        const policy = resolveSecurityScanPolicy(sealedPolicy)
+        return {
+            policy,
+            skipReason: sealed
+                ? 'The sealed image-scan policy has the scan off for this release.'
+                : 'This release did not seal an image-scan policy, so no scan ran; it predates the gate or was written by a path that did not seal one.',
+        }
     }
 
     /**
@@ -340,13 +363,14 @@ export class DeploymentExecutionWorkflowImpl {
         metadata: SecurityScanMetadata
         reason: string | null
     }> {
-        const policy = this.resolveSealedSecurityScanPolicy(deployment)
+        const { policy, skipReason } = this.sealedSecurityScanPolicy(deployment)
         if (!policy.enabled) {
             return evaluateSecurityScan({
                 policy,
                 vulnerabilities: [],
                 scanners: null,
                 scannedAt: null,
+                skipReason,
             })
         }
 
@@ -383,6 +407,131 @@ export class DeploymentExecutionWorkflowImpl {
         })
     }
 
+    /**
+     * FEAT-067: re-evaluate the image a replay or promotion is about to run.
+     *
+     * A build scans the artifact it just produced; a replay used to inherit the
+     * old row's verdict and run an image nobody had re-checked under the sealed
+     * policy. This runs the same policy on the replayed image (the scanner reuses
+     * a persisted scan for that image identity, so it is cheap when unchanged),
+     * records the verdict on the replay row, and blocks before the runtime starts
+     * a container when the policy says so.
+     *
+     * `blockOnVerdict: false` is only for the automatic restore of the previously
+     * healthy release: keeping the service up outranks a scan, so a blocked
+     * verdict is recorded and logged but does not stop the restore.
+     */
+    private async recordReplaySecurityScan(input: {
+        deployment: {
+            releaseManifest?: unknown
+            containerImage?: string | null
+            metadata?: Record<string, unknown> | null
+        }
+        deploymentId: string
+        image: string
+        observability?: DeploymentObservabilityContext | null
+        blockOnVerdict: boolean
+    }): Promise<void> {
+        const scan = await this.evaluateBuiltImageSecurityScan(
+            input.deployment,
+            {
+                containerImage: input.image,
+                containerName: null,
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            }
+        )
+        // The replay row may have been written since the caller read it (the
+        // rollback path persists `rollbackExecution` first). Re-read before the
+        // metadata write, or that fresh block would be replaced by the stale one.
+        const current = await this.getDeploymentById(input.deploymentId)
+        await this.deploymentRepository.updateMetadata(
+            input.deploymentId,
+            this.mergeMetadata(current.metadata ?? null, {
+                securityScan: scan.metadata,
+            })
+        )
+        const correlationId =
+            input.observability?.correlationId ?? input.deploymentId
+        const logMetadata = {
+            threshold: scan.metadata.threshold,
+            counts: scan.metadata.counts,
+            totalFindings: scan.metadata.totalFindings,
+            scanners: scan.metadata.scanners,
+            ...(scan.metadata.skipReason === undefined ||
+            scan.metadata.skipReason === null
+                ? {}
+                : { skipReason: scan.metadata.skipReason }),
+            structured: true,
+        }
+
+        if (scan.status === 'disabled') {
+            await this.appendLog(input.deploymentId, {
+                level: 'info',
+                message: `No image security scan ran for this replay: ${scan.metadata.skipReason ?? 'the policy is off'}`,
+                phase: 'deploying',
+                step: 'security_scan_skipped',
+                stage: 'security_scan',
+                correlationId,
+                traceId: input.observability?.traceId,
+                spanId: input.observability?.spanId,
+                metadata: logMetadata,
+            })
+            return
+        }
+        if (scan.status === 'blocked') {
+            await this.appendLog(input.deploymentId, {
+                level: 'error',
+                message:
+                    scan.reason ??
+                    'Image security scan blocked the replayed release',
+                phase: 'deploying',
+                step: 'security_scan_blocked',
+                stage: 'security_scan',
+                correlationId,
+                traceId: input.observability?.traceId,
+                spanId: input.observability?.spanId,
+                metadata: logMetadata,
+            })
+            if (input.blockOnVerdict) {
+                throw new RuntimeInvalid({
+                    reason:
+                        scan.reason ??
+                        `Image security scan blocked deployment '${input.deploymentId}'`,
+                })
+            }
+            return
+        }
+        if (scan.status === 'warning') {
+            await this.appendLog(input.deploymentId, {
+                level: 'warn',
+                message:
+                    scan.reason ??
+                    'Image security scan did not complete; the policy allows the replay',
+                phase: 'deploying',
+                step: 'security_scan_warning',
+                stage: 'security_scan',
+                correlationId,
+                traceId: input.observability?.traceId,
+                spanId: input.observability?.spanId,
+                metadata: logMetadata,
+            })
+            return
+        }
+        await this.appendLog(input.deploymentId, {
+            level: 'info',
+            message: `Image security scan passed for the replayed image: ${String(scan.metadata.totalFindings)} findings, none at or above '${scan.metadata.threshold}'`,
+            phase: 'deploying',
+            step: 'security_scan_passed',
+            stage: 'security_scan',
+            correlationId,
+            traceId: input.observability?.traceId,
+            spanId: input.observability?.spanId,
+            metadata: logMetadata,
+        })
+    }
+
     persistBuildExecutionResult(
         deploymentId: string,
         result: Record<string, unknown> | undefined,
@@ -410,6 +559,10 @@ export class DeploymentExecutionWorkflowImpl {
         const startedAt = this.getResultDate(result, 'buildStartedAt')
         const artifact = this.extractArtifactResult(result)
         const deployment = await this.getDeploymentById(deploymentId)
+        // C07: storage is a runner preflight, before the security scan and the
+        // rollout. A project/service over its ceiling is refused while the
+        // previous version keeps serving.
+        await this.assertStorageCapacity(deployment, artifact)
         // FEAT-067: the gate runs on the image the build produced, after the artifact is known
         // and before `applyContainerLifecycle` starts the rollout. A blocked verdict fails the
         // row here, so no container is ever created for an image the policy rejected.
@@ -494,7 +647,26 @@ export class DeploymentExecutionWorkflowImpl {
             },
         })
 
-        if (securityScan.status !== 'disabled') {
+        if (securityScan.status === 'disabled') {
+            await this.appendLog(deploymentId, {
+                level: 'info',
+                message: `No image security scan ran for this build: ${securityScan.metadata.skipReason ?? 'the policy is off'}`,
+                phase: 'building',
+                step: 'security_scan_skipped',
+                stage: 'security_scan',
+                correlationId: observability?.correlationId ?? deploymentId,
+                traceId: observability?.traceId,
+                spanId: observability?.spanId,
+                metadata: {
+                    threshold: securityScan.metadata.threshold,
+                    ...(securityScan.metadata.skipReason === undefined ||
+                    securityScan.metadata.skipReason === null
+                        ? {}
+                        : { skipReason: securityScan.metadata.skipReason }),
+                    structured: true,
+                },
+            })
+        } else {
             const logMetadata = {
                 threshold: securityScan.metadata.threshold,
                 counts: securityScan.metadata.counts,
@@ -811,6 +983,18 @@ export class DeploymentExecutionWorkflowImpl {
             },
         })
 
+        // FEAT-067: the rollback row carries a COPY of the target's sealed
+        // manifest, but the target's build-time verdict is not inherited. Run the
+        // sealed policy on the image being restored and block before the runner
+        // starts if it no longer passes.
+        await this.recordReplaySecurityScan({
+            deployment: rollbackDeployment,
+            deploymentId: input.rollbackDeploymentId,
+            image,
+            observability: input.observability ?? null,
+            blockOnVerdict: true,
+        })
+
         const runtimeEnvironmentVariables =
             input.environment ??
             this.resolveRuntimeEnvironmentVariables(input.context)
@@ -980,6 +1164,31 @@ export class DeploymentExecutionWorkflowImpl {
                 timestamp: new Date().toISOString(),
             }
         )
+
+        // FEAT-067: the restore keeps availability first. Scanning the previous
+        // image here could refuse the restore and leave the service down, so no
+        // scan runs — and the row says so explicitly instead of looking scanned.
+        const restoreScan = skippedSecurityScan(
+            'Automatic restore of the previously running image: the scan is skipped so a failed release cannot keep the service down. The previous release page records the scan it was gated by.'
+        )
+        await this.deploymentRepository.updateMetadata(
+            failedDeploymentId,
+            this.mergeMetadata(deployment.metadata, {
+                securityScan: restoreScan.metadata,
+            })
+        )
+        await this.appendLog(failedDeploymentId, {
+            level: 'info',
+            message: `No image security scan ran for the automatic restore: ${restoreScan.metadata.skipReason ?? 'scan skipped'}`,
+            phase: 'failed',
+            stage: 'rollback',
+            step: 'security_scan_skipped',
+            correlationId,
+            metadata: {
+                structured: true,
+                skipReason: restoreScan.metadata.skipReason,
+            },
+        })
 
         try {
             await this.applyContainerLifecycle(
@@ -1228,6 +1437,18 @@ export class DeploymentExecutionWorkflowImpl {
                     planHash: manifest.planHash ?? null,
                     structured: true,
                 },
+            })
+
+            // FEAT-067: a replay runs an image that may have changed hands (a new
+            // policy, a pruned tag re-pushed, a promotion into a stricter
+            // environment). The build-time verdict is not inherited: re-evaluate
+            // the sealed policy on the image that is about to run.
+            await this.recordReplaySecurityScan({
+                deployment,
+                deploymentId: input.deploymentId,
+                image,
+                observability: input.observability ?? null,
+                blockOnVerdict: true,
             })
 
             await this.applyContainerLifecycle(
@@ -1724,6 +1945,9 @@ export class DeploymentExecutionWorkflowImpl {
                     serviceId: deployment.serviceId,
                     projectId,
                     environment: deployment.environment,
+                    network: this.resolveWorkloadNetwork(
+                        deployment.releaseManifest
+                    ),
                     deploymentContainerName:
                         (mode.kind === 'restore' ? mode.containerName : null) ??
                         runtimeRunnerOptions?.containerName ??
@@ -2672,6 +2896,61 @@ export class DeploymentExecutionWorkflowImpl {
     }
 
     /**
+     * C10: the boundary network sealed into the release manifest at trigger time. A
+     * hand-edited or legacy manifest without `effectiveConfig.network` keeps today's
+     * platform defaults rather than inventing an egress mode.
+     */
+    private resolveWorkloadNetwork(
+        releaseManifest: unknown
+    ): RuntimeWorkloadNetworkSettings | null {
+        const manifest = isRecord(releaseManifest) ? releaseManifest : null
+        const config =
+            manifest !== null && isRecord(manifest.effectiveConfig)
+                ? manifest.effectiveConfig
+                : null
+        const raw = isRecord(config?.network) ? config.network : null
+        const egress = isRecord(raw?.egress) ? raw.egress : null
+        if (egress === null) return null
+        const mode =
+            egress.mode === 'static' || egress.mode === 'none'
+                ? egress.mode
+                : 'platform'
+        const stringList = (value: unknown): string[] =>
+            Array.isArray(value)
+                ? value.filter(
+                      (entry): entry is string =>
+                          typeof entry === 'string' && entry.trim() !== ''
+                  )
+                : []
+        return {
+            egress: {
+                mode,
+                interfaceName:
+                    typeof egress.interfaceName === 'string' &&
+                    egress.interfaceName.trim() !== ''
+                        ? egress.interfaceName
+                        : 'eth0',
+                subnet:
+                    typeof egress.subnet === 'string' &&
+                    egress.subnet.trim() !== ''
+                        ? egress.subnet
+                        : null,
+                staticDestinations: stringList(egress.staticDestinations),
+                dnsResolvers: stringList(egress.dnsResolvers),
+            },
+            range:
+                typeof raw?.range === 'string' && raw.range.trim() !== ''
+                    ? raw.range
+                    : null,
+            dnsSuffix:
+                typeof raw?.dnsSuffix === 'string' &&
+                raw.dnsSuffix.trim() !== ''
+                    ? raw.dnsSuffix
+                    : null,
+        }
+    }
+
+    /**
      * DEPLOY-054: the release phase, read from the worker's plan payload. Absent for a rollback
      * or a replay — those do not run migrations, because the schema they target is the one the
      * recorded image already expects.
@@ -3109,6 +3388,70 @@ export class DeploymentExecutionWorkflowImpl {
         return {
             ...(current ?? {}),
             ...patch,
+        }
+    }
+
+    /**
+     * C07: refuse a rollout that would cross the project or service storage
+     * ceiling. Runs after the artifact is known (its bytes are part of the
+     * project's storage) and before the container is created.
+     */
+    private async assertStorageCapacity(
+        deployment: { readonly serviceId: string },
+        artifact: BuildArtifactResult
+    ): Promise<void> {
+        const seed =
+            await this.deploymentRepository.getRuntimeConfigurationSeed(
+                deployment.serviceId
+            )
+        if (seed === null) return
+        const policy = projectQuotaFromSettings(
+            seed.projectSettings,
+            seed.plan?.entitlements ?? null
+        )
+        const serviceLimit = serviceStorageLimitBytes(seed.projectSettings)
+        const projectUsed =
+            policy.storageBytes !== null &&
+            typeof this.deploymentRepository.getProjectStorageBytes ===
+                'function'
+                ? await this.deploymentRepository.getProjectStorageBytes(
+                      seed.projectId
+                  )
+                : null
+        const serviceUsed =
+            typeof this.deploymentRepository.getServiceStorageBytes ===
+                'function'
+                ? await this.deploymentRepository.getServiceStorageBytes(
+                      deployment.serviceId
+                  )
+                : null
+        const builderConfig = isRecord(seed.service.builderConfig)
+            ? seed.service.builderConfig
+            : {}
+        const hasVolumes =
+            (Array.isArray(builderConfig.volumeMounts) &&
+                builderConfig.volumeMounts.length > 0) ||
+            (Array.isArray(builderConfig.volumes) &&
+                builderConfig.volumes.length > 0)
+        // A new volume has no measurement yet: reserve its configured service
+        // cap so the first write cannot silently cross the ceiling.
+        const newVolumeBytes =
+            hasVolumes && serviceUsed === null ? serviceLimit : null
+        const violation = evaluateStorageQuota({
+            projectLimitBytes: policy.storageBytes,
+            serviceLimitBytes: serviceLimit,
+            projectUsedBytes: projectUsed,
+            serviceUsedBytes: serviceUsed,
+            artifactBytes: artifact.artifactSizeBytes,
+            newVolumeBytes,
+        })
+        if (violation !== null) {
+            throw new RuntimeQuotaExceeded({
+                resource: 'storage',
+                requested: violation.requested,
+                limit: violation.limit,
+                reason: violation.reason,
+            })
         }
     }
 

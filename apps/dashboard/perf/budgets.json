@@ -1,0 +1,19 @@
+{
+    "$comment": "C08 performance budgets. JS budgets are gzipped bytes of the route's client chunks (level 9); web-vital budgets are the worst sample per route from the Playwright perf spec. Update only with the measured numbers in the change that moves them.",
+    "routes": {
+        "/": 720,
+        "/services": 820,
+        "/releases": 730,
+        "/signin": 620,
+        "/fleet": 700,
+        "/databases": 700,
+        "/status/[slug]": 620
+    },
+    "vitals": {
+        "LCP": 2500,
+        "CLS": 0.1,
+        "INP": 200,
+        "FCP": 1800,
+        "TTFB": 800
+    }
+}

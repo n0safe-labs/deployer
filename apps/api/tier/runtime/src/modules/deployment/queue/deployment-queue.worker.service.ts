@@ -37,6 +37,7 @@ import type {
     ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
+import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
 import {
@@ -620,6 +621,44 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         structured: true,
                     },
                 })
+            /**
+             * Persist the EVIDENCE of a redaction, never the value. `preview` and
+             * `fingerprint` are the only forms the scanner emits, so this row is safe to
+             * read by anyone who can read the deployment's logs.
+             */
+            const recordSecretFindings = (
+                findings: readonly SecretFinding[],
+                source: 'build_output' | 'build_inputs'
+            ): Promise<void> => {
+                if (findings.length === 0) return Promise.resolve()
+                const providers = [
+                    ...new Set(findings.map((finding) => finding.provider)),
+                ]
+                return appendBuildLog({
+                    level: 'warn',
+                    message: `Secret guard: ${String(findings.length)} credential-shaped value(s) found in ${source === 'build_output' ? 'build output' : 'build inputs'} (${providers.join(', ')}); the values were redacted and never stored.`,
+                    phase: 'building',
+                    step: 'secret_scan',
+                    stage: 'build',
+                    correlationId:
+                        job.payload.observability?.correlationId ??
+                        deploymentId,
+                    metadata: {
+                        structured: true,
+                        source,
+                        findings: findings.map((finding) => ({
+                            provider: finding.provider,
+                            label: finding.label,
+                            confidence: finding.confidence,
+                            preview: finding.preview,
+                            fingerprint: finding.fingerprint,
+                        })),
+                    },
+                }).then(
+                    () => undefined,
+                    () => undefined
+                )
+            }
             // DEPLOY-010: the builder the checkout implied, and the evidence for it, land in the
             // deployment log and on the sealed manifest before the build output starts.
             const recordBuilderSelection = (selection: BuilderSelection) =>
@@ -690,7 +729,8 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         job,
                         insertBuildLog,
                         recordBuilderSelection,
-                        recordPatchesApplied
+                        recordPatchesApplied,
+                        recordSecretFindings
                     ).pipe(Effect.provideContext(buildContext))
                 )
                 .pipe(
@@ -812,6 +852,9 @@ function resolveContainerImageWithPolicy(
         /** FEAT-046: overlays carried by the sealed plan. */
         patches: readonly ServicePatch[] | null
         onProgressLine?: ((line: string) => void) | undefined
+        /** Credential shapes found in the plan; the caller persists the evidence. */
+        onSecretFindings?:
+            ((findings: readonly SecretFinding[]) => void) | undefined
         /** DEPLOY-010: records which builder the checkout implied, and why. */
         onBuilderSelected?:
             ((selection: BuilderSelection) => Effect.Effect<void>) | undefined
@@ -857,7 +900,10 @@ function resolveContainerImageWithPolicy(
                     : null,
             buildArgs: input.executionPlan?.buildArgs ?? null,
             buildSecrets: input.executionPlan?.buildSecrets ?? null,
+            supplyChain:
+                input.executionPlan?.runtimeRunnerOptions?.supplyChain ?? null,
             onProgressLine: input.onProgressLine,
+            onSecretFindings: input.onSecretFindings,
             onBuilderSelected: input.onBuilderSelected,
             onPatchesApplied: input.onPatchesApplied,
         })
@@ -900,7 +946,11 @@ function executeJob(
     ) => Effect.Effect<void>,
     recordPatchesApplied: (
         patches: readonly AppliedServicePatch[]
-    ) => Effect.Effect<void>
+    ) => Effect.Effect<void>,
+    recordSecretFindings: (
+        findings: readonly SecretFinding[],
+        source: 'build_output' | 'build_inputs'
+    ) => Promise<void>
 ): Effect.Effect<
     Record<string, unknown>,
     unknown,
@@ -951,6 +1001,9 @@ function executeJob(
         const buildLogs = createBuildOutputLogSink({
             write: insertBuildLog,
             secrets: buildLogSecrets,
+            onSecretFindings: async (report) => {
+                await recordSecretFindings(report.findings, 'build_output')
+            },
         })
         const containerImage = yield* resolveContainerImageWithPolicy(
             builder,
@@ -964,6 +1017,9 @@ function executeJob(
                 ),
                 patches: executionPlan?.patches ?? null,
                 onProgressLine: buildLogs.push,
+                onSecretFindings: (findings) => {
+                    void recordSecretFindings(findings, 'build_inputs')
+                },
                 onBuilderSelected: recordBuilderSelection,
                 onPatchesApplied: recordPatchesApplied,
             },

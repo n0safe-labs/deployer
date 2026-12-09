@@ -28,6 +28,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { sourceTypeEnum } from '@deployer/nest-schema/global/platform/deployment'
+import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
 import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
@@ -57,48 +58,60 @@ export const serviceRunnerTypeEnum = pgEnum('service_runner_type', [
 ])
 
 // Projects table - main container for all services and deployments
-export const projects = pgTable('projects', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    name: text('name').notNull(),
-    description: text('description'),
-    baseDomain: text('base_domain'), // e.g., "myapp.example.com"
-    /** Provider-backed network config (DNS provider + zone + record policy). */
-    network: jsonb('network').$type<{
-        dnsProviderId?: string | null
-        zoneId?: string | null
-        zoneName?: string | null
-        autoProvisionRecords?: boolean
-        proxiedDefault?: boolean
-        wildcardSubdomains?: boolean
-        recordType?: NetworkDnsRecordType
-        recordContent?: string | null
-    } | null>(),
-    ownerId: text('owner_id')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    settings: jsonb('settings').$type<{
-        autoCleanupDays?: number
-        maxPreviewEnvironments?: number
-        defaultEnvironmentVariables?: Record<string, string>
-        webhookSecret?: string
-    }>(),
-    metadata: jsonb('metadata').$type<{
-        lastHealthIssue?: string
-        healthStatus?: 'healthy' | 'degraded' | 'unhealthy'
-        healthError?: string
-        restartWarning?: boolean
-        restartCount?: number
-        lastRestartCheck?: string
-        /** Archive stamp (ISO); absent means live. No column by design. */
-        archivedAt?: string
-    }>(),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const projects = pgTable(
+    'projects',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: text('name').notNull(),
+        description: text('description'),
+        baseDomain: text('base_domain'), // e.g., "myapp.example.com"
+        /** Provider-backed network config (DNS provider + zone + record policy). */
+        network: jsonb('network').$type<{
+            dnsProviderId?: string | null
+            zoneId?: string | null
+            zoneName?: string | null
+            autoProvisionRecords?: boolean
+            proxiedDefault?: boolean
+            wildcardSubdomains?: boolean
+            recordType?: NetworkDnsRecordType
+            recordContent?: string | null
+        } | null>(),
+        ownerId: text('owner_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        /**
+         * Capacity plan. `restrict` (not cascade) so a plan row an operator still
+         * references cannot disappear and silently turn every limit into "no plan".
+         */
+        planId: text('plan_id')
+            .notNull()
+            .default('free')
+            .references(() => platformPlans.id, { onDelete: 'restrict' }),
+        settings: jsonb('settings').$type<{
+            autoCleanupDays?: number
+            maxPreviewEnvironments?: number
+            defaultEnvironmentVariables?: Record<string, string>
+            webhookSecret?: string
+        }>(),
+        metadata: jsonb('metadata').$type<{
+            lastHealthIssue?: string
+            healthStatus?: 'healthy' | 'degraded' | 'unhealthy'
+            healthError?: string
+            restartWarning?: boolean
+            restartCount?: number
+            lastRestartCheck?: string
+            /** Archive stamp (ISO); absent means live. No column by design. */
+            archivedAt?: string
+        }>(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [index('projects_plan_id_idx').on(table.planId)]
+)
 
 // Services table - individual deployable components within projects
 // Organized into logical sections for better readability and maintainability

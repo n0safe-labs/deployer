@@ -2,7 +2,12 @@ import { Effect, Option } from 'effect'
 
 import { CurrentActor } from '@n0safe-labs/effect-core'
 
-import type { Decision, Permission, ScopeKind } from '@deployer/auth/authz'
+import type {
+    Actor,
+    Decision,
+    Permission,
+    ScopeKind,
+} from '@deployer/auth/authz'
 
 import { effectMiddleware } from '../effect-middleware'
 
@@ -172,15 +177,43 @@ type AccessDeps =
     | NodeScope
     | SubjectCapabilities
 
-/** The caller as the decision knows them. No validated actor is a 401: it means `requireAuth()` did not run before this. */
-const callerOf = Effect.gen(function* () {
-    const actor = yield* Effect.serviceOption(CurrentActor)
-    if (Option.isNone(actor)) return yield* new Unauthenticated({})
+/**
+ * The caller as the decision knows them. No validated actor is a 401: it means `requireAuth()` did not run before this.
+ *
+ * The credential ceiling and enrolled factors ride on `context.auth.user` (written by the session resolver), because
+ * `CurrentActor` is the narrow `{ id, role }` the Effect boundary carries. Without them the capability store cannot
+ * enforce an API key's scope or the organisation MFA policy.
+ */
+function credentialFactsOf(context: unknown): {
+    credential?: Actor['credential']
+    mfa?: Actor['mfa']
+} {
+    const user = (
+        context as { auth?: { user?: Record<string, unknown> | null } } | null
+    )?.auth?.user
+    if (user === null || user === undefined) return {}
+    const credential = user.credential
+    const mfa = user.mfa
     return {
-        id: actor.value.id,
-        role: actor.value.kind === 'user' ? actor.value.role : 'system',
+        ...(typeof credential === 'object' && credential !== null
+            ? { credential: credential as Actor['credential'] }
+            : {}),
+        ...(typeof mfa === 'object' && mfa !== null
+            ? { mfa: mfa as Actor['mfa'] }
+            : {}),
     }
-})
+}
+
+const callerOf = (context: unknown) =>
+    Effect.gen(function* () {
+        const actor = yield* Effect.serviceOption(CurrentActor)
+        if (Option.isNone(actor)) return yield* new Unauthenticated({})
+        return {
+            id: actor.value.id,
+            role: actor.value.kind === 'user' ? actor.value.role : 'system',
+            ...credentialFactsOf(context),
+        }
+    })
 
 function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
     resolve: (args: AccessArgs<unknown>) => readonly AnyRequirement[]
@@ -201,7 +234,7 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
         In,
         AuthenticatedContext
     >(function* ({ context, next }, input) {
-        const caller = yield* callerOf
+        const caller = yield* callerOf(context)
         const requirements = resolve({ input, context })
         const duplicate = duplicateName(
             requirements.map((requirement) => requirement.spec)
@@ -406,7 +439,7 @@ export function anyOf<const Rs extends readonly AnyRequirement[]>(
         InputOf<Rs>,
         AuthenticatedContext
     >(function* ({ context, next }, input) {
-        const caller = yield* callerOf
+        const caller = yield* callerOf(context)
         let firstFailure: unknown
         for (const requirement of requirements as readonly AnyRequirement[]) {
             const { spec } = requirement
@@ -478,7 +511,18 @@ export function accessSelf<I extends object = object>(
         I,
         AuthenticatedContext
     >(function* ({ context, next }, input) {
-        const caller = yield* callerOf
+        const caller = yield* callerOf(context)
+        // An API key scoped to a project or environment is a resource credential (`AUTH-056`). Account-level routes —
+        // sessions, API keys, step-up, self-export — are outside that scope, so a scoped key is refused rather than
+        // silently acting with its owner's account.
+        if (
+            caller.credential !== undefined &&
+            caller.credential.scope.type !== 'platform'
+        ) {
+            return yield* new Forbidden({
+                reason: 'a project- or environment-scoped key cannot act on the account itself',
+            })
+        }
         if (on({ input, context }) !== caller.id) {
             return yield* new Forbidden({
                 reason: 'You can only act on your own record',
@@ -547,8 +591,8 @@ export function accessDeferred(reason: string) {
         { readonly access: { readonly deferred: { readonly reason: string } } },
         unknown,
         AuthenticatedContext
-    >(function* ({ next }) {
-        yield* callerOf
+    >(function* ({ context, next }) {
+        yield* callerOf(context)
         return yield* next({ context: { access: { deferred: { reason } } } })
     })
     return describe(middleware, { kind: 'deferred', reason })

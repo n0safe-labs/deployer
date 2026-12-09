@@ -52,6 +52,7 @@ import type {
     DeploymentCreateCompiledPlanSnapshotInput,
     DeploymentStreamEventType,
     PromotionRole,
+    SecurityScanStatus,
 } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type {
@@ -87,6 +88,12 @@ import type { PreviewEnvOverlayServiceShape } from '@deployer/shared/core/module
 import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/index'
 import type { LocalEventOutboxRepositoryShape } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
+import {
+    evaluateMaintenanceDeployment,
+    maintenanceWindowDefinitionOf,
+    type MaintenanceDeploymentDecision,
+    type NotificationControlRepositoryShape,
+} from '@deployer/shared/core/modules/notifications/index'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
@@ -138,6 +145,11 @@ import {
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
 import { evaluateFreezePolicy } from './deployment-freeze.policy'
+import {
+    evaluateDeploymentReleaseGuard,
+    releaseGuardMetadata,
+    type DeploymentReleaseGuard,
+} from './deployment-release-guard.policy'
 import {
     applyResolvedExecutionRules,
     buildReleaseManifest,
@@ -597,6 +609,43 @@ function dryRunSourceInput(
 }
 
 /**
+ * The image-scan verdict the target environment's live release recorded, if any.
+ *
+ * A dry-run has not scanned the image it would run, so it may not claim a fresh
+ * verdict. Showing the last recorded one (and its timestamp) is the honest
+ * answer: the user can see whether this image was ever scanned and when.
+ */
+function lastScanVerdict(
+    deployment: { metadata?: Record<string, unknown> | null } | null
+): {
+    status: SecurityScanStatus
+    scannedAt: string | null
+    totalFindings: number
+    skipReason: string | null
+} | null {
+    const metadata = deployment?.metadata
+    if (!isRecord(metadata) || !isRecord(metadata.securityScan)) return null
+    const scan = metadata.securityScan
+    const status = scan.status
+    if (
+        status !== 'blocked' &&
+        status !== 'warning' &&
+        status !== 'passed' &&
+        status !== 'disabled'
+    ) {
+        return null
+    }
+    return {
+        status,
+        scannedAt: typeof scan.scannedAt === 'string' ? scan.scannedAt : null,
+        totalFindings:
+            typeof scan.totalFindings === 'number' ? scan.totalFindings : 0,
+        skipReason:
+            typeof scan.skipReason === 'string' ? scan.skipReason : null,
+    }
+}
+
+/**
  * The deployment core: triggers, cancels, rollbacks and retries, the queue's claim/heartbeat/complete/fail, the
  * compiled plans and execution checkpoints, and the progress streams.
  *
@@ -638,6 +687,15 @@ export class DeploymentServiceImpl {
         private readonly approvalOutbox?: Pick<
             LocalEventOutboxRepositoryShape,
             'enqueue'
+        >,
+        /**
+         * The operator's maintenance windows, read for the release guard. Optional
+         * for the same reason as the outbox: a stripped runtime keeps the freeze
+         * calendar and records that no maintenance store was consulted.
+         */
+        private readonly maintenanceWindows?: Pick<
+            NotificationControlRepositoryShape,
+            'listMaintenanceWindows'
         >
     ) {}
 
@@ -1654,6 +1712,75 @@ export class DeploymentServiceImpl {
     }
 
     /**
+     * The maintenance half of the release guard.
+     *
+     * A node-scoped window is NOT matched: this attempt names no node until the
+     * scheduler places it, so the window cannot honestly hold the trigger. A
+     * store that is configured but fails is not silently "allow": the read throws
+     * and the attempt is refused, because the runtime cannot prove the window is
+     * closed.
+     */
+    private async maintenanceDeploymentDecision(input: {
+        projectId: string | null
+        serviceId: string
+        at: Date
+    }): Promise<MaintenanceDeploymentDecision | null> {
+        if (this.maintenanceWindows === undefined) return null
+        const rows = await this.host.runUnwrapped(
+            this.maintenanceWindows.listMaintenanceWindows()
+        )
+        return evaluateMaintenanceDeployment(
+            rows.map(maintenanceWindowDefinitionOf),
+            {
+                projectId: input.projectId,
+                serviceId: input.serviceId,
+                nodeId: null,
+                at: input.at,
+            }
+        )
+    }
+
+    /**
+     * Evaluate both release holds for one attempt: the release calendar and the
+     * maintenance windows, merged by the shared guard (block beats queue; the
+     * latest close wins among equal actions). Break glass is applied to the freeze
+     * decision before the merge, so a bypassed calendar cannot re-block here; a
+     * maintenance window is work that makes a deploy unsafe and has no bypass.
+     */
+    private async evaluateReleaseGuardForAttempt(input: {
+        settings: Readonly<Record<string, unknown>>
+        projectId: string | null
+        serviceId: string
+        now: Date
+        deploymentId: string | null
+        actorId: string | null
+        breakGlassCapability: string | null
+    }): Promise<DeploymentReleaseGuard> {
+        const freezeInput = {
+            value: input.settings['releases.freezeWindows'],
+            now: input.now,
+            deploymentId: input.deploymentId,
+            actorId: input.actorId,
+        }
+        let freeze = evaluateFreezePolicy(freezeInput)
+        if (
+            freeze.decision !== 'allow' &&
+            input.breakGlassCapability !== null
+        ) {
+            freeze = evaluateFreezePolicy({
+                ...freezeInput,
+                breakGlassCapability: input.breakGlassCapability,
+            })
+        }
+        const maintenance = await this.maintenanceDeploymentDecision({
+            projectId: input.projectId,
+            serviceId: input.serviceId,
+            at: input.now,
+        })
+        return evaluateDeploymentReleaseGuard({ freeze, maintenance })
+    }
+
+    /**
      * Resolve when an attempt needs approval and who may decide it.
      *
      * The policy is the single place the environment flag, the group setting and
@@ -2651,7 +2778,8 @@ export class DeploymentServiceImpl {
         // limit rather than a generic constraint. Storage is checked only when
         // a measurement exists; null is "not measured", never "empty".
         const quotaPolicy = projectQuotaFromSettings(
-            runtimeConfigurationSeed.projectSettings
+            runtimeConfigurationSeed.projectSettings,
+            runtimeConfigurationSeed.plan?.entitlements ?? null
         )
         const measuredStorageBytes =
             quotaPolicy.storageBytes !== null &&
@@ -2661,11 +2789,25 @@ export class DeploymentServiceImpl {
                       runtimeConfigurationSeed.projectId
                   )
                 : null
+        const now = new Date()
+        const monthStart = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+        )
+        const deploysThisMonth =
+            quotaPolicy.deploysPerMonth !== null &&
+            typeof this.deploymentRepository.countProjectDeploymentsSince ===
+                'function'
+                ? await this.deploymentRepository.countProjectDeploymentsSince(
+                      runtimeConfigurationSeed.projectId,
+                      monthStart
+                  )
+                : null
         const quotaViolation = evaluateDeploymentQuota(quotaPolicy, {
             cpuMillicores: resolvedEffective.resources.cpuMillicores,
             memoryMb: resolvedEffective.resources.memoryMb,
             replicas: resolvedEffective.replicas.desired,
             measuredStorageBytes,
+            deploysThisMonth,
         })
         if (quotaViolation !== null) {
             throw new RuntimeQuotaExceeded(quotaViolation)
@@ -2814,37 +2956,34 @@ export class DeploymentServiceImpl {
                     .requireApprovalForProduction,
             settings: storedSettings,
         })
-        // Release freeze windows gate every attempt, approved or not: a `block`
-        // window refuses, a `queue` window parks the job until it closes. Break
-        // glass is the same explicit capability the approval gate uses, so it is
-        // only consulted when the first evaluation did not allow the deploy.
-        const freezeNow = new Date()
-        const freezeInput = {
-            value: storedSettings['releases.freezeWindows'],
-            now: freezeNow,
+        // Release holds gate every attempt, approved or not: a `block` window
+        // refuses, a `queue` window parks the job until it closes. The release
+        // calendar and the operator's maintenance windows are merged here, so a
+        // deploy cannot slip through a maintenance window the calendar knew
+        // nothing about. Break glass is the same explicit capability the approval
+        // gate uses, and it applies to the freeze calendar only.
+        const guard = await this.evaluateReleaseGuardForAttempt({
+            settings: storedSettings,
+            projectId: runtimeConfigurationSeed.projectId,
+            serviceId: input.serviceId,
+            now: new Date(),
             deploymentId,
             actorId: triggeredBy,
-        }
-        let freeze = evaluateFreezePolicy(freezeInput)
-        if (
-            freeze.decision !== 'allow' &&
-            approvalGate.breakGlassCapability !== null
-        ) {
-            freeze = evaluateFreezePolicy({
-                ...freezeInput,
-                breakGlassCapability: approvalGate.breakGlassCapability,
-            })
-        }
-        if (freeze.decision === 'block') {
+            breakGlassCapability: approvalGate.breakGlassCapability,
+        })
+        if (guard.decision === 'block') {
             throw new DeploymentRefused({
-                code: freeze.code ?? 'freeze_window',
+                code: guard.code,
                 reason:
-                    freeze.reason ??
-                    'Deployment is blocked by a release freeze window',
+                    guard.reason ?? 'Deployment is blocked by a release hold',
             })
         }
-        const freezeUntil =
-            freeze.decision === 'queue' ? (freeze.until ?? null) : null
+        const freezeUntil = guard.decision === 'queue' ? guard.until : null
+        const guardWindow = guard.label ?? guard.source ?? 'release hold'
+        const guardNoun =
+            guard.source === 'maintenance'
+                ? 'maintenance window'
+                : 'release freeze window'
         const requiresApproval = approvalGate.required
         // DEPLOY-003: the manifest is built and stored ON the row before the job is
         // enqueued, so a restart between trigger and execution keeps the plan, the
@@ -2878,6 +3017,7 @@ export class DeploymentServiceImpl {
             status: requiresApproval ? 'awaiting_approval' : 'queued',
             metadata: {
                 ...(freezeUntil !== null ? { freezeUntil } : {}),
+                ...releaseGuardMetadata(guard),
                 ...(requiresApproval
                     ? approvalPolicyMetadata({
                           allowList: approvalGate.allowList,
@@ -2885,13 +3025,13 @@ export class DeploymentServiceImpl {
                       })
                     : {}),
             },
-            ...(freeze.auditEvent
+            ...(guard.auditEvent
                 ? {
                       auditEvents: [
                           {
                               scope: 'freeze' as const,
-                              reason: freeze.auditEvent.reason,
-                              actorId: freeze.auditEvent.actorId,
+                              reason: guard.auditEvent.reason,
+                              actorId: guard.auditEvent.actorId,
                           },
                       ],
                   }
@@ -2901,14 +3041,18 @@ export class DeploymentServiceImpl {
         if (freezeUntil !== null) {
             await this.deploymentRepository.insertLog(deployment.id, {
                 level: 'info',
-                message: `Deployment queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                message: `Deployment queued by ${guardNoun} '${guardWindow}' until ${freezeUntil}`,
                 phase: 'queued',
-                step: 'freeze_window',
+                step:
+                    guard.source === 'maintenance'
+                        ? 'maintenance_window'
+                        : 'freeze_window',
                 stage: 'approval',
                 correlationId,
                 metadata: {
                     structured: true,
-                    freezeWindow: freeze.window?.name,
+                    releaseGuardWindow: guard.label,
+                    releaseGuardSource: guard.source,
                     freezeUntil,
                 },
             })
@@ -2939,7 +3083,7 @@ export class DeploymentServiceImpl {
             requiresApproval
                 ? 'Deployment awaiting production approval'
                 : freezeUntil !== null
-                  ? `Deployment queued until the release freeze window ends (${freezeUntil})`
+                  ? `Deployment queued until the ${guardNoun} ends (${freezeUntil})`
                   : 'Deployment queued'
         )
 
@@ -4216,11 +4360,14 @@ export class DeploymentServiceImpl {
                 eligibleApprovers,
                 soleProjectMember,
             })
-            const freeze = evaluateFreezePolicy({
-                value: storedSettings['releases.freezeWindows'],
+            const guard = await this.evaluateReleaseGuardForAttempt({
+                settings: storedSettings,
+                projectId: seed.projectId,
+                serviceId: input.serviceId,
                 now: new Date(),
                 deploymentId: null,
                 actorId: requesterId,
+                breakGlassCapability: null,
             })
             const live =
                 await this.deploymentRepository.findLatestSuccessfulDeployment(
@@ -4297,16 +4444,23 @@ export class DeploymentServiceImpl {
                         allowList: policy.allowList,
                     },
                     freeze: {
-                        decision: freeze.decision,
-                        window: freeze.window?.name ?? null,
-                        reason: freeze.reason ?? null,
-                        until: freeze.until ?? null,
+                        decision: guard.decision,
+                        source: guard.source,
+                        window: guard.label,
+                        reason: guard.reason,
+                        until: guard.until,
                     },
                     scan: {
                         enabled: scan.enabled,
                         threshold: scan.severityThreshold,
                         failOnScannerError: scan.failOnScannerError,
+                        // A dry-run has not scanned anything: it reports the policy's
+                        // answer and what the last release recorded, never a passed scan.
                         verdict: scan.enabled ? 'block' : 'disabled',
+                        reason: scan.enabled
+                            ? 'The policy blocks a release whose image has a finding at or above the threshold; this release has not been built or scanned yet.'
+                            : 'The image security scan policy is off, so this release will not be scanned.',
+                        lastScan: lastScanVerdict(live),
                     },
                 },
             })
@@ -4713,32 +4867,28 @@ export class DeploymentServiceImpl {
                         .requireApprovalForProduction,
                 settings: rollbackSettings,
             })
-            const freezeInput = {
-                value: rollbackSettings['releases.freezeWindows'],
+            const guard = await this.evaluateReleaseGuardForAttempt({
+                settings: rollbackSettings,
+                projectId: runtimeConfigurationSeed.projectId,
+                serviceId: fromDeployment.serviceId,
                 now: new Date(),
                 deploymentId: rollbackDeploymentId,
                 actorId: userId,
-            }
-            let freeze = evaluateFreezePolicy(freezeInput)
-            if (
-                freeze.decision !== 'allow' &&
-                approvalGate.breakGlassCapability !== null
-            ) {
-                freeze = evaluateFreezePolicy({
-                    ...freezeInput,
-                    breakGlassCapability: approvalGate.breakGlassCapability,
-                })
-            }
-            if (freeze.decision === 'block') {
+                breakGlassCapability: approvalGate.breakGlassCapability,
+            })
+            if (guard.decision === 'block') {
                 throw new DeploymentRefused({
-                    code: freeze.code ?? 'freeze_window',
+                    code: guard.code,
                     reason:
-                        freeze.reason ??
-                        'Rollback is blocked by a release freeze window',
+                        guard.reason ?? 'Rollback is blocked by a release hold',
                 })
             }
-            const freezeUntil =
-                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const freezeUntil = guard.decision === 'queue' ? guard.until : null
+            const guardWindow = guard.label ?? guard.source ?? 'release hold'
+            const guardNoun =
+                guard.source === 'maintenance'
+                    ? 'maintenance window'
+                    : 'release freeze window'
             const rollbackRequiresApproval = approvalGate.required
 
             await this.assertProjectDeploymentCapacity(
@@ -4786,6 +4936,7 @@ export class DeploymentServiceImpl {
                             targetDeploymentId,
                             ...(reason ? { rollbackReason: reason } : {}),
                             ...(freezeUntil !== null ? { freezeUntil } : {}),
+                            ...releaseGuardMetadata(guard),
                             ...(rollbackRequiresApproval
                                 ? {
                                       approvalRequired: true,
@@ -4796,13 +4947,13 @@ export class DeploymentServiceImpl {
                                   }
                                 : {}),
                         },
-                        ...(freeze.auditEvent
+                        ...(guard.auditEvent
                             ? {
                                   auditEvents: [
                                       {
                                           scope: 'freeze' as const,
-                                          reason: freeze.auditEvent.reason,
-                                          actorId: freeze.auditEvent.actorId,
+                                          reason: guard.auditEvent.reason,
+                                          actorId: guard.auditEvent.actorId,
                                       },
                                   ],
                               }
@@ -4866,14 +5017,18 @@ export class DeploymentServiceImpl {
             if (freezeUntil !== null) {
                 await this.deploymentRepository.insertLog(rollback.id, {
                     level: 'info',
-                    message: `Rollback queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    message: `Rollback queued by ${guardNoun} '${guardWindow}' until ${freezeUntil}`,
                     phase: 'queued',
-                    step: 'freeze_window',
+                    step:
+                        guard.source === 'maintenance'
+                            ? 'maintenance_window'
+                            : 'freeze_window',
                     stage: 'approval',
                     correlationId: rollbackDeploymentId,
                     metadata: {
                         structured: true,
-                        freezeWindow: freeze.window?.name,
+                        releaseGuardWindow: guard.label,
+                        releaseGuardSource: guard.source,
                         freezeUntil,
                     },
                 })
@@ -4885,7 +5040,7 @@ export class DeploymentServiceImpl {
                 rollbackRequiresApproval
                     ? 'Rollback deployment awaiting approval'
                     : freezeUntil !== null
-                      ? `Rollback deployment queued until the release freeze window ends (${freezeUntil})`
+                      ? `Rollback deployment queued until the ${guardNoun} ends (${freezeUntil})`
                       : 'Rollback deployment queued'
             )
 
@@ -5125,32 +5280,29 @@ export class DeploymentServiceImpl {
             })
             const deploymentId = randomUUID()
             const freezeSettings = seed.settings ?? {}
-            const freezeInput = {
-                value: freezeSettings['releases.freezeWindows'],
+            const guard = await this.evaluateReleaseGuardForAttempt({
+                settings: freezeSettings,
+                projectId: seed.projectId,
+                serviceId: source.serviceId,
                 now: new Date(),
                 deploymentId,
                 actorId: userId,
-            }
-            let freeze = evaluateFreezePolicy(freezeInput)
-            if (
-                freeze.decision !== 'allow' &&
-                approvalGate.breakGlassCapability !== null
-            ) {
-                freeze = evaluateFreezePolicy({
-                    ...freezeInput,
-                    breakGlassCapability: approvalGate.breakGlassCapability,
-                })
-            }
-            if (freeze.decision === 'block') {
+                breakGlassCapability: approvalGate.breakGlassCapability,
+            })
+            if (guard.decision === 'block') {
                 throw new DeploymentRefused({
-                    code: freeze.code ?? 'freeze_window',
+                    code: guard.code,
                     reason:
-                        freeze.reason ??
-                        'Deployment is blocked by a release freeze window',
+                        guard.reason ??
+                        'Deployment is blocked by a release hold',
                 })
             }
-            const freezeUntil =
-                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const freezeUntil = guard.decision === 'queue' ? guard.until : null
+            const guardWindow = guard.label ?? guard.source ?? 'release hold'
+            const guardNoun =
+                guard.source === 'maintenance'
+                    ? 'maintenance window'
+                    : 'release freeze window'
             const requiresApproval = approvalGate.required
 
             await this.assertProjectDeploymentCapacity(
@@ -5177,6 +5329,7 @@ export class DeploymentServiceImpl {
                     promotedFromEnvironment: source.environment,
                     ...(reason ? { promotionReason: reason } : {}),
                     ...(freezeUntil !== null ? { freezeUntil } : {}),
+                    ...releaseGuardMetadata(guard),
                     ...(requiresApproval
                         ? approvalPolicyMetadata({
                               allowList: approvalGate.allowList,
@@ -5184,13 +5337,13 @@ export class DeploymentServiceImpl {
                           })
                         : {}),
                 },
-                ...(freeze.auditEvent
+                ...(guard.auditEvent
                     ? {
                           auditEvents: [
                               {
                                   scope: 'freeze' as const,
-                                  reason: freeze.auditEvent.reason,
-                                  actorId: freeze.auditEvent.actorId,
+                                  reason: guard.auditEvent.reason,
+                                  actorId: guard.auditEvent.actorId,
                               },
                           ],
                       }
@@ -5208,19 +5361,23 @@ export class DeploymentServiceImpl {
                 requiresApproval
                     ? 'Promotion awaiting production approval'
                     : freezeUntil !== null
-                      ? `Promotion queued until the release freeze window ends (${freezeUntil})`
+                      ? `Promotion queued until the ${guardNoun} ends (${freezeUntil})`
                       : 'Promotion queued'
             )
             if (freezeUntil !== null) {
                 await this.deploymentRepository.insertLog(promoted.id, {
                     level: 'info',
-                    message: `Promotion queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    message: `Promotion queued by ${guardNoun} '${guardWindow}' until ${freezeUntil}`,
                     phase: 'queued',
-                    step: 'freeze_window',
+                    step:
+                        guard.source === 'maintenance'
+                            ? 'maintenance_window'
+                            : 'freeze_window',
                     stage: 'approval',
                     metadata: {
                         structured: true,
-                        freezeWindow: freeze.window?.name,
+                        releaseGuardWindow: guard.label,
+                        releaseGuardSource: guard.source,
                         freezeUntil,
                     },
                 })
@@ -5565,32 +5722,29 @@ export class DeploymentServiceImpl {
                     true,
                 settings: retrySettings,
             })
-            const freezeInput = {
-                value: retrySettings['releases.freezeWindows'],
+            const guard = await this.evaluateReleaseGuardForAttempt({
+                settings: retrySettings,
+                projectId: retryGateProjectId,
+                serviceId: deployment.serviceId,
                 now: new Date(),
                 deploymentId: retryId,
                 actorId: userId,
-            }
-            let freeze = evaluateFreezePolicy(freezeInput)
-            if (
-                freeze.decision !== 'allow' &&
-                approvalGate.breakGlassCapability !== null
-            ) {
-                freeze = evaluateFreezePolicy({
-                    ...freezeInput,
-                    breakGlassCapability: approvalGate.breakGlassCapability,
-                })
-            }
-            if (freeze.decision === 'block') {
+                breakGlassCapability: approvalGate.breakGlassCapability,
+            })
+            if (guard.decision === 'block') {
                 throw new DeploymentRefused({
-                    code: freeze.code ?? 'freeze_window',
+                    code: guard.code,
                     reason:
-                        freeze.reason ??
-                        'Deployment is blocked by a release freeze window',
+                        guard.reason ??
+                        'Deployment is blocked by a release hold',
                 })
             }
-            const freezeUntil =
-                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const freezeUntil = guard.decision === 'queue' ? guard.until : null
+            const guardWindow = guard.label ?? guard.source ?? 'release hold'
+            const guardNoun =
+                guard.source === 'maintenance'
+                    ? 'maintenance window'
+                    : 'release freeze window'
             const retryRequiresApproval = approvalGate.required
             await this.assertProjectDeploymentCapacity(
                 retrySeed?.projectId,
@@ -5608,6 +5762,7 @@ export class DeploymentServiceImpl {
                 status: retryRequiresApproval ? 'awaiting_approval' : 'queued',
                 metadata: {
                     ...(freezeUntil !== null ? { freezeUntil } : {}),
+                    ...releaseGuardMetadata(guard),
                     ...(retryRequiresApproval
                         ? approvalPolicyMetadata({
                               allowList: approvalGate.allowList,
@@ -5615,13 +5770,13 @@ export class DeploymentServiceImpl {
                           })
                         : {}),
                 },
-                ...(freeze.auditEvent
+                ...(guard.auditEvent
                     ? {
                           auditEvents: [
                               {
                                   scope: 'freeze' as const,
-                                  reason: freeze.auditEvent.reason,
-                                  actorId: freeze.auditEvent.actorId,
+                                  reason: guard.auditEvent.reason,
+                                  actorId: guard.auditEvent.actorId,
                               },
                           ],
                       }
@@ -5633,19 +5788,23 @@ export class DeploymentServiceImpl {
                 retryRequiresApproval
                     ? 'Retry deployment awaiting production approval'
                     : freezeUntil !== null
-                      ? `Retry deployment queued until the release freeze window ends (${freezeUntil})`
+                      ? `Retry deployment queued until the ${guardNoun} ends (${freezeUntil})`
                       : 'Retry deployment queued'
             )
             if (freezeUntil !== null) {
                 await this.deploymentRepository.insertLog(retry.id, {
                     level: 'info',
-                    message: `Retry deployment queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    message: `Retry deployment queued by ${guardNoun} '${guardWindow}' until ${freezeUntil}`,
                     phase: 'queued',
-                    step: 'freeze_window',
+                    step:
+                        guard.source === 'maintenance'
+                            ? 'maintenance_window'
+                            : 'freeze_window',
                     stage: 'approval',
                     metadata: {
                         structured: true,
-                        freezeWindow: freeze.window?.name,
+                        releaseGuardWindow: guard.label,
+                        releaseGuardSource: guard.source,
                         freezeUntil,
                     },
                 })

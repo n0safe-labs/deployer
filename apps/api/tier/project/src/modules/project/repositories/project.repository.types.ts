@@ -1,8 +1,12 @@
-import type { projectRoleSchema } from '@deployer/contracts-entities'
+import type {
+    projectRoleSchema,
+    ProjectPlan,
+} from '@deployer/contracts-entities'
 import type {
     projectCollaborators,
     projects,
 } from '@deployer/nest-schema/global/project/deployment'
+import type { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import type {
     environments,
     variableTemplates,
@@ -16,6 +20,7 @@ import type { z } from 'zod/v4'
 // ---------------------------------------------------------------------------
 
 export type ProjectRow = typeof projects.$inferSelect
+export type PlanRow = typeof platformPlans.$inferSelect
 export type CollaboratorRow = typeof projectCollaborators.$inferSelect
 export type EnvironmentRow = typeof environments.$inferSelect
 export type TemplateRow = typeof variableTemplates.$inferSelect
@@ -41,6 +46,13 @@ export interface ProjectStats {
         status: (typeof deployments.$inferSelect)['status']
         createdAt: string
     } | null
+    /** The plan row joined in the stats read. */
+    plan: ProjectPlan
+    /** Calendar-month and live deployment counters the entitlement gates compare. */
+    usage: {
+        deploymentsThisMonth: number
+        liveDeployments: number
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -48,6 +60,8 @@ export interface ProjectStats {
 // ---------------------------------------------------------------------------
 
 export type ProjectCreateInput = Pick<ProjectRow, 'name' | 'ownerId'> & {
+    /** Optional so internal callers keep the column default; the service always names a plan. */
+    planId?: ProjectRow['planId']
     description?: string | null
     baseDomain?: string | null
     network?: ProjectRow['network']
@@ -61,6 +75,7 @@ export type ProjectUpdateInput = Partial<
         | 'description'
         | 'baseDomain'
         | 'network'
+        | 'planId'
         | 'settings'
         | 'metadata'
     >

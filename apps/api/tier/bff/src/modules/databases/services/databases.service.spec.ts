@@ -11,7 +11,13 @@ import { DatabasesService } from './databases.service'
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'
 
 function makeService(runtime: Record<string, unknown>) {
-    const effectFor = vi.fn(() => runtime)
+    // The reveal now asks identity for a critical step-up first; every other
+    // screen method talks to runtime. Keep the fake shaped per service.
+    const effectFor = vi.fn((name: string) =>
+        name === 'identity'
+            ? { status: () => Effect.succeed({ critical: true }) }
+            : runtime
+    )
     const service = provideTo(new DatabasesService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DatabasesClientsPort, {

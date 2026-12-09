@@ -237,27 +237,86 @@ async function defaultHostDisk(): Promise<HostDisk> {
     }
 }
 
-function volumeUsage(
+/** The eight-character id prefix `stableVolumeName` uses. */
+function serviceIdPrefix(serviceId: string): string {
+    return serviceId
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .slice(0, 8)
+        .toLowerCase()
+}
+
+/**
+ * Which service owns a volume when it carries no labels.
+ *
+ * Docker creates a compose volume with no labels, so label-only attribution
+ * reported no storage for the common case. The platform's own names encode the
+ * service: `deployer-storage-<serviceId>` (the swarm binding) and
+ * `deployer_<id8>_<pathSlug>` (`stableVolumeName`). Matching those names is
+ * exact enough to attribute bytes, and anything else stays unattributed.
+ */
+export function volumeServiceId(
+    name: string,
+    knownServiceIds: readonly string[]
+): string | null {
+    const normalized = name.toLowerCase()
+    const exactPrefix = 'deployer-storage-'
+    if (normalized.startsWith(exactPrefix)) {
+        const candidate = normalized.slice(exactPrefix.length)
+        const match = knownServiceIds.find(
+            (serviceId) => serviceId.toLowerCase() === candidate
+        )
+        if (match !== undefined) return match
+    }
+    for (const serviceId of knownServiceIds) {
+        if (normalized.startsWith(`deployer_${serviceIdPrefix(serviceId)}_`)) {
+            return serviceId
+        }
+    }
+    return null
+}
+
+export function volumeUsage(
     volumes: readonly {
+        readonly Name?: string
         readonly Labels?: Readonly<Record<string, string>>
         readonly UsageData?: { readonly Size?: number }
-    }[]
+    }[],
+    identities: readonly ContainerIdentity[] = []
 ): VolumeUsage[] {
     const byKey = new Map<string, VolumeUsage>()
+    const identityByService = new Map<string, ContainerIdentity>()
+    for (const identity of identities) {
+        if (!identityByService.has(identity.serviceId)) {
+            identityByService.set(identity.serviceId, identity)
+        }
+    }
+    const knownServiceIds = [...identityByService.keys()]
+
     for (const volume of volumes) {
         const labels = volume.Labels ?? {}
-        const serviceId = labels['deployer.service_id']
-        const environment = labels['deployer.environment']
-        if (!serviceId || !environment) continue
+        const namedServiceId =
+            labels['deployer.service_id'] ??
+            (volume.Name === undefined
+                ? null
+                : volumeServiceId(volume.Name, knownServiceIds))
+        if (!namedServiceId) continue
+        const identity = identityByService.get(namedServiceId)
+        const environment =
+            labels['deployer.environment'] ?? identity?.environment
+        if (!environment) continue
         const size =
             typeof volume.UsageData?.Size === 'number' &&
             Number.isFinite(volume.UsageData.Size)
                 ? volume.UsageData.Size
                 : null
-        const key = `${serviceId}|${environment}`
+        const key = `${namedServiceId}|${environment}`
         const existing = byKey.get(key)
         if (existing === undefined) {
-            byKey.set(key, { serviceId, environment, bytes: size })
+            byKey.set(key, {
+                serviceId: namedServiceId,
+                environment,
+                bytes: size,
+            })
             continue
         }
         existing.bytes =
@@ -395,7 +454,10 @@ export class MeteringCollector extends Context.Service<
                             ).pipe(Effect.as([]))
                         )
                     )
-                const volumeUsages = volumeUsage(volumes)
+                const volumeUsages = volumeUsage(
+                    volumes,
+                    limited.map((entry) => entry.identity)
+                )
                 const hostDisk = yield* Effect.promise(() =>
                     (this.options.hostDisk ?? defaultHostDisk)()
                 )

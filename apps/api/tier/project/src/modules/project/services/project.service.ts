@@ -6,10 +6,13 @@ import {
     type EnvName,
 } from '@deployer/contracts-common'
 import {
+    DEFAULT_PROJECT_PLAN_ID,
     PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     environmentRulesSchema,
+    projectPlanById,
     serviceEnvironmentExecutionOverrideSchema,
     type ProjectNetworkConfig,
+    type ProjectPlanId,
 } from '@deployer/contracts-entities'
 import { mergeFilters } from '@deployer/orpc-utils'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
@@ -27,10 +30,17 @@ import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { readManifestLockFromMetadata } from '../domain/managed'
+import {
+    checkProjectCreation,
+    checkSeatAllocation,
+    collaboratorSeatLimit,
+} from '../domain/plan.policy'
 import { projectRules } from '../domain/project.entity'
 import {
     ResourceNotFound,
     ProjectConflict,
+    ProjectEntitlementExceeded,
+    ProjectForbidden,
     ProjectInvalid,
 } from '../domain/project.errors'
 import { configurationRule, rule } from '../project-effects'
@@ -200,6 +210,11 @@ export class ProjectServiceImpl {
             const empty: ProjectStats = {
                 _count: { services: 0, environments: 0, members: 1 },
                 latestDeployment: null,
+                plan: projectPlanById('free'),
+                usage: {
+                    deploymentsThisMonth: 0,
+                    liveDeployments: 0,
+                },
             }
             return {
                 ...page,
@@ -222,17 +237,62 @@ export class ProjectServiceImpl {
         })
     }
 
-    createProject(data: {
-        name: string
-        description?: string | null
-        baseDomain?: string | null
-        network?: ProjectNetworkConfig | null
-        settings?: Record<string, unknown> | null
-        ownerId: string
-    }) {
+    createProject(
+        data: {
+            name: string
+            description?: string | null
+            baseDomain?: string | null
+            network?: ProjectNetworkConfig | null
+            settings?: Record<string, unknown> | null
+            /** Platform-admin only: create directly on another plan. */
+            planId?: ProjectPlanId
+            ownerId: string
+        },
+        actorRole?: string
+    ) {
         return Effect.gen(function* () {
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
+
+            // The plan is a capacity decision, not a form field. A caller with no
+            // explicit plan inherits the owner's current plan (so adding a project
+            // never silently changes the account's capacity); a different plan is
+            // a platform-admin action.
+            const ownerPlanId = yield* projects.findOwnerPlanId(data.ownerId)
+            const planId = data.planId ?? ownerPlanId ?? DEFAULT_PROJECT_PLAN_ID
+            if (
+                data.planId !== undefined &&
+                data.planId !== (ownerPlanId ?? DEFAULT_PROJECT_PLAN_ID) &&
+                !isPlatformAdmin(actorRole)
+            ) {
+                return yield* Effect.fail(
+                    new ProjectForbidden({
+                        reason: 'Only a platform administrator can create a project on a different plan',
+                    })
+                )
+            }
+            const plan = yield* projects.findPlanById(planId)
+            if (plan === null) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Unknown plan "${planId}"`,
+                    })
+                )
+            }
+
+            const usedProjects = yield* projects.countOwnedLiveProjects(
+                data.ownerId
+            )
+            const violation = checkProjectCreation({
+                planId: plan.id,
+                entitlements: plan.entitlements,
+                used: usedProjects,
+            })
+            if (violation !== null) {
+                return yield* Effect.fail(
+                    new ProjectEntitlementExceeded(violation)
+                )
+            }
 
             const created = yield* projects.create({
                 name: data.name,
@@ -240,6 +300,7 @@ export class ProjectServiceImpl {
                 baseDomain: data.baseDomain ?? null,
                 network: data.network,
                 ownerId: data.ownerId,
+                planId: plan.id,
                 settings: data.settings,
             })
 
@@ -268,6 +329,8 @@ export class ProjectServiceImpl {
             description?: string | null
             baseDomain?: string | null
             network?: ProjectNetworkConfig | null
+            /** Kept for contract compatibility; the service refuses a change. */
+            planId?: ProjectPlanId
             settings?: Record<string, unknown> | null
             /** `null` restores; a timestamp archives. Stamped here, not by the caller. */
             archivedAt?: string | null
@@ -296,6 +359,17 @@ export class ProjectServiceImpl {
                 return yield* Effect.fail(
                     new ProjectConflict({
                         reason: 'This project is managed by deployer.yaml. Edit the file and run apply; dashboard edits to file-managed projects are refused.',
+                    })
+                )
+            }
+
+            // Capacity is not a project-settings field: a plan move has its own
+            // platform-admin procedure (`setPlan`), so a maintainer cannot widen
+            // the limits by editing the project.
+            if (data.planId !== undefined && data.planId !== existing.planId) {
+                return yield* Effect.fail(
+                    new ProjectForbidden({
+                        reason: 'Change the plan through the platform plan procedure, not the project update',
                     })
                 )
             }
@@ -339,6 +413,52 @@ export class ProjectServiceImpl {
 
             yield* recordConfigRevision('project', id, requesterId)
 
+            return updated
+        })
+    }
+
+    /**
+     * Move a project onto another plan.
+     *
+     * Platform-administrator only at the controller; the service still validates
+     * the plan exists and emits the same project.updated fact the generic update
+     * writes, so the audit trail has one shape for a capacity change.
+     */
+    setPlan(projectId: string, planId: ProjectPlanId, requesterId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const plan = yield* projects.findPlanById(planId)
+            if (plan === null) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({ reason: `Unknown plan "${planId}"` })
+                )
+            }
+            const updated = yield* projects.setPlan(projectId, plan.id)
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            yield* events.emitEffect(
+                'projectUpdated',
+                { projectId },
+                {
+                    projectId,
+                    ownerId: updated.ownerId,
+                    changedFields: ['planId'],
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordConfigRevision('project', projectId, requesterId)
             return updated
         })
     }
@@ -476,6 +596,24 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // Seats come from the project's plan, not a platform constant. The
+            // owner occupies one, so the collaborator cap is `seats - 1`.
+            const plan =
+                (yield* projects.findPlanForProject(projectId)) ??
+                projectPlanById(DEFAULT_PROJECT_PLAN_ID)
+            const seatLimit = collaboratorSeatLimit(plan.entitlements)
+            const usedSeats = yield* projects.countCollaborators(projectId)
+            const seatViolation = checkSeatAllocation({
+                planId: plan.id,
+                entitlements: plan.entitlements,
+                usedCollaborators: usedSeats,
+            })
+            if (seatViolation !== null) {
+                return yield* Effect.fail(
+                    new ProjectEntitlementExceeded(seatViolation)
+                )
+            }
+
             const outcome = yield* projects.createCollaborator(
                 {
                     projectId,
@@ -484,7 +622,7 @@ export class ProjectServiceImpl {
                     permissions: data.permissions,
                     invitedBy: requesterId,
                 },
-                projectRules.collaboratorLimit
+                seatLimit
             )
             // The insert decides atomically: the reads above can be stale when two
             // invites of the same person (or of the last open seat) race.
@@ -497,12 +635,25 @@ export class ProjectServiceImpl {
                         })
                     )
                 }
+                if (outcome.reason === 'limit') {
+                    return yield* Effect.fail(
+                        new ProjectEntitlementExceeded({
+                            entitlement: 'seats',
+                            planId: plan.id,
+                            limit: seatLimit,
+                            used: seatLimit,
+                            requested: 1,
+                            reason:
+                                `The ${plan.id} plan has ${String(plan.entitlements.seats)} ` +
+                                `seats including the owner, and all ${String(seatLimit)} ` +
+                                'collaborator seats are taken. Remove a collaborator or ' +
+                                'ask an administrator to move the project to a larger plan.',
+                        })
+                    )
+                }
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason:
-                            outcome.reason === 'limit'
-                                ? `A project may have at most ${String(projectRules.collaboratorLimit)} collaborators`
-                                : 'User is already a collaborator on this project',
+                        reason: 'User is already a collaborator on this project',
                     })
                 )
             }

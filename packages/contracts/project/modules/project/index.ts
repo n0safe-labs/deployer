@@ -54,6 +54,7 @@ import {
     projectGetNetworkContract,
     projectUpdateNetworkContract,
 } from './network'
+import { projectSetPlanContract } from './plan'
 import {
     projectListServiceEnvironmentLinksContract,
     projectUpsertServiceEnvironmentLinkContract,
@@ -89,6 +90,7 @@ export const projectContract = oc
         findById: projectFindByIdContract,
         create: projectCreateContract,
         update: projectUpdateContract,
+        setPlan: projectSetPlanContract,
         delete: projectDeleteContract,
         // Collaborator management
         getCollaborators: projectGetCollaboratorsContract,
@@ -167,6 +169,7 @@ export * from './list'
 export * from './findById'
 export * from './create'
 export * from './update'
+export * from './plan'
 export * from './delete'
 export * from './collaborators'
 export * from './environments'

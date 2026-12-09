@@ -199,6 +199,40 @@ describe('apiTokenVerifier', () => {
         })
     })
 
+    it('carries a key’s recorded ceiling and intersects it with the owner (AUTH-056)', async () => {
+        const actor = await apiTokenVerifier({
+            resolve: () =>
+                Promise.resolve(
+                    tokenRecord({
+                        owner: {
+                            id: 'u-1',
+                            role: 'admin',
+                            permissions: ['project:read', 'user:list'],
+                        },
+                        constraints: {
+                            kind: 'pat',
+                            permissions: ['project:read', 'user:list'],
+                        },
+                        credential: {
+                            role: 'viewer',
+                            scope: { type: 'project', projectId: 'p-1' },
+                            permissions: ['project:read'],
+                        },
+                    })
+                ),
+        }).verify(tokenRequest())
+
+        expect(actor?.ceiling).toEqual({
+            kind: 'scoped',
+            permissions: ['project:read'],
+        })
+        expect(actor?.credentialCeiling).toMatchObject({
+            role: 'viewer',
+            scope: { type: 'project', projectId: 'p-1' },
+            permissions: ['project:read'],
+        })
+    })
+
     const refusedCases: readonly [string, Partial<ApiTokenRecord>][] = [
         [
             'a banned owner',

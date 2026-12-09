@@ -14,7 +14,8 @@
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
         "format": "bun fmt .",
-        "format:check": "bun fmt --check ."
+        "format:check": "bun fmt --check .",
+        "test:component": "bun --bun vitest run --config vitest.component.mts"
     },
     "dependencies": {
         "@deployer/auth": "*",
@@ -70,6 +71,9 @@
         "eslint-config-next": "catalog:next",
         "tailwindcss": "catalog:styling",
         "typescript": "catalog:build",
-        "vitest": "catalog:testing"
+        "vitest": "catalog:testing",
+        "@testing-library/react": "catalog:testing",
+        "@testing-library/user-event": "catalog:testing",
+        "jsdom": "catalog:testing"
     }
 }

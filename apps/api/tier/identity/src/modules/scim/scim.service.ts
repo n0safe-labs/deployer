@@ -2,10 +2,13 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
+import { HttpRequest } from '@n0safe-labs/effect-core'
+
 import { provisionUserAccount } from '@deployer/auth/server'
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 
 import { DatabasePort } from '@identity/core/database/database.port'
+import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {
     ScimConflict,
@@ -337,22 +340,28 @@ export type ScimServiceShape = {
     ) => Effect.Effect<
         ScimUserResource,
         ScimInvalid | ScimConflict | ScimRepositoryFailure,
-        DatabasePort | ScimRepository | AuthCoreService
+        | DatabasePort
+        | ScimRepository
+        | AuthCoreService
+        | AuditService
+        | HttpRequest
     >
     readonly patchUser: (
         id: string,
-        body: Record<string, unknown>
+        body: Record<string, unknown>,
+        actor: ScimActor
     ) => Effect.Effect<
         ScimUserResource,
         ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
-        DatabasePort | ScimRepository
+        DatabasePort | ScimRepository | AuditService | HttpRequest
     >
     readonly deleteUser: (
-        id: string
+        id: string,
+        actor: ScimActor
     ) => Effect.Effect<
         void,
         ScimNotFound | ScimRepositoryFailure,
-        DatabasePort | ScimRepository
+        DatabasePort | ScimRepository | AuditService | HttpRequest
     >
     readonly listGroups: (
         query: ScimListQuery
@@ -374,7 +383,7 @@ export type ScimServiceShape = {
     ) => Effect.Effect<
         ScimGroupResource,
         ScimInvalid | ScimConflict | ScimRepositoryFailure,
-        DatabasePort | ScimRepository
+        DatabasePort | ScimRepository | AuditService | HttpRequest
     >
     readonly patchGroup: (
         id: string,
@@ -383,14 +392,15 @@ export type ScimServiceShape = {
     ) => Effect.Effect<
         ScimGroupResource,
         ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
-        DatabasePort | ScimRepository
+        DatabasePort | ScimRepository | AuditService | HttpRequest
     >
     readonly deleteGroup: (
-        id: string
+        id: string,
+        actor: ScimActor
     ) => Effect.Effect<
         void,
         ScimNotFound | ScimRepositoryFailure,
-        DatabasePort | ScimRepository
+        DatabasePort | ScimRepository | AuditService | HttpRequest
     >
 }
 
@@ -520,7 +530,7 @@ export class ScimService extends Context.Service<
 
         createUser(
             body: Record<string, unknown>,
-            _actor: ScimActor
+            actor: ScimActor
         ): ReturnType<ScimServiceShape['createUser']> {
             const repository = this.repository
             return Effect.gen(function* () {
@@ -593,6 +603,19 @@ export class ScimService extends Context.Service<
                     externalId,
                     userName,
                 })
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-user-provisioned',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: userId,
+                    detail: {
+                        operation: 'create',
+                        userName,
+                        externalId,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
                 const local = yield* repository.localUser(userId)
                 return toScimUserResource(
                     mapping,
@@ -607,7 +630,8 @@ export class ScimService extends Context.Service<
 
         patchUser(
             id: string,
-            body: Record<string, unknown>
+            body: Record<string, unknown>,
+            actor: ScimActor
         ): ReturnType<ScimServiceShape['patchUser']> {
             const repository = this.repository
             return Effect.gen(function* () {
@@ -642,11 +666,34 @@ export class ScimService extends Context.Service<
                     })
                     if (!patch.active) {
                         yield* repository.revokeUserGrants(mapping.userId)
+                        // A ban only stops NEW sessions; existing sessions and API keys keep authenticating until
+                        // they expire. Deprovisioning ends them now (`SEC-081`).
+                        yield* repository.revokeUserCredentials(mapping.userId)
                     }
                 }
 
                 const updated = yield* repository.findUserMapping(id)
                 if (updated === null) return yield* new ScimNotFound({ id })
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action:
+                        patch.active === false
+                            ? 'scim-user-deactivated'
+                            : 'scim-user-provisioned',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: updated.userId,
+                    detail: {
+                        operation:
+                            patch.active === false
+                                ? 'deactivate'
+                                : patch.active === true
+                                  ? 'reactivate'
+                                  : 'update',
+                        changed: Object.keys(patch),
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
                 const local = yield* repository.localUser(updated.userId)
                 return toScimUserResource(
                     updated,
@@ -659,7 +706,10 @@ export class ScimService extends Context.Service<
             })
         }
 
-        deleteUser(id: string): ReturnType<ScimServiceShape['deleteUser']> {
+        deleteUser(
+            id: string,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['deleteUser']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const mapping = yield* repository.findUserMapping(id)
@@ -669,6 +719,19 @@ export class ScimService extends Context.Service<
                     banned: true,
                 })
                 yield* repository.revokeUserGrants(mapping.userId)
+                // Deletion is deactivation plus a hard credential cut: sessions and API keys go, not just grants.
+                yield* repository.revokeUserCredentials(mapping.userId)
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-user-deactivated',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: mapping.userId,
+                    detail: {
+                        operation: 'delete',
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
             })
         }
 
@@ -745,6 +808,20 @@ export class ScimService extends Context.Service<
                     members,
                 })
                 yield* self.syncGroupGrants(created, actor)
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-group-synced',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: created.id,
+                    detail: {
+                        operation: 'create',
+                        displayName: created.displayName,
+                        role: created.role,
+                        members: created.members.length,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
                 return yield* self.renderGroup(created)
             })
         }
@@ -775,11 +852,28 @@ export class ScimService extends Context.Service<
                 })
                 if (updated === null) return yield* new ScimNotFound({ id })
                 yield* self.syncGroupGrants(updated, actor)
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-group-synced',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: updated.id,
+                    detail: {
+                        operation: 'update',
+                        displayName: updated.displayName,
+                        role: updated.role,
+                        members: updated.members.length,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
                 return yield* self.renderGroup(updated)
             })
         }
 
-        deleteGroup(id: string): ReturnType<ScimServiceShape['deleteGroup']> {
+        deleteGroup(
+            id: string,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['deleteGroup']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const existing = yield* repository.findGroup(id)
@@ -787,6 +881,18 @@ export class ScimService extends Context.Service<
                 yield* repository.revokeGroupGrantsExcept(id, [])
                 const deleted = yield* repository.deleteGroup(id)
                 if (!deleted) return yield* new ScimNotFound({ id })
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-group-synced',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: id,
+                    detail: {
+                        operation: 'delete',
+                        displayName: existing.displayName,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
             })
         }
 

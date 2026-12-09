@@ -36,6 +36,17 @@ export class PlatformMetricsModule extends createModuleContext(
                 useClass: PlatformMetricsService.live,
             },
         ],
+        /**
+         * The alerts evaluator composes this snapshot to derive platform alerts.
+         * Exporting the service AND the collaborators its `snapshot` requirement
+         * names is what lets the importer satisfy the Effect context instead of
+         * reaching into this module's private container.
+         */
+        exports: [
+            PlatformMetricsService,
+            PlatformMetricsRepository,
+            PlatformMetricsClientsPort,
+        ],
     },
     DatabasePort
 ) {}

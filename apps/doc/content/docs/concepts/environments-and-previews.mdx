@@ -1,6 +1,6 @@
 ---
 title: Environments and previews
-description: "Environments are a dimension declared on groups, giving each service one instance per stage; a preview is a temporary instance of one service."
+description: 'Environments are a dimension declared on groups, giving each service one instance per stage; a preview is a temporary instance of one service.'
 order: 7
 ---
 
@@ -21,19 +21,21 @@ An environment is production, staging, development or anything else you define. 
 When an instance's settings resolve, the nearest level that sets a value wins. At the same level, a value scoped to an environment beats an unscoped one, and an enforced value from an ancestor cannot be loosened. "Replicas 2" on the group and "production: replicas 4" on the service gives 2 in staging and 4 in production.
 
 <DocCallout tone="info" title="What exists today">
-Today's screens show environments per project, one level of groups. Declaring them on any group, inheriting them, adding one lower down and enforcing them are Planned.
+    Today's screens show environments per project, one level of groups.
+    Declaring them on any group, inheriting them, adding one lower down and
+    enforcing them are Planned.
 </DocCallout>
 
 ## The seven cases
 
-| Case | How it exists |
-| --- | --- |
-| A normal company | The root declares three environments. Every service opts into the ones it needs. |
-| An internal tool that only runs in production | The service lists only production. No staging copy is created. |
-| A team with an extra stage | The data group adds a sandbox environment of kind other. Only services below it can use it. |
-| A customer that needs isolation | The partners group declares an environment for that customer, placed on its own cluster with its own access rules. Only services that opt in run there. |
-| A service shared by every environment | A service with no environments has one shared instance. |
-| A different source per environment | An environment-scoped trigger: staging follows main, production follows tags. The same image is promoted, not rebuilt. |
+| Case                                                    | How it exists                                                                                                                                                                                         |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A normal company                                        | The root declares three environments. Every service opts into the ones it needs.                                                                                                                      |
+| An internal tool that only runs in production           | The service lists only production. No staging copy is created.                                                                                                                                        |
+| A team with an extra stage                              | The data group adds a sandbox environment of kind other. Only services below it can use it.                                                                                                           |
+| A customer that needs isolation                         | The partners group declares an environment for that customer, placed on its own cluster with its own access rules. Only services that opt in run there.                                               |
+| A service shared by every environment                   | A service with no environments has one shared instance.                                                                                                                                               |
+| A different source per environment                      | An environment-scoped trigger: staging follows main, production follows tags. The same image is promoted, not rebuilt.                                                                                |
 | Strong separation: another owner, account or regulation | Use groups instead: `northwind/prod/shop` and `northwind/staging/shop`. A group can carry its own access, boundary and placement. You lose promotion and compare, because they are separate services. |
 
 Rule of thumb: use the environment dimension when one team promotes the same code through stages, and separate groups when ownership or isolation differs.
@@ -46,25 +48,25 @@ By default production reaches production and staging reaches staging. A binding 
 
 A preview of one service for one change, such as a pull request, is a temporary instance cut from a baseline environment, under the preview policy of the group it lives in: allowed or not, lifetime, sign-in. It is not a tree node, not an environment and not a group. A preview does not copy your whole environment, only the service it belongs to, so what it can reach is decided dependency by dependency.
 
-| A preview dependency is wired to | Meaning |
-| --- | --- |
-| An instance of the real service | In the baseline or another environment, read-only, read-write or namespaced. Another environment is a crossing. |
-| Another preview | The preview of that service for the same change. |
-| Its own copy | A throwaway database or cache, with a seed. |
-| A stub | A stand-in, for example for a payment API. |
-| Denied | Not reachable at all. |
+| A preview dependency is wired to | Meaning                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| An instance of the real service  | In the baseline or another environment, read-only, read-write or namespaced. Another environment is a crossing. |
+| Another preview                  | The preview of that service for the same change.                                                                |
+| Its own copy                     | A throwaway database or cache, with a seed.                                                                     |
+| A stub                           | A stand-in, for example for a payment API.                                                                      |
+| Denied                           | Not reachable at all.                                                                                           |
 
 For example, a Northwind pull request on the storefront can read staging's catalog, use its own throwaway database, call a stubbed Stripe, and be denied the partner API.
 
 ## Findings
 
-| Situation | Severity |
-| --- | --- |
-| A preview reaches production and can change its data | Danger |
-| A preview reaches production and only reads it | Warning |
-| Staging reads production | Warning |
-| Production depends on a non-production service | Danger |
-| A preview is past its time | Warning |
+| Situation                                            | Severity |
+| ---------------------------------------------------- | -------- |
+| A preview reaches production and can change its data | Danger   |
+| A preview reaches production and only reads it       | Warning  |
+| Staging reads production                             | Warning  |
+| Production depends on a non-production service       | Danger   |
+| A preview is past its time                           | Warning  |
 
 A preview runs code nobody has reviewed yet. If it can write to production data, one mistake in a pull request can damage real data, so Deployer treats it as a danger rather than a detail.
 
@@ -73,7 +75,12 @@ A preview runs code nobody has reviewed yet. If it can write to production data,
 A preview gets its own host name, a route to the preview's own endpoint only, and a sign-in screen in front. A preview's route is never weighted into production traffic.
 
 <DocCallout tone="warning" title="Planned">
-Access protection on previews and internal tools, using your company's identity provider, is part of the edge work still ahead. Treat sign-in in front of previews as something to confirm before you rely on it. Environment-scoped access, approvals and freeze windows, which are policies on a group limited by environment kind, are planned too.
+    Access protection on previews and internal tools, using your company's
+    identity provider, is part of the edge work still ahead. Treat sign-in in
+    front of previews as something to confirm before you rely on it. Approvals
+    and freeze windows are available today as release settings; making them
+    policies on a group limited by environment kind is planned.
+    Environment-scoped access is planned too.
 </DocCallout>
 
 ## Next

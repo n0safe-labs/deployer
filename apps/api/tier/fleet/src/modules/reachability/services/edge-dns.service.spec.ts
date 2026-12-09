@@ -18,7 +18,11 @@ import {
 } from '@/modules/providers/dns/shared/dns-provider.interface'
 
 import { EdgeDnsService } from './edge-dns.service'
-import { isPubliclyResolvable, planLaneDnsRecords } from './lane-dns-plan'
+import {
+    isPubliclyResolvable,
+    planLaneDnsRecords,
+    recordTypeForProvider,
+} from './lane-dns-plan'
 
 const tunnelRecord = {
     name: '*.apps.example.com',
@@ -296,5 +300,40 @@ describe('EdgeDnsService', () => {
         )
         expect(result?.status).toBe('error')
         expect(result?.detail).toContain('returned no record')
+    })
+})
+
+describe('recordTypeForProvider', () => {
+    it('keeps a subdomain CNAME as a CNAME for every provider', () => {
+        expect(
+            recordTypeForProvider({
+                name: 'www.example.com',
+                type: 'CNAME',
+                zoneName: 'example.com',
+                providerType: 'route53',
+            })
+        ).toBe('CNAME')
+    })
+
+    it('keeps an apex CNAME on Cloudflare, which flattens it', () => {
+        expect(
+            recordTypeForProvider({
+                name: 'example.com',
+                type: 'CNAME',
+                zoneName: 'example.com',
+                providerType: 'cloudflare',
+            })
+        ).toBe('CNAME')
+    })
+
+    it('turns an apex CNAME into ALIAS on Route 53', () => {
+        expect(
+            recordTypeForProvider({
+                name: 'example.com.',
+                type: 'CNAME',
+                zoneName: 'example.com',
+                providerType: 'route53',
+            })
+        ).toBe('ALIAS')
     })
 })

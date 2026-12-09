@@ -7,7 +7,9 @@ import {
     type BuildDecl,
     type SourceDecl,
 } from '../source/model'
+import { defaultRunner } from '../source/runner'
 
+import { healthFromCompose, volumesFromCompose } from './compose'
 import {
     acceptComposeCheck,
     recordComposeCheck,
@@ -21,7 +23,7 @@ import {
 } from './seed'
 import { primitiveInfo } from './types'
 
-import type { SplitPlan } from './compose'
+import type { PlannedComponent, SplitPlan } from './compose'
 import type {
     Binding,
     ComponentDecl,
@@ -33,6 +35,7 @@ import type {
     ProcessDecl,
     ProjectNetwork,
     RolloutPolicy,
+    RouteTarget,
     RouterDecl,
     ServiceTopology,
     ToolDecl,
@@ -721,8 +724,10 @@ export function uninstallTool(state: State, installId: string): State {
 // ── applying a compose split ─────────────────────────────────────────────────
 
 /**
- * Creates the services, components, ports and bindings a `SplitPlan` describes. The new
- * services are local (their ids start with `local-`) because no backend holds them yet.
+ * Creates the services, components, ports, the public routes they need and the bindings a
+ * `SplitPlan` describes. A service the backend already holds gets the id the caller passes in
+ * `options.ids`; otherwise it is local (its id starts with `local-`) because nothing outside this
+ * store holds it yet.
  */
 /**
  * A compose service names an image (a published one: a registry source) or a build context (code
@@ -731,31 +736,90 @@ export function uninstallTool(state: State, installId: string): State {
  */
 function sourceOfPlanned(
     image: string | null,
-    build: string | null
+    build: string | null,
+    dockerfile: string | null,
+    compose?: ComposeSource
 ): { source: SourceDecl; build: BuildDecl | null } {
     if (image !== null && image !== '' && build === null)
         return { source: sourceFromImage(image), build: null }
     const context = build ?? '.'
+    const rootDirectory = context === '.' ? '' : context
     return {
-        source: {
-            ...emptySource('github'),
-            rootDirectory: context === '.' ? '' : context,
+        source:
+            compose === undefined
+                ? { ...emptySource('github'), rootDirectory }
+                : {
+                      ...emptySource('github'),
+                      connectionId: compose.appId,
+                      location: `${compose.owner}/${compose.repo}`,
+                      refType: 'branch',
+                      ref:
+                          compose.branch.trim() === ''
+                              ? 'main'
+                              : compose.branch.trim(),
+                      rootDirectory,
+                  },
+        build: {
+            ...defaultBuild(),
+            builder: 'dockerfile',
+            dockerfilePath: dockerfile ?? 'Dockerfile',
+            context: '.',
         },
-        build: { ...defaultBuild(), builder: 'dockerfile', context: '.' },
     }
+}
+
+function runnerOfPlanned(
+    entry: PlannedComponent,
+    processType: ReturnType<typeof primitiveInfo>['processType']
+): RunnerDecl {
+    const base = defaultRunner({
+        processType,
+        stateful: entry.stateful,
+        scalesToZero: entry.primitive === 'function',
+        staticSite: entry.primitive === 'static-site',
+        healthPath: '',
+    })
+    return {
+        ...base,
+        command: entry.command ?? '',
+        health: healthFromCompose(entry.healthcheck) ?? base.health,
+        volumes: volumesFromCompose(entry.volumes),
+    }
+}
+
+export interface SplitApplyOptions {
+    /** Backend ids by planned service name. A name without an id stays a local service. */
+    ids?: ReadonlyMap<string, string>
+    /** The project's own domain for public routes; the network suffix is used when absent. */
+    baseDomain?: string | null
+    /** Environment names the import places every new service in. */
+    environments?: readonly string[]
 }
 
 export function applySplitPlan(
     state: State,
     plan: SplitPlan,
     composeName: string,
-    compose?: ComposeSource
+    compose?: ComposeSource,
+    options: SplitApplyOptions = {}
 ): State {
     const projectSlug = state.network.dnsSuffix.replace(/\.internal$/, '')
+    const configuredDomain = options.baseDomain?.trim() ?? ''
+    const domain =
+        configuredDomain === ''
+            ? `${projectSlug}.example.test`
+            : configuredDomain
     const idByName = new Map<string, string>()
     const created: ServiceTopology[] = []
+    const routers: RouterDecl[] = []
+    const loadBalancers: LoadBalancerDecl[] = []
+    const slugOf = (text: string): string =>
+        text
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'service'
     for (const planned of plan.services) {
-        const serviceId = newId('local')
+        const serviceId = options.ids?.get(planned.name) ?? newId('local')
         idByName.set(planned.name, serviceId)
         const components: ComponentDecl[] = []
         const processes: ProcessDecl[] = []
@@ -780,7 +844,13 @@ export function applySplitPlan(
                     strategy: entry.stateful ? 'recreate' : 'rolling',
                 },
                 composeService: entry.composeService,
-                ...sourceOfPlanned(entry.image, entry.build),
+                runner: runnerOfPlanned(entry, info.processType),
+                ...sourceOfPlanned(
+                    entry.image,
+                    entry.build,
+                    entry.dockerfile,
+                    compose
+                ),
             })
             processes.push({
                 id: processId,
@@ -834,10 +904,92 @@ export function applySplitPlan(
             components,
             processes,
             ports,
-            environments: [],
-            internalName: `${planned.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${projectSlug}.internal`,
+            environments: [...(options.environments ?? [])],
+            internalName: `${slugOf(planned.name)}.${projectSlug}.internal`,
             ...(compose === undefined ? {} : { compose }),
         })
+
+        // A public compose port becomes a route, so "it is published" does not only live in the port
+        // table: the imported service is reachable the moment it is created.
+        const middlewares = state.middlewares
+            .filter(
+                (entry) =>
+                    entry.kind === 'redirect-https' ||
+                    entry.kind === 'headers' ||
+                    entry.kind === 'compress'
+            )
+            .map((entry) => entry.id)
+        const entrypoints =
+            state.entrypoints.length > 0
+                ? state.entrypoints.map((entry) => entry.id)
+                : ['web', 'websecure']
+        const seenPerComponent = new Map<string, number>()
+        for (const port of ports.filter(
+            (entry) => entry.exposure === 'public'
+        )) {
+            const process = processes.find(
+                (entry) => entry.id === port.processId
+            )
+            const component = components.find(
+                (entry) => entry.id === process?.componentId
+            )
+            const isPrimary =
+                component === undefined || component.name === 'main'
+            const label = isPrimary
+                ? planned.name
+                : `${planned.name} ${component.name}`
+            const hostBase = isPrimary
+                ? slugOf(planned.name)
+                : `${slugOf(planned.name)}-${slugOf(component.name)}`
+            const seen = seenPerComponent.get(component?.id ?? '') ?? 0
+            seenPerComponent.set(component?.id ?? '', seen + 1)
+            let target: RouteTarget = {
+                type: 'service',
+                serviceId,
+                portId: port.id,
+            }
+            if ((process?.replicas ?? 0) > 1) {
+                const lb: LoadBalancerDecl = {
+                    id: `${serviceId}:lb:${port.id}`,
+                    name: `${label} ${port.name} balancer`,
+                    algorithm: 'round_robin',
+                    targets: [{ serviceId, portId: port.id, weight: 1 }],
+                    healthCheck: {
+                        path: '/health',
+                        intervalSeconds: 10,
+                        timeoutSeconds: 3,
+                        healthyThreshold: 2,
+                        unhealthyThreshold: 3,
+                    },
+                    sticky: {
+                        enabled: false,
+                        cookie: 'dpl_route',
+                        ttlSeconds: 3600,
+                    },
+                    retries: 2,
+                    timeoutSeconds: 30,
+                    circuitBreaker: { enabled: false, errorRatioPercent: 50 },
+                }
+                loadBalancers.push(lb)
+                target = { type: 'lb', lbId: lb.id }
+            }
+            routers.push({
+                id: `${serviceId}:router:${port.id}`,
+                name: `${label} ${port.name}`,
+                enabled: true,
+                entrypoints,
+                hosts: [
+                    `${hostBase}${seen === 0 ? '' : `-${String(port.number)}`}.${domain}`,
+                ],
+                pathPrefix: null,
+                methods: [],
+                headers: {},
+                middlewares,
+                target,
+                priority: null,
+                tls: true,
+            })
+        }
     }
     const bindings: Binding[] = []
     for (const planned of plan.bindings) {
@@ -868,6 +1020,8 @@ export function applySplitPlan(
         ...state,
         services: [...state.services, ...created],
         bindings: [...state.bindings, ...bindings],
+        routers: [...state.routers, ...routers],
+        loadBalancers: [...state.loadBalancers, ...loadBalancers],
     }
 }
 

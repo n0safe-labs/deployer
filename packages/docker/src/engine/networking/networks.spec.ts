@@ -121,3 +121,101 @@ describe('DockerNetworks.recreateOverlay (poisoned VXLAN repair)', () => {
         )
     })
 })
+
+describe('DockerNetworks workload boundary', () => {
+    function build() {
+        const createNetwork = vi.fn(() => Promise.resolve({}))
+        let existing: { Driver: string } | null = null
+        const network = {
+            inspect: vi.fn(() =>
+                existing === null
+                    ? Promise.reject(
+                          Object.assign(new Error('not found'), {
+                              statusCode: 404,
+                          })
+                      )
+                    : Promise.resolve(existing)
+            ),
+        }
+        const client = {
+            getNetwork: () => network,
+            createNetwork,
+            listNetworks: vi.fn(() => Promise.resolve([])),
+        }
+        const services = {
+            list: () => Effect.succeed([]),
+            remove: () => Effect.void,
+        } as unknown as SwarmServicesShape
+        return {
+            networks: makeNetworks(client as never, services),
+            createNetwork,
+            setExisting: (driver: string) => {
+                existing = { Driver: driver }
+            },
+        }
+    }
+
+    it('creates an internal overlay for egress=none', async () => {
+        const { networks, createNetwork } = build()
+        await run(
+            networks.ensureOverlay({
+                name: 'deployer-project-1',
+                driver: 'overlay',
+                attachable: true,
+                ingress: false,
+                labels: {},
+                enableIpv6: false,
+                internal: true,
+                subnet: '10.20.0.0/16',
+            })
+        )
+        expect(createNetwork).toHaveBeenCalledWith(
+            expect.objectContaining({
+                Internal: true,
+                IPAM: {
+                    Driver: 'default',
+                    Config: [{ Subnet: '10.20.0.0/16' }],
+                },
+            })
+        )
+    })
+
+    it('creates a bridge boundary with the requested name/options', async () => {
+        const { networks, createNetwork } = build()
+        await run(
+            networks.ensureBridge({
+                name: 'deployer-egress-svc',
+                labels: { 'deployer.managed': 'true' },
+                internal: false,
+                options: {
+                    'com.docker.network.bridge.name': 'dkre-abc',
+                },
+                subnet: '10.30.0.0/24',
+            })
+        )
+        expect(createNetwork).toHaveBeenCalledWith(
+            expect.objectContaining({
+                Driver: 'bridge',
+                Options: {
+                    'com.docker.network.bridge.name': 'dkre-abc',
+                },
+                IPAM: {
+                    Driver: 'default',
+                    Config: [{ Subnet: '10.30.0.0/24' }],
+                },
+            })
+        )
+    })
+
+    it('reuses an existing bridge but refuses another driver', async () => {
+        const { networks, createNetwork, setExisting } = build()
+        setExisting('bridge')
+        await run(networks.ensureBridge({ name: 'deployer-egress-svc' }))
+        expect(createNetwork).not.toHaveBeenCalled()
+
+        setExisting('overlay')
+        await expect(
+            run(networks.ensureBridge({ name: 'deployer-egress-svc' }))
+        ).rejects.toMatchObject({ _tag: 'DockerConflict' })
+    })
+})

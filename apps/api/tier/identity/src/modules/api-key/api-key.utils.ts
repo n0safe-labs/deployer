@@ -1,3 +1,9 @@
+import {
+    credentialRoleOfMetadata,
+    credentialScopeOfMetadata,
+    permissionsOfStatement,
+} from '@deployer/auth/authz'
+
 /** Turn a catalogue permission list (`"service:deploy"`) into Better Auth's statement map (`{ service: ['deploy'] }`). */
 export function statementOfScopes(
     scopes: readonly string[]
@@ -18,25 +24,17 @@ export function statementOfScopes(
 
 /** The flat catalogue strings a stored statement map stands for. */
 export function scopesOfStatement(value: unknown): string[] {
-    if (value === null || typeof value !== 'object') return []
-    const scopes: string[] = []
-    for (const [resource, actions] of Object.entries(
-        value as Record<string, unknown>
-    )) {
-        if (!Array.isArray(actions)) continue
-        for (const action of actions) {
-            if (typeof action === 'string') scopes.push(`${resource}:${action}`)
-        }
-    }
-    return scopes
+    return permissionsOfStatement(value)
 }
 
-/** The capability ceiling stored on the key, or null for a row minted before ceilings existed. */
+/**
+ * The capability ceiling stored on the key, or null for a row minted before ceilings existed.
+ *
+ * The reader lives in `@deployer/auth/authz` so the session resolver, the claim and the identity service cannot drift on
+ * what the metadata means; this is the identity-side name for the same fact.
+ */
 export function credentialRoleOf(metadata: unknown): string | null {
-    if (typeof metadata !== 'object' || metadata === null) return null
-    if (!('credentialRole' in metadata)) return null
-    const role = metadata.credentialRole
-    return typeof role === 'string' && role.length > 0 ? role : null
+    return credentialRoleOfMetadata(metadata)
 }
 
 /**
@@ -51,35 +49,14 @@ export function credentialScopeOf(metadata: unknown): {
     projectId: string | null
     environmentId: string | null
 } {
-    if (typeof metadata !== 'object' || metadata === null) {
-        return { type: 'platform', projectId: null, environmentId: null }
-    }
-    if (!('credentialScope' in metadata)) {
-        return { type: 'platform', projectId: null, environmentId: null }
-    }
-    const raw = metadata.credentialScope
-    if (typeof raw !== 'object' || raw === null) {
-        return { type: 'platform', projectId: null, environmentId: null }
-    }
-    const scope = raw as Record<string, unknown>
-    const type =
-        scope.type === 'project' || scope.type === 'environment'
-            ? scope.type
-            : 'platform'
-    const projectId =
-        typeof scope.projectId === 'string' && scope.projectId.length > 0
-            ? scope.projectId
-            : null
-    const environmentId =
-        typeof scope.environmentId === 'string' &&
-        scope.environmentId.length > 0
-            ? scope.environmentId
-            : null
-    if (type === 'project' && projectId === null) {
-        return { type: 'platform', projectId: null, environmentId: null }
-    }
-    if (type === 'environment' && environmentId === null) {
-        return { type: 'platform', projectId: null, environmentId: null }
-    }
-    return { type, projectId, environmentId }
+    const scope = credentialScopeOfMetadata(metadata)
+    return scope.type === 'platform'
+        ? { type: 'platform', projectId: null, environmentId: null }
+        : scope.type === 'project'
+          ? { type: 'project', projectId: scope.projectId, environmentId: null }
+          : {
+                type: 'environment',
+                projectId: scope.projectId,
+                environmentId: scope.environmentId,
+            }
 }

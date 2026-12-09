@@ -41,6 +41,41 @@ export function isPubliclyResolvable(domain: string): boolean {
     return !NON_PUBLIC_SUFFIXES.some((suffix) => lower.endsWith(suffix))
 }
 
+/** The record types a provider may be asked to write for a lane. */
+export type LaneDnsRecordType = 'A' | 'CNAME' | 'ALIAS'
+
+/** `example.com` is the apex of zone `example.com`; `*.example.com` is not. */
+export function isApexName(name: string, zoneName: string): boolean {
+    return (
+        name.trim().toLowerCase().replace(/\.$/, '') ===
+        zoneName.trim().toLowerCase().replace(/\.$/, '')
+    )
+}
+
+/**
+ * Provider-aware record type for a planned lane record.
+ *
+ * A CNAME cannot live at the zone apex (RFC 1034/2181). Cloudflare flattens it
+ * transparently, so the plan stays a CNAME. Route 53 has no CNAME flattening: the
+ * apex form is ALIAS, and the adapter needs the target hosted zone id to write it.
+ * Any other provider keeps the plan and the caller's flattening decision stands.
+ */
+export function recordTypeForProvider(input: {
+    readonly name: string
+    readonly type: LaneDnsRecordType
+    readonly zoneName: string
+    readonly providerType: string
+}): LaneDnsRecordType {
+    if (
+        input.type === 'CNAME' &&
+        input.providerType.toLowerCase() === 'route53' &&
+        isApexName(input.name, input.zoneName)
+    ) {
+        return 'ALIAS'
+    }
+    return input.type
+}
+
 /**
  * Every record the lanes need: the public edge's own records plus the private
  * lane's, each tagged with its lane.

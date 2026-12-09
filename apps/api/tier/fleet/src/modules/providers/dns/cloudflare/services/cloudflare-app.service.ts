@@ -253,6 +253,19 @@ const liveStateOf = (
     force = false
 ) =>
     Effect.gen(function* () {
+        // Non-Cloudflare providers have no token-verify endpoint here; their adapter
+        // reports its own errors when a zone/record call runs. A DNS row is "ok" when
+        // it is active and holds credentials the adapter can parse.
+        const row = yield* store.findById(providerId)
+        if (row !== null && row.providerType !== 'cloudflare') {
+            return {
+                status: row.isActive ? 'ok' : 'error',
+                checkedAt: new Date().toISOString(),
+                accountId: row.config.accountId ?? null,
+                tokenValid: row.isActive,
+                error: row.isActive ? null : 'Provider app is inactive',
+            } satisfies DnsProviderRuntimeState
+        }
         const cached = STATE_CACHE.get(providerId)
         if (!force && cached && Date.now() - cached.at < STATE_TTL_MS) {
             return cached.state
@@ -302,8 +315,14 @@ export type CloudflareAppServiceShape = {
     readonly createApp: (input: {
         name: string
         providerType: string
-        apiToken: string
+        apiToken?: string
         accountEmail?: string
+        accessKeyId?: string
+        secretAccessKey?: string
+        sessionToken?: string
+        region?: string
+        endpoint?: string
+        hostedZoneId?: string
         features?: Partial<DnsProviderFeatures>
     }) => Effect.Effect<DnsProviderAppView, unknown, AppRequirements>
     readonly updateApp: (
@@ -373,45 +392,77 @@ export class CloudflareAppService extends Context.Service<
         createApp(input: {
             name: string
             providerType: string
-            apiToken: string
+            apiToken?: string
             accountEmail?: string
+            accessKeyId?: string
+            secretAccessKey?: string
+            sessionToken?: string
+            region?: string
+            endpoint?: string
+            hostedZoneId?: string
             features?: Partial<DnsProviderFeatures>
         }): ReturnType<CloudflareAppServiceShape['createApp']> {
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
-                // Only the implemented provider may be created. The UI may still offer
-                // route53/google-dns/etc. rows in legacy forms — those must NEVER be
-                // persisted with Cloudflare credentials (credential-smuggling CF-2).
-                if (input.providerType !== 'cloudflare') {
+                const providerType = input.providerType.toLowerCase()
+                // Only implemented providers may be created. The UI may still offer
+                // google-dns rows in legacy forms — those must NEVER be persisted with
+                // Cloudflare credentials (credential-smuggling CF-2).
+                if (
+                    providerType !== 'cloudflare' &&
+                    providerType !== 'route53'
+                ) {
                     return yield* new FleetInvalid({
-                        reason: `DNS provider '${input.providerType}' is not supported yet — only 'cloudflare' is available`,
+                        reason: `DNS provider '${input.providerType}' is not supported yet — only 'cloudflare' and 'route53' are available`,
                     })
                 }
-
-                // Verify the token at runtime BEFORE persisting anything.
-                const client = new Cloudflare({ apiToken: input.apiToken })
-                const verify = yield* attempt(() =>
-                    client.user.tokens.verify()
-                ).pipe(
-                    Effect.mapError(
-                        (err) =>
-                            new FleetInvalid({
-                                reason: `Invalid Cloudflare API token: ${err instanceof Error ? err.message : 'verification failed'}`,
-                            })
+                if (providerType === 'cloudflare') {
+                    if (input.apiToken === undefined || input.apiToken === '') {
+                        return yield* new FleetInvalid({
+                            reason: 'Cloudflare needs an API token',
+                        })
+                    }
+                    // Verify the token at runtime BEFORE persisting anything.
+                    const client = new Cloudflare({ apiToken: input.apiToken })
+                    const verify = yield* attempt(() =>
+                        client.user.tokens.verify()
+                    ).pipe(
+                        Effect.mapError(
+                            (err) =>
+                                new FleetInvalid({
+                                    reason: `Invalid Cloudflare API token: ${err instanceof Error ? err.message : 'verification failed'}`,
+                                })
+                        )
                     )
-                )
-                if (verify.status !== 'active') {
+                    if (verify.status !== 'active') {
+                        return yield* new FleetInvalid({
+                            reason: `Token status is "${verify.status}" — expected "active"`,
+                        })
+                    }
+                } else if (
+                    input.accessKeyId === undefined ||
+                    input.secretAccessKey === undefined
+                ) {
                     return yield* new FleetInvalid({
-                        reason: `Token status is "${verify.status}" — expected "active"`,
+                        reason: 'Route 53 needs an access key id and a secret access key',
                     })
                 }
 
-                const credentials = JSON.stringify({
-                    apiToken: input.apiToken,
-                    ...(input.accountEmail
-                        ? { accountEmail: input.accountEmail }
-                        : {}),
-                })
+                const credentials =
+                    providerType === 'cloudflare'
+                        ? JSON.stringify({
+                              apiToken: input.apiToken,
+                              ...(input.accountEmail
+                                  ? { accountEmail: input.accountEmail }
+                                  : {}),
+                          })
+                        : JSON.stringify({
+                              accessKeyId: input.accessKeyId,
+                              secretAccessKey: input.secretAccessKey,
+                              ...(input.sessionToken
+                                  ? { sessionToken: input.sessionToken }
+                                  : {}),
+                          })
                 const features = featuresSchema.parse({
                     dnsManagement: true,
                     tunnelManagement: false,
@@ -419,11 +470,18 @@ export class CloudflareAppService extends Context.Service<
                 })
 
                 const row = yield* store.create({
-                    providerType: input.providerType,
+                    providerType,
                     name: input.name,
                     isActive: true,
                     credentials,
-                    config: { accountId: null },
+                    config: {
+                        accountId: null,
+                        ...(input.region ? { region: input.region } : {}),
+                        ...(input.endpoint ? { endpoint: input.endpoint } : {}),
+                        ...(input.hostedZoneId
+                            ? { hostedZoneId: input.hostedZoneId }
+                            : {}),
+                    },
                     features,
                     state: null,
                 })

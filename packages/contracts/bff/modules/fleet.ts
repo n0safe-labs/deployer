@@ -826,6 +826,17 @@ export const fleetPullImageResultSchema = z.object({
     reference: z.string(),
     /** The pulled image id, when the engine could describe it afterwards. */
     id: z.string().nullable(),
+    /**
+     * A manual node pull is NOT a release: no policy is sealed for it and no
+     * scanner runs on the node. The answer says so instead of implying the image
+     * was gated. Deploying the image through a release scans it.
+     */
+    securityScan: z
+        .object({
+            status: z.literal('skipped'),
+            reason: z.string(),
+        })
+        .optional(),
 })
 export type FleetPullImageResult = z.output<typeof fleetPullImageResultSchema>
 

@@ -3,6 +3,7 @@ import {
     type ImpactItem,
     type WorkloadArtifacts,
 } from '@deployer/capabilities'
+import type { SupplyChainEvidence } from '@deployer/contracts-entities'
 import type { DeploymentDryRunResult } from '@deployer/runtime-contracts/modules/deployment/dry-run'
 
 import {
@@ -13,6 +14,7 @@ import {
     type ResolvedDeploymentSettings,
     type SavedServiceConfig,
 } from './deployment-request-resolution'
+import { resolveSupplyChainPolicy } from './deployment-supply-chain.policy'
 import { applySettingsToSavedService } from './settings-to-service-config'
 
 /**
@@ -101,6 +103,8 @@ export type DeploymentDryRunVerdicts = {
     }
     readonly freeze: {
         readonly decision: 'allow' | 'block' | 'queue'
+        /** Which hold decided: the release calendar or a maintenance window. */
+        readonly source: 'freeze' | 'maintenance' | null
         readonly window: string | null
         readonly reason: string | null
         readonly until: string | null
@@ -109,7 +113,15 @@ export type DeploymentDryRunVerdicts = {
         readonly enabled: boolean
         readonly threshold: string
         readonly failOnScannerError: boolean
+        /** `block` means the policy WOULD block; it is not a recorded scan result. */
         readonly verdict: 'block' | 'report' | 'disabled'
+        readonly reason: string | null
+        readonly lastScan: {
+            readonly status: 'blocked' | 'warning' | 'passed' | 'disabled'
+            readonly scannedAt: string | null
+            readonly totalFindings: number
+            readonly skipReason: string | null
+        } | null
     }
 }
 
@@ -118,6 +130,72 @@ export type DeploymentDryRunRoute = {
     readonly basePath: string | null
     readonly primary: boolean
     readonly ssl: boolean
+}
+
+/**
+ * C10: what the dry-run shows for the boundary. A manifest without `network` keeps the
+ * platform default, so the dry-run never invents an enforcement the runner will not use.
+ */
+function networkOf(settings: ResolvedDeploymentSettings): {
+    egress: 'platform' | 'static' | 'none'
+    internal: boolean
+    interface: string | null
+    subnet: string | null
+    staticDestinations: string[]
+    enforcement: 'iptables' | 'internal' | 'default'
+} {
+    const raw = settings.effectiveConfig.network
+    if (raw === null || typeof raw !== 'object') {
+        return {
+            egress: 'platform',
+            internal: false,
+            interface: null,
+            subnet: null,
+            staticDestinations: [],
+            enforcement: 'default',
+        }
+    }
+    const network = raw as {
+        egress?: {
+            mode?: unknown
+            interfaceName?: unknown
+            subnet?: unknown
+            staticDestinations?: unknown
+        }
+        range?: unknown
+    }
+    const egress = network.egress
+    const mode =
+        egress?.mode === 'static' || egress?.mode === 'none'
+            ? egress.mode
+            : 'platform'
+    const destinations = Array.isArray(egress?.staticDestinations)
+        ? egress.staticDestinations.filter(
+              (entry): entry is string => typeof entry === 'string'
+          )
+        : []
+    const subnet =
+        typeof network.range === 'string' && network.range.trim() !== ''
+            ? network.range
+            : typeof egress?.subnet === 'string' && egress.subnet.trim() !== ''
+              ? egress.subnet
+              : null
+    return {
+        egress: mode,
+        internal: mode === 'none',
+        interface:
+            typeof egress?.interfaceName === 'string'
+                ? egress.interfaceName
+                : null,
+        subnet,
+        staticDestinations: destinations,
+        enforcement:
+            mode === 'none'
+                ? 'internal'
+                : mode === 'static'
+                  ? 'iptables'
+                  : 'default',
+    }
 }
 
 function sourceRef(source: ResolvedDeploymentSettings['source']): {
@@ -201,6 +279,8 @@ export function resolveDeploymentDryRun(input: {
     readonly live: DeploymentDryRunLiveRelease | null
     readonly routes: readonly DeploymentDryRunRoute[]
     readonly verdicts: DeploymentDryRunVerdicts
+    /** C10: the live release's recorded supply-chain evidence, when it has one. */
+    readonly supplyChain?: SupplyChainEvidence | null
     readonly now?: Date
 }): DeploymentDryRunResult {
     const artifacts = artifactsOf(input.settings, input.service)
@@ -297,6 +377,13 @@ export function resolveDeploymentDryRun(input: {
         ),
         ports,
         routes: [...input.routes],
+        network: networkOf(input.settings),
+        supplyChain: {
+            policy: resolveSupplyChainPolicy(
+                input.settings.runtimeRunnerOptions?.supplyChain
+            ),
+            last: input.supplyChain ?? null,
+        },
         verdicts: {
             ...input.verdicts,
             approval: {

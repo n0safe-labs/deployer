@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import { apiKeyCredential, permissionsOfStatement } from '@deployer/auth/authz'
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
-import { apikey } from '@deployer/nest-schema/global/identity/index'
+import { apikey, passkey } from '@deployer/nest-schema/global/identity/index'
 import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,
@@ -112,32 +113,55 @@ export class AuthModule extends createGlobalModule(
                     core: AuthCoreServiceShape,
                     database: NodePgDatabase
                 ) =>
-                    new SessionResolver.live(core.instance, async (keyId) => {
-                        // The ceiling the identity service recorded when the key was minted. A key
-                        // without one is legacy: `cappedApiKeyRole` caps it at the default role.
-                        const rows = await database
-                            .select({ metadata: apikey.metadata })
-                            .from(apikey)
-                            .where(eq(apikey.id, keyId))
-                            .limit(1)
-                        const raw: unknown = rows[0]?.metadata
-                        const metadata: unknown =
-                            typeof raw === 'string'
-                                ? (() => {
-                                      try {
-                                          return JSON.parse(raw) as unknown
-                                      } catch {
-                                          return null
-                                      }
-                                  })()
-                                : raw
-                        return metadata !== null &&
-                            typeof metadata === 'object' &&
-                            'credentialRole' in metadata &&
-                            typeof metadata.credentialRole === 'string'
-                            ? metadata.credentialRole
-                            : null
-                    }),
+                    new SessionResolver.live(
+                        core.instance,
+                        async ({ keyId, userId, twoFactorEnabled }) => {
+                            // The ceiling the identity service recorded when the key was minted. A key
+                            // without one is legacy: `cappedApiKeyRole` caps it at the default role.
+                            const [keyRow] = await (keyId === null
+                                ? Promise.resolve([])
+                                : database
+                                      .select({
+                                          metadata: apikey.metadata,
+                                          permissions: apikey.permissions,
+                                      })
+                                      .from(apikey)
+                                      .where(eq(apikey.id, keyId))
+                                      .limit(1))
+                            const [enrolledPasskey] = await database
+                                .select({ id: passkey.id })
+                                .from(passkey)
+                                .where(eq(passkey.userId, userId))
+                                .limit(1)
+
+                            const parse = (raw: unknown): unknown => {
+                                if (typeof raw !== 'string') return raw
+                                try {
+                                    return JSON.parse(raw) as unknown
+                                } catch {
+                                    return null
+                                }
+                            }
+
+                            return {
+                                ...(keyRow === undefined
+                                    ? {}
+                                    : {
+                                          apiKey: apiKeyCredential({
+                                              metadata: parse(keyRow.metadata),
+                                              permissions:
+                                                  permissionsOfStatement(
+                                                      parse(keyRow.permissions)
+                                                  ),
+                                          }),
+                                      }),
+                                mfa: {
+                                    totp: twoFactorEnabled,
+                                    passkey: enrolledPasskey !== undefined,
+                                },
+                            }
+                        }
+                    ),
                 inject: [AuthCoreService, GLOBAL_DATABASE_CONNECTION],
             },
             // How access is decided in this process: every access check depends on it, so an app cannot run unprotected by omission.

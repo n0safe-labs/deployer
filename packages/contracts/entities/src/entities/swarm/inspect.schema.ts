@@ -179,6 +179,15 @@ export const swarmOverlayNetworkRequestSchema = z.object({
     ingress: z.boolean().default(false),
     labels: z.record(z.string(), z.string()).default({}),
     enableIpv6: z.boolean().default(false),
+    /**
+     * C10: `network.egress = none` creates the boundary network without an external route.
+     * The engine enforces this; no workload on the network can reach outside it.
+     */
+    internal: z.boolean().optional(),
+    /** The boundary CIDR, when `network.range` names one. Scopes static egress rules. */
+    subnet: z.string().min(1).optional(),
+    /** Driver options, e.g. bridge naming for egress enforcement. */
+    options: z.record(z.string(), z.string()).optional(),
     /** Pin the VXLAN network identifier; omitted lets the engine allocate the next free one. */
     vxlanId: z.number().int().min(4096).max(16_777_215).optional(),
 })

@@ -307,6 +307,48 @@ export class GitlabWebhooksController {
                         )
                     }
 
+                    // C01: tags and releases used to be acknowledged and dropped.
+                    // The runtime source owns the tag-pattern/release gates; fleet
+                    // only authenticated the delivery and relays it, exactly like
+                    // a push.
+                    if (eventType === 'tag_push' || eventType === 'tag') {
+                        const gateway = yield* DeploymentTriggerGateway
+                        const relayed = yield* gateway.relay({
+                            provider: 'gitlab',
+                            eventName: 'tag',
+                            deliveryId,
+                            payload: input.body,
+                        })
+                        return {
+                            received: true,
+                            deliveryId,
+                            action: relayed.dispatched ? 'deployed' : 'skipped',
+                            reason: relayed.dispatched
+                                ? `trigger:${relayed.sourceId ?? 'unknown'}:${relayed.deploymentId ?? ''}`
+                                : (relayed.reason ??
+                                  'not_deployable:gitlab-tag'),
+                        } satisfies WebhookAck
+                    }
+
+                    if (eventType === 'release') {
+                        const gateway = yield* DeploymentTriggerGateway
+                        const relayed = yield* gateway.relay({
+                            provider: 'gitlab',
+                            eventName: 'release',
+                            deliveryId,
+                            payload: input.body,
+                        })
+                        return {
+                            received: true,
+                            deliveryId,
+                            action: relayed.dispatched ? 'deployed' : 'skipped',
+                            reason: relayed.dispatched
+                                ? `trigger:${relayed.sourceId ?? 'unknown'}:${relayed.deploymentId ?? ''}`
+                                : (relayed.reason ??
+                                  'not_deployable:gitlab-release'),
+                        } satisfies WebhookAck
+                    }
+
                     // Any other verified GitLab event (issues, pipelines, system hooks) is
                     // acknowledged; no source claims it and retrying would not change that.
                     return {

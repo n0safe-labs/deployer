@@ -34,11 +34,15 @@ import {
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    renderWorkloadEgressRules,
+    resolveWorkloadEgress,
+} from '@deployer/shared/core/modules/egress/workload-egress'
 import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
@@ -755,6 +759,16 @@ export class SwarmRuntimeRunner extends Context.Service<
                 if (deployment.projectId) {
                     const overlayName = `deployer-${deployment.projectId}`
                     const projectId = deployment.projectId
+                    // C10: the boundary decides whether this network has an external route.
+                    // `none` is enforced by the engine itself (`Internal: true`), so a second
+                    // attachment cannot quietly restore egress.
+                    const networkSettings = deployment.network ?? null
+                    const egressMode =
+                        networkSettings?.egress.mode ?? 'platform'
+                    const subnet =
+                        networkSettings?.range ??
+                        networkSettings?.egress.subnet ??
+                        null
                     yield* docker.networks.ensureOverlay({
                         name: overlayName,
                         driver: 'overlay',
@@ -763,9 +777,56 @@ export class SwarmRuntimeRunner extends Context.Service<
                         labels: {
                             'deployer.project_id': projectId,
                             'deployer.managed': 'true',
+                            'deployer.egress': egressMode,
                         },
                         enableIpv6: false,
+                        ...(egressMode === 'none' ? { internal: true } : {}),
+                        ...(subnet === null ? {} : { subnet }),
                     })
+                    if (egressMode !== 'none') {
+                        const egressPlan = resolveWorkloadEgress({
+                            mode: egressMode,
+                            networkName: overlayName,
+                            interfaceName:
+                                networkSettings?.egress.interfaceName ?? null,
+                            subnet,
+                            staticDestinations:
+                                networkSettings?.egress.staticDestinations ??
+                                [],
+                            dnsResolvers:
+                                networkSettings?.egress.dnsResolvers ?? [],
+                            selector:
+                                subnet === null
+                                    ? null
+                                    : { kind: 'source', value: subnet },
+                        })
+                        if (!egressPlan.enforceable) {
+                            return yield* Effect.fail(
+                                new RuntimeInvalid({
+                                    reason: `Workload egress '${egressMode}' cannot be enforced for project ${projectId}: ${egressPlan.unenforceableReason ?? 'the boundary has no network range'}. Set network.range on the boundary or choose platform/none.`,
+                                })
+                            )
+                        }
+                        const rules = renderWorkloadEgressRules(egressPlan)
+                        yield* docker.networks
+                            .applyEgressRules(egressPlan.chain, rules.enable)
+                            .pipe(
+                                // Platform is the existing NAT path: an absent iptables
+                                // binary must not break a deploy that worked before. Static
+                                // is a policy the operator chose, so its failure is a refusal.
+                                Effect.catchTag('DockerUnavailable', (error) =>
+                                    egressMode === 'static'
+                                        ? Effect.fail(
+                                              new RuntimeInvalid({
+                                                  reason: `Static egress could not be enforced for ${overlayName}: ${error.reason}`,
+                                              })
+                                          )
+                                        : Effect.logWarning(
+                                              `Workload egress '${egressMode}' rules were not installed for ${overlayName}: ${error.reason}`
+                                          )
+                                )
+                            )
+                    }
                     if (
                         !networks.some(
                             (attachment) => attachment.target === overlayName

@@ -468,11 +468,21 @@ export function NewReleaseSheet({
                                         Freeze:
                                     </span>{' '}
                                     {preview.data.verdicts.freeze.decision}
+                                    {preview.data.verdicts.freeze.source ===
+                                    'maintenance'
+                                        ? ' (maintenance)'
+                                        : ''}
                                     {' · '}
                                     <span className="font-medium">
                                         Scan:
                                     </span>{' '}
                                     {preview.data.verdicts.scan.verdict}
+                                    {preview.data.verdicts.scan.lastScan ===
+                                        null ||
+                                    preview.data.verdicts.scan.lastScan ===
+                                        undefined
+                                        ? ''
+                                        : ` (last release: ${preview.data.verdicts.scan.lastScan.status})`}
                                 </div>
                                 {preview.data.diff.changes.length > 0 ? (
                                     <div>

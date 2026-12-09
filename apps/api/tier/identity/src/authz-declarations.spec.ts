@@ -6,6 +6,7 @@ import { auditController, type AccessAudit } from '@deployer/nest-effect'
 
 import { AnalyticsController } from './modules/analytics/controllers/analytics.controller'
 import { ApiKeyController } from './modules/api-key/api-key.controller'
+import { SecurityPolicyController } from './modules/api-key/security-policy.controller'
 import { ApprovalController } from './modules/approval/controllers/approval.controller'
 import { AuditController } from './modules/audit/controllers/audit.controller'
 import { PushController } from './modules/push/controllers/push.controller'
@@ -29,6 +30,7 @@ const userAudit = auditController(new UserController(), 'user')
 const converted: AccessAudit[] = [
     userAudit,
     auditController(new ApiKeyController(), 'apiKey'),
+    auditController(new SecurityPolicyController(), 'security'),
     auditController(new AuditController(), 'audit'),
     auditController(new ApprovalController(), 'approval'),
     auditController(new InvitationController(), 'invitation'),

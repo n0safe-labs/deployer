@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**516 operations across 46 namespaces.**
+**531 operations across 47 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -60,9 +60,16 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `alerts.createMaintenance` | `POST` | `/alerts/maintenance` | Create a new alertMaintenanceWindowCreate |  |
+| `alerts.createRule` | `POST` | `/alerts/rules` | Create a new alertRuleCreate |  |
+| `alerts.createSilence` | `POST` | `/alerts/silences` | Create a new alertSilenceCreate |  |
 | `alerts.deleteMaintenance` | `DELETE` | `/alerts/maintenance/{id}` | Delete alertMaintenanceDelete |  |
+| `alerts.deleteRule` | `DELETE` | `/alerts/rules/{id}` | Delete alertRuleDelete |  |
+| `alerts.deleteSilence` | `DELETE` | `/alerts/silences/{id}` | Delete alertSilenceDelete |  |
 | `alerts.maintenance` | `GET` | `/alerts/maintenance` | Get alertMaintenanceOverview by id |  |
+| `alerts.rules` | `GET` | `/alerts/rules` | Get alertRulesOverview by id |  |
 | `alerts.updateMaintenance` | `PATCH` | `/alerts/maintenance/{id}` | Partially update alertMaintenanceWindowUpdate |  |
+| `alerts.updateRule` | `PATCH` | `/alerts/rules/{id}` | Partially update alertRuleUpdate |  |
+| `alerts.updateSilence` | `PATCH` | `/alerts/silences/{id}` | Partially update alertSilenceUpdate |  |
 
 ## audit
 
@@ -280,6 +287,8 @@ Machine-readable document: `/openapi.json`
 | `identitySso.scimTokens.create` | `POST` | `/identity-sso/scim-tokens` | Create a new scimToken | SCIM |
 | `identitySso.scimTokens.list` | `GET` | `/identity-sso/scim-tokens` | List scimTokens | SCIM |
 | `identitySso.scimTokens.revoke` | `DELETE` | `/identity-sso/scim-tokens/{id}` | Delete scimToken | SCIM |
+| `identitySso.securityPolicy.get` | `GET` | `/identity-sso/security/mfa-policy` | Get mfaPolicy by id | Security |
+| `identitySso.securityPolicy.update` | `POST` | `/identity-sso/security/mfa-policy` | Create a new mfaPolicy | Security |
 
 ## inbox
 
@@ -380,6 +389,12 @@ Machine-readable document: `/openapi.json`
 | `logDrains.status` | `GET` | `/log-drains/status` | Get logDrainStatus by id | Log drains |
 | `logDrains.test` | `POST` | `/log-drains/{id}/test` | Create a new logDrainTest | Log drains |
 | `logDrains.update` | `PATCH` | `/log-drains/{id}` | Partially update logDrainUpdate | Log drains |
+
+## logs
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `logs.explore` | `GET` | `/logs/explore` | Read logs across the services a caller can see | Logs |
 
 ## mesh
 
@@ -585,9 +600,13 @@ Machine-readable document: `/openapi.json`
 
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
+| `serviceBuild.createTrigger` | `POST` | `/services/{serviceId}/build/triggers` | Create a deployment rule |  |
+| `serviceBuild.deleteTrigger` | `DELETE` | `/services/{serviceId}/build/triggers/{triggerId}` | Delete a deployment rule |  |
 | `serviceBuild.overview` | `GET` | `/services/{serviceId}/build` | Build settings and deployment rules of a service |  |
 | `serviceBuild.runs` | `GET` | `/services/{serviceId}/build/runs` | Build and release runs of a service, newest first |  |
 | `serviceBuild.save` | `PATCH` | `/services/{serviceId}/build` | Save the build settings of a service |  |
+| `serviceBuild.triggers` | `GET` | `/services/{serviceId}/build/triggers` | Deployment rules the project applies to this service |  |
+| `serviceBuild.updateTrigger` | `PUT` | `/services/{serviceId}/build/triggers/{triggerId}` | Update a deployment rule |  |
 
 ## serviceHealth
 
@@ -734,6 +753,7 @@ Machine-readable document: `/openapi.json`
 | `upgrade.plan` | `POST` | `/upgrade/plan` | Create a new upgradePlan | Platform upgrade |
 | `upgrade.rollback` | `POST` | `/upgrade/rollback` | Create a new upgradeRollback | Platform upgrade |
 | `upgrade.status` | `GET` | `/upgrade/status` | List upgradeStatuss | Platform upgrade |
+| `upgrade.updates` | `GET` | `/upgrade/updates` | List upgradeUpdatess | Platform upgrade |
 
 ## uploads
 

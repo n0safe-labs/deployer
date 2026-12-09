@@ -1,6 +1,10 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    planEntitlementsSchema,
+    projectPlanIdSchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { usageRangeSchema, usageSeriesSchema } from './usage'
@@ -22,6 +26,8 @@ export const meteringFiguresSchema = z.object({
     egressBytes: z.number().nullable(),
     storageBytes: z.number().nullable(),
     runningReplicas: z.number().int().nullable(),
+    /** Cumulative bytes the registry blob GC reclaimed; null when the runtime did not answer. */
+    reclaimedBytes: z.number().nullable(),
 })
 export type MeteringFigures = z.output<typeof meteringFiguresSchema>
 
@@ -42,9 +48,36 @@ export const meteringGroupRowSchema = z.object({
 })
 export type MeteringGroupRow = z.output<typeof meteringGroupRowSchema>
 
+export const meteringEntitlementsSchema = planEntitlementsSchema
+export type MeteringEntitlements = z.output<typeof meteringEntitlementsSchema>
+
+export const meteringEntitlementUsageSchema = z.object({
+    /** People on the project, owner included. */
+    seats: z.number().int().nonnegative(),
+    /** Live projects the owner holds, across every plan. */
+    projects: z.number().int().nonnegative(),
+    services: z.number().int().nonnegative(),
+    /** Queued + running deployments; compared to the concurrency entitlement. */
+    liveDeployments: z.number().int().nonnegative(),
+    /** Deployment attempts in the current calendar month. */
+    deploymentsThisMonth: z.number().int().nonnegative(),
+    /** Measured volume + artifact bytes; null when no source measured it. */
+    storageBytes: z.number().nullable(),
+})
+export type MeteringEntitlementUsage = z.output<
+    typeof meteringEntitlementUsageSchema
+>
+
 export const meteringQuotaRowSchema = z.object({
     projectId: z.uuid(),
     projectName: z.string(),
+    /** The capacity plan the project is on. */
+    planId: projectPlanIdSchema,
+    planName: z.string(),
+    /** The plan's hard ceilings. */
+    entitlements: meteringEntitlementsSchema,
+    /** What the project holds now, measured where a source exists. */
+    usage: meteringEntitlementUsageSchema,
     /** Explicit hard caps; null means the legacy default (or no cap) applies. */
     maxCpuLimit: z.string().nullable(),
     maxMemoryLimit: z.string().nullable(),
@@ -87,6 +120,8 @@ export type MeteringQuery = z.output<typeof meteringQuerySchema>
 
 export const meteringQuotaUpdateInputSchema = z.object({
     projectId: z.uuid(),
+    /** Move the project onto another plan (platform-admin action). */
+    planId: projectPlanIdSchema.optional(),
     maxCpuLimit: z.string().min(1).nullable().optional(),
     maxMemoryLimit: z.string().min(1).nullable().optional(),
     maxReplicasPerService: z.int().min(1).max(100).nullable().optional(),
@@ -99,6 +134,7 @@ export type MeteringQuotaUpdateInput = z.output<
 
 export const meteringQuotaUpdatedSchema = z.object({
     projectId: z.uuid(),
+    planId: projectPlanIdSchema,
     maxCpuLimit: z.string().nullable(),
     maxMemoryLimit: z.string().nullable(),
     maxReplicasPerService: z.number().int().nullable(),

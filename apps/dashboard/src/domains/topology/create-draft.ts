@@ -67,6 +67,11 @@ export interface ComponentDraft {
     rollout: RolloutStrategy
     ports: PortDraftSeed[]
     config: Record<string, string>
+    /**
+     * The values the compose file (or the operator) declared for this component. They are sent
+     * with the create request; the topology graph does not read them.
+     */
+    environment: Record<string, string>
 }
 
 export interface LinkDraft {
@@ -153,6 +158,7 @@ export function newDraft(
         rollout: info.stateful ? 'recreate' : 'rolling',
         ports: initialPorts(primitive, preset?.value ?? null, composite),
         config: defaultConfig(profile),
+        environment: {},
     }
 }
 

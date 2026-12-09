@@ -1,7 +1,10 @@
 import { Effect, Layer } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { HttpRequest, systemRequest } from '@n0safe-labs/effect-core'
+
 import { DatabasePort } from '@identity/core/database/database.port'
+import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {
     memberIds,
@@ -167,5 +170,64 @@ describe('SCIM user idempotency', () => {
             userName: 'jane@example.com',
             active: true,
         })
+    })
+})
+
+describe('SCIM deprovisioning (SEC-081)', () => {
+    const mapping = {
+        id: 'mapping-1',
+        userId: 'user-1',
+        externalId: 'okta-123',
+        userName: 'jane@example.com',
+        active: true,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+    }
+
+    it('ends sessions and API keys and audits the deactivation', async () => {
+        const repository = {
+            findUserMapping: () => Effect.succeed(mapping),
+            updateUserMapping: () =>
+                Effect.succeed({ ...mapping, active: false }),
+            updateLocalUser: () => Effect.void,
+            revokeUserGrants: vi.fn(() => Effect.void),
+            revokeUserCredentials: vi.fn(() => Effect.void),
+            localUser: () =>
+                Effect.succeed({
+                    name: 'Jane',
+                    email: 'jane@example.com',
+                    emailVerified: true,
+                }),
+        } as unknown as ScimRepositoryShape
+        const audit = { record: vi.fn(() => Effect.void) }
+
+        const scim = new ScimService.live(repository)
+        await Effect.runPromise(
+            scim
+                .patchUser(
+                    'mapping-1',
+                    {
+                        Operations: [
+                            { op: 'replace', path: 'active', value: false },
+                        ],
+                    },
+                    { tokenId: 't', tokenName: 'n', createdBy: 'admin-1' }
+                )
+                .pipe(
+                    Effect.provideService(DatabasePort, {} as never),
+                    Effect.provideService(ScimRepository, repository),
+                    Effect.provideService(AuditService, audit as never),
+                    Effect.provideService(HttpRequest, systemRequest)
+                )
+        )
+
+        expect(repository.revokeUserGrants).toHaveBeenCalledWith('user-1')
+        expect(repository.revokeUserCredentials).toHaveBeenCalledWith('user-1')
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'scim-user-deactivated',
+                targetId: 'user-1',
+            })
+        )
     })
 })

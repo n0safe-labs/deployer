@@ -45,6 +45,21 @@ export {
     imageDigestFromReference,
 } from './engine/images/images'
 export {
+    DEFAULT_SUPPLY_CHAIN_POLICY,
+    buildImageSpdxDocument,
+    cosignVerifyArgs,
+    cosignVerifyAttestationArgs,
+    packageCountOf,
+    parseCosignOutput,
+    sbomDigest,
+    supplyChainRefusal,
+    syftArgs,
+} from './engine/images/supply-chain'
+export type {
+    CosignOutput,
+    SupplyChainRefusal,
+} from './engine/images/supply-chain'
+export {
     findRegistryCredential,
     imageRegistryHost,
     normalizeRegistryHost,
@@ -59,7 +74,19 @@ export type {
     EventsOptions,
     EventsShape,
 } from './engine/events/events'
-export type { NetworksShape } from './engine/networking/networks'
+export type {
+    NetworksShape,
+    WorkloadBridgeRequest,
+} from './engine/networking/networks'
+export {
+    EgressFirewall,
+    runIptables,
+} from './engine/networking/egress-firewall'
+export type {
+    FirewallCommand,
+    FirewallCommandResult,
+    FirewallCommandRunner,
+} from './engine/networking/egress-firewall'
 export type { SwarmServicesShape } from './engine/swarm/swarm-services'
 export { toDockerServiceSpec } from './engine/swarm/swarm-spec.mapper'
 export { resolveDockerHostIp } from './client/host-address'

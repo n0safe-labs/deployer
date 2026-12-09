@@ -37,11 +37,19 @@ const SEVERITY_RANK: Readonly<Record<SecurityScanSeverity, number>> = {
     unknown: 1,
 }
 
-export const DEFAULT_SECURITY_SCAN_POLICY: SecurityScanPolicy = {
+/**
+ * The policy an UNCONFIGURED service runs with: the scan is off.
+ *
+ * This is a deliberate opt-in, not a safe default dressed up as a scan: a
+ * release with this policy records `disabled` and says so, it never reports a
+ * pass. `skipReason` on the verdict distinguishes "the operator turned the scan
+ * off" from "this release predates the policy", which are different answers.
+ */
+export const DEFAULT_SECURITY_SCAN_POLICY: SecurityScanPolicy = Object.freeze({
     enabled: false,
     severityThreshold: 'high',
     failOnScannerError: true,
-}
+})
 
 /**
  * Normalize a stored `builderConfig.securityScan` value.
@@ -130,6 +138,12 @@ export type SecurityScanEvaluationInput = {
     readonly scannedAt: string | null
     /** True when invoking the scanner threw, as opposed to a scanner reporting failure. */
     readonly invocationFailed?: boolean
+    /**
+     * Why no scan ran. Present only on a disabled verdict, so the row and the
+     * release screen can distinguish an opted-out policy from a release that
+     * never sealed one. Never contains a vulnerability detail.
+     */
+    readonly skipReason?: string
 }
 
 export type SecurityScanEvaluation = {
@@ -215,6 +229,9 @@ export function evaluateSecurityScan(
                 totalFindings: 0,
                 scanners: [],
                 failOnScannerError: policy.failOnScannerError,
+                skipReason:
+                    input.skipReason ??
+                    'The image security scan policy is off for this service.',
             },
             reason: null,
         }
@@ -294,4 +311,21 @@ export function evaluateSecurityScan(
         },
         reason: null,
     }
+}
+
+/**
+ * The explicit "no scan ran" verdict with a reason.
+ *
+ * Used where a scan is deliberately not attempted (an automatic restore that
+ * must not block on a scanner, a release that never sealed a policy). It is a
+ * disabled scan with `skipReason`, never a passed scan.
+ */
+export function skippedSecurityScan(reason: string): SecurityScanEvaluation {
+    return evaluateSecurityScan({
+        policy: DEFAULT_SECURITY_SCAN_POLICY,
+        vulnerabilities: [],
+        scanners: null,
+        scannedAt: null,
+        skipReason: reason,
+    })
 }

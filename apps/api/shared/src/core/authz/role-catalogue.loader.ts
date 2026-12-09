@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, isNull, like, lte, or } from 'drizzle-orm'
 
 import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
+import type { MfaPolicy } from '@deployer/auth/authz'
 import type {
     CatalogueAssignment,
     CatalogueRole,
@@ -11,6 +12,7 @@ import {
     authzRoles,
     roles,
 } from '@deployer/nest-schema/global/identity/index'
+import { authMfaPolicy } from '@deployer/nest-schema/global/identity/mfa-policy'
 import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
 
 import { AUTHZ_MODE_PREFIX } from './area-modes'
@@ -27,6 +29,8 @@ export type RoleCatalogue = {
     readonly modes: Readonly<Record<string, 'shadow' | 'enforce'>>
     /** `authz.killSwitch` when it is `shadow`. */
     readonly killSwitch: 'shadow' | null
+    /** The organisation factor policy (`AUTH-064`), or null when none is configured. */
+    readonly mfaPolicy: MfaPolicy | null
 }
 
 /** `authz.mode.<area>` -> area. The key is data, so the reader owns the split. */
@@ -177,6 +181,29 @@ export async function loadRoleCatalogue(
         .where(eq(appConfig.key, 'authz.killSwitch'))
         .limit(1)
 
+    // `AUTH-064`: the organisation factor policy, read with the roles it names. An absent row is "no policy", not
+    // "every role must enrol" — an install that never configured one keeps today's behaviour.
+    const [policyRow] = await db
+        .select()
+        .from(authMfaPolicy)
+        .where(eq(authMfaPolicy.id, 'platform'))
+        .limit(1)
+    const mfaPolicy: MfaPolicy | null =
+        policyRow === undefined
+            ? null
+            : {
+                  enabled: policyRow.enabled,
+                  factor:
+                      policyRow.factor === 'totp' ||
+                      policyRow.factor === 'passkey'
+                          ? policyRow.factor
+                          : 'either',
+                  roles: [...policyRow.roles],
+                  projects: [...policyRow.projects],
+                  updatedAt: policyRow.updatedAt,
+                  updatedBy: policyRow.updatedBy,
+              }
+
     return {
         epoch: epochRow?.value ?? 1,
         roles: rolesByName,
@@ -184,5 +211,6 @@ export async function loadRoleCatalogue(
         modes,
         killSwitch:
             killRow?.value.trim().toLowerCase() === 'shadow' ? 'shadow' : null,
+        mfaPolicy,
     }
 }

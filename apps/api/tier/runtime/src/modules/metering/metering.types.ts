@@ -83,6 +83,8 @@ export type MeteringRepositoryShape = {
     readonly getProjectStorageBytes: (
         projectId: string
     ) => Promise<number | null>
+    /** Cumulative bytes the registry blob GC has reclaimed. */
+    readonly getRegistryReclaimedBytes: () => Promise<number>
 }
 
 export const METERING_SAMPLE_INTERVAL_MS = 60_000

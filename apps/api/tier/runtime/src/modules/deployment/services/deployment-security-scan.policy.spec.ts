@@ -30,6 +30,35 @@ const policy = (
     ...overrides,
 })
 
+describe('disabled scan verdicts', () => {
+    it('says why no scan ran instead of looking like a pass', () => {
+        const verdict = evaluateSecurityScan({
+            policy: policy({ enabled: false }),
+            vulnerabilities: [],
+            scanners: null,
+            scannedAt: null,
+            skipReason: 'This release did not seal an image-scan policy.',
+        })
+
+        expect(verdict.status).toBe('disabled')
+        expect(verdict.metadata.skipReason).toBe(
+            'This release did not seal an image-scan policy.'
+        )
+        expect(verdict.metadata.scannedAt).toBeNull()
+    })
+
+    it('names the default when the caller gives no reason', () => {
+        const verdict = evaluateSecurityScan({
+            policy: policy({ enabled: false }),
+            vulnerabilities: [],
+            scanners: null,
+            scannedAt: null,
+        })
+
+        expect(verdict.metadata.skipReason).toContain('policy is off')
+    })
+})
+
 describe('resolveSecurityScanPolicy', () => {
     it('treats an absent or unreadable row as the disabled default', () => {
         expect(resolveSecurityScanPolicy(undefined)).toEqual(

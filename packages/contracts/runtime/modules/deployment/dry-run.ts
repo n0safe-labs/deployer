@@ -1,5 +1,9 @@
 import z from 'zod/v4'
 
+import {
+    supplyChainEvidenceSchema,
+    supplyChainPolicySchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -49,6 +53,35 @@ export const deploymentDryRunRouteSchema = z.object({
 })
 export type DeploymentDryRunRoute = z.infer<typeof deploymentDryRunRouteSchema>
 
+/**
+ * C10: the boundary network the release would join. `egress` is the resolved
+ * `network.egress` mode; `rules` names the enforcement the runner would apply.
+ */
+export const deploymentDryRunNetworkSchema = z.object({
+    egress: z.enum(['platform', 'static', 'none']),
+    internal: z.boolean(),
+    interface: z.string().nullable(),
+    subnet: z.string().nullable(),
+    staticDestinations: z.array(z.string()),
+    /** `none`/`static` install an iptables chain; `platform` keeps the default NAT path. */
+    enforcement: z.enum(['iptables', 'internal', 'default']),
+})
+export type DeploymentDryRunNetwork = z.infer<
+    typeof deploymentDryRunNetworkSchema
+>
+
+/**
+ * C10: the supply-chain gate the release would use, plus the last recorded evidence
+ * for the live image (when the release manifest carries it).
+ */
+export const deploymentDryRunSupplyChainSchema = z.object({
+    policy: supplyChainPolicySchema,
+    last: supplyChainEvidenceSchema.nullable(),
+})
+export type DeploymentDryRunSupplyChain = z.infer<
+    typeof deploymentDryRunSupplyChainSchema
+>
+
 export const deploymentDryRunPortSchema = z.object({
     container: z.number().int().min(1),
     host: z.number().int().min(1).nullable().optional(),
@@ -71,6 +104,11 @@ export type DeploymentDryRunApprovalVerdict = z.infer<
 
 export const deploymentDryRunFreezeVerdictSchema = z.object({
     decision: z.enum(['allow', 'block', 'queue']),
+    /**
+     * Which hold decided: a release-calendar freeze or a maintenance window.
+     * `null` on an allow and on an older server that only merged freezes.
+     */
+    source: z.enum(['freeze', 'maintenance']).nullable().optional(),
     window: z.string().nullable(),
     reason: z.string().nullable(),
     until: z.string().nullable(),
@@ -83,8 +121,24 @@ export const deploymentDryRunScanVerdictSchema = z.object({
     enabled: z.boolean(),
     threshold: z.string(),
     failOnScannerError: z.boolean(),
-    /** `block` when a finding at the threshold stops the release, else `report`. */
+    /**
+     * The policy's answer for the NEXT release: `block` means a finding at the
+     * threshold would stop it. A dry-run has not built or scanned anything, so
+     * this is never a recorded scan result — read `lastScan` for that.
+     */
     verdict: z.enum(['block', 'report', 'disabled']),
+    /** Why the scan is on/off for this release, in the user's terms. */
+    reason: z.string().nullable().optional(),
+    /** What the target environment's live release recorded, when it recorded one. */
+    lastScan: z
+        .object({
+            status: z.enum(['blocked', 'warning', 'passed', 'disabled']),
+            scannedAt: z.string().nullable(),
+            totalFindings: z.number().int().nonnegative(),
+            skipReason: z.string().nullable().optional(),
+        })
+        .nullable()
+        .optional(),
 })
 export type DeploymentDryRunScanVerdict = z.infer<
     typeof deploymentDryRunScanVerdictSchema
@@ -138,6 +192,10 @@ export const deploymentDryRunResultSchema = z.object({
     ),
     ports: z.array(deploymentDryRunPortSchema),
     routes: z.array(deploymentDryRunRouteSchema),
+    /** C10: absent only for a legacy resolver call; the server always returns it. */
+    network: deploymentDryRunNetworkSchema.optional(),
+    /** C10: the supply-chain policy and the live image's last evidence. */
+    supplyChain: deploymentDryRunSupplyChainSchema.optional(),
     verdicts: z.object({
         approval: deploymentDryRunApprovalVerdictSchema,
         freeze: deploymentDryRunFreezeVerdictSchema,

@@ -1,6 +1,6 @@
 ---
 title: Importing a compose file
-description: "How Deployer turns an existing compose file into services, how it proposes to group or split them, and what you confirm before anything is created."
+description: 'How Deployer turns an existing compose file into services, how it proposes to group or split them, and what you confirm before anything is created.'
 order: 8
 ---
 
@@ -10,22 +10,41 @@ If you already describe your stack in a compose file, you do not start over. Imp
 
 Choose Add service in the group the service belongs to, then import a compose file. The import lands in that group. Deployer reads each service in the file and proposes a plan. The plan covers four things.
 
-<DocStepFlow steps={[
-  { title: "Keep together or split", description: "Which compose services become one service with several components, and which become their own services." },
-  { title: "Exposure per port", description: "How far each port reaches, with the reason written beside it." },
-  { title: "Bindings", description: "The connections Deployer inferred between services." },
-  { title: "Sources", description: "Where each component comes from, and what is still missing." }
-]} />
+<DocStepFlow
+    steps={[
+        {
+            title: 'Keep together or split',
+            description:
+                'Which compose services become one service with several components, and which become their own services.',
+        },
+        {
+            title: 'Exposure per port',
+            description:
+                'How far each port reaches, with the reason written beside it.',
+        },
+        {
+            title: 'Bindings',
+            description: 'The connections Deployer inferred between services.',
+        },
+        {
+            title: 'Sources',
+            description:
+                'Where each component comes from, and what is still missing.',
+        },
+    ]}
+/>
+
+The preview also resolves the file's variables and carries its runtime facts: a `${VAR}` takes the value from the `.env` you paste beside the file (or from a default such as `${TAG:-latest}`), and a variable neither supplies is listed with its exact place in the file instead of being written as an empty value. Volumes are kept as managed volumes at the same mount point, bind mounts included (the host path itself is not carried, and the preview says so), and a `healthcheck:` becomes the service's probe.
 
 ## Keep together or split
 
-The default is to split: every compose service becomes its own Deployer service. You can instead group several into one service with several components, which is the right shape for a web app, its worker and its database that are released together.
+The default is to split: every compose service becomes its own Deployer service. You choose that shape in the import preview, before anything is created. You can instead group several into one service with several components, which is the right shape for a web app, its worker and its database that are released together.
 
-| Choice | Result |
-| --- | --- |
-| Split (default) | One service per compose service |
-| Group | Several compose services become components of one service |
-| Split further | One compose service becomes several components, one per port (a broker's messaging port and its management port) or one per process (web, worker, clock) |
+| Choice                  | Result                                                                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Split (default)         | One service per compose service                                                                                                                          |
+| Group                   | Several compose services become components of one service                                                                                                |
+| Split further (planned) | One compose service becomes several components, one per port (a broker's messaging port and its management port) or one per process (web, worker, clock) |
 
 For Northwind's driver tracking backend, the compose file has an API, a worker, a cache and a time-series database. Grouping them into one service lets them be released and removed together, and the stack decides what it shows to the outside.
 
@@ -39,15 +58,16 @@ The importer looks at which services start after which, and at environment varia
 
 ## Sources: image or build context
 
-| In the compose file | In Deployer |
-| --- | --- |
-| An image | A registry source: the component pulls that image as it is, with no builder |
-| A build context | A code source with a Dockerfile builder |
+| In the compose file | In Deployer                                                                 |
+| ------------------- | --------------------------------------------------------------------------- |
+| An image            | A registry source: the component pulls that image as it is, with no builder |
+| A build context     | A code source with a Dockerfile builder                                     |
 
 A build context does not say which repository the code lives in. The component is created, but it stays unfinished until you connect it to a repository, and its service page says so.
 
 <DocCallout tone="info" title="Unfinished components say so">
-    A service that cannot release yet shows what is missing on its page. For an imported build context, that is the repository.
+    A service that cannot release yet shows what is missing on its page. For an
+    imported build context, that is the repository.
 </DocCallout>
 
 ## Which group it lands in
@@ -55,12 +75,16 @@ A build context does not say which repository the code lives in. The component i
 Everything the import creates goes into the group you opened it from, so open Add service in the group that owns the stack, for example the storefront group of Northwind.
 
 <DocCallout tone="warning" title="Planned: the group's blueprint">
-    The imported services will start from the blueprint of that group, which says what a new service created there begins with: stack, builder, runner, tier and owner. The proposal will show where each default came from, and what you confirm overrides it. Moving a service to another group later re-resolves its settings and shows what changes first.
+    The imported services will start from the blueprint of that group, which
+    says what a new service created there begins with: stack, builder, runner,
+    tier and owner. The proposal will show where each default came from, and
+    what you confirm overrides it. Moving a service to another group later
+    re-resolves its settings and shows what changes first.
 </DocCallout>
 
 ## Changing your mind later
 
-- A grouped service can be split later into separate services.
+- The shape is chosen at import. Importing the file again with the other choice creates the other shape; the services already created are left as they are.
 - To merge services, import again and choose to group them.
 
 ## Next

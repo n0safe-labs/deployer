@@ -40,13 +40,19 @@ export type ServiceBuildDeploymentRow = {
 export type ServiceBuildRuleRow = {
     id: string
     name: string
-    event: 'push' | 'pull_request' | 'tag'
+    description: string | null
+    event: 'push' | 'pull_request' | 'tag' | 'release' | 'schedule' | 'manual'
     action: 'deploy' | 'preview' | 'skip'
     isActive: boolean
     priority: number
     branchPattern: string | null
     tagPattern: string | null
-    pathConditions: { include: string[] } | null
+    pathConditions: {
+        include: string[]
+        exclude: string[]
+        requireAll: boolean
+    } | null
+    customCondition: string | null
     bypassCache: boolean
 }
 
@@ -134,6 +140,7 @@ export function toServiceBuildTrigger(
     return {
         id: row.id,
         name: row.name,
+        description: row.description,
         event: row.event,
         action: row.action,
         enabled: row.isActive,
@@ -141,6 +148,9 @@ export function toServiceBuildTrigger(
         branchPattern: row.branchPattern,
         tagPattern: row.tagPattern,
         watchPaths: row.pathConditions?.include ?? [],
+        excludePaths: row.pathConditions?.exclude ?? [],
+        requireAllPaths: row.pathConditions?.requireAll ?? false,
+        customCondition: row.customCondition,
         bypassCache: row.bypassCache,
     }
 }

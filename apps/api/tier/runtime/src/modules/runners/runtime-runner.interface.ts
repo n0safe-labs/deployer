@@ -104,6 +104,23 @@ export type RuntimeConvergenceConfig = {
     retryBaseDelayMs: number
 }
 
+/**
+ * C10: the boundary network the workload joins, resolved from the group settings at trigger
+ * time. `egress` is the mode the runner enforces at network creation; the interface and the
+ * static destinations are resolved values, never environment lookups inside the runner.
+ */
+export type RuntimeWorkloadNetworkSettings = {
+    readonly egress: {
+        readonly mode: 'platform' | 'static' | 'none'
+        readonly interfaceName: string
+        readonly subnet: string | null
+        readonly staticDestinations: readonly string[]
+        readonly dnsResolvers: readonly string[]
+    }
+    readonly range: string | null
+    readonly dnsSuffix: string | null
+}
+
 export type RuntimeDeploymentContext = {
     deploymentId: string
     serviceId: string
@@ -113,6 +130,8 @@ export type RuntimeDeploymentContext = {
     deploymentContainerName: string | null
     deploymentContainerImage: string | null
     healthCheckUrl: string | null
+    /** C10: the workload boundary and its egress mode. */
+    network?: RuntimeWorkloadNetworkSettings | null
     /**
      * The service's own published port. Separate from the probe port: a service
      * may save a dedicated health-check port, and a URL route target must publish

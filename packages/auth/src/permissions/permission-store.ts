@@ -1,6 +1,6 @@
 import { SYSTEM_ROLES_TABLE } from '../authz'
 
-import type { Actor, CapabilitySet, Scope } from '../authz'
+import type { Actor, CapabilitySet, MfaPolicy, Scope } from '../authz'
 
 /**
  * The authorization snapshot: what every role grants, and the epoch it was read at.
@@ -55,6 +55,13 @@ export interface PermissionCatalogue {
     readonly modes?: Readonly<Record<string, 'shadow' | 'enforce'>>
     /** `shadow` when the operator pulled the kill switch. */
     readonly killSwitch?: 'shadow' | null
+    /**
+     * The organisation MFA requirement, read with the same snapshot (`AUTH-064`).
+     *
+     * Optional so a remote snapshot that predates the policy does not clear an installed one: the refresher installs it
+     * only when present.
+     */
+    readonly mfaPolicy?: MfaPolicy | null
 }
 
 /**

@@ -6,9 +6,11 @@ import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    configRepoContract,
     domainContract,
     groupAccessContract,
     groupContract,
+    manifestContract,
     projectContract,
     serviceContract,
     servicePreviewTopologyContract,
@@ -35,6 +37,8 @@ import {
  * hole from becoming a forgotten one.
  */
 const contract = oc.router({
+    configRepo: configRepoContract,
+    manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
     domain: domainContract,
@@ -62,23 +66,7 @@ const KNOWN_GAPS: readonly string[] = [
  * so the BFF cannot mount them either). Listed here so the gap is a decision, not an
  * accident; remove an entry in the change that contracts it.
  */
-const KNOWN_UNCONTRACTED: readonly string[] = [
-    'GET /projects/{}/manifest/drift',
-    'GET /projects/{}/manifest/generate',
-    'POST /config-repo/apply',
-    'POST /config-repo/diff',
-    'POST /config-repo/drift',
-    'POST /config-repo/history',
-    'POST /config-repo/managed',
-    'POST /config-repo/plan',
-    'POST /config-repo/restore',
-    'POST /config-repo/revisions',
-    'POST /config-repo/rollback',
-    'POST /config-repo/status',
-    'POST /config-repo/sync',
-    'POST /projects/{}/manifest/apply',
-    'POST /projects/{}/manifest/plan',
-]
+const KNOWN_UNCONTRACTED: readonly string[] = []
 
 const controllerFiles = (
     readdirSync(import.meta.dirname, { recursive: true }) as string[]

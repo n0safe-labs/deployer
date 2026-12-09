@@ -1,6 +1,6 @@
 ---
 title: Services and components
-description: "A service is a named unit in one group, made of one or more components, each of which is one kind of thing."
+description: 'A service is a named unit in one group, made of one or more components, each of which is one kind of thing.'
 order: 4
 ---
 
@@ -16,29 +16,31 @@ A component declares three things on its own: where it comes from (the provider)
 
 The service `northwind/storefront/shop` is critical, owned by the payments team, and runs in production and staging.
 
-| Component | Primitive | Comes from | Ports | Runs as |
-| --- | --- | --- | --- | --- |
-| web | Web app | GitHub, built with Railpack | http 3000, reaches the internet | 2 copies, rolling updates, health check on the home page |
-| db | Database | Docker Hub image postgres:16, no build | postgres 5432, reaches this service only | 1 copy, a kept volume of 10 GiB, daily backups |
+| Component | Primitive | Comes from                             | Ports                                    | Runs as                                                  |
+| --------- | --------- | -------------------------------------- | ---------------------------------------- | -------------------------------------------------------- |
+| web       | Web app   | GitHub, built with Railpack            | http 3000, reaches the internet          | 2 copies, rolling updates, health check on the home page |
+| db        | Database  | Docker Hub image postgres:16, no build | postgres 5432, reaches this service only | 1 copy, a kept volume of 10 GiB, daily backups           |
 
 The web app reaches the database as DATABASE_URL. That link is private and needs nothing else, because both components belong to the same service.
 
 ## What a service declares
 
-| Declaration | What it says |
-| --- | --- |
+| Declaration          | What it says                                                                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Name, address, reach | Its path in the tree and its internal name, the path reversed: `shop.storefront.northwind.internal`. How far its ports reach is decided by each port's exposure, a distance up the tree. |
-| Environments | The environments it runs in, chosen from those declared above it. One instance each, with its own copies and links. None means one instance shared by all. |
-| Components | Each one with its primitive, provider, builder, runner, placement, rollout and ports. |
-| Component links | Wires between components of the same service. Private. |
-| Bindings | Wires to another service: a name, an injected variable, and optionally an environment on each end. The consumer must be inside the distance the provider's port reaches. |
-| Tier and owner | Critical, standard or best effort, and who to ask. Used to route alerts and to require approvals. |
-| Settings | The same sections a group has: runner defaults, routing, variables, releases and so on. They override what the service inherits. |
+| Environments         | The environments it runs in, chosen from those declared above it. One instance each, with its own copies and links. None means one instance shared by all.                               |
+| Components           | Each one with its primitive, provider, builder, runner, placement, rollout and ports.                                                                                                    |
+| Component links      | Wires between components of the same service. Private.                                                                                                                                   |
+| Bindings             | Wires to another service: a name, an injected variable, and optionally an environment on each end. The consumer must be inside the distance the provider's port reaches.                 |
+| Tier and owner       | Critical, standard or best effort, and who to ask. Used for generated routing; routing alerts and requiring approvals by tier are planned.                                               |
+| Settings             | The same sections a group has: runner defaults, routing, variables, releases and so on. They override what the service inherits.                                                         |
 
 Only the name is required when you add a service. Everything else can be filled in on the service page, and a service that is not finished says so there.
 
 <DocCallout tone="warning" title="Planned">
-A service will inherit most of these from the groups above it, and show where each value came from. Today each service carries its own settings. See [Groups and settings](/docs/concepts/groups-and-settings).
+    A service will inherit most of these from the groups above it, and show
+    where each value came from. Today each service carries its own settings. See
+    [Groups and settings](/docs/concepts/groups-and-settings).
 </DocCallout>
 
 ## Why keep components together
@@ -58,7 +60,11 @@ Rollback applies to the whole service.
 Today a variable holds a value you type, such as DATABASE_URL.
 
 <DocCallout tone="warning" title="Planned">
-A variable will also be able to be a reference to an outside secret manager, resolved at release and never kept by Deployer. Sealed values will be usable but never readable again, and variable groups, declared on a group, will let several services share the same variables with a stated precedence. Secret managers will become providers, like Git hosts and registries.
+    A variable will also be able to be a reference to an outside secret manager,
+    resolved at release and never kept by Deployer. Sealed values will be usable
+    but never readable again, and variable groups, declared on a group, will let
+    several services share the same variables with a stated precedence. Secret
+    managers will become providers, like Git hosts and registries.
 </DocCallout>
 
 ## Next

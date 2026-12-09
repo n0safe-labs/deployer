@@ -112,6 +112,8 @@ export type DeliveryRecord = {
     readonly eventId: string
     readonly channelId: string
     readonly incidentId: string | null
+    /** The alert rule that routed this attempt, when one did. */
+    readonly ruleId?: string | null | undefined
     readonly status: 'delivered' | 'failed' | 'suppressed'
     readonly statusCode?: number | undefined
     readonly error?: string | undefined
@@ -495,6 +497,7 @@ export class NotificationRepository extends Context.Service<
                         eventId: record.eventId,
                         channelId: record.channelId,
                         incidentId: record.incidentId,
+                        ruleId: record.ruleId ?? null,
                         status: record.status,
                         statusCode: record.statusCode ?? null,
                         error: record.error ?? null,
@@ -511,6 +514,7 @@ export class NotificationRepository extends Context.Service<
                             error: record.error ?? null,
                             attempts: record.attempts ?? 1,
                             incidentId: record.incidentId,
+                            ruleId: record.ruleId ?? null,
                         },
                     })
             })
@@ -608,6 +612,7 @@ export class NotificationRepository extends Context.Service<
                         projectId,
                         serviceId,
                         environment: null,
+                        environmentId: null,
                         serviceName: service?.name ?? null,
                     }
                 }
@@ -618,6 +623,7 @@ export class NotificationRepository extends Context.Service<
                             projectId: services.projectId,
                             serviceId: deployments.serviceId,
                             environment: deployments.environment,
+                            environmentId: deployments.environmentId,
                             serviceName: services.name,
                         })
                         .from(deployments)
@@ -643,6 +649,7 @@ export class NotificationRepository extends Context.Service<
                         projectId: row?.projectId ?? projectId,
                         serviceId,
                         environment: null,
+                        environmentId: null,
                         serviceName: row?.serviceName ?? null,
                     }
                 }
@@ -651,6 +658,7 @@ export class NotificationRepository extends Context.Service<
                     projectId,
                     serviceId: null,
                     environment: null,
+                    environmentId: null,
                     serviceName: null,
                 }
             })

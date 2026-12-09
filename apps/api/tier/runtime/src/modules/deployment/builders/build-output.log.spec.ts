@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { createBuildOutputLogSink, redactSecrets } from './build-output.log'
+import {
+    createBuildOutputLogSink,
+    redactSecrets,
+    scanBuildInputs,
+} from './build-output.log'
+
+// Built from parts so this file never contains a literal provider token.
+const GITHUB = ['ghp_0123456789', 'abcdefghijklmnopqrstuvwxyz'].join('')
+const AWS_ID = ['AKIAIOSFODNN7', 'EXAMPLE'].join('')
 
 describe('build output log sink (DEPLOY-044)', () => {
     it('redacts known secret values but keeps short ones and ANSI codes', () => {
@@ -76,5 +84,60 @@ describe('build output log sink (DEPLOY-044)', () => {
 
         // 4 bytes cannot fit the marker either: the log ends where the budget ended.
         expect(write).not.toHaveBeenCalled()
+    })
+
+    it('redacts a credential SHAPE the caller did not know about', async () => {
+        const write = vi.fn().mockResolvedValue(undefined)
+        const sink = createBuildOutputLogSink({ write, maxLines: 1 })
+
+        sink.push(`GITHUB_TOKEN=${GITHUB}`)
+        await sink.flush()
+
+        expect(write).toHaveBeenCalledWith(
+            'GITHUB_TOKEN=[REDACTED:github-token]',
+            1
+        )
+    })
+
+    it('reports findings without the value, once per batch', async () => {
+        const write = vi.fn().mockResolvedValue(undefined)
+        const onSecretFindings = vi.fn()
+        const sink = createBuildOutputLogSink({
+            write,
+            maxLines: 2,
+            onSecretFindings,
+        })
+
+        sink.push(`first ${GITHUB}`)
+        sink.push(`second ${GITHUB}`)
+        await sink.flush()
+
+        expect(onSecretFindings).toHaveBeenCalledTimes(1)
+        const report = onSecretFindings.mock.calls[0]?.[0]
+        expect(report?.redactedLines).toBe(2)
+        expect(report?.findings).toHaveLength(1)
+        expect(report?.findings[0]).toMatchObject({
+            provider: 'github-token',
+            preview: expect.any(String),
+            fingerprint: expect.any(String),
+        })
+        expect(JSON.stringify(report)).not.toContain(GITHUB)
+    })
+
+    it('scans build args, custom commands and compose content', () => {
+        const scan = scanBuildInputs({
+            buildArgs: { GITHUB_TOKEN: GITHUB },
+            customCommands: {
+                buildCommand: `echo ${AWS_ID}`,
+            },
+            composeContent: `services:\n  api:\n    environment:\n      TOKEN: ${GITHUB}\n`,
+        })
+
+        expect(scan.redactedKeys).toContain('buildArg:GITHUB_TOKEN')
+        expect(scan.redactedKeys).toContain('buildCommand')
+        expect(scan.composeFileHit).toBe(true)
+        expect(scan.findings.map((finding) => finding.provider)).toEqual(
+            expect.arrayContaining(['github-token', 'aws-access-key-id'])
+        )
     })
 })

@@ -169,8 +169,36 @@ describe('quota units and policy', () => {
                 memoryMb: 1024,
                 replicas: 3,
                 measuredStorageBytes: 1000,
+                deploysThisMonth: 9,
             })
         ).toBeNull()
+    })
+
+    it('uses the plan as an additional ceiling for services, storage and deploys', () => {
+        const policy = projectQuotaFromSettings(
+            {
+                maxServicesPerProject: 50,
+                maxStorageBytes: 10 * 1024 ** 3,
+            },
+            {
+                services: 5,
+                storageBytes: 1024,
+                deploysPerMonth: 10,
+            }
+        )
+
+        expect(policy.services).toBe(5)
+        expect(policy.storageBytes).toBe(1024)
+        expect(policy.deploysPerMonth).toBe(10)
+        expect(
+            evaluateDeploymentQuota(policy, {
+                cpuMillicores: 1,
+                memoryMb: 1,
+                replicas: 1,
+                measuredStorageBytes: null,
+                deploysThisMonth: 10,
+            })?.resource
+        ).toBe('deploys')
     })
 
     it('refuses CPU, memory, replicas and storage with the resource named', () => {

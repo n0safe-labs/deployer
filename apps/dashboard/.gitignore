@@ -1,0 +1,3 @@
+# Playwright artifacts (the config writes them next to this file).
+test-results/
+playwright-report/

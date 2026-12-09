@@ -1,6 +1,6 @@
 ---
 title: What is available and what is planned
-description: "A plain account of what you can use today, what is designed in the product, and what is planned, with the order of work."
+description: 'A plain account of what you can use today, what is designed in the product, and what is planned, with the order of work.'
 order: 4
 ---
 
@@ -14,52 +14,61 @@ The three states:
 
 ## By theme
 
-| Theme | What | State |
-|---|---|---|
-| Running | Install on your own servers, enrol more nodes, watch containers and their logs | Available |
-| Sources | Services from GitHub, GitLab or an image; domains and verification; starting releases | Available |
-| Sources | Bitbucket, Gitea, git URLs, archives, templates, registries beyond a plain image | Designed in the product |
-| Notifications | Slack channels, e-mail and web push | Available |
-| Model | One level of groups (called projects in today's screens) with their services, environments per project, one graph with blast radius and findings | Available for that one level; the graph with components is designed in the product |
-| Tree | Groups nested to any depth, up to eight levels, with services anywhere in the tree and paths as addresses | Planned |
-| Tree | Settings that cascade down the tree, with override, merge, default and enforce modes, and every value showing where it came from | Planned |
-| Tree | Enforced settings that nothing below may loosen | Planned |
-| Tree | Blueprints: what a new service created in a group starts with, and Add service pre-filled from the group | Planned |
-| Tree | Boundaries: a group marked as a network edge, with a default stance, mutual TLS and egress | Planned |
-| Tree | Ancestor exposure: a port that reaches every service below a named ancestor, up to the root | Planned. Today shared services are granted to projects one by one. |
-| Tree | Environments declared by groups, inherited, added lower down, chosen by each service; moving a service or group with a preview of what changes | Planned. Today environments are declared on each project. |
-| Services | Components, per-component provider, builder and runner, fifteen primitives, tier and owner | Designed in the product |
-| Services | Compose import, release plan with its fixed order, rollback of a whole service | Designed in the product |
-| Network | Ports and exposure, bindings, network policies, tools, shared services | Designed in the product |
-| Traffic | The generated request path, balancers, route map and trace, Traefik export | Designed in the product |
-| Previews | Previews with each dependency wired one by one, and the findings that flag unsafe wiring | Designed in the product |
-| Variables | Plain variables | Available |
-| Variables | Secret references, sealed values, shared variable groups, workload identity | Planned |
-| Data | Backups, point-in-time recovery, volume snapshots, replicas, forks, query console | Planned |
-| People | Roles per environment, approvals, audit log, SSO and SCIM, scoped tokens | Planned |
-| Governance | Freeze windows, admission rules, compliance modes, service catalog scorecards | Planned |
-| Releases | Waiting for CI, build once and promote, metric-gated canary, blue-green bake time, maintenance mode, staged changes | Planned |
-| Observability | OpenTelemetry export, alerts by owner, objectives and error budgets, live traffic on the graph | Planned. Alert rules are designed in the product. |
-| Edge | Firewall, bot protection, preview sign-in, more middlewares, static outbound IPs, tunnels, DNS records, CDN | Planned |
-| Scale | Scale to zero, event-driven scaling, scheduled stop, regions, clusters, bring your own cloud, GPU | Planned |
-| Cost | Budgets, cost per service and per owner | Planned. Usage is shown, not enforced. |
-| As code | The manifest as a file with drift detection, agents, sandboxes | Planned. The manifest is shown on screen. |
+| Theme         | What                                                                                                                                             | State                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Running       | Install on your own servers, enrol more nodes, watch containers and their logs                                                                   | Available                                                                          |
+| Sources       | Services from GitHub, GitLab or an image; domains and verification; starting releases                                                            | Available                                                                          |
+| Sources       | Bitbucket, Gitea, git URLs, archives, templates, registries beyond a plain image                                                                 | Designed in the product                                                            |
+| Notifications | Slack channels, e-mail and web push                                                                                                              | Available                                                                          |
+| Model         | One level of groups (called projects in today's screens) with their services, environments per project, one graph with blast radius and findings | Available for that one level; the graph with components is designed in the product |
+| Tree          | Groups nested to any depth, up to eight levels, with services anywhere in the tree and paths as addresses                                        | Planned                                                                            |
+| Tree          | Settings that cascade down the tree, with override, merge, default and enforce modes, and every value showing where it came from                 | Planned                                                                            |
+| Tree          | Enforced settings that nothing below may loosen                                                                                                  | Planned                                                                            |
+| Tree          | Blueprints: what a new service created in a group starts with, and Add service pre-filled from the group                                         | Planned                                                                            |
+| Tree          | Boundaries: a group marked as a network edge, with a default stance, mutual TLS and egress                                                       | Planned                                                                            |
+| Tree          | Ancestor exposure: a port that reaches every service below a named ancestor, up to the root                                                      | Planned. Today shared services are granted to projects one by one.                 |
+| Tree          | Environments declared by groups, inherited, added lower down, chosen by each service; moving a service or group with a preview of what changes   | Planned. Today environments are declared on each project.                          |
+| Services      | Components, per-component provider, builder and runner, fifteen primitives, tier and owner                                                       | Designed in the product                                                            |
+| Services      | Compose import, release plan with its fixed order, rollback of a whole service                                                                   | Designed in the product                                                            |
+| Network       | Ports and exposure, bindings, network policies, tools, shared services                                                                           | Designed in the product                                                            |
+| Traffic       | The generated request path, balancers, route map and trace, Traefik export                                                                       | Designed in the product                                                            |
+| Previews      | Previews with each dependency wired one by one, and the findings that flag unsafe wiring                                                         | Designed in the product                                                            |
+| Variables     | Plain variables                                                                                                                                  | Available                                                                          |
+| Variables     | Secret references, sealed values, shared variable groups, workload identity                                                                      | Planned                                                                            |
+| Data          | Platform database backups, named service volumes and restore                                                                                     | Available                                                                          |
+| Data          | Point-in-time recovery, volume snapshots, replicas, forks, query console                                                                         | Planned                                                                            |
+| People        | Accounts, custom roles scoped to project/environment/node, SSO/OIDC, SCIM, scoped API keys                                                       | Available                                                                          |
+| People        | Roles inherited down the group tree, enforced company-wide two-factor, a production shell separate from deploy                                   | Planned                                                                            |
+| Governance    | Approvals, freeze windows, the audit log and its chain verification                                                                              | Available                                                                          |
+| Governance    | Admission rules, compliance modes, service catalog scorecards, and policies enforced down the group tree                                         | Planned                                                                            |
+| Releases      | Approvals and freeze windows gate a release                                                                                                      | Available                                                                          |
+| Releases      | Waiting for CI, build once and promote, metric-gated canary, blue-green bake time, maintenance mode, staged changes                              | Planned                                                                            |
+| Observability | Service and deployment objectives, error budgets, burn-rate alerts, notification channels, the status page                                       | Available                                                                          |
+| Observability | OpenTelemetry export, alerts routed by owner, custom objectives, live traffic on the graph                                                       | Planned                                                                            |
+| Edge          | Firewall, bot protection, preview sign-in, more middlewares, static outbound IPs, tunnels, DNS records, CDN                                      | Planned                                                                            |
+| Scale         | Scale to zero, event-driven scaling, scheduled stop, regions, clusters, bring your own cloud, GPU                                                | Planned                                                                            |
+| Cost          | Budgets, cost per service and per owner                                                                                                          | Planned. Usage is shown, not enforced.                                             |
+| As code       | The manifest as a file with drift detection, agents, sandboxes                                                                                   | Planned. The manifest is shown on screen.                                          |
 
 ## Order of work
 
-Planned items carry a priority. The tree itself (nested groups, cascading settings, enforcement, blueprints, boundaries, ancestor exposure and environments declared by groups) is the foundation the stages below build on: roles, approvals, freeze windows and budgets are set on groups, so they follow it. P1 is expected by anyone moving production here. P2 is expected by a growing team. P3 is what differentiates. Items are built in this order.
+Planned items carry a priority. The tree itself (nested groups, cascading settings, enforcement, blueprints, boundaries, ancestor exposure and environments declared by groups) is the foundation the stages below build on: roles, approvals, freeze windows and budgets will be set on groups, so they follow it. P1 is expected by anyone moving production here. P2 is expected by a growing team. P3 is what differentiates. Items are built in this order.
 
-| Stage | What it covers | Mostly |
-|---|---|---|
-| 1. Trust | Backups and restore for data and volumes, the platform's own backup, sealed secrets and secret references, shared variable groups, roles per environment, audit log | P1 |
-| 2. Safe releases | Wait for CI, build once and promote, approvals, metric-gated canary with automatic rollback, maintenance mode, staged changes | P1 and P2 |
-| 3. Operate | OpenTelemetry export, alerts by owner, objectives, live traffic on the graph, scale to zero, scheduled stop of previews and staging | P1 and P2 |
-| 4. Edge | Firewall rules, access protection for previews, the missing middlewares, static outbound IPs, tunnels, DNS records | P1 and P2 |
-| 5. Scale out | Regions and clusters, bring your own cloud, budgets and cost per owner, the model as a file with drift detection, agents | P2 and P3 |
+| Stage            | What it covers                                                                                                                                                                                      | Mostly    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1. Trust         | Backups and restore for data and volumes, the platform's own backup, sealed secrets and secret references, shared variable groups, roles inherited per environment, audit-log coverage of the model | P1        |
+| 2. Safe releases | Wait for CI, build once and promote, metric-gated canary with automatic rollback, maintenance mode, staged changes, policy inheritance for approvals and freezes                                    | P1 and P2 |
+| 3. Operate       | OpenTelemetry export, alerts by owner, custom objectives, live traffic on the graph, scale to zero, scheduled stop of previews and staging                                                          | P1 and P2 |
+| 4. Edge          | Firewall rules, access protection for previews, the missing middlewares, static outbound IPs, tunnels, DNS records                                                                                  | P1 and P2 |
+| 5. Scale out     | Regions and clusters, bring your own cloud, budgets and cost per owner, the model as a file with drift detection, agents                                                                            | P2 and P3 |
 
 <DocCallout tone="warning" title="What blocks running everything here">
-The first stage. No company should move production data onto a platform that cannot restore it.
+    The first stage. No company should move production data onto a platform that
+    cannot restore it.
 </DocCallout>
+
+The procedures a shipped feature exposes are listed in the
+[API reference](/docs/reference/api).
 
 ## Next
 

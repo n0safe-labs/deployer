@@ -1,4 +1,5 @@
 import type { Permission, ScopeKind } from './definition'
+import type { CredentialConstraint, MfaMethods } from './actor'
 
 /** A place a permission is checked in: the platform, or one project and everything under it. */
 export interface Scope {
@@ -50,6 +51,15 @@ export interface AccessRequirement {
 export interface Actor {
     readonly id: string
     readonly role: string
+    /**
+     * The scoped ceiling an API key carries (`AUTH-056`). Absent for a browser session.
+     *
+     * The access-policy seam intersects the resolved grants with this before deciding, so a key can never exceed the
+     * permissions it recorded or act outside the project/environment it was minted for.
+     */
+    readonly credential?: CredentialConstraint
+    /** Enrolled second factors, for the organisation MFA policy (`AUTH-064`). Absent means unknown. */
+    readonly mfa?: MfaMethods
 }
 
 /** Facts a condition may read. Kept small on purpose: everything here is already loaded for the decision. */

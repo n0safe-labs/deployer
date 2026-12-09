@@ -1,6 +1,6 @@
 ---
 title: A company on Deployer
-description: "Follow a fictional logistics company through nine steps, from laying out its tree of groups to growing, with an honest note on what works today."
+description: 'Follow a fictional logistics company through nine steps, from laying out its tree of groups to growing, with an honest note on what works today.'
 order: 1
 ---
 
@@ -13,14 +13,19 @@ Every step below says what to do and what is true today. The three states mean:
 - **Planned**: described in the product model, not built.
 
 <DocCallout tone="warning" title="Planned">
-Today's dashboard shows one level of groups below the company, called projects, with their services. Groups nested to any depth, settings that cascade and can be enforced, blueprints and network boundaries are planned. This guide describes Northwind as the tree it will be, and marks what that means for today in each step.
+    Today's dashboard shows one level of groups below the company, called
+    projects, with their services. Groups nested to any depth, settings that
+    cascade and can be enforced, blueprints and network boundaries are planned.
+    This guide describes Northwind as the tree it will be, and marks what that
+    means for today in each step.
 </DocCallout>
 
 ## Step 0: lay the business out as a tree
 
 Before anything is created, give every system a place. One rule decides where a group is needed: a group is what one team owns, releases on its own schedule or isolates from the rest. Foundations used by several teams are services exposed to the whole company, not copies in every group.
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
   N[northwind] --> SF[storefront]
   N --> PA[partners]
   N --> PL[platform]
@@ -31,119 +36,121 @@ Before anything is created, give every system a place. One rule decides where a 
   PL --> ID[identity]
   PL --> OB[observability]
   OB --> ME[metrics]
-  DA --> ETA[eta-model]`} />
+  DA --> ETA[eta-model]`}
+/>
 
-| What Northwind runs | Where it sits | Parts | Owner |
-|---|---|---|---|
-| Public website and checkout | Group northwind/storefront, service shop | web app, API, worker, cache, database, job before release | Storefront team |
-| Partner API | Group northwind/partners, services gateway, orders-api, webhooks | API gateway; API with database; worker with queue | Platform team |
-| Driver app backend | Its own group, service tracking | API with WebSocket, worker, cache, time-series database | Platform team |
-| Back office | Its own group, service console | web app, database console as a tool | Operations |
-| Data pipelines and warehouse | Group northwind/data, services ingest, warehouse, reports | scheduled tasks, ClickHouse, static dashboards | Data team |
-| Delivery-time model | Group northwind/data, service eta-model | function that scales to zero, object storage | Data team |
-| Staff and partner sign-in | Group northwind/platform, service identity, exposed to the whole company | web app (Keycloak), database | Platform team |
-| Mail, files, metrics, logs | Group northwind/platform and its subgroup observability, exposed to the whole company | tool, object storage, Prometheus, Grafana, Loki | Platform team |
-| Payments, maps | Outside APIs declared on the root group | none | none |
+| What Northwind runs          | Where it sits                                                                         | Parts                                                     | Owner           |
+| ---------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------- |
+| Public website and checkout  | Group northwind/storefront, service shop                                              | web app, API, worker, cache, database, job before release | Storefront team |
+| Partner API                  | Group northwind/partners, services gateway, orders-api, webhooks                      | API gateway; API with database; worker with queue         | Platform team   |
+| Driver app backend           | Its own group, service tracking                                                       | API with WebSocket, worker, cache, time-series database   | Platform team   |
+| Back office                  | Its own group, service console                                                        | web app, database console as a tool                       | Operations      |
+| Data pipelines and warehouse | Group northwind/data, services ingest, warehouse, reports                             | scheduled tasks, ClickHouse, static dashboards            | Data team       |
+| Delivery-time model          | Group northwind/data, service eta-model                                               | function that scales to zero, object storage              | Data team       |
+| Staff and partner sign-in    | Group northwind/platform, service identity, exposed to the whole company              | web app (Keycloak), database                              | Platform team   |
+| Mail, files, metrics, logs   | Group northwind/platform and its subgroup observability, exposed to the whole company | tool, object storage, Prometheus, Grafana, Loki           | Platform team   |
+| Payments, maps               | Outside APIs declared on the root group                                               | none                                                      | none            |
 
 The platform's own services live in the reserved root group `_internal`, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's queue.
 
 ## Step 1: install and connect
 
-| Do | State |
-|---|---|
-| Run the platform on your own servers, enrol more nodes | Available. The agent that joins nodes still has known issues. |
-| Connect GitHub or GitLab | Available |
-| Connect Bitbucket, Gitea, git URLs, archives | Designed |
-| Connect registries | Designed. Registry screens show sample data. |
-| Connect DNS (for example Cloudflare for northwind.com) | Available for the connection; writing records from the platform is planned |
-| Connect alert destinations: Slack per team, e-mail, web push | Available |
-| Connect backup storage and a secret manager | Planned |
+| Do                                                           | State                                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Run the platform on your own servers, enrol more nodes       | Available. The agent that joins nodes still has known issues.              |
+| Connect GitHub or GitLab                                     | Available                                                                  |
+| Connect Bitbucket, Gitea, git URLs, archives                 | Designed                                                                   |
+| Connect registries                                           | Designed. Registry screens show sample data.                               |
+| Connect DNS (for example Cloudflare for northwind.com)       | Available for the connection; writing records from the platform is planned |
+| Connect alert destinations: Slack per team, e-mail, web push | Available                                                                  |
+| Connect backup storage and a secret manager                  | Planned                                                                    |
 
 Connections are made on a group and are visible to everything below it, so connecting DNS once on the root group serves the whole company.
 
 ## Step 2: organize people and rules
 
-| Do | State |
-|---|---|
-| Sign in through the company identity provider with two-factor required, set on the root group | Planned |
-| Teams own groups; developers deploy to staging, production needs approval, only Platform has a production shell | Members of a project are designed; roles inherited down the tree and limited by environment kind, and an enforced approval policy on production set at the root, are planned |
-| Every service has an owner and a tier; alerts follow the owner | Designed |
-| Freeze production in peak season | Planned |
-| Budgets per team, on groups | Planned. Usage is shown, not enforced. |
-| Record everything anyone changes | Planned |
+| Do                                                                                                              | State                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Sign in through the company identity provider                                                                   | Available in Settings → Authentication                                                                                       |
+| Require two-factor for everyone, set on the root group                                                          | Per-account two-factor and passkeys are available; company-wide enforcement is planned                                       |
+| Teams own groups; developers deploy to staging, production needs approval, only Platform has a production shell | Scoped roles and the approval gate are available; roles inherited down the tree and a shell separate from deploy are planned |
+| Every service has an owner and a tier; alerts follow the owner                                                  | Owner and tier are available; routing alerts by owner and tier is planned                                                    |
+| Freeze production in peak season                                                                                | Available with `releases.freezeWindows`                                                                                      |
+| Budgets per team, on groups                                                                                     | Planned. Usage is shown, not enforced.                                                                                       |
+| Record everything anyone changes                                                                                | Access changes are recorded and the audit chain is verifiable; coverage of every model change is planned                     |
 
 ## Step 3: build the shared foundation
 
 The Platform team creates identity, mail, files and observability once, in `northwind/platform`. These are ordinary services. Each exposes its port to the whole company: an ancestor exposure that reaches every service below the root, so any service can bind to it. A service with no environments has a single instance shared by all of them, which suits identity and observability. In the graph every service's use of them is a line, so "who depends on identity?" is one click.
 
-| Do | State |
-|---|---|
+| Do                                                                                                       | State                                                                    |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Create foundation services and decide how far each port reaches: a team, a division or the whole company | Designed. Today they are shared services granted to projects one by one. |
-| Attach tools automatically, such as a console to every staging database, on a service or on a group | Designed |
-| Back up every database daily, keep 30 days, test restores monthly, back up the platform itself | Planned |
+| Attach tools automatically, such as a console to every staging database, on a service or on a group      | Designed                                                                 |
+| Back up every database daily, keep 30 days, test restores monthly, back up the platform itself           | Planned                                                                  |
 
 ## Step 4: declare environments and create groups and services
 
 The root group declares development, staging and production once, with their kinds and promotion order. Every group below inherits them. The data group adds a sandbox environment of its own, visible only below it. Domains are set per group: northwind owns northwind.com, and the storefront group sets shop.northwind.com, so a service below it gets its address without anyone typing it.
 
-| Do | State |
-|---|---|
-| One group per team product, environments declared once at the root, a base domain per group | Available for one level of groups, each with its own environments and base domain. Nested groups and inheritance from the root are planned. |
-| Add the storefront as one service of six components, from inside northwind/storefront, pre-filled from the group's blueprint | The service is available; its six components are designed; blueprints are planned |
-| Import the tracking backend's compose file and split it | Designed |
-| Pick provider, builder and runner per component | Designed. Today one git or image source is kept per service. |
-| Keep secrets in Vault, refer to them from variables, share a variable group | Plain variables are available; the rest is planned |
+| Do                                                                                                                           | State                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| One group per team product, environments declared once at the root, a base domain per group                                  | Available for one level of groups, each with its own environments and base domain. Nested groups and inheritance from the root are planned. |
+| Add the storefront as one service of six components, from inside northwind/storefront, pre-filled from the group's blueprint | The service is available; its six components are designed; blueprints are planned                                                           |
+| Import the tracking backend's compose file and split it                                                                      | Designed                                                                                                                                    |
+| Pick provider, builder and runner per component                                                                              | Designed. Today one git or image source is kept per service.                                                                                |
+| Keep secrets in Vault, refer to them from variables, share a variable group                                                  | Plain variables are available; the rest is planned                                                                                          |
 
 ## Step 5: wire and protect the network
 
 Every top-level group is a network boundary, deny-all with mutual TLS, set once at the root and enforced. Inside a boundary services reach each other by exposure; across it nothing passes unless allowed or bound. Orders in partners reads the storefront's catalog, read only: the catalog's port is exposed up to northwind, the common ancestor, and a binding crosses the boundary.
 
-| Do | State |
-|---|---|
-| Top-level groups as boundaries with a deny-all default and mutual TLS, enforced from the root | Planned |
+| Do                                                                                                  | State    |
+| --------------------------------------------------------------------------------------------------- | -------- |
+| Top-level groups as boundaries with a deny-all default and mutual TLS, enforced from the root       | Planned  |
 | Services talk through bindings; a binding that crosses a boundary needs an exposure that reaches it | Designed |
-| Databases never reach the internet; the graph flags it if one does | Designed |
+| Databases never reach the internet; the graph flags it if one does                                  | Designed |
 
 ## Step 6: open the doors
 
-| Do | State |
-|---|---|
+| Do                                                                                                                   | State                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | northwind.com with the storefront at the root, the API under /api, the back office under /admin behind staff sign-in | Domains and verification are available; the route map, balancers and request trace are designed |
-| Partner API behind a gateway with API keys and rate limit per partner | Gateway and rate limit are designed; API keys and token checks are planned |
-| Driver traffic in both regions, routed to the nearest | Planned |
-| Firewall, bot protection, maintenance page | Planned |
+| Partner API behind a gateway with API keys and rate limit per partner                                                | Gateway and rate limit are designed; API keys and token checks are planned                      |
+| Driver traffic in both regions, routed to the nearest                                                                | Planned                                                                                         |
+| Firewall, bot protection, maintenance page                                                                           | Planned                                                                                         |
 
 ## Step 7: ship changes safely
 
 Changes move along the promotion order the root declared: development, staging, production.
 
-| Do | State |
-|---|---|
-| Every push to main deploys to staging after CI passes | Push deploys are available; waiting for CI is planned |
-| Every pull request gets a preview with its own storefront, staging's catalog, a throwaway database, Stripe stubbed, behind sign-in | Designed |
-| Promote the staging image to production with approval, run the job first, send 10% of traffic, roll back by itself on errors | Starting a release is available; the release plan is designed; promotion, approvals and gated canary are planned |
+| Do                                                                                                                                 | State                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Every push to main deploys to staging after CI passes                                                                              | Push deploys are available; waiting for CI is planned                                                            |
+| Every pull request gets a preview with its own storefront, staging's catalog, a throwaway database, Stripe stubbed, behind sign-in | Designed                                                                                                         |
+| Promote the staging image to production with approval, run the job first, send 10% of traffic, roll back by itself on errors       | Starting a release and the approval gate are available; promotion, the release plan and gated canary are planned |
 
 ## Step 8: run it day to day
 
-| Do | State |
-|---|---|
-| Each team sees its services, health, logs, metrics, releases | Containers and logs are available; metrics and part of health are designed |
-| "The orders database is slow": open it in the graph and see what depends on it across groups | Designed |
-| Error-rate objectives and alerts to the owning team | Notification channels are available; alert rules are designed; objectives are planned |
-| Send logs and traces to the company's observability | Planned |
-| Roll back a bad release for the whole service | Designed; check the History tab for what is offered today |
-| Previews and staging sleep at night | Planned |
-| Restore last Tuesday's orders database next to production | Planned |
+| Do                                                                                           | State                                                                                                                      |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Each team sees its services, health, logs, metrics, releases                                 | Containers and logs are available; metrics and part of health are designed                                                 |
+| "The orders database is slow": open it in the graph and see what depends on it across groups | Designed                                                                                                                   |
+| Error-rate objectives and alerts to the owning team                                          | Objectives, error budgets, burn-rate alerts and notification channels are available; automatic routing by owner is planned |
+| Send logs and traces to the company's observability                                          | Planned                                                                                                                    |
+| Roll back a bad release for the whole service                                                | Available from the service's release history                                                                               |
+| Previews and staging sleep at night                                                          | Planned                                                                                                                    |
+| Restore last Tuesday's orders database next to production                                    | Planned                                                                                                                    |
 
 ## Step 9: grow
 
-| Do | State |
-|---|---|
-| Open North America with copies in a second region and failover | Planned |
-| A large shipper wants an isolated environment in its own cloud account: an environment declared in partners and placed on its own cluster, or a group of its own if ownership differs | Environment clone is designed; other clouds are planned |
-| Pass a SOC 2 audit | Planned |
-| Know what each team costs | Planned |
-| Keep the tree in a repository and review changes as pull requests | The manifest is shown on screen; the tree as files is planned |
+| Do                                                                                                                                                                                    | State                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Open North America with copies in a second region and failover                                                                                                                        | Planned                                                       |
+| A large shipper wants an isolated environment in its own cloud account: an environment declared in partners and placed on its own cluster, or a group of its own if ownership differs | Environment clone is designed; other clouds are planned       |
+| Pass a SOC 2 audit                                                                                                                                                                    | Planned                                                       |
+| Know what each team costs                                                                                                                                                             | Planned                                                       |
+| Keep the tree in a repository and review changes as pull requests                                                                                                                     | The manifest is shown on screen; the tree as files is planned |
 
 When ownership, account or regulation differs, use a group instead of an environment: northwind/prod/shop and northwind/staging/shop can carry their own access, boundary and placement. You then lose promotion and comparison, because they are separate services.
 

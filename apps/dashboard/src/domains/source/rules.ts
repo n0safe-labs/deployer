@@ -112,6 +112,16 @@ export interface ReleaseScripts {
     onFailure: string
 }
 
+/** What a failed or requested rollback restores. */
+export interface ReleaseRollback {
+    enabled: boolean
+    strategy: 'previous-image' | 'previous-release' | 'manual'
+    /** Roll back automatically after a failed health gate. */
+    automatic: boolean
+    /** Attempts before the automatic rollback gives up and pages a person. */
+    maxAttempts: number
+}
+
 export interface ReleasePolicy {
     mode: ReleaseMode
     /** For `push`: the branch glob. */
@@ -134,6 +144,8 @@ export interface ReleasePolicy {
     /** How many distinct people must approve when approval is required. */
     approvalsRequired: number
     requireApproval: boolean
+    /** The rollback half of the policy; the server stores the same shape. */
+    rollback: ReleaseRollback
 }
 
 /** The group-setting keys the release policy persists to. */
@@ -410,6 +422,12 @@ export function defaultReleasePolicy(source: SourceDecl): ReleasePolicy {
         concurrency: 'queue',
         approvalsRequired: 1,
         requireApproval: false,
+        rollback: {
+            enabled: true,
+            strategy: 'previous-release',
+            automatic: false,
+            maxAttempts: 1,
+        },
     }
 }
 
@@ -795,6 +813,20 @@ export function releasePolicyProblems(
     ) {
         problems.push(
             `${who}: approvals required is a whole number from 1 to ${String(MAX_RELEASE_APPROVERS)}.`
+        )
+    }
+    if (policy.rollback.automatic && !policy.rollback.enabled) {
+        problems.push(
+            `${who}: automatic rollback needs rollback to be enabled.`
+        )
+    }
+    if (
+        !Number.isInteger(policy.rollback.maxAttempts) ||
+        policy.rollback.maxAttempts < 1 ||
+        policy.rollback.maxAttempts > 5
+    ) {
+        problems.push(
+            `${who}: rollback attempts is a whole number from 1 to 5.`
         )
     }
 
@@ -1261,6 +1293,12 @@ function emptyReleasePolicy(): ReleasePolicy {
         concurrency: 'queue',
         approvalsRequired: 1,
         requireApproval: false,
+        rollback: {
+            enabled: true,
+            strategy: 'previous-release',
+            automatic: false,
+            maxAttempts: 1,
+        },
     }
 }
 

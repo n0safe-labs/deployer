@@ -76,15 +76,13 @@ const ACCESS_GRANTS: Readonly<Record<ProjectAccess, ReadonlySet<ProjectRole>>> =
 const RESERVED_ROLE: ProjectRole = 'owner'
 
 /**
- * How many collaborator records a project may hold.
- *
- * ponytail: one platform-wide number because there is no plan/billing layer to
- * vary it; move it to `ProjectSettings` when per-plan seats exist. This constant
- * is the refusal's wording, not the enforcement: `ProjectStore.createCollaborator`
- * counts and inserts inside one transaction holding the project row, so two
- * concurrent invites cannot both take the last seat.
+ * How many collaborator records a project may hold used to be a platform-wide
+ * constant here. It is now derived from the project's plan (`entitlements.seats`
+ * minus the owner's seat) by `collaboratorSeatLimit`, so a larger plan widens it
+ * and a smaller plan narrows it without a code change. The atomic insert in
+ * `ProjectStore.createCollaborator` still counts and inserts under the project
+ * row lock, so two concurrent invites cannot both take the last seat.
  */
-const COLLABORATOR_LIMIT = 50
 
 /**
  * Authority, ascending. Used only to stop a member from granting a role at or
@@ -126,9 +124,6 @@ function assertKnownRole(role: string): asserts role is ProjectRole {
  * domain never has to know it is being reached over HTTP.
  */
 export const projectRules = {
-    /** The maximum number of collaborator records a project may hold. */
-    collaboratorLimit: COLLABORATOR_LIMIT,
-
     /** The complete role vocabulary, for callers that need to validate input. */
     roles: Object.freeze([
         'owner',

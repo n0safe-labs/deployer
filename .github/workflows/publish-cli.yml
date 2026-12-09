@@ -1,0 +1,120 @@
+# Publishes @deployer/cli only.
+#
+# The CLI is the other consumer artifact besides the SDK. Its publishable
+# package is `apps/cli/dist`, not `apps/cli`: the build bundles every workspace
+# package and runtime dependency into one bin, so the published tarball has no
+# private `@deployer/*` dependency to resolve from the registry. See
+# `apps/cli/scripts/prepare-package.ts`.
+#
+# Trigger it by pushing a tag that matches the package version:
+#
+#   git tag cli-v0.1.0 && git push origin cli-v0.1.0
+#
+# `workflow_dispatch` runs the same pipeline without publishing when dry_run is
+# true, which is what a release candidate uses.
+name: publish-cli
+
+on:
+    push:
+        tags:
+            - 'cli-v*'
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Build and verify without publishing
+                type: boolean
+                default: true
+            tag:
+                description: Optional cli-vX.Y.Z tag to verify (defaults to the package version)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+    id-token: write
+
+concurrency:
+    group: publish-cli-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    publish:
+        name: build and publish
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 25
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  registry-url: https://registry.npmjs.org
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Read the package version
+              id: version
+              working-directory: apps/cli
+              run: |
+                  version="$(node -p "require('./package.json').version")"
+                  echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+            - name: Verify the tag matches the package version
+              if: startsWith(github.ref, 'refs/tags/cli-v') || inputs.tag != ''
+              env:
+                  PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="${{ inputs.tag }}"
+                  if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+                  expected="cli-v${PACKAGE_VERSION}"
+                  if [ "$tag" != "$expected" ]; then
+                      echo "::error::tag $tag does not match apps/cli version $PACKAGE_VERSION (expected $expected)"
+                      exit 1
+                  fi
+
+            - name: Type-check the CLI
+              working-directory: apps/cli
+              run: bun run type-check
+
+            - name: Build the bundled CLI
+              working-directory: apps/cli
+              run: bun run build
+
+            - name: Prepare the publishable package
+              working-directory: apps/cli
+              run: bun run pack:prepare
+
+            - name: Verify the publish artifact
+              working-directory: apps/cli
+              run: |
+                  test -f dist/main.js
+                  test -x dist/main.js
+                  test -f dist/package.json
+                  test -f dist/README.md
+                  version="$(node -p "require('./dist/package.json').version")"
+                  test "$version" = "${{ steps.version.outputs.version }}"
+                  test -z "$(node -p "Object.keys(require('./dist/package.json').dependencies ?? {}).join(',')")"
+                  bun dist/main.js --version
+
+            - name: Install smoke test
+              working-directory: apps/cli
+              run: bun run test:install
+
+            - name: Publish the package
+              if: ${{ !inputs.dry_run }}
+              working-directory: apps/cli/dist
+              run: npm publish --access public --provenance
+
+            - name: Dry-run summary
+              if: ${{ inputs.dry_run }}
+              run: |
+                  echo "Dry run: @deployer/cli@${{ steps.version.outputs.version }} built, packed and installed; nothing was published."

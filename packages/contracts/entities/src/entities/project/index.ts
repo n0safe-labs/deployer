@@ -1,4 +1,28 @@
-export { projectSchema, projectWithStatsSchema } from './core.schema'
+export {
+    projectCapacityUsageSchema,
+    projectSchema,
+    projectWithStatsSchema,
+} from './core.schema'
+
+export type { ProjectCapacityUsage } from './core.schema'
+
+export {
+    DEFAULT_PROJECT_PLAN_ID,
+    PROJECT_PLAN_CATALOG,
+    PROJECT_PLAN_IDS,
+    effectiveEntitlement,
+    planEntitlementsSchema,
+    projectPlanById,
+    projectPlanEntitlements,
+    projectPlanIdSchema,
+    projectPlanSchema,
+} from './plan.schema'
+
+export type {
+    PlanEntitlements,
+    ProjectPlan,
+    ProjectPlanId,
+} from './plan.schema'
 
 export {
     projectNetworkConfigSchema,
@@ -91,10 +115,16 @@ export {
     deploymentRuleSchema,
     deploymentRuleCreateSchema,
     deploymentRuleUpdateSchema,
+    deploymentScheduleTriggerSchema,
+    deploymentTriggerStateSchema,
+    tagPatternMatches,
+    releaseRuleMatches,
 } from './deployment-rule.schema'
 
 export type {
     DeploymentRule,
     DeploymentRuleCreateInput,
     DeploymentRuleUpdateInput,
+    DeploymentScheduleTrigger,
+    DeploymentTriggerState,
 } from './deployment-rule.schema'

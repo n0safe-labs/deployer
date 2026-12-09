@@ -39,7 +39,13 @@ export function normalizeNotificationEvent(
 export type EventContext = {
     readonly projectId: string | null
     readonly serviceId: string | null
+    /**
+     * The environment NAME the event carries (free-form since DEPLOY-007).
+     * Kept for the message body; `environmentId` is what a rule targets.
+     */
     readonly environment: string | null
+    /** The environment row id, when the producer named a deployment. */
+    readonly environmentId: string | null
     readonly serviceName: string | null
 }
 

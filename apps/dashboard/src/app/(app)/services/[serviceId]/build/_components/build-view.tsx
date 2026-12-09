@@ -9,14 +9,11 @@ import type {
     ServiceBuildRunStatus,
 } from '@deployer/bff-contracts'
 import {
-    Badge,
     Button,
     DataTable,
     EmptyState,
     Field,
-    InlineAlert,
     KeyValueList,
-    NotChecked,
     Panel,
     ReadError,
     Skeleton,
@@ -38,6 +35,8 @@ import {
 } from '@/domains/service-config/build-hooks'
 import { UnsavedBar, useDraft } from '@/domains/service-config/fields'
 import { normalizeBuilder } from '@/domains/service-config/model'
+
+import { DeploymentRulesPanel } from './deployment-rules-panel'
 
 const RUN_TONE: Record<ServiceBuildRunStatus, { tone: Tone; word: string }> = {
     queued: { tone: 'idle', word: 'Queued' },
@@ -417,61 +416,12 @@ function BuildForm({
                 </div>
             </Panel>
 
-            <Panel
-                title="Triggers"
-                description="Deployment rules the project applies to this service."
-            >
-                {overview.notChecked.includes('triggers') ? (
-                    <div className="p-4">
-                        <NotChecked sources={['deployment rules']}>
-                            The project did not answer, so this list is missing
-                            rather than empty.
-                        </NotChecked>
-                    </div>
-                ) : overview.denied.includes('triggers') ? (
-                    <div className="p-4">
-                        <InlineAlert title="Not available to your role">
-                            Your role cannot read this project&rsquo;s
-                            deployment rules.
-                        </InlineAlert>
-                    </div>
-                ) : triggers.length === 0 ? (
-                    <EmptyState
-                        title="No deployment rule"
-                        hint="Every push that changes a watched path builds and deploys."
-                    />
-                ) : (
-                    <ul className="divide-border divide-y">
-                        {triggers.map((trigger) => (
-                            <li
-                                key={trigger.id}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                            >
-                                <span className="min-w-0">
-                                    <span className="font-medium">
-                                        {trigger.name}
-                                    </span>
-                                    <span className="text-muted-foreground block text-xs">
-                                        {trigger.event}
-                                        {trigger.branchPattern === null
-                                            ? ''
-                                            : ` · ${trigger.branchPattern}`}
-                                        {trigger.tagPattern === null
-                                            ? ''
-                                            : ` · ${trigger.tagPattern}`}
-                                    </span>
-                                </span>
-                                <span className="flex items-center gap-2">
-                                    <Badge>{trigger.action}</Badge>
-                                    {trigger.enabled ? null : (
-                                        <Badge>Off</Badge>
-                                    )}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </Panel>
+            <DeploymentRulesPanel
+                serviceId={serviceId}
+                triggers={triggers}
+                notChecked={overview.notChecked.includes('triggers')}
+                denied={overview.denied.includes('triggers')}
+            />
 
             <Panel
                 title="Build cache"

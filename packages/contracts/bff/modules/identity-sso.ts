@@ -109,6 +109,34 @@ export const scimTokenCreateBody = z.object({
     name: z.string().min(2).max(80),
 })
 
+/**
+ * The organisation's sign-in factor policy (`AUTH-064`).
+ *
+ * The identity service owns the row and enforces it through the catalogue snapshot; this module only carries the shape
+ * the settings screen reads and writes. `roles` empty means every role; `projects` empty means every project.
+ */
+export const mfaPolicyFactorSchema = z.enum(['totp', 'passkey', 'either'])
+
+export const mfaPolicySchema = z.object({
+    enabled: z.boolean(),
+    factor: mfaPolicyFactorSchema,
+    roles: z.array(z.string().min(1).max(32)).max(50),
+    projects: z.array(z.string().min(1)).max(100),
+    updatedAt: z.coerce.date().nullable(),
+    updatedBy: z.string().nullable(),
+})
+
+export type MfaPolicyView = z.output<typeof mfaPolicySchema>
+
+export const mfaPolicyUpdateBody = z
+    .object({
+        enabled: z.boolean(),
+        factor: mfaPolicyFactorSchema,
+        roles: z.array(z.string().min(1).max(32)).max(50).default([]),
+        projects: z.array(z.string().min(1)).max(100).default([]),
+    })
+    .strict()
+
 export const authEmailOutboxSchema = z.object({
     id: z.uuid(),
     kind: z.string(),
@@ -220,6 +248,26 @@ export const bffScimTokenRevokeContract = tokenOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const mfaPolicyOps = standard.zod(mfaPolicySchema, 'mfaPolicy')
+
+export const bffMfaPolicyGetContract = mfaPolicyOps
+    .read()
+    .path('/identity-sso/security/mfa-policy')
+    .input(z.object({}))
+    .output(mfaPolicySchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffMfaPolicyUpdateContract = mfaPolicyOps
+    .create()
+    .path('/identity-sso/security/mfa-policy')
+    .input((b) => b.body(mfaPolicyUpdateBody))
+    .output(mfaPolicySchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const identitySsoContract = oc.router({
     providers: {
         list: bffSsoProviderListContract,
@@ -233,6 +281,10 @@ export const identitySsoContract = oc.router({
         list: bffScimTokenListContract,
         create: bffScimTokenCreateContract,
         revoke: bffScimTokenRevokeContract,
+    },
+    securityPolicy: {
+        get: bffMfaPolicyGetContract,
+        update: bffMfaPolicyUpdateContract,
     },
 })
 

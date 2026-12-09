@@ -6,6 +6,7 @@ import {
     PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     PROJECT_PREVIEW_POLICY_DEFAULTS,
     type EnvironmentRules,
+    type ProjectPlan,
 } from '@deployer/contracts-entities'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
@@ -24,6 +25,7 @@ import { ProjectEventService } from '@project/modules/project/services/project-e
 
 import {
     ProjectConflict,
+    ProjectEntitlementExceeded,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
@@ -45,10 +47,25 @@ const mockProject = {
     description: 'A test project',
     baseDomain: null,
     ownerId: 'user-1',
+    planId: 'free',
     settings: null,
     status: 'active',
     createdAt: now,
     updatedAt: now,
+}
+
+const mockPlan: ProjectPlan = {
+    id: 'free',
+    name: 'Free',
+    description: null,
+    entitlements: {
+        seats: 50,
+        projects: 10,
+        services: 20,
+        concurrency: 3,
+        deploysPerMonth: 1000,
+        storageBytes: 10 * 1024 ** 3,
+    },
 }
 
 const mockCollaborator = {
@@ -161,6 +178,12 @@ describe('ProjectService', () => {
             findMany: vi.fn(() => Effect.succeed({ data: [], meta: {} })),
             findById: vi.fn(() => Effect.succeed(null)),
             findAccessibleProjectIds: vi.fn(() => Effect.succeed([])),
+            findPlanById: vi.fn(() => Effect.succeed(mockPlan)),
+            findPlanForProject: vi.fn(() => Effect.succeed(mockPlan)),
+            findOwnerPlanId: vi.fn(() => Effect.succeed(null)),
+            countOwnedLiveProjects: vi.fn(() => Effect.succeed(0)),
+            countCollaborators: vi.fn(() => Effect.succeed(0)),
+            setPlan: vi.fn(() => Effect.succeed(mockProject)),
             create: vi.fn(() => Effect.succeed(mockProject)),
             update: vi.fn(() => Effect.succeed(null)),
             patchSettings: vi.fn(() => Effect.succeed(null)),
@@ -170,6 +193,11 @@ describe('ProjectService', () => {
                 Effect.succeed({
                     _count: { services: 0, environments: 0, members: 1 },
                     latestDeployment: null,
+                    plan: mockPlan,
+                    usage: {
+                        deploymentsThisMonth: 0,
+                        liveDeployments: 0,
+                    },
                 })
             ),
             getProjectStatsMany: vi.fn(() => Effect.succeed(new Map())),
@@ -300,6 +328,11 @@ describe('ProjectService', () => {
             const stats = {
                 _count: { services: 2, environments: 4, members: 3 },
                 latestDeployment: null,
+                plan: mockPlan,
+                usage: {
+                    deploymentsThisMonth: 0,
+                    liveDeployments: 0,
+                },
             }
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.getProjectStats.mockReturnValue(Effect.succeed(stats))
@@ -353,6 +386,33 @@ describe('ProjectService', () => {
                     name: mockProject.name,
                 })
             )
+        })
+
+        it('refuses a project beyond the owner plan', async () => {
+            repository.countOwnedLiveProjects.mockReturnValue(
+                Effect.succeed(10)
+            )
+
+            await expect(
+                run(service.createProject({ name: 'New', ownerId: 'user-1' }))
+            ).rejects.toBeInstanceOf(ProjectEntitlementExceeded)
+            expect(repository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a non-admin asking for another plan', async () => {
+            await expect(
+                run(
+                    service.createProject(
+                        {
+                            name: 'New',
+                            ownerId: 'user-1',
+                            planId: 'enterprise',
+                        },
+                        'user'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectForbidden)
+            expect(repository.create).not.toHaveBeenCalled()
         })
     })
 
@@ -431,6 +491,43 @@ describe('ProjectService', () => {
             await expect(
                 run(service.updateProject('proj-1', 'user-1', { name: 'X' }))
             ).rejects.toThrow(ResourceNotFound)
+        })
+    })
+
+    // ========================================
+    // setPlan
+    // ========================================
+
+    describe('setPlan', () => {
+        it('validates the plan, updates the project and emits projectUpdated', async () => {
+            const updated = { ...mockProject, planId: 'starter' }
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findPlanById.mockReturnValue(
+                Effect.succeed({ ...mockPlan, id: 'starter' })
+            )
+            repository.setPlan.mockReturnValue(Effect.succeed(updated))
+
+            const result = await run(
+                service.setPlan('proj-1', 'starter', 'user-1')
+            )
+
+            expect(repository.setPlan).toHaveBeenCalledWith('proj-1', 'starter')
+            expect(result.planId).toBe('starter')
+            expect(events.emitEffect).toHaveBeenCalledWith(
+                'projectUpdated',
+                { projectId: 'proj-1' },
+                expect.objectContaining({ changedFields: ['planId'] })
+            )
+        })
+
+        it('refuses an unknown plan', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findPlanById.mockReturnValue(Effect.succeed(null))
+
+            await expect(
+                run(service.setPlan('proj-1', 'starter', 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.setPlan).not.toHaveBeenCalled()
         })
     })
 
@@ -656,7 +753,7 @@ describe('ProjectService', () => {
                         role: 'deployer',
                     })
                 )
-            ).rejects.toBeInstanceOf(ProjectConflict)
+            ).rejects.toBeInstanceOf(ProjectEntitlementExceeded)
             expect(events.emitEffect).not.toHaveBeenCalled()
         })
 

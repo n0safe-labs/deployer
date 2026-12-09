@@ -42,6 +42,10 @@ import {
 } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
+// The release guard reads the SAME maintenance rows the notifications module owns.
+// Importing the repository (not the notifications module) keeps the outbox consumer
+// and digest worker from being registered a second time in this process.
+import { NotificationControlRepository } from '@deployer/shared/core/modules/notifications/index'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
@@ -78,6 +82,7 @@ import {
     BuildCacheProbePort,
 } from './builders/builders.ports'
 import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder.service'
+import { ImageSupplyChain } from './builders/image-supply-chain'
 import { RegistryPublisher } from './builders/registry-publisher'
 import { BuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
@@ -172,6 +177,7 @@ import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
+import { ReleaseTriggerSource } from './triggers/release-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 
@@ -386,6 +392,15 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentRunRepository,
             useClass: DeploymentRunRepository.live,
         },
+        // The release guard's maintenance half. The repository is the notifications
+        // module's own store definition, built here over the platform database: the
+        // deployment module owns no maintenance rows and edits none.
+        {
+            provide: NotificationControlRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new NotificationControlRepository.live(database),
+            inject: [GlobalDatabaseService],
+        },
         {
             provide: DeploymentService,
             useFactory: (
@@ -431,7 +446,10 @@ export class DeploymentDomainModule extends createModuleContext({
                 ingressRefresher: TraefikConfigRefresherShape,
                 host: EffectHostShape,
                 approvalGuard: Context.Service.Shape<typeof ApprovalGuard>,
-                approvalOutbox: LocalEventOutboxRepositoryShape
+                approvalOutbox: LocalEventOutboxRepositoryShape,
+                maintenanceWindows: Context.Service.Shape<
+                    typeof NotificationControlRepository
+                >
             ) =>
                 new DeploymentService.live(
                     deploymentRepository,
@@ -452,7 +470,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     ingressRefresher,
                     host,
                     approvalGuard,
-                    approvalOutbox
+                    approvalOutbox,
+                    maintenanceWindows
                 ),
             inject: [
                 DeploymentRepositoryPort,
@@ -474,6 +493,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 EffectHost,
                 ApprovalGuard,
                 LocalEventOutboxRepository,
+                NotificationControlRepository,
             ],
         },
         serviceLifecycle(DeploymentService),
@@ -547,11 +567,19 @@ export class DeploymentDomainModule extends createModuleContext({
                                     serviceId
                                 )
                             ).pipe(
-                                Effect.map((seed) =>
-                                    resolveProjectConcurrencyLimit(
-                                        seed?.projectSettings
-                                    )
-                                ),
+                                Effect.map((seed) => {
+                                    const planLimit =
+                                        seed?.plan?.entitlements.concurrency
+                                    const resolved =
+                                        resolveProjectConcurrencyLimit(
+                                            seed?.projectSettings,
+                                            process.env,
+                                            planLimit
+                                        )
+                                    return planLimit === undefined
+                                        ? resolved
+                                        : Math.min(resolved, planLimit)
+                                }),
                                 Effect.catchCause(() =>
                                     Effect.succeed(fallback)
                                 )
@@ -646,7 +674,12 @@ export class DeploymentDomainModule extends createModuleContext({
                 engine: DockerEngineShape,
                 repository: DeploymentRepository
             ): BuilderStrategy[] => {
-                const publisher = new RegistryPublisher(engine, repository)
+                const publisher = new RegistryPublisher(
+                    engine,
+                    repository,
+                    undefined,
+                    new ImageSupplyChain(engine)
+                )
                 const publish = (strategy: BuilderStrategy) =>
                     new PublishedBuilderStrategy(strategy, publisher)
                 return [
@@ -702,6 +735,9 @@ export class DeploymentDomainModule extends createModuleContext({
                     // GitLab deliveries are relayed by fleet with the same envelope; this source
                     // applies the same branch/watch-path/auto-deploy policy to a GitLab push.
                     new GitlabPushTriggerSource(),
+                    // A GitHub/GitLab release is a deliberate tag publication; one
+                    // source owns both payloads and gates the tag/release name.
+                    new ReleaseTriggerSource(),
                     // Gitea pushes use the GitHub-compatible payload and the same policy.
                     new GiteaPushTriggerSource(),
                     // Bitbucket repo:push deliveries use the same policy with Bitbucket's payload shape.

@@ -103,6 +103,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     scim_groups: 'identity',
     auth_email_outbox: 'identity',
     auth_email_deliveries: 'identity',
+    auth_mfa_policy: 'identity',
     passkey: 'identity',
     two_factor: 'identity',
     device_code: 'identity',
@@ -137,6 +138,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     notification_incident_escalations: 'identity',
     notification_escalation_events: 'identity',
     notification_preferences: 'identity',
+    alert_rules: 'identity',
+    alert_rule_states: 'identity',
+    alert_silences: 'identity',
     notification_digest_queue: 'identity',
     maintenance_windows: 'identity',
 
@@ -145,6 +149,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     services: 'project',
     service_patches: 'project',
     service_dependencies: 'project',
+    service_release_policies: 'project',
     secret_scan_findings: 'project',
     project_collaborators: 'project',
     project_domains: 'project',
@@ -190,6 +195,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     docker_image_security_scans: 'runtime',
     docker_image_security_scan_history: 'runtime',
     docker_image_security_lifecycle: 'runtime',
+    docker_image_sboms: 'runtime',
     docker_runtime_activities: 'runtime',
     deployment_queue_jobs: 'runtime',
     deployment_dead_letter_jobs: 'runtime',
@@ -266,6 +272,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
 
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
+    platform_plans: 'platform',
     app_instances: 'platform',
     platform_audit_events: 'platform',
     platform_audit_checkpoints: 'platform',

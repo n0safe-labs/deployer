@@ -13,6 +13,9 @@ describe('DeploymentExecutionWorkflow', () => {
         findById: ReturnType<typeof vi.fn>
         findLatestSuccessfulDeployment: ReturnType<typeof vi.fn>
         getServiceProjectId: ReturnType<typeof vi.fn>
+        getRuntimeConfigurationSeed: ReturnType<typeof vi.fn>
+        getProjectStorageBytes: ReturnType<typeof vi.fn>
+        getServiceStorageBytes: ReturnType<typeof vi.fn>
         persistBuildArtifacts: ReturnType<typeof vi.fn>
         insertLog: ReturnType<typeof vi.fn>
         updateStatus: ReturnType<typeof vi.fn>
@@ -142,6 +145,9 @@ describe('DeploymentExecutionWorkflow', () => {
             }),
             findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
+            getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
+            getProjectStorageBytes: vi.fn().mockResolvedValue(null),
+            getServiceStorageBytes: vi.fn().mockResolvedValue(null),
             persistBuildArtifacts: vi.fn().mockResolvedValue(undefined),
             insertLog: vi.fn().mockResolvedValue(undefined),
             updateStatus: vi.fn().mockResolvedValue(undefined),

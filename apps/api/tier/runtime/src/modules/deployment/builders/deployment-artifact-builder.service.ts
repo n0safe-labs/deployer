@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -8,8 +8,10 @@ import type {
     DeploymentBuilderKind,
     DeploymentSourceCheckoutContext,
     ServicePatch,
+    SupplyChainPolicy,
 } from '@deployer/contracts-entities'
 import { toRegistryConfig } from '@deployer/docker'
+import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
@@ -28,6 +30,7 @@ import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 
 import { buildCacheRefs, createCommitImageTag } from './build-cache'
+import { scanBuildInputs } from './build-output.log'
 import { BuilderRegistry } from './builder-registry.service'
 import {
     BuilderGitPort,
@@ -96,6 +99,8 @@ export type BuildArtifactInput = {
     composeFile?: string | null
     /** Compose profiles to activate for a compose build. */
     composeProfiles?: readonly string[] | null
+    /** C10: the supply-chain policy the publisher applies after the build. */
+    supplyChain?: SupplyChainPolicy | null
     /**
      * Build-time variables (`ARG`) saved on the service. They are visible in the image history,
      * so this must never carry a secret: `buildSecrets` exists for that.
@@ -108,6 +113,13 @@ export type BuildArtifactInput = {
     buildSecrets?: Readonly<Record<string, string>> | null
     /** One line of build output; the caller persists it (DEPLOY-044). */
     onProgressLine?: ((line: string) => void) | undefined
+    /**
+     * Credential shapes found in the plan (compose file, build args, custom commands).
+     * The caller records them on the deployment log; the raw values never leave this
+     * function.
+     */
+    onSecretFindings?:
+        ((findings: readonly SecretFinding[]) => void) | undefined
     /**
      * Called once the builder is resolved, with the evidence that decided it (DEPLOY-010).
      *
@@ -213,6 +225,23 @@ export class DeploymentArtifactBuilder extends Context.Service<
                             .map((v) => v.message)
                             .join(' '),
                     })
+                }
+
+                // Scan the plan values before anything consumes them. A build arg that
+                // carries a credential is already a mistake (it lands in the image
+                // history); the guard records the evidence without copying the value.
+                const inputScan = scanBuildInputs({
+                    dockerfilePath: input.dockerfilePath ?? null,
+                    composeFile: input.composeFile ?? null,
+                    composeProfiles: input.composeProfiles ?? null,
+                    buildArgs: input.buildArgs ?? null,
+                    customCommands: input.customCommands ?? null,
+                })
+                if (inputScan.findings.length > 0) {
+                    input.onSecretFindings?.(inputScan.findings)
+                    input.onProgressLine?.(
+                        `Secret guard: ${String(inputScan.findings.length)} credential-shaped value(s) in build inputs (${inputScan.redactedKeys.join(', ')}); the values were not logged.`
+                    )
                 }
 
                 const isCustomManagedBuilder =
@@ -349,6 +378,32 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     })
                     if (input.onPatchesApplied !== undefined) {
                         yield* input.onPatchesApplied(appliedPatches)
+                    }
+                }
+
+                // A compose file can carry an inline credential (`environment:`, `args:`).
+                // Scan the content before the engine reads it; the content itself never
+                // reaches the build log, only the finding summary.
+                if (
+                    effectiveBuilder === 'docker_compose' &&
+                    input.composeFile !== undefined &&
+                    input.composeFile !== null &&
+                    input.composeFile.trim() !== ''
+                ) {
+                    const composePath = path.join(
+                        buildContextPath,
+                        input.composeFile.trim()
+                    )
+                    if (existsSync(composePath)) {
+                        const composeScan = scanBuildInputs({
+                            composeContent: readFileSync(composePath, 'utf8'),
+                        })
+                        if (composeScan.findings.length > 0) {
+                            input.onSecretFindings?.(composeScan.findings)
+                            input.onProgressLine?.(
+                                `Secret guard: compose file '${input.composeFile.trim()}' contains ${String(composeScan.findings.length)} credential-shaped value(s); the content was not logged.`
+                            )
+                        }
                     }
                 }
 
@@ -665,6 +720,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                                 : {
                                                       composeProfiles:
                                                           input.composeProfiles,
+                                                  }),
+                                            ...(input.supplyChain === null ||
+                                            input.supplyChain === undefined
+                                                ? {}
+                                                : {
+                                                      supplyChain:
+                                                          input.supplyChain,
                                                   }),
                                             // FEAT-044: remote image builds use the remote daemon for
                                             // the build, and the same engine reaches the publisher.

@@ -66,6 +66,17 @@ export {
     type TokenConstraints,
 } from './credentials'
 
+// The credential facts a resolved session carries (`AUTH-056`, `AUTH-064`)
+export {
+    apiKeyCredentialOfSession,
+    applySessionCredential,
+    fallbackSessionFacts,
+    mfaMethodsOf,
+    type SessionApiKeyCredential,
+    type SessionCredentialFacts,
+    type SessionLike,
+} from './session'
+
 // Export server plugins
 export * from './plugins/index'
 

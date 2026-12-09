@@ -23,11 +23,13 @@ import {
     INACTIVE_LIMIT_DAYS,
     inactiveDays,
     needsReview,
+    policyAppliesToPerson,
     reviewReasons,
     summarizeReview,
     type ReviewDecision,
     type ReviewPerson,
 } from '@/domains/access-extras/model'
+import { useMfaPolicy } from '@/domains/identity-sso/hooks'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
@@ -95,8 +97,10 @@ export default function AccessReviewPage() {
     const caps = useAccessCapabilities()
     const query = usePeople(PAGE)
     const review = useReview()
+    const policy = useMfaPolicy()
     const [completing, setCompleting] = useState(false)
     const data = query.data
+    const mfaPolicy = policy.data ?? null
 
     const now = useMemo(() => new Date(), [])
     const people = useMemo<Row[]>(
@@ -105,6 +109,7 @@ export default function AccessReviewPage() {
                 id: user.id,
                 name: user.name,
                 email: user.email,
+                role: user.role,
                 roleLabel: user.roleLabel,
                 suspended: user.suspended,
                 isYou: user.isYou,
@@ -114,8 +119,8 @@ export default function AccessReviewPage() {
         [data]
     )
     const flagged = useMemo(
-        () => people.filter((person) => needsReview(person, now)),
-        [people, now]
+        () => people.filter((person) => needsReview(person, now, mfaPolicy)),
+        [people, now, mfaPolicy]
     )
 
     if (caps.known && !caps.can('user:list')) {
@@ -153,9 +158,17 @@ export default function AccessReviewPage() {
         completed === null
             ? []
             : people.filter((person) => completed.removed.includes(person.id))
+    const policyAffected = people.filter((person) =>
+        policyAppliesToPerson(person, mfaPolicy)
+    ).length
 
     return (
         <>
+            {mfaPolicy?.enabled === true ? (
+                <InlineAlert tone="info" title="A sign-in factor is required">
+                    {`${String(policyAffected)} ${policyAffected === 1 ? 'person is' : 'people are'} covered by the ${mfaPolicy.factor === 'passkey' ? 'passkey' : 'multi-factor'} policy. Until they enrol, their session keeps read capabilities and loses every mutating one.`}
+                </InlineAlert>
+            ) : null}
             {completed === null ? null : (
                 <InlineAlert tone="info" title="Review completed">
                     <p>
@@ -270,7 +283,7 @@ export default function AccessReviewPage() {
                         header: 'Why it is listed',
                         hideBelow: 'lg',
                         cell: (row) => {
-                            const reasons = reviewReasons(row, now)
+                            const reasons = reviewReasons(row, now, mfaPolicy)
                             return reasons.length === 0 ? (
                                 <span className="text-muted-foreground">
                                     No concern

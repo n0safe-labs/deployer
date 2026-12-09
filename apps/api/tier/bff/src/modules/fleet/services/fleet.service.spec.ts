@@ -363,13 +363,16 @@ describe('the fleet destructive engine actions', () => {
             name: 'data',
             removed: true,
         })
-        await expect(
-            Effect.runPromise(service.pullImage('node-a', 'nginx:latest'))
-        ).resolves.toEqual({
+        const pulled = await Effect.runPromise(
+            service.pullImage('node-a', 'nginx:latest')
+        )
+        expect(pulled).toMatchObject({
             nodeId: 'node-a',
             reference: 'nginx:latest',
             id: 'sha256:1',
+            securityScan: { status: 'skipped' },
         })
+        expect(pulled.securityScan.reason).toContain('release image scan')
         await expect(
             Effect.runPromise(service.pruneImages('node-a', true))
         ).resolves.toEqual({

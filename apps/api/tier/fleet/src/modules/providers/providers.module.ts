@@ -120,6 +120,7 @@ import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tu
 import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
 import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
 import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
+import { Route53DnsProviderService } from './dns/route53/services/route53-dns-provider.service'
 import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
 import {
     CloudflareTunnelEdge,
@@ -235,6 +236,12 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: CloudflareDnsProviderService,
                 useClass: CloudflareDnsProviderService.live,
+            },
+            {
+                // The second adapter: Route 53 over SigV4. Registered in the registry below,
+                // not reached directly by controllers.
+                provide: Route53DnsProviderService,
+                useClass: Route53DnsProviderService.live,
             },
             // A second DNS provider is one more entry in the registry's `REGISTERED_PROVIDERS`, not a change here.
             {
@@ -363,6 +370,7 @@ export class ProvidersModule extends createModuleContext(
             CloudflareDomainService,
             CloudflareAppService,
             CloudflareDnsProviderService,
+            Route53DnsProviderService,
             DnsProvidersStore,
             RegistriesService,
             FleetDb,

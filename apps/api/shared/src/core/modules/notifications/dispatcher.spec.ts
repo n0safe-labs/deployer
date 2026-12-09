@@ -6,6 +6,7 @@ import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationDispatcher } from './dispatcher'
 
+import type { AlertRuleRepositoryShape } from './alert-control.repository'
 import type {
     NotificationControlRepositoryShape,
     PreferenceTarget,
@@ -70,6 +71,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
             eventId: string
             channelId: string
             attempts: number
+            error?: string | undefined
         }
     >()
 
@@ -136,6 +138,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                     eventId: record.eventId,
                     channelId: record.channelId,
                     attempts: record.attempts ?? 1,
+                    error: record.error,
                 })
             }),
         listDeliveries: () => Effect.succeed([]),
@@ -144,6 +147,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                 projectId: null,
                 serviceId: null,
                 environment: null,
+                environmentId: null,
                 serviceName: null,
             }),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
@@ -156,7 +160,8 @@ function makeDispatcher(
     repository: NotificationRepositoryShape,
     delivered = true,
     testBudgetMs?: number,
-    control: NotificationControlRepositoryShape | null = null
+    control: NotificationControlRepositoryShape | null = null,
+    alerts: AlertRuleRepositoryShape | null = null
 ) {
     const send = vi.fn(
         (
@@ -174,9 +179,46 @@ function makeDispatcher(
         15 * 60 * 1000,
         () => NOW.getTime(),
         testBudgetMs,
-        control
+        control,
+        alerts
     )
     return { dispatcher, send }
+}
+
+/**
+ * The rule/silence store as the dispatcher sees it: no event rule matches and
+ * one silence covers the delivery. Every other method is a test-only defect so
+ * an unexpected call is loud instead of silently green.
+ */
+function makeAlerts(
+    silenced: boolean,
+    reason: string | null = null
+): AlertRuleRepositoryShape {
+    return {
+        listAlertRules: () => Effect.succeed([]),
+        findAlertRule: () => Effect.succeed(null),
+        createAlertRule: () => Effect.die('unused'),
+        updateAlertRule: () => Effect.succeed(null),
+        deleteAlertRule: () => Effect.succeed(false),
+        listAlertSilences: () => Effect.succeed([]),
+        findAlertSilence: () => Effect.succeed(null),
+        createAlertSilence: () => Effect.die('unused'),
+        updateAlertSilence: () => Effect.succeed(null),
+        deleteAlertSilence: () => Effect.succeed(false),
+        listAlertRuleStates: () => Effect.succeed([]),
+        reconcileAlertRuleStates: () => Effect.void,
+        markAlertRuleNotified: () => Effect.void,
+        matchEventRules: () => Effect.succeed([]),
+        evaluateSilences: () =>
+            Effect.succeed({
+                silenced,
+                silence: null,
+                reason,
+                until: silenced ? '2026-11-16T11:00:00.000Z' : null,
+            }),
+        listOpenIncidentsByResourcePrefix: () => Effect.succeed([]),
+        resolveIncident: () => Effect.void,
+    }
 }
 
 const evaluation = (
@@ -748,6 +790,28 @@ describe('NotificationDispatcher', () => {
 
         expect(send).not.toHaveBeenCalled()
         expect([...deliveries.values()][0]?.status).toBe('suppressed')
+    })
+
+    it('suppresses every channel inside an ad-hoc silence and records why', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            makeAlerts(
+                true,
+                "silence 'Working on it' (database migration) until 2026-11-16T11:00:00.000Z"
+            )
+        )
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        expect(send).not.toHaveBeenCalled()
+        expect([...deliveries.values()][0]).toMatchObject({
+            status: 'suppressed',
+            error: expect.stringContaining("silence 'Working on it'"),
+        })
     })
 
     it('delivers to a person whose preference plan is immediate', async () => {

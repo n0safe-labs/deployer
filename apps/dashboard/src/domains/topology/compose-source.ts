@@ -13,6 +13,10 @@ import type { ComposeService } from './compose'
  * The snapshot is normalised (sorted, keys only where the structure matters) so a
  * whitespace or key-order edit is not a change, while a new service, a new port, a
  * changed image or a new environment variable is.
+ *
+ * A `${VAR}` is recorded AS WRITTEN, never resolved against the `.env` an import used: those
+ * values are not stored with the source, and resolving them again later would report a change
+ * the file did not make.
  */
 
 export interface ComposeSnapshotService {
@@ -122,7 +126,8 @@ export function snapshotService(
         volumes: [
             ...new Set(
                 service.volumes.map(
-                    (volume) => `${volume.source}:${volume.target}`
+                    (volume) =>
+                        `${volume.source}:${volume.target}${volume.readOnly ? ':ro' : ''}`
                 )
             ),
         ].sort(),

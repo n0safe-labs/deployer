@@ -14,6 +14,7 @@ import {
     inactiveDays,
     needsReview,
     parseSavedFilters,
+    policyAppliesToPerson,
     rangeBounds,
     resolveActor,
     resolveTarget,
@@ -244,6 +245,34 @@ describe('access review', () => {
         expect(
             needsReview({ ...person, mfa: null, lastActiveAt: null }, NOW)
         ).toBe(false)
+    })
+
+    it('marks the policy requirement, and only for the roles it names (AUTH-064)', () => {
+        const person: ReviewPerson = {
+            id: 'u1',
+            name: 'Ada',
+            email: 'ada@example.com',
+            role: 'admin',
+            roleLabel: 'Administrator',
+            suspended: false,
+            lastActiveAt: daysAgo(1),
+            mfa: false,
+        }
+        const policy = {
+            enabled: true,
+            factor: 'passkey' as const,
+            roles: ['admin'],
+        }
+
+        expect(policyAppliesToPerson(person, policy)).toBe(true)
+        expect(
+            policyAppliesToPerson({ ...person, role: 'viewer' }, policy)
+        ).toBe(false)
+        expect(reviewReasons(person, NOW, policy)).toEqual([
+            'Required by the sign-in policy: no second factor',
+        ])
+        expect(reviewReasons({ ...person, mfa: true }, NOW, policy)).toEqual([])
+        expect(policyAppliesToPerson(person, null)).toBe(false)
     })
 
     it('summarises decisions', () => {

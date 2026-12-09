@@ -28,6 +28,11 @@ import {
 type GithubDeploymentRule = typeof githubDeploymentRules.$inferSelect
 type GithubDeploymentRuleInsert = typeof githubDeploymentRules.$inferInsert
 
+/** The last match a rule saw; the evaluator writes it after choosing an action. */
+export type GithubDeploymentRuleTriggerState = NonNullable<
+    GithubDeploymentRule['triggerState']
+>
+
 export type GithubDeploymentRulesRepositoryShape = {
     readonly findById: (
         id: string
@@ -50,6 +55,11 @@ export type GithubDeploymentRulesRepositoryShape = {
         id: string,
         data: Partial<GithubDeploymentRuleInsert>
     ) => Effect.Effect<GithubDeploymentRule | null, StorageFailure>
+    /** Record the last event a rule matched (no business decision here). */
+    readonly recordTriggerState: (
+        id: string,
+        state: GithubDeploymentRuleTriggerState
+    ) => Effect.Effect<void, StorageFailure>
     readonly delete: (
         projectId: string,
         id: string
@@ -230,6 +240,27 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                         return rule ?? null
                     })
                 )
+            )
+        }
+
+        /** Record the last event a rule matched. */
+        recordTriggerState(
+            id: string,
+            state: GithubDeploymentRuleTriggerState
+        ): Effect.Effect<void, StorageFailure> {
+            const { database } = this
+            return Effect.logDebug(
+                `Recording trigger state for deployment rule: ${id}`
+            ).pipe(
+                Effect.andThen(
+                    storage(database, async (db) => {
+                        await db
+                            .update(githubDeploymentRules)
+                            .set({ triggerState: state })
+                            .where(eq(githubDeploymentRules.id, id))
+                    })
+                ),
+                Effect.asVoid
             )
         }
 

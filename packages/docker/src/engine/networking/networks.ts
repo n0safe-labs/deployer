@@ -1,12 +1,13 @@
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     dockerodeNetworkSummarySchema,
     type DockerodeNetworkSummary,
     type SwarmOverlayNetworkRequest,
 } from '@deployer/contracts-entities'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { isNotFound } from '../../errors/classify'
 import {
@@ -15,6 +16,8 @@ import {
     type DockerError,
 } from '../../errors/errors'
 import { engineCall } from '../call'
+
+import { EgressFirewall, type FirewallCommand } from './egress-firewall'
 
 import type { SwarmServicesShape } from '../swarm/swarm-services'
 import type Docker from 'dockerode'
@@ -32,6 +35,18 @@ export type RecreateOverlayResult = {
     readonly vxlanId: number
     readonly avoidedVxlanIds: number[]
     readonly removedServices: string[]
+}
+
+/** A bridge network the standalone runner creates for a workload's egress boundary. */
+export type WorkloadBridgeRequest = {
+    readonly name: string
+    readonly labels?: Record<string, string>
+    /** `network.egress = none`: no external route. */
+    readonly internal?: boolean
+    /** The boundary CIDR; also the static-rule selector when one is declared. */
+    readonly subnet?: string
+    /** Driver options, e.g. `com.docker.network.bridge.name`. */
+    readonly options?: Record<string, string>
 }
 
 export type NetworksShape = {
@@ -76,6 +91,26 @@ export type NetworksShape = {
     readonly ensureOverlay: (
         request: SwarmOverlayNetworkRequest
     ) => Effect.Effect<void, DockerError>
+    /**
+     * Makes sure a labeled bridge network exists for a standalone workload's egress boundary.
+     * Reused by name; a same-named non-bridge network is a `DockerConflict`.
+     */
+    readonly ensureBridge: (
+        request: WorkloadBridgeRequest
+    ) => Effect.Effect<void, DockerError>
+    /**
+     * Install the rendered workload-egress program. A rule already present is skipped, so this is
+     * idempotent across redeploys.
+     */
+    readonly applyEgressRules: (
+        chain: string,
+        commands: readonly FirewallCommand[]
+    ) => Effect.Effect<void, DockerError>
+    /** Remove a workload's egress chain, best effort. */
+    readonly removeEgressRules: (
+        chain: string,
+        commands: readonly FirewallCommand[]
+    ) => Effect.Effect<void>
 }
 
 const notOverlay = (name: string, driver: string, concurrently: boolean) =>
@@ -97,21 +132,27 @@ const vxlanIdsOf = (options: Record<string, string> | undefined): number[] => {
 
 export function makeNetworks(
     client: Docker,
-    swarmServices: SwarmServicesShape
+    swarmServices: SwarmServicesShape,
+    firewall: EgressFirewall = new EgressFirewall()
 ): NetworksShape {
-    const inspectDriver = (name: string) =>
+    const inspectNetwork = (name: string) =>
         engineCall(
             `inspect network ${name}`,
-            async () =>
-                (await client.getNetwork(name).inspect()).Driver.toLowerCase(),
+            async () => {
+                const info = await client.getNetwork(name).inspect()
+                return {
+                    driver: info.Driver.toLowerCase(),
+                    internal: info.Internal,
+                }
+            },
             `network '${name}'`
         )
 
     const ensureOverlay: NetworksShape['ensureOverlay'] = Effect.fn(
         'DockerNetworks.ensureOverlay'
     )(function* (request) {
-        const existing = yield* inspectDriver(request.name).pipe(
-            Effect.map((driver) => ({ found: true as const, driver })),
+        const existing = yield* inspectNetwork(request.name).pipe(
+            Effect.map((info) => ({ found: true as const, ...info })),
             Effect.catchTag('DockerNotFound', () =>
                 Effect.succeed({ found: false as const })
             )
@@ -120,6 +161,19 @@ export function makeNetworks(
             if (existing.driver && existing.driver !== 'overlay') {
                 return yield* Effect.fail(
                     notOverlay(request.name, existing.driver, false)
+                )
+            }
+            // `Internal` cannot be changed after creation. Refusing is the honest
+            // answer; silently reusing the network would run a `none` boundary with
+            // an external route.
+            if (
+                request.internal !== undefined &&
+                existing.internal !== request.internal
+            ) {
+                return yield* Effect.fail(
+                    new DockerConflict({
+                        reason: `Network "${request.name}" exists with internal=${String(existing.internal)} but this release requires internal=${String(request.internal)}. Remove the network after detaching its services and retry.`,
+                    })
                 )
             }
             return
@@ -133,10 +187,24 @@ export function makeNetworks(
                 Ingress: request.ingress,
                 EnableIPv6: request.enableIpv6,
                 Labels: request.labels,
+                ...(request.internal === true ? { Internal: true } : {}),
+                ...(request.options === undefined ||
+                Object.keys(request.options).length === 0
+                    ? {}
+                    : { Options: { ...request.options } }),
+                ...(request.subnet === undefined
+                    ? {}
+                    : {
+                          IPAM: {
+                              Driver: 'default',
+                              Config: [{ Subnet: request.subnet }],
+                          },
+                      }),
                 ...(request.vxlanId === undefined
                     ? {}
                     : {
                           Options: {
+                              ...(request.options ?? {}),
                               [VXLAN_ID_OPTION]: String(request.vxlanId),
                           },
                       }),
@@ -144,12 +212,12 @@ export function makeNetworks(
         ).pipe(
             // Another node may have created it first: accept it when it now exists as an overlay.
             Effect.catch((createFailure) =>
-                inspectDriver(request.name).pipe(
+                inspectNetwork(request.name).pipe(
                     Effect.mapError(() => createFailure),
-                    Effect.flatMap((driver) =>
-                        driver && driver !== 'overlay'
+                    Effect.flatMap((info) =>
+                        info.driver && info.driver !== 'overlay'
                             ? Effect.fail(
-                                  notOverlay(request.name, driver, true)
+                                  notOverlay(request.name, info.driver, true)
                               )
                             : Effect.void
                     )
@@ -158,6 +226,80 @@ export function makeNetworks(
         )
         yield* Effect.logInfo(`Ensured overlay network ${request.name}`)
     })
+
+    /**
+     * A standalone workload's egress boundary is a bridge the platform owns. It is labeled so
+     * the cleanup policy can find it, and named after the service so a redeploy reuses it.
+     */
+    const ensureBridge: NetworksShape['ensureBridge'] = Effect.fn(
+        'DockerNetworks.ensureBridge'
+    )(function* (request) {
+        const existing = yield* inspectNetwork(request.name).pipe(
+            Effect.map((info) => ({ found: true as const, ...info })),
+            Effect.catchTag('DockerNotFound', () =>
+                Effect.succeed({ found: false as const })
+            )
+        )
+        if (existing.found) {
+            if (existing.driver !== 'bridge') {
+                return yield* Effect.fail(
+                    new DockerConflict({
+                        reason: `Network "${request.name}" already exists with driver "${existing.driver}" — a workload egress boundary must be a bridge network.`,
+                    })
+                )
+            }
+            if (
+                request.internal !== undefined &&
+                existing.internal !== request.internal
+            ) {
+                return yield* Effect.fail(
+                    new DockerConflict({
+                        reason: `Workload bridge "${request.name}" exists with internal=${String(existing.internal)} but this release requires internal=${String(request.internal)}. Remove the bridge and redeploy.`,
+                    })
+                )
+            }
+            return
+        }
+        yield* engineCall(
+            `create bridge network ${request.name}`,
+            async () => {
+                await client.createNetwork({
+                    Name: request.name,
+                    Driver: 'bridge',
+                    ...(request.labels === undefined
+                        ? {}
+                        : { Labels: request.labels }),
+                    ...(request.internal === true ? { Internal: true } : {}),
+                    ...(request.options === undefined ||
+                    Object.keys(request.options).length === 0
+                        ? {}
+                        : { Options: { ...request.options } }),
+                    ...(request.subnet === undefined
+                        ? {}
+                        : {
+                              IPAM: {
+                                  Driver: 'default',
+                                  Config: [{ Subnet: request.subnet }],
+                              },
+                          }),
+                })
+            },
+            `network '${request.name}'`
+        )
+        yield* Effect.logInfo(
+            `Ensured workload bridge ${request.name}${request.internal === true ? ' (internal)' : ''}`
+        )
+    })
+
+    const applyEgressRules: NetworksShape['applyEgressRules'] = (
+        chain,
+        commands
+    ) => firewall.apply(chain, commands)
+
+    const removeEgressRules: NetworksShape['removeEgressRules'] = (
+        chain,
+        commands
+    ) => firewall.remove(chain, commands)
 
     const list: NetworksShape['list'] = Effect.fn('DockerNetworks.list')(
         function* () {
@@ -326,6 +468,9 @@ export function makeNetworks(
 
     return {
         ensureOverlay,
+        ensureBridge,
+        applyEgressRules,
+        removeEgressRules,
         list,
         recreateOverlay,
         connectContainer,

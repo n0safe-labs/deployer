@@ -6,16 +6,20 @@ import {
     count,
     desc,
     eq,
+    gte,
     inArray,
     isNull,
     ne,
+    notInArray,
     or,
     sql,
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { projectPlanById } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { user } from '@deployer/nest-schema/global/identity/auth'
+import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import {
     projectCollaborators,
     projects,
@@ -44,6 +48,7 @@ import { attempt, translateUniqueViolation } from '../project-effects'
 import {
     transformCollaborator,
     transformEnvironment,
+    transformPlan,
     transformProject,
     transformTemplate,
 } from './project.repository.mappers'
@@ -189,6 +194,106 @@ export class ProjectStoreImpl {
     }
 
     /**
+     * The plan row for an id. A plan is a capacity record, not a secret; every
+     * caller that gates on it reads the same row.
+     */
+    findPlanById(planId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(platformPlans)
+                    .where(eq(platformPlans.id, planId))
+                    .limit(1)
+                return row ? transformPlan(row) : null
+            })
+        })
+    }
+
+    /** The plan a project currently points at. */
+    findPlanForProject(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ plan: platformPlans })
+                    .from(projects)
+                    .innerJoin(
+                        platformPlans,
+                        eq(platformPlans.id, projects.planId)
+                    )
+                    .where(eq(projects.id, projectId))
+                    .limit(1)
+                return row ? transformPlan(row.plan) : null
+            })
+        })
+    }
+
+    /** The plan of the owner's newest project; null when the owner has none. */
+    findOwnerPlanId(ownerId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ planId: projects.planId })
+                    .from(projects)
+                    .where(eq(projects.ownerId, ownerId))
+                    .orderBy(desc(projects.createdAt))
+                    .limit(1)
+                return row?.planId ?? null
+            })
+        })
+    }
+
+    /** Live (not archived) projects an owner holds; the plan's `projects` cap. */
+    countOwnedLiveProjects(ownerId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ value: count() })
+                    .from(projects)
+                    .where(
+                        and(
+                            eq(projects.ownerId, ownerId),
+                            sql`${projects.metadata}->>'archivedAt' is null`
+                        )
+                    )
+                return row?.value ?? 0
+            })
+        })
+    }
+
+    /** Collaborator rows on a project, excluding the owner's own legacy row. */
+    countCollaborators(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ value: count() })
+                    .from(projectCollaborators)
+                    .innerJoin(
+                        projects,
+                        eq(projects.id, projectCollaborators.projectId)
+                    )
+                    .where(
+                        and(
+                            eq(projectCollaborators.projectId, projectId),
+                            ne(projectCollaborators.userId, projects.ownerId)
+                        )
+                    )
+                return row?.value ?? 0
+            })
+        })
+    }
+
+    /** Move a project onto another plan. `update` emits the outbox event. */
+    setPlan(projectId: string, planId: string) {
+        return this.update(projectId, { planId })
+    }
+
+    /**
      * The ids of every project the user may read: owned, or shared with them.
      *
      * The stream needs this as a SET (the events carry a projectId, not a row),
@@ -228,6 +333,7 @@ export class ProjectStoreImpl {
                                 baseDomain: data.baseDomain ?? null,
                                 network: data.network ?? null,
                                 ownerId: data.ownerId,
+                                planId: data.planId,
                                 // PROJ-022: the two secrets in settings are sealed at this seam.
                                 settings:
                                     sealProjectSettingsSecrets(
@@ -272,6 +378,7 @@ export class ProjectStoreImpl {
             if (data.baseDomain !== undefined)
                 updates.baseDomain = data.baseDomain
             if (data.network !== undefined) updates.network = data.network
+            if (data.planId !== undefined) updates.planId = data.planId
             if (data.settings !== undefined)
                 updates.settings = sealProjectSettingsSecrets(data.settings)
             // The `deployer.yaml` lock lives here (JSONB, no migration). The
@@ -444,15 +551,28 @@ export class ProjectStoreImpl {
                                 members: 1,
                             },
                             latestDeployment: null,
+                            plan: projectPlanById('free'),
+                            usage: {
+                                deploymentsThisMonth: 0,
+                                liveDeployments: 0,
+                            },
                         })
                     }
                     if (ids.length === 0) return stats
+
+                    const now = new Date()
+                    const monthStart = new Date(
+                        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+                    )
 
                     const [
                         serviceRows,
                         environmentRows,
                         collaboratorRows,
                         latestRows,
+                        planRows,
+                        monthlyDeploymentRows,
+                        liveDeploymentRows,
                     ] = await Promise.all([
                         db
                             .select({
@@ -512,6 +632,55 @@ export class ProjectStoreImpl {
                                 services.projectId,
                                 desc(deployments.createdAt)
                             ),
+                        db
+                            .select({
+                                projectId: projects.id,
+                                plan: platformPlans,
+                            })
+                            .from(projects)
+                            .innerJoin(
+                                platformPlans,
+                                eq(platformPlans.id, projects.planId)
+                            )
+                            .where(inArray(projects.id, [...ids])),
+                        db
+                            .select({
+                                projectId: services.projectId,
+                                value: count(),
+                            })
+                            .from(deployments)
+                            .innerJoin(
+                                services,
+                                eq(services.id, deployments.serviceId)
+                            )
+                            .where(
+                                and(
+                                    inArray(services.projectId, [...ids]),
+                                    gte(deployments.createdAt, monthStart)
+                                )
+                            )
+                            .groupBy(services.projectId),
+                        db
+                            .select({
+                                projectId: services.projectId,
+                                value: count(),
+                            })
+                            .from(deployments)
+                            .innerJoin(
+                                services,
+                                eq(services.id, deployments.serviceId)
+                            )
+                            .where(
+                                and(
+                                    inArray(services.projectId, [...ids]),
+                                    notInArray(deployments.status, [
+                                        'success',
+                                        'failed',
+                                        'cancelled',
+                                    ])
+                                )
+                            )
+                            .groupBy(services.projectId),
                     ])
 
                     for (const row of serviceRows) {
@@ -536,6 +705,18 @@ export class ProjectStoreImpl {
                             }
                         }
                     }
+                    for (const row of planRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry.plan = transformPlan(row.plan)
+                    }
+                    for (const row of monthlyDeploymentRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry.usage.deploymentsThisMonth = row.value
+                    }
+                    for (const row of liveDeploymentRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry.usage.liveDeployments = row.value
+                    }
                     return stats
                 }
             )
@@ -548,6 +729,11 @@ export class ProjectStoreImpl {
                 stats.get(id) ?? {
                     _count: { services: 0, environments: 0, members: 1 },
                     latestDeployment: null,
+                    plan: projectPlanById('free'),
+                    usage: {
+                        deploymentsThisMonth: 0,
+                        liveDeployments: 0,
+                    },
                 }
             )
         })

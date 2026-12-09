@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { UpgradeClientsPort } from '../upgrade.ports'
+import {
+    UpgradeClientsPort,
+    UpgradeEnvPort,
+    UpgradeReleaseSourcePort,
+} from '../upgrade.ports'
 
 import { UpgradeService } from './upgrade.service'
 
@@ -48,7 +52,16 @@ const status = (
     ...overrides,
 })
 
-function makeService(orchestrator: Record<string, unknown> = {}) {
+function makeService(
+    orchestrator: Record<string, unknown> = {},
+    releaseSource: {
+        urls?: readonly string[]
+        read?: (
+            url: string
+        ) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>
+    } = {},
+    environment: Record<string, unknown> = {}
+) {
     const fake = {
         upgradeStatus: vi.fn(() => Effect.succeed(status())),
         upgradePlan: vi.fn(() => Effect.succeed(PLAN)),
@@ -60,11 +73,26 @@ function makeService(orchestrator: Record<string, unknown> = {}) {
         ...orchestrator,
     }
     const effectFor = vi.fn(() => fake)
+    const source = {
+        urls: releaseSource.urls ?? [],
+        read:
+            releaseSource.read ??
+            (() =>
+                Promise.resolve({
+                    ok: false as const,
+                    reason: 'not configured',
+                })),
+        now: () => new Date('2026-02-01T00:00:00.000Z'),
+    }
     const service = provideTo(new UpgradeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(UpgradeClientsPort, {
                 effectFor,
-            } as never)
+            } as never),
+            Effect.provideService(UpgradeReleaseSourcePort, source),
+            Effect.provideService(UpgradeEnvPort, {
+                get: (key) => environment[key],
+            })
         )
     )
     return { service, effectFor, fake }
@@ -108,6 +136,106 @@ describe('the upgrade screen', () => {
             ['succeeded', 'pending'],
         ])
         expect(result.warnings.join(' ')).toContain('no upgrade event stream')
+    })
+
+    it('reads the channel documents and the running version for the update check', async () => {
+        const { service } = makeService(
+            {
+                upgradeStatus: vi.fn(() =>
+                    Effect.succeed(status({ currentVersion: '1.0.0' }))
+                ),
+            },
+            {
+                urls: ['https://releases.example/stable/channel-index.json'],
+                read: () =>
+                    Promise.resolve({
+                        ok: true as const,
+                        text: JSON.stringify({
+                            channel: 'stable',
+                            releases: [
+                                {
+                                    version: '1.2.0',
+                                    publishedAt: '2026-01-01T00:00:00.000Z',
+                                    notes: ['Safer rollbacks.'],
+                                },
+                            ],
+                        }),
+                    }),
+            }
+        )
+
+        const updates = await run(service.updates())
+
+        expect(updates.currentVersion).toBe('1.0.0')
+        expect(updates.source).toBe('channel-index')
+        expect(updates.sourceUrls).toEqual([
+            'https://releases.example/stable/channel-index.json',
+        ])
+        expect(updates.channels[0]?.latest?.version).toBe('1.2.0')
+        expect(updates.channels[0]?.updateAvailable).toBe(true)
+        expect(updates.channels[0]?.latest?.notes).toEqual(['Safer rollbacks.'])
+        expect(updates.checkedAt).toBe('2026-02-01T00:00:00.000Z')
+    })
+
+    it('uses the running release version, not the journal’s start version', async () => {
+        const { service } = makeService(
+            {
+                upgradeStatus: vi.fn(() =>
+                    Effect.succeed(status({ currentVersion: '1.0.0' }))
+                ),
+            },
+            {
+                urls: ['https://releases.example/stable/channel-index.json'],
+                read: () =>
+                    Promise.resolve({
+                        ok: true as const,
+                        text: JSON.stringify({
+                            channel: 'stable',
+                            releases: [
+                                { version: '1.1.0' },
+                                { version: '1.2.0' },
+                            ],
+                        }),
+                    }),
+            },
+            { DEPLOYER_RELEASE_VERSION: '1.1.0' }
+        )
+
+        const updates = await run(service.updates())
+
+        expect(updates.currentVersion).toBe('1.1.0')
+        expect(
+            updates.channels[0]?.changelog.map((release) => release.version)
+        ).toEqual(['1.2.0'])
+    })
+
+    it('still reports the update check when the orchestrator cannot answer', async () => {
+        const { service } = makeService(
+            {
+                upgradeStatus: vi.fn(() =>
+                    Effect.fail(new Error('orchestrator is down'))
+                ),
+            },
+            {
+                urls: ['https://releases.example/stable/channel-index.json'],
+                read: () =>
+                    Promise.resolve({
+                        ok: true as const,
+                        text: JSON.stringify({
+                            channel: 'stable',
+                            releases: [{ version: '1.2.0' }],
+                        }),
+                    }),
+            }
+        )
+
+        const updates = await run(service.updates())
+
+        expect(updates.currentVersion).toBeNull()
+        expect(updates.channels[0]?.updateAvailable).toBe(false)
+        expect(updates.warnings.join(' ')).toContain(
+            'did not report the running version'
+        )
     })
 
     it('plans from the orchestrator’s own target and renders the image map', async () => {

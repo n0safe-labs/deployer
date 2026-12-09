@@ -96,4 +96,26 @@ export function useRevokeScimToken() {
     })
 }
 
+/** The organisation MFA policy (`AUTH-064`). The identity service enforces it; this screen edits it. */
+export function useMfaPolicy() {
+    return useQuery({
+        queryKey: [...SSO_KEY, 'mfa-policy'],
+        queryFn: () => orpcClient.identitySso.securityPolicy.get({}),
+    })
+}
+
+export function useUpdateMfaPolicy() {
+    const queryClient = useQueryClient()
+    return useMutation({
+        mutationFn: (body: {
+            enabled: boolean
+            factor: 'totp' | 'passkey' | 'either'
+            roles: string[]
+            projects: string[]
+        }) => orpcClient.identitySso.securityPolicy.update(body),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+    })
+}
+
 export type { SsoProviderView }

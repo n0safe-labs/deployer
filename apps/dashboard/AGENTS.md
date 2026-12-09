@@ -32,5 +32,13 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   `packages/ui`. A component never fetches.
 - **Tests and gates.** Colocate `*.spec.ts` with pure logic; `bun run lint`,
   `bun run type-check`, `bun run test` and `bun run format:check` must stay green.
+- **Browser tests.** `packages/e2e-dashboard` drives the built dashboard in Chromium
+  with the BFF stubbed at `**/api/**` (sign-in → services → releases, drawer focus).
+  Component tests use `vitest.component.mts` (jsdom + Testing Library); the node-only
+  `vitest.config.mts` stays DOM-free. Both are opt-in in CI.
+- **Performance.** Route JS budgets and web-vital ceilings live in `perf/budgets.json`;
+  see `perf/README.md` before moving a number.
+- **Accessibility.** jsx-a11y enforced rules fail lint; the backlog warns and may only
+  shrink by moving a rule to the enforced list in `tooling/config-eslint-org/src/nextjs.ts`.
 - **No `process.env` in business code** except build-time `NODE_ENV`; read the
   app config module. No `console.*`; use the logger.

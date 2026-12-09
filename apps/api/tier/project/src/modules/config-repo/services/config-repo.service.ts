@@ -7,6 +7,10 @@ import type {
     ConfigCommit,
     ConfigManaged,
     ConfigPlan,
+    ConfigPublishMode,
+    ConfigPublishPreview,
+    ConfigPublishResult,
+    ConfigRepoFileDraft,
     ConfigRepoProjectPlan,
 } from '@deployer/project-contracts'
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
@@ -74,6 +78,41 @@ type LoadedPlan = {
 
 const CONFIG_REPO_COMMIT_REFUSAL =
     'Commit the change in git first; a plan or apply against a dirty tree cannot be attributed to a commit.'
+
+/** The provider's compare URL, derived from the remote without an API token. */
+function compareUrlFor(
+    remoteUrl: string | null,
+    base: string,
+    branch: string
+): string | null {
+    if (remoteUrl === null) return null
+    const normalized = remoteUrl
+        .replace(/^git@([^:]+):/, 'https://$1/')
+        .replace(/\.git$/, '')
+        .replace(/\/$/, '')
+    if (!/^https?:\/\//.test(normalized)) return null
+    if (normalized.includes('github.com')) {
+        return `${normalized}/compare/${base}...${branch}?expand=1`
+    }
+    if (normalized.includes('gitlab')) {
+        return `${normalized}/-/compare/${base}...${branch}`
+    }
+    if (normalized.includes('bitbucket.org')) {
+        return `${normalized}/branches/compare/${branch}..${base}`
+    }
+    return null
+}
+
+/** Stable order for the publish preview's hash: path, then content. */
+function sortDrafts(
+    files: readonly ConfigRepoFileDraft[]
+): ConfigRepoFileDraft[] {
+    return [...files].sort((left, right) =>
+        left.path === right.path
+            ? left.content.localeCompare(right.content)
+            : left.path.localeCompare(right.path)
+    )
+}
 
 /**
  * The git-backed configuration repository (FEAT-160).
@@ -910,6 +949,164 @@ class ConfigRepoServiceImpl {
                 projects: result.projects,
                 appliedAt: row?.appliedAt.toISOString() ?? appliedAt,
             } satisfies ConfigApplyResult
+        })
+    }
+
+    /**
+     * Render and validate the files a publish would write, with no effects.
+     *
+     * The hash covers the path AND content of every file, in stable order, so
+     * `publish` can refuse a file set the operator did not review. A dirty tree
+     * is a blocker here and a refusal there: a commit must describe exactly the
+     * change that was previewed.
+     */
+    publishPreview(input: {
+        readonly files: readonly ConfigRepoFileDraft[]
+        readonly mode: ConfigPublishMode
+        readonly branch?: string | undefined
+        readonly message?: string | undefined
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const git = yield* ConfigRepoGit
+            yield* git.ensure()
+            const files = sortDrafts(input.files)
+            const composed = composeConfigRepository(files)
+            const previewHash = hashValue(files)
+            const baseCommit = yield* git.head()
+            const dirty = yield* git.isDirty()
+            const currentBranch = yield* git.currentBranch()
+            const branch =
+                input.branch !== undefined && input.branch.trim() !== ''
+                    ? input.branch.trim()
+                    : input.mode === 'push'
+                      ? currentBranch
+                      : `config/publish-${previewHash.slice(0, 12)}`
+
+            const blockers: string[] = []
+            if (dirty)
+                blockers.push(
+                    'The config repository has uncommitted changes; commit or discard them before publishing.'
+                )
+            for (const issue of composed.errors) {
+                blockers.push(`${issue.file}: ${issue.message}`)
+            }
+            if (git.remoteUrl === null)
+                blockers.push(
+                    'The config repository has no remote URL, so there is nowhere to push.'
+                )
+            if (branch === currentBranch && input.mode === 'pull-request')
+                blockers.push(
+                    `A pull request needs a branch other than "${currentBranch}".`
+                )
+
+            return {
+                files,
+                previewHash,
+                baseCommit,
+                branch,
+                mode: input.mode,
+                dirty,
+                canPublish: blockers.length === 0,
+                blockers,
+            } satisfies ConfigPublishPreview
+        })
+    }
+
+    /**
+     * The explicit write/push/pull-request path.
+     *
+     * `apply` reads commits and never creates one; this is the only method that
+     * commits. A pull request is a pushed branch plus the provider's compare
+     * URL: no token is stored here, so the caller gets a URL it can open rather
+     * than a fabricated PR number.
+     */
+    publish(
+        input: {
+            readonly files: readonly ConfigRepoFileDraft[]
+            readonly mode: ConfigPublishMode
+            readonly branch?: string | undefined
+            readonly message: string
+            readonly previewHash: string
+            readonly baseCommit?: string | null | undefined
+        },
+        actor: ConfigRepoActor
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const git = yield* ConfigRepoGit
+            const preview = yield* this.publishPreview({
+                files: input.files,
+                mode: input.mode,
+                branch: input.branch,
+            })
+
+            if (preview.previewHash !== input.previewHash) {
+                return yield* Effect.fail(
+                    new ConfigRepoConflict({
+                        reason: 'The approved publish preview does not match the files being written. Preview again.',
+                    })
+                )
+            }
+            if (
+                input.baseCommit !== undefined &&
+                input.baseCommit !== null &&
+                preview.baseCommit !== input.baseCommit
+            ) {
+                return yield* Effect.fail(
+                    new ConfigRepoConflict({
+                        reason: `The repository moved since the preview (HEAD is ${preview.baseCommit ?? 'empty'}); preview the change again.`,
+                    })
+                )
+            }
+            if (!preview.canPublish) {
+                return yield* Effect.fail(
+                    new ConfigRepoConflict({
+                        reason:
+                            preview.blockers.length === 1
+                                ? (preview.blockers[0] ??
+                                  'The publish is blocked.')
+                                : `The publish is blocked: ${preview.blockers.join(' ')}`,
+                    })
+                )
+            }
+
+            const baseBranch = yield* git.currentBranch()
+            let branch = preview.branch
+            if (input.mode === 'pull-request') {
+                branch = preview.branch
+                yield* git.createBranch(branch)
+            }
+
+            const commit = yield* git.writeAndCommit(
+                preview.files,
+                input.message
+            )
+            yield* git.push(branch)
+
+            if (input.mode === 'pull-request') {
+                // Leave the local checkout where the operator was; the new
+                // branch stays local and on the remote, so the PR can be opened.
+                yield* git.switchBranch(baseBranch)
+            }
+
+            const compareUrl = compareUrlFor(git.remoteUrl, baseBranch, branch)
+            yield* Effect.logInfo(
+                `config publish ${input.mode} by ${actor.userId}: ${commit} on ${branch}` +
+                    (preview.files.length === 1
+                        ? ` (1 file)`
+                        : ` (${String(preview.files.length)} files)`)
+            )
+
+            return {
+                mode: input.mode,
+                commit,
+                branch,
+                pushed: true,
+                pullRequestUrl:
+                    input.mode === 'pull-request' ? compareUrl : null,
+                compareUrl,
+                previewHash: preview.previewHash,
+                publishedAt: new Date().toISOString(),
+            } satisfies ConfigPublishResult
         })
     }
 

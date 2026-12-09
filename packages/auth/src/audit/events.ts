@@ -47,6 +47,7 @@ export const AUTH_AUDIT_ACTIONS = [
     'scim-token-created',
     'scim-token-revoked',
     'scim-user-provisioned',
+    'scim-user-deactivated',
     'scim-group-synced',
 ] as const
 

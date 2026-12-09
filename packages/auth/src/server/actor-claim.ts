@@ -10,7 +10,16 @@ import {
 
 import z from 'zod/v4'
 
+import { isPermission } from '../authz/definition'
+
 import { CLAIM_HEADER } from './claim-header'
+
+import type {
+    CredentialConstraint,
+    CredentialScope,
+    MfaMethods,
+} from '../authz/actor'
+import type { Permission } from '../authz/definition'
 
 /**
  * The ACTOR CLAIM: what the BFF tells a service about the caller (`AUTH-057`, `ARCH-054`, `SEC-030`).
@@ -51,6 +60,33 @@ const CLAIM_HEADER_SEGMENT = Buffer.from(
     JSON.stringify({ alg: 'EdDSA', typ: 'dc-claim', v: 1 })
 ).toString('base64url')
 
+const credentialScopeSchema = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('platform') }),
+    z.object({
+        type: z.literal('project'),
+        projectId: z.string().min(1),
+    }),
+    z.object({
+        type: z.literal('environment'),
+        projectId: z.string().min(1),
+        environmentId: z.string().min(1),
+    }),
+])
+
+/**
+ * The API-key ceiling, as the claim carries it (`AUTH-056`, `AUTH-061`).
+ *
+ * It travels with the actor because a service resolves GRANTS from the shared database but has no `apikey` row of its
+ * own. The scope is part of the claim for the same reason: a project key's role string cannot say "only project P".
+ */
+const credentialClaimSchema = z.object({
+    /** The key's role ceiling; null for a row minted before ceilings existed. */
+    role: z.string().min(1).nullable(),
+    scope: credentialScopeSchema,
+    /** The permission strings the key recorded. Absent means "the role's own set" (legacy). */
+    permissions: z.array(z.string()).max(500).optional(),
+})
+
 const actorClaimSchema = z.object({
     v: z.literal(1),
     kind: z.literal('actor'),
@@ -66,6 +102,10 @@ const actorClaimSchema = z.object({
     aal: z.number().int().min(0).max(3),
     authTime: z.string().optional(),
     stepUpAt: z.string().optional(),
+    /** The scoped ceiling an API key carries; absent for a browser session. */
+    credential: credentialClaimSchema.optional(),
+    /** The account's enrolled second factors (`AUTH-064`), so a peer can enforce the policy without identity's rows. */
+    mfa: z.object({ totp: z.boolean(), passkey: z.boolean() }).optional(),
     /** The people this call acts for, when the BFF is delegating on their behalf. */
     obo: z
         .array(z.object({ id: z.string(), principal: z.string() }))
@@ -110,6 +150,13 @@ export interface ActorClaimSubject {
     readonly aal: number
     readonly authTime?: Date
     readonly stepUpAt?: Date
+    /**
+     * The API key's ceiling (`AUTH-056`). Carried so a service can refuse outside the key's scope and permission set
+     * without reading the key row, which it does not own.
+     */
+    readonly credentialCeiling?: CredentialConstraint
+    /** The account's enrolled second factors (`AUTH-064`), for the organisation MFA policy at a peer. */
+    readonly mfa?: MfaMethods
     readonly onBehalfOf?: readonly {
         readonly id: string
         readonly principal: string
@@ -249,6 +296,24 @@ export function signActorClaim(
             ...(subject.stepUpAt === undefined
                 ? {}
                 : { stepUpAt: subject.stepUpAt.toISOString() }),
+            ...(subject.credentialCeiling === undefined
+                ? {}
+                : {
+                      credential: {
+                          role: subject.credentialCeiling.role,
+                          scope: subject.credentialCeiling.scope,
+                          ...(subject.credentialCeiling.permissions ===
+                          undefined
+                              ? {}
+                              : {
+                                    permissions: [
+                                        ...subject.credentialCeiling
+                                            .permissions,
+                                    ],
+                                }),
+                      },
+                  }),
+            ...(subject.mfa === undefined ? {} : { mfa: subject.mfa }),
             ...(subject.onBehalfOf === undefined
                 ? {}
                 : {
@@ -375,8 +440,32 @@ export function actorFromClaim(claim: Claim): {
     readonly id: string
     readonly role: string
     readonly sessionId: string | null
+    readonly credential?: CredentialConstraint
+    readonly mfa?: MfaMethods
 } {
-    return claim.kind === 'actor'
-        ? { id: claim.sub, role: claim.role, sessionId: claim.sid }
-        : { id: claim.sub, role: claim.role, sessionId: null }
+    if (claim.kind !== 'actor') {
+        return { id: claim.sub, role: claim.role, sessionId: null }
+    }
+    const credential = claim.credential
+    const permissions: Permission[] | undefined =
+        credential?.permissions?.filter(
+            (permission): permission is Permission => isPermission(permission)
+        )
+    return {
+        id: claim.sub,
+        role: claim.role,
+        sessionId: claim.sid,
+        ...(credential === undefined
+            ? {}
+            : {
+                  credential: {
+                      role: credential.role,
+                      scope: credential.scope as CredentialScope,
+                      ...(permissions === undefined ? {} : { permissions }),
+                  },
+              }),
+        ...(claim.mfa === undefined
+            ? {}
+            : { mfa: { totp: claim.mfa.totp, passkey: claim.mfa.passkey } }),
+    }
 }

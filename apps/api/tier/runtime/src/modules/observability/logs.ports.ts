@@ -5,6 +5,7 @@ import type {
     RuntimeLogsQuery,
     RuntimeLogStream,
 } from '@deployer/runtime-contracts/modules/observability/index'
+import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 
 import type { ParsedRuntimeLog } from './logs.parse'
 
@@ -38,6 +39,10 @@ export type RuntimeLogsPageRecord = {
 export type RuntimeLogsRepositoryShape = {
     readonly page: (
         query: RuntimeLogsQuery,
+        signal?: AbortSignal
+    ) => Promise<RuntimeLogsPageRecord>
+    readonly explore: (
+        query: LogsExplorerQuery,
         signal?: AbortSignal
     ) => Promise<RuntimeLogsPageRecord>
     readonly latestByContainer: (

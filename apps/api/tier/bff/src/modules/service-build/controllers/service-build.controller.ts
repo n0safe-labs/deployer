@@ -68,4 +68,58 @@ export class ServiceBuildController {
                 )
             })
     }
+
+    @Implement(contract.triggers)
+    triggers() {
+        return procedure(contract.triggers)
+            .use(requireAuth())
+            .use(accessDelegated(READ_DELEGATED))
+            .effect(function* ({ input }) {
+                const build = yield* ServiceBuildService
+                return yield* build.triggers(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.createTrigger)
+    createTrigger() {
+        return procedure(contract.createTrigger)
+            .use(requireAuth())
+            .use(accessDelegated(WRITE_DELEGATED))
+            .effect(function* ({ input }) {
+                const build = yield* ServiceBuildService
+                return yield* build.createTrigger(
+                    input.params.serviceId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(contract.updateTrigger)
+    updateTrigger() {
+        return procedure(contract.updateTrigger)
+            .use(requireAuth())
+            .use(accessDelegated(WRITE_DELEGATED))
+            .effect(function* ({ input }) {
+                const build = yield* ServiceBuildService
+                return yield* build.updateTrigger(
+                    input.params.serviceId,
+                    input.params.triggerId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(contract.deleteTrigger)
+    deleteTrigger() {
+        return procedure(contract.deleteTrigger)
+            .use(requireAuth())
+            .use(accessDelegated(WRITE_DELEGATED))
+            .effect(function* ({ input }) {
+                const build = yield* ServiceBuildService
+                return yield* build.deleteTrigger(
+                    input.params.serviceId,
+                    input.params.triggerId
+                )
+            })
+    }
 }

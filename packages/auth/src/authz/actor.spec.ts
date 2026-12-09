@@ -5,7 +5,12 @@ import {
     allCeiling,
     anonymousActor,
     ceilingRefusal,
+    credentialScopeCovers,
+    effectiveCredentialPermissions,
     intersectCeilings,
+    mfaPolicyApplies,
+    mfaPolicyRefusal,
+    mfaSatisfies,
     setupClaimActor,
     systemActor,
     webhookActor,
@@ -157,5 +162,164 @@ describe('ceilingRefusal', () => {
                 scopes: [{ kind: 'project', id: 'p-2' }],
             })
         ).toBe('scope outside the credential ceiling')
+    })
+
+    it('refuses outside an API key’s scope or recorded permissions (AUTH-056)', () => {
+        const credential = {
+            role: 'viewer',
+            scope: {
+                type: 'environment',
+                projectId: 'p-1',
+                environmentId: 'e-1',
+            },
+            permissions: ['service:deploy' as const],
+        } as const
+
+        expect(
+            check(allCeiling(), {
+                credential,
+                scope: { kind: 'environment', id: 'e-1' },
+            })
+        ).toBeNull()
+        expect(
+            check(allCeiling(), {
+                credential,
+                scope: { kind: 'environment', id: 'e-2' },
+            })
+        ).toBe('scope outside the credential scope')
+        expect(
+            check(allCeiling(), {
+                credential,
+                scope: { kind: 'environment', id: 'e-1' },
+                permission: 'service:read',
+            })
+        ).toBe('permission outside the credential permissions')
+    })
+})
+
+describe('credential scope and permissions', () => {
+    it('covers the platform, its project, or its environment — never a sibling', () => {
+        expect(
+            credentialScopeCovers({ type: 'platform' }, { kind: 'platform' })
+        ).toBe(true)
+        expect(
+            credentialScopeCovers(
+                { type: 'project', projectId: 'p-1' },
+                { kind: 'project', id: 'p-1' }
+            )
+        ).toBe(true)
+        expect(
+            credentialScopeCovers(
+                { type: 'project', projectId: 'p-1' },
+                { kind: 'project', id: 'p-2' }
+            )
+        ).toBe(false)
+        expect(
+            credentialScopeCovers(
+                {
+                    type: 'environment',
+                    projectId: 'p-1',
+                    environmentId: 'e-1',
+                },
+                { kind: 'environment', id: 'e-1' }
+            )
+        ).toBe(true)
+        expect(
+            credentialScopeCovers(
+                { type: 'platform' },
+                { kind: 'environment', id: 'e-1' }
+            )
+        ).toBe(true)
+    })
+
+    it('intersects the resolved grants with the key’s recorded set', () => {
+        const permissions = ['project:read', 'service:deploy'] as const
+        expect(
+            effectiveCredentialPermissions({
+                permissions,
+                scope: { kind: 'platform' },
+                credential: {
+                    role: 'viewer',
+                    scope: { type: 'platform' },
+                    permissions: ['project:read'],
+                },
+            })
+        ).toEqual(['project:read'])
+        expect(
+            effectiveCredentialPermissions({
+                permissions,
+                scope: { kind: 'platform' },
+                credential: {
+                    role: 'viewer',
+                    scope: { type: 'project', projectId: 'p-1' },
+                },
+            })
+        ).toEqual([])
+    })
+})
+
+describe('organisation MFA policy (AUTH-064)', () => {
+    const policy = {
+        enabled: true,
+        factor: 'passkey',
+        roles: ['admin'],
+        projects: [],
+    } as const
+
+    it('applies only to the named roles unless the list is empty', () => {
+        expect(mfaPolicyApplies(policy, { role: 'admin' })).toBe(true)
+        expect(mfaPolicyApplies(policy, { role: 'viewer' })).toBe(false)
+        expect(
+            mfaPolicyApplies({ ...policy, roles: [] }, { role: 'viewer' })
+        ).toBe(true)
+        expect(
+            mfaPolicyApplies(
+                { ...policy, projects: ['p-1'] },
+                { role: 'admin', projectId: 'p-2' }
+            )
+        ).toBe(false)
+        // Unknown project is treated as inside: a process that cannot name the project must not bypass the policy.
+        expect(
+            mfaPolicyApplies(
+                { ...policy, projects: ['p-1'] },
+                { role: 'admin' }
+            )
+        ).toBe(true)
+    })
+
+    it('accepts a passkey for every factor and never accepts TOTP for a passkey', () => {
+        expect(mfaSatisfies(policy, { totp: false, passkey: true })).toBe(true)
+        expect(mfaSatisfies(policy, { totp: true, passkey: false })).toBe(false)
+        expect(
+            mfaSatisfies({ factor: 'totp' }, { totp: true, passkey: false })
+        ).toBe(true)
+        expect(mfaSatisfies(policy, undefined)).toBe(false)
+    })
+
+    it('leaves reads open and refuses mutations until the factor exists', () => {
+        expect(
+            mfaPolicyRefusal({
+                policy,
+                role: 'admin',
+                methods: { totp: false, passkey: false },
+                risk: 'read',
+            })
+        ).toBeNull()
+        expect(
+            mfaPolicyRefusal({
+                policy,
+                role: 'admin',
+                methods: { totp: true, passkey: false },
+                risk: 'write',
+            })
+        ).toContain('passkey')
+        expect(
+            mfaPolicyRefusal({
+                policy,
+                role: 'viewer',
+                methods: undefined,
+                risk: 'write',
+            })
+        ).toBeNull()
     })
 })

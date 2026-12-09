@@ -9,7 +9,14 @@ export const projectUpdateContract = projectOps
     .update()
     .input((b) =>
         b.entitySchema
-            .omit({ id: true, ownerId: true, createdAt: true, updatedAt: true })
+            .omit({
+                id: true,
+                ownerId: true,
+                createdAt: true,
+                updatedAt: true,
+                // Plan moves go through `setPlan`, which is platform-admin only.
+                planId: true,
+            })
             .partial()
             .extend({
                 id: projectSchema.shape.id,

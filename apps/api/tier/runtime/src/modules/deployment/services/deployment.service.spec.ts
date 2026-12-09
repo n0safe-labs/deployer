@@ -153,6 +153,9 @@ describe('DeploymentService', () => {
     let mockRepository: any
     let mockDeploymentEventService: any
     let mockApprovalOutbox: { enqueue: ReturnType<typeof vi.fn> }
+    let mockMaintenanceWindows: {
+        listMaintenanceWindows: ReturnType<typeof vi.fn>
+    }
     let mockCoreEventSyncService: any
     let mockGitService: any
     let mockGithubCredentials: any
@@ -456,6 +459,9 @@ describe('DeploymentService', () => {
         mockApprovalOutbox = {
             enqueue: vi.fn(() => Effect.void),
         }
+        mockMaintenanceWindows = {
+            listMaintenanceWindows: vi.fn(() => Effect.succeed([])),
+        }
 
         mockCoreEventSyncService = {
             registerNamespaceAdapter: vi.fn(),
@@ -714,7 +720,8 @@ describe('DeploymentService', () => {
             } as never,
             // Approval has its own spec; this suite's deploys are assumed approved.
             { require: () => Effect.void },
-            mockApprovalOutbox as never
+            mockApprovalOutbox as never,
+            mockMaintenanceWindows as never
         )
         service = awaitable(built)
         vi.clearAllMocks()
@@ -5222,6 +5229,49 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('dry-run resolution', () => {
+        it('surfaces a maintenance hold in the plan without refusing the read', async () => {
+            const now = Date.now()
+            mockMaintenanceWindows.listMaintenanceWindows.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'window-1',
+                        name: 'DB migration',
+                        scope: 'service',
+                        projectId: null,
+                        serviceId: 'service-1',
+                        nodeId: null,
+                        scheduleKind: 'one_off',
+                        startsAt: new Date(now - 60_000),
+                        endsAt: new Date(now + 300_000),
+                        days: [],
+                        fromTime: '00:00',
+                        toTime: '00:00',
+                        timezone: 'UTC',
+                        suppressNotifications: false,
+                        deploymentAction: 'block',
+                        enabled: true,
+                        reason: null,
+                        createdBy: null,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    },
+                ])
+            )
+
+            const resolved = await service.dryRunDeployment(
+                { serviceId: 'service-1', environmentId: 'production' },
+                'user-1',
+                null
+            )
+
+            expect(resolved.verdicts.freeze).toMatchObject({
+                decision: 'block',
+                source: 'maintenance',
+                window: 'DB migration',
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
         it('answers what a release would do without writing or starting anything', async () => {
             mockDomainRoutingService.resolveServiceUrls = vi.fn(() =>
                 Effect.succeed([
@@ -5843,6 +5893,125 @@ describe('DeploymentService', () => {
                 )
             ).rejects.toMatchObject({ code: 'freeze_window' })
             expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a deploy the project maintenance window blocks', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+            const now = Date.now()
+            mockMaintenanceWindows.listMaintenanceWindows.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'window-1',
+                        name: 'DB migration',
+                        scope: 'service',
+                        projectId: null,
+                        serviceId: 'service-1',
+                        nodeId: null,
+                        scheduleKind: 'one_off',
+                        startsAt: new Date(now - 60_000),
+                        endsAt: new Date(now + 300_000),
+                        days: [],
+                        fromTime: '00:00',
+                        toTime: '00:00',
+                        timezone: 'UTC',
+                        suppressNotifications: false,
+                        deploymentAction: 'block',
+                        enabled: true,
+                        reason: null,
+                        createdBy: null,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    },
+                ])
+            )
+
+            await expect(
+                service.triggerDeployment(
+                    { serviceId: 'service-1', environment: 'staging' },
+                    'user-2'
+                )
+            ).rejects.toMatchObject({ code: 'maintenance_window' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('queues a deploy until the maintenance window closes', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+            const now = Date.now()
+            const endsAt = new Date(now + 300_000)
+            mockMaintenanceWindows.listMaintenanceWindows.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'window-2',
+                        name: 'DB migration',
+                        scope: 'project',
+                        projectId: 'proj-1',
+                        serviceId: null,
+                        nodeId: null,
+                        scheduleKind: 'one_off',
+                        startsAt: new Date(now - 60_000),
+                        endsAt,
+                        days: [],
+                        fromTime: '00:00',
+                        toTime: '00:00',
+                        timezone: 'UTC',
+                        suppressNotifications: false,
+                        deploymentAction: 'queue',
+                        enabled: true,
+                        reason: null,
+                        createdBy: null,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    },
+                ])
+            )
+            mockRepository.create.mockImplementation((input: any) =>
+                Promise.resolve({
+                    ...mockDeployment,
+                    id: input.id,
+                    environment: 'staging',
+                    status: input.status,
+                    metadata: input.metadata ?? null,
+                })
+            )
+
+            const result = await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'staging' },
+                'user-2'
+            )
+
+            expect(result.status).toBe('queued')
+            const createArgs = mockRepository.create.mock.calls[0]![0]
+            expect(createArgs.metadata.freezeUntil).toBe(endsAt.toISOString())
+            expect(createArgs.metadata.releaseGuard).toMatchObject({
+                decision: 'queue',
+                source: 'maintenance',
+                until: endsAt.toISOString(),
+                label: 'DB migration',
+            })
         })
 
         it('queues a deploy until the active freeze window ends', async () => {

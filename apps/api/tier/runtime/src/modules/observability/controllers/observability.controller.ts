@@ -7,6 +7,7 @@ import {
     observabilityContract,
     observabilityScrapeContract,
 } from '@deployer/runtime-contracts'
+import { logsExplorerContract } from '@deployer/runtime-contracts/modules/logs'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { ObservabilityScrapeService } from '../services/observability-scrape.service'
@@ -51,6 +52,26 @@ export class ObservabilityController {
             .effect(function* ({ input }) {
                 const logs = yield* RuntimeLogsReadService
                 return yield* logs.read(input.query)
+            })
+    }
+
+    /**
+     * The cross-service explorer read.
+     *
+     * The BFF resolves the caller's visible services and sends their ids; the
+     * runtime applies the store predicate over exactly those services. It does
+     * not decide membership (it cannot see the project tier's rows), and the
+     * delegated-access middleware keeps the surface authenticated for a direct
+     * caller too.
+     */
+    @Implement(logsExplorerContract)
+    exploreLogs() {
+        return procedure(logsExplorerContract)
+            .use(requireAuth())
+            .use(accessDelegated(READ_SCOPE_REASON))
+            .effect(function* ({ input }) {
+                const logs = yield* RuntimeLogsReadService
+                return yield* logs.explore(input.query)
             })
     }
 }

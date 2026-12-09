@@ -1,12 +1,6 @@
 'use client'
 
-import {
-    Suspense,
-    useCallback,
-    useEffect,
-    useState,
-    type ReactNode,
-} from 'react'
+import { Suspense, useCallback, useState, type ReactNode } from 'react'
 
 import { SkeletonCard, useCommandShortcut } from '@deployer/ui/dashboard'
 
@@ -15,6 +9,7 @@ import { useTreeUndoShortcut } from '@/domains/tree/store'
 
 import { CommandMenu } from './command-menu'
 import { ShellHeader } from './header'
+import { NavDrawer } from './nav-drawer'
 import { NavigationProgress } from './navigation-progress'
 import { Rail } from './rail'
 import { useGoToKeys } from './use-go-to-keys'
@@ -38,17 +33,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     })
     useGoToKeys(searchOpen || navOpen, showShortcuts)
 
-    useEffect(() => {
-        if (!navOpen) return
-        function onKeyDown(event: KeyboardEvent) {
-            if (event.key === 'Escape') setNavOpen(false)
-        }
-        window.addEventListener('keydown', onKeyDown)
-        return () => {
-            window.removeEventListener('keydown', onKeyDown)
-        }
-    }, [navOpen])
-
     return (
         <div className="min-h-dvh md:flex">
             <NavigationProgress />
@@ -64,25 +48,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Rail />
             </aside>
 
-            {navOpen ? (
-                <div className="fixed inset-0 z-40 md:hidden">
-                    <button
-                        type="button"
-                        aria-label="Close navigation"
-                        className="bg-sidebar/60 absolute inset-0"
-                        onClick={() => {
-                            setNavOpen(false)
-                        }}
-                    />
-                    <div className="absolute inset-y-0 left-0">
-                        <Rail
-                            onNavigate={() => {
-                                setNavOpen(false)
-                            }}
-                        />
-                    </div>
-                </div>
-            ) : null}
+            <NavDrawer
+                open={navOpen}
+                onClose={() => {
+                    setNavOpen(false)
+                }}
+            />
 
             <div className="flex min-w-0 flex-1 flex-col">
                 <ShellHeader

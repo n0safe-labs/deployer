@@ -16,11 +16,12 @@ bun add --global @deployer/cli
 npm install --global @deployer/cli
 ```
 
-The published package ships a built `deployer` bin. From this repository you
-can run the same entry directly:
+The published package ships one bundled `deployer` bin and no private
+dependencies. It runs on Bun 1.4 or newer (`deployer --version` prints the
+version). From this repository you can run the same entry directly:
 
 ```bash
-bun --cwd apps/cli run start -- --help
+bun run --cwd apps/cli start -- --help
 ```
 
 ## Sign in
@@ -68,6 +69,24 @@ read `.data` without parsing human text.
   exact backup id because it overwrites the platform database.
 - `databases connection` prints a one-time connection string. Treat stdout as a
   secret and do not paste it into a ticket.
+
+## Upgrade this node
+
+`deployer upgrade --check` resolves the target release, verifies the signed
+manifest and prints the image map without changing anything. `deployer upgrade`
+takes a verified backup, records the plan, pulls or builds the target images,
+replaces the orchestrator and lets it health-gate the tier. On failure it
+restores the previous images. `--target <version>` pins a release.
+
+This is the platform node upgrade. It is separate from `deployer deployments`,
+which starts and manages releases of your own services.
+
+The dashboard's Upgrade screen also has an **Updates** panel. It reads the
+stable and beta channel documents named by
+`DEPLOYER_RELEASE_CHANNEL_INDEX_URLS` (or the single
+`DEPLOYER_RELEASE_MANIFEST_URL`), shows the notes between the running version
+and the newest release, and refreshes every six hours while the screen is open.
+That check is advisory: `deployer upgrade --check` is the verified path.
 
 ## Exit codes
 

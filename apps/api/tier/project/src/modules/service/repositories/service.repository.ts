@@ -5,7 +5,11 @@ import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
-import { serviceNetworkConfigSchema } from '@deployer/contracts-entities'
+import {
+    serviceNetworkConfigSchema,
+    projectPlanSchema,
+    type ProjectPlan,
+} from '@deployer/contracts-entities'
 import {
     serviceProviderConfigUnionSchema,
     serviceRunnerConfigUnionSchema,
@@ -21,6 +25,7 @@ import {
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { readTraefikConfig } from '@deployer/nest-schema/codecs/codec-registry'
+import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import {
     services,
     serviceDependencies,
@@ -844,6 +849,41 @@ export class ServiceStoreImpl {
                     .where(eq(projects.id, projectId))
                     .limit(1)
                 return row?.settings ?? null
+            })
+        })
+    }
+
+    /**
+     * The project's plan, for the service-count entitlement. Null when the
+     * project row is gone; the caller falls back to the default plan.
+     */
+    getProjectPlan(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async (): Promise<ProjectPlan | null> => {
+                const [row] = await db
+                    .select({ plan: platformPlans })
+                    .from(projects)
+                    .innerJoin(
+                        platformPlans,
+                        eq(platformPlans.id, projects.planId)
+                    )
+                    .where(eq(projects.id, projectId))
+                    .limit(1)
+                if (!row) return null
+                return projectPlanSchema.parse({
+                    id: row.plan.id,
+                    name: row.plan.name,
+                    description: row.plan.description ?? null,
+                    entitlements: {
+                        seats: row.plan.seats,
+                        projects: row.plan.projects,
+                        services: row.plan.services,
+                        concurrency: row.plan.concurrency,
+                        deploysPerMonth: row.plan.deploysPerMonth,
+                        storageBytes: row.plan.storageBytes,
+                    },
+                })
             })
         })
     }

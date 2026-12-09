@@ -28,6 +28,14 @@ function transformDeploymentRule(row: DeploymentRuleRow): DeploymentRule {
         event: row.event as DeploymentRule['event'],
         branchPattern: row.branchPattern,
         tagPattern: row.tagPattern,
+        releasePattern: row.releasePattern ?? null,
+        schedule: row.schedule ?? null,
+        triggerState: row.triggerState ?? {
+            lastMatchedAt: null,
+            lastMatchedRef: null,
+            lastDeploymentId: null,
+            lastOutcome: null,
+        },
         pathConditions: conditions
             ? {
                   include: conditions.include ?? [],
@@ -83,6 +91,8 @@ export class DeploymentRuleStoreImpl {
                 event: data.event,
                 branchPattern: data.branchPattern ?? null,
                 tagPattern: data.tagPattern ?? null,
+                releasePattern: data.releasePattern ?? null,
+                schedule: data.schedule ?? null,
                 pathConditions: data.pathConditions ?? null,
                 customCondition: data.customCondition ?? null,
                 action: data.action,

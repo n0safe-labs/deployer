@@ -58,6 +58,7 @@ describe('enrichNotificationEvent', () => {
             projectId: 'project-1',
             serviceId: 'service-1',
             environment: 'production',
+            environmentId: 'environment-1',
             serviceName: 'api',
         })
 

@@ -68,5 +68,70 @@ export const securityScanMetadataSchema = z.object({
     /** Scanner names only (`trivy`, `grype`, `dive`), never their output. */
     scanners: z.array(z.string()).default([]),
     failOnScannerError: z.boolean(),
+    /**
+     * Why no scan ran, on a disabled verdict. Distinguishes an opted-out policy
+     * from a release that never sealed one; absent on scanned verdicts.
+     */
+    skipReason: z.string().nullable().optional(),
 })
 export type SecurityScanMetadata = z.output<typeof securityScanMetadataSchema>
+
+/**
+ * C10: the supply-chain policy stored in `builderConfig.supplyChain`.
+ *
+ * `sbom` controls whether a missing SBOM refuses the release; `cosign` controls a
+ * missing or failed signature/attestation. `warn` is the default for signatures so
+ * an existing registry without cosign keeps deploying, while `required` is the
+ * explicit "refuse before deploy" switch.
+ */
+export const supplyChainSbomModeSchema = z.enum(['required', 'optional', 'off'])
+export const supplyChainCosignModeSchema = z.enum(['required', 'warn', 'off'])
+export const supplyChainPolicySchema = z
+    .object({
+        enabled: z.boolean().default(true),
+        sbom: supplyChainSbomModeSchema.default('optional'),
+        cosign: supplyChainCosignModeSchema.default('warn'),
+        /** Accepted cosign certificate identities; empty accepts any valid signature. */
+        identities: z.array(z.string()).default([]),
+        /** Accepted cosign OIDC issuers; empty accepts any valid signature. */
+        issuers: z.array(z.string()).default([]),
+    })
+    .strict()
+export type SupplyChainPolicy = z.output<typeof supplyChainPolicySchema>
+
+export const supplyChainSbomStatusSchema = z.enum([
+    'generated',
+    'failed',
+    'skipped',
+])
+export const supplyChainCosignStatusSchema = z.enum([
+    'verified',
+    'failed',
+    'unavailable',
+    'skipped',
+])
+
+export const supplyChainEvidenceSchema = z.object({
+    policy: supplyChainPolicySchema,
+    sbom: z.object({
+        status: supplyChainSbomStatusSchema,
+        format: z.string(),
+        /** SHA-256 of the persisted document, not of the image. */
+        digest: z.string().nullable(),
+        /** Where the document was persisted on the builder node, when it was. */
+        path: z.string().nullable(),
+        /** `syft` when the tool ran, `image-inspect` for the honest fallback. */
+        generator: z.string(),
+        packageCount: z.number().int().nonnegative(),
+        reason: z.string().nullable(),
+    }),
+    cosign: z.object({
+        status: supplyChainCosignStatusSchema,
+        signature: supplyChainCosignStatusSchema,
+        attestation: supplyChainCosignStatusSchema,
+        detail: z.string().nullable(),
+        checkedAt: z.string().nullable(),
+    }),
+    verifiedAt: z.string(),
+})
+export type SupplyChainEvidence = z.output<typeof supplyChainEvidenceSchema>

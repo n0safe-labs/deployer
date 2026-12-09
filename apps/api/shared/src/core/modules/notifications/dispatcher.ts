@@ -6,6 +6,7 @@ import { domainError } from '@n0safe-labs/effect-core'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
+import { alertRuleChannelIds, alertSignalLabels } from './alert-rules'
 import { channelAcceptsEvent, parseChannelSecrets } from './channel-config'
 import {
     CHANNEL_TEST_BUDGET_MS,
@@ -25,6 +26,7 @@ import {
     type NotificationMessage,
 } from './types'
 
+import type { AlertRuleRepositoryShape } from './alert-control.repository'
 import type { ChannelAdapterRegistryShape } from './channels/registry'
 import type { NotificationControlRepositoryShape } from './control.repository'
 import type {
@@ -35,6 +37,30 @@ import type { StorageFailure } from '../database/storage'
 
 /** A service that stays down must not page once a minute: one delivery per cooldown window. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000
+
+/** The one severity order the dispatcher uses to decide whether a rule raises a level. */
+const SEVERITY_RANK = {
+    info: 1,
+    warning: 2,
+    critical: 3,
+} as const
+
+/** How one channel delivery is routed, attributed and scoped. */
+type DeliveryOptions = {
+    /** The alert rule that selected this delivery, if any. */
+    readonly ruleId?: string | null
+    /** Explicit channel routing; null/undefined means every accepting channel. */
+    readonly channelIds?: readonly string[] | null
+    /** A rule-level cooldown for this delivery; null uses the channel default. */
+    readonly cooldownMs?: number | null
+    /** A rule may raise the delivered severity; it never lowers it. */
+    readonly severity?: 'critical' | 'warning' | 'info' | null
+    /** Maintenance/silence scope; defaults come from the message. */
+    readonly projectId?: string | null
+    readonly serviceId?: string | null
+    readonly nodeId?: string | null
+    readonly labels?: Readonly<Record<string, string>>
+}
 
 /**
  * A channel refused or could not be reached. Internal: it makes the consumer fail so
@@ -58,6 +84,30 @@ export type NotificationDispatcherShape = {
     readonly handle: (
         event: CoreDomainEventEnvelope
     ) => Effect.Effect<void, StorageFailure | NotificationDispatchFailed>
+    /**
+     * A caller-composed message, delivered through the same channel lookup,
+     * maintenance/silence evaluation and delivery ledger as an outbox event.
+     *
+     * The platform-alert evaluator uses this: it computed the alert on read and
+     * already matched a rule, so it needs the dedupe/cooldown path without
+     * pretending the alert arrived on the event bus.
+     */
+    readonly dispatchAlert: (input: {
+        readonly message: NotificationMessage
+        /** The rule that routed this alert; null for an unrouted platform message. */
+        readonly ruleId?: string | null
+        /** Explicit routing; null means every accepting channel. */
+        readonly channelIds?: readonly string[] | null
+        /** Overrides the channel cooldown when a rule names one. */
+        readonly cooldownMs?: number | null
+        /** A rule may raise the delivered severity; it never lowers it. */
+        readonly severity?: 'critical' | 'warning' | 'info' | null
+        /** Scope for maintenance/silence evaluation. */
+        readonly projectId?: string | null
+        readonly serviceId?: string | null
+        readonly nodeId?: string | null
+        readonly labels?: Readonly<Record<string, string>>
+    }) => Effect.Effect<void, StorageFailure | NotificationDispatchFailed>
     /** The "Send test" button's real delivery (`OBS-013`): no fabrication. */
     readonly testChannel: (
         channelId: string
@@ -159,14 +209,21 @@ export class NotificationDispatcher extends Context.Service<
              * composes only the channel store (tests, older hosts) still works; the
              * module always provides it.
              */
-            private readonly control: NotificationControlRepositoryShape | null = null
+            private readonly control: NotificationControlRepositoryShape | null = null,
+            /**
+             * First-class alert rules and ad-hoc silences. Optional for the same
+             * reason: a host that only reads the channel store is still a valid
+             * dispatcher, it simply has no rule routing.
+             */
+            private readonly alerts: AlertRuleRepositoryShape | null = null
         ) {}
 
         /** One attempt, memoized per (event, channel). */
         private send(
             channel: NotificationChannelRow,
             message: NotificationMessage,
-            incidentId: string | null
+            incidentId: string | null,
+            ruleId: string | null = null
         ): Effect.Effect<
             DeliveryOutcome,
             StorageFailure | NotificationDispatchFailed
@@ -186,6 +243,7 @@ export class NotificationDispatcher extends Context.Service<
                         eventId: message.eventId,
                         channelId: channel.id,
                         incidentId,
+                        ruleId,
                         status: 'failed',
                         error: reason,
                         attempts: 0,
@@ -202,6 +260,7 @@ export class NotificationDispatcher extends Context.Service<
                     eventId: message.eventId,
                     channelId: channel.id,
                     incidentId,
+                    ruleId,
                     status: outcome.delivered ? 'delivered' : 'failed',
                     statusCode: outcome.statusCode,
                     error: outcome.error,
@@ -223,9 +282,12 @@ export class NotificationDispatcher extends Context.Service<
 
         private deliverChannel(
             channel: NotificationChannelRow,
-            message: NotificationMessage
+            message: NotificationMessage,
+            options: DeliveryOptions = {}
         ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
-            const { repository, cooldownMs, now } = this
+            const { repository, cooldownMs, now, alerts } = this
+            const ruleId = options.ruleId ?? null
+            const effectiveCooldownMs = options.cooldownMs ?? cooldownMs
             return Effect.gen({ self: this }, function* () {
                 const incident = yield* repository.findOpenIncident(
                     channel.id,
@@ -236,17 +298,21 @@ export class NotificationDispatcher extends Context.Service<
                     // No incident means nothing was ever alerted: a "resolved" now would
                     // be the first thing the operator hears about a non-event.
                     if (incident === null) return
-                    yield* this.send(channel, message, incident.id)
+                    yield* this.send(channel, message, incident.id, ruleId)
                     yield* repository.resolveIncident(incident.id)
                     return
                 }
 
                 const last = incident?.lastNotifiedAt ?? null
-                if (last !== null && now() - last.getTime() < cooldownMs) {
+                if (
+                    last !== null &&
+                    now() - last.getTime() < effectiveCooldownMs
+                ) {
                     yield* repository.recordDelivery({
                         eventId: message.eventId,
                         channelId: channel.id,
                         incidentId: incident?.id ?? null,
+                        ruleId,
                         status: 'suppressed',
                         error: 'inside cooldown',
                         attempts: 0,
@@ -262,8 +328,23 @@ export class NotificationDispatcher extends Context.Service<
                         eventType: message.eventType,
                     }))
 
-                yield* this.send(channel, message, open.id)
+                const outcome = yield* this.send(
+                    channel,
+                    message,
+                    open.id,
+                    ruleId
+                )
                 yield* repository.touchIncident(open.id)
+                // The rule's own clock follows a SUCCESSFUL delivery, not the
+                // attempt: a failed channel is retried by the outbox and must not
+                // restart the window in which the rule may page again.
+                if (outcome.delivered && ruleId !== null && alerts !== null) {
+                    yield* alerts.markAlertRuleNotified(
+                        ruleId,
+                        message.resourceKey,
+                        new Date(now())
+                    )
+                }
             })
         }
 
@@ -295,34 +376,120 @@ export class NotificationDispatcher extends Context.Service<
                 // addresses in the settings and `alert_email` materialize the same way.
                 yield* repository.syncAlertRules(context)
 
-                const eligible = yield* repository.findChannelsForEvent({
-                    projectId: message.projectId,
+                const labels = alertSignalLabels({
                     eventType: message.eventType,
+                    projectId: message.projectId,
+                    serviceId: context.serviceId,
                     severity: message.severity,
+                })
+                // A first-class rule may narrow the destination and raise the severity.
+                // `matchEventRules` already returns the single best attribution (service
+                // beats project beats platform, then severity); no rule means the event
+                // keeps the historical "every accepting channel" routing. A recovery is
+                // not a new condition: it follows the incident's own channel.
+                const match =
+                    this.alerts === null || isRecoveryEvent(message.eventType)
+                        ? null
+                        : ((yield* this.alerts.matchEventRules({
+                              kind: 'event',
+                              name: message.eventType,
+                              subjectKey: message.resourceKey,
+                              projectId: message.projectId,
+                              serviceId: context.serviceId,
+                              environmentId: context.environmentId,
+                              severity:
+                                  message.severity === 'resolved'
+                                      ? 'info'
+                                      : message.severity,
+                              value: null,
+                              since: message.occurredAt,
+                              labels,
+                              title: message.title,
+                              message: message.body,
+                              occurredAt: message.occurredAt,
+                          }))[0] ?? null)
+
+                yield* this.dispatchMessage(message, {
+                    ruleId: match?.rule.id ?? null,
+                    channelIds:
+                        match === null ? null : alertRuleChannelIds(match.rule),
+                    cooldownMs:
+                        match === null
+                            ? null
+                            : match.rule.cooldownSeconds * 1000,
+                    projectId: message.projectId,
+                    serviceId: context.serviceId,
+                    nodeId: nodeIdOf(normalized, payload),
+                    // The rule's static labels join the event's intrinsic ones so
+                    // a label-scoped silence can target the team that owns it.
+                    labels: {
+                        ...labels,
+                        ...(match?.rule.labels ?? {}),
+                    },
+                    // A rule may RAISE the event's severity (a warning the
+                    // operator wants paged as critical); it never lowers it,
+                    // because that would make a critical event quietly miss a
+                    // critical-only channel.
+                    severity:
+                        match === null ||
+                        message.severity === 'resolved' ||
+                        SEVERITY_RANK[match.rule.severity] <=
+                            SEVERITY_RANK[message.severity]
+                            ? null
+                            : match.rule.severity,
+                })
+            })
+        }
+
+        /** Shared delivery path for outbox events and computed platform alerts. */
+        private dispatchMessage(
+            message: NotificationMessage,
+            options: DeliveryOptions & {
+                readonly preferences?: boolean
+            } = {}
+        ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
+            const { repository, control, alerts, now } = this
+            return Effect.gen({ self: this }, function* () {
+                const delivered: NotificationMessage =
+                    options.severity === null || options.severity === undefined
+                        ? message
+                        : { ...message, severity: options.severity }
+                const eligible = yield* repository.findChannelsForEvent({
+                    projectId: delivered.projectId,
+                    eventType: delivered.eventType,
+                    severity: delivered.severity,
                 })
                 // The repository already applies the same predicate; repeating it here
                 // keeps the rule at the point of delivery even if a store implementation
                 // forgets one half of the matrix.
-                const channels = eligible.filter((channel) =>
+                const accepting = eligible.filter((channel) =>
                     channelAcceptsEvent(
                         channel,
-                        message.eventType,
-                        message.severity
+                        delivered.eventType,
+                        delivered.severity
                     )
                 )
+                const channels =
+                    options.channelIds === null ||
+                    options.channelIds === undefined
+                        ? accepting
+                        : accepting.filter((channel) =>
+                              options.channelIds?.includes(channel.id)
+                          )
 
                 // A maintenance window silences every channel, including personal
                 // digests: the operator asked for the window, not for one transport to
                 // keep ringing. The suppression is a ledger row per channel, so the
                 // screen can explain the silence afterwards.
                 const maintenance =
-                    this.control === null
+                    control === null
                         ? null
-                        : yield* this.control.evaluateMaintenance({
-                              projectId: message.projectId,
-                              serviceId: context.serviceId,
-                              nodeId: nodeIdOf(normalized, payload),
-                              at: new Date(this.now()),
+                        : yield* control.evaluateMaintenance({
+                              projectId:
+                                  options.projectId ?? delivered.projectId,
+                              serviceId: options.serviceId ?? null,
+                              nodeId: options.nodeId ?? null,
+                              at: new Date(now()),
                           })
                 if (maintenance?.notificationsSuppressed === true) {
                     const window = maintenance.active.find(
@@ -333,9 +500,49 @@ export class NotificationDispatcher extends Context.Service<
                         channels,
                         (channel) =>
                             repository.recordDelivery({
-                                eventId: message.eventId,
+                                eventId: delivered.eventId,
                                 channelId: channel.id,
                                 incidentId: null,
+                                ruleId: options.ruleId ?? null,
+                                status: 'suppressed',
+                                error: reason,
+                                attempts: 0,
+                            }),
+                        { concurrency: 4, discard: true }
+                    )
+                    return
+                }
+
+                // An ad-hoc silence is evaluated immediately before delivery and after
+                // maintenance: the operator's "stop paging now" beats the schedule, and
+                // the ledger still records one suppressed row per channel.
+                const silence =
+                    alerts === null
+                        ? null
+                        : yield* alerts.evaluateSilences({
+                              ruleId: options.ruleId ?? null,
+                              projectId:
+                                  options.projectId ?? delivered.projectId,
+                              serviceId: options.serviceId ?? null,
+                              labels:
+                                  options.labels ??
+                                  alertSignalLabels({
+                                      eventType: delivered.eventType,
+                                      projectId: delivered.projectId,
+                                      severity: delivered.severity,
+                                  }),
+                              at: new Date(now()),
+                          })
+                if (silence?.silenced === true) {
+                    const reason = silence.reason ?? 'silenced'
+                    yield* Effect.forEach(
+                        channels,
+                        (channel) =>
+                            repository.recordDelivery({
+                                eventId: delivered.eventId,
+                                channelId: channel.id,
+                                incidentId: null,
+                                ruleId: options.ruleId ?? null,
                                 status: 'suppressed',
                                 error: reason,
                                 attempts: 0,
@@ -349,7 +556,7 @@ export class NotificationDispatcher extends Context.Service<
                 yield* Effect.forEach(
                     channels,
                     (channel) =>
-                        this.deliverChannel(channel, message).pipe(
+                        this.deliverChannel(channel, delivered, options).pipe(
                             Effect.catchIf(
                                 (error) =>
                                     error instanceof NotificationDispatchFailed,
@@ -365,14 +572,31 @@ export class NotificationDispatcher extends Context.Service<
                 // Personal routes are evaluated after the shared channels: one person's
                 // quiet hours must not stop the team channel, and a digest is a separate
                 // delivery ledger row on the person's managed channel.
-                const preferenceFailures =
-                    yield* this.deliverPreferences(message)
-                failures.push(...preferenceFailures)
+                if (options.preferences !== false) {
+                    const preferenceFailures =
+                        yield* this.deliverPreferences(delivered)
+                    failures.push(...preferenceFailures)
+                }
 
                 const first = failures[0]
                 // One failed channel is enough to keep the outbox row for a retry; the
                 // channels that succeeded are skipped by the delivery memo.
                 if (first !== undefined) return yield* Effect.fail(first)
+            })
+        }
+
+        dispatchAlert(
+            input: Parameters<NotificationDispatcherShape['dispatchAlert']>[0]
+        ): ReturnType<NotificationDispatcherShape['dispatchAlert']> {
+            return this.dispatchMessage(input.message, {
+                ruleId: input.ruleId ?? null,
+                channelIds: input.channelIds ?? null,
+                cooldownMs: input.cooldownMs ?? null,
+                severity: input.severity ?? null,
+                projectId: input.projectId ?? input.message.projectId,
+                serviceId: input.serviceId ?? null,
+                nodeId: input.nodeId ?? null,
+                labels: input.labels,
             })
         }
 
@@ -509,6 +733,36 @@ export class NotificationDispatcher extends Context.Service<
                             (entry) => entry.suppressNotifications
                         )
                         const error = `maintenance window '${window?.name ?? 'unknown'}' suppresses notifications`
+                        yield* repository.recordDelivery({
+                            eventId: input.eventId,
+                            channelId: channel.id,
+                            incidentId: input.incidentId,
+                            status: 'suppressed',
+                            error,
+                            attempts: 0,
+                        })
+                        return { delivered: false, error }
+                    }
+                }
+                // A silence is a page-level stop, not a channel preference: an
+                // escalation thread must not keep paging through the operator's
+                // explicit "we are working on it" window either.
+                if (this.alerts !== null) {
+                    const scope = scopeOfResourceKey(message.resourceKey)
+                    const silence = yield* this.alerts.evaluateSilences({
+                        ruleId: null,
+                        projectId: message.projectId,
+                        serviceId: scope.serviceId,
+                        labels: alertSignalLabels({
+                            eventType: message.eventType,
+                            projectId: message.projectId,
+                            serviceId: scope.serviceId,
+                            severity: message.severity,
+                        }),
+                        at: new Date(this.now()),
+                    })
+                    if (silence.silenced) {
+                        const error = silence.reason ?? 'silenced'
                         yield* repository.recordDelivery({
                             eventId: input.eventId,
                             channelId: channel.id,

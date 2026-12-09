@@ -222,6 +222,34 @@ dispatcher records a `suppressed` delivery for each channel instead of sending;
 beats queue, latest close wins). A window never turns a deploy into an allow
 from another source: the strongest hold wins.
 
+### Alert rules and ad-hoc silences
+
+`alert_rules` is the first-class rule layer above the channel matrix: a condition
+(a registry event, or a metric/health/SLO/budget/engine signal with an optional
+comparator, threshold and `durationSeconds`), a project/service/environment
+target, a severity, explicit channel routing, a cooldown and an enabled switch.
+`alert-rules.ts` owns the one predicate (`alertRuleMatchesSignal`) and the
+duration/severity selection; the dispatcher evaluates event rules before
+delivery, and the BFF's platform-alert evaluator evaluates derived signals from
+the operational snapshot. A match is attributed to one rule
+(`alert_rules.rule_id` on `notification_deliveries`) and a rule may raise the
+delivered severity, never lower it.
+
+`alert_rule_states` is what makes `durationSeconds` real: the first evaluation
+that sees a condition records `condition_since`, later evaluations only fire
+once the condition has held long enough, and the row is deleted when the
+condition clears. No background worker is required.
+
+`alert_silences` is the short, explicit exception: bounded `[startsAt, endsAt)`,
+scoped to the platform, a project/service, one rule or a label, and always
+carrying a reason (written to the platform audit log). The dispatcher evaluates
+silences after maintenance and before delivery in both the event path and
+`deliverToChannel`; a suppressed delivery records the silence's reason. The
+alerts screen reads rules, silences and the last evaluation through
+`alerts.rules`; that read is also the platform-alert dispatch trigger, and the
+delivery memo (event id bucketed per five minutes) plus the incident cooldown
+supply the dedupe.
+
 ## Boot model: apps start behind setup, and onboarding belongs to `apps/setup`
 
 | Phase                                                           | Owner                             |

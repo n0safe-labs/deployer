@@ -349,6 +349,38 @@ describe('the other forms', () => {
         expect(() => accessDeferred('')).toThrow('reason')
     })
 
+    it('refuses a project-scoped key on an account-level self route (AUTH-056)', async () => {
+        const self = procedure<typeof list, Ctx>(list)
+            .use(
+                accessSelf(
+                    'their own sessions',
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* () {
+                yield* Effect.void
+                return 'ok' as const
+            })
+        const scoped = {
+            ...caller('u1'),
+            auth: {
+                isLoggedIn: true,
+                user: {
+                    id: 'u1',
+                    credential: {
+                        role: 'viewer',
+                        scope: { type: 'project', projectId: 'p-1' },
+                        permissions: ['project:read'],
+                    },
+                },
+            },
+        } as unknown as Ctx
+
+        await expect(call(self, {}, { context: scoped })).rejects.toMatchObject(
+            { code: 'FORBIDDEN' }
+        )
+    })
+
     it('accessDelegated needs a reason, takes no actor, and is never the public surface', async () => {
         expect(() => accessDelegated(' ')).toThrow('reason')
         const p = procedure<typeof list, object>(list)

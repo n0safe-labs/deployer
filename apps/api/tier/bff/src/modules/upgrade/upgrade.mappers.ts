@@ -112,12 +112,12 @@ export function upgradeStatusWarnings(
     }
     if (status === 'failed') {
         warnings.push(
-            'The run failed. The coordinator keeps only the terminal status, so the console cannot name the exact step that failed; the detail and the orchestrator logs are the evidence.'
+            'The run failed. The coordinator keeps only the terminal status, so the console cannot name the exact step that failed; the detail and the orchestrator logs are the evidence. Retry apply reuses this operation id, so it retries the same plan rather than creating a new one.'
         )
     }
     if (status === 'rolled_back') {
         warnings.push(
-            'The run is rolled back. Rollback marks the journal and asks the orchestrator’s current environment to reconverge; it does not restore images by itself.'
+            'The run is rolled back. Rollback marks the journal and asks the orchestrator’s current environment to reconverge; it does not restore images by itself. Begin starts a new operation for the same plan, which is the retry path after a rollback.'
         )
     }
     if (status === 'succeeded') {

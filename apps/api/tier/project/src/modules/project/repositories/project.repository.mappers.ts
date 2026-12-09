@@ -1,11 +1,15 @@
 import {
     environmentRulesSchema,
     projectNetworkConfigSchema,
+    projectPlanIdSchema,
+    projectPlanSchema,
+    type ProjectPlan,
 } from '@deployer/contracts-entities'
 
 import type {
     CollaboratorRow,
     EnvironmentRow,
+    PlanRow,
     ProjectRole,
     ProjectRow,
     TemplateRow,
@@ -30,8 +34,13 @@ const LEGACY_TO_CANONICAL_ROLE: Partial<
 
 /** DB project row → the entity shape (dates as ISO strings, network defaults filled). */
 export function transformProject(row: ProjectRow) {
+    const planId = projectPlanIdSchema.safeParse(row.planId)
     return {
         ...row,
+        // The DB column is text (an operator can add a plan row), but the read
+        // model is the known plan vocabulary; an unknown id falls back to free
+        // rather than widening the type or failing a list.
+        planId: planId.success ? planId.data : 'free',
         // Fill per-project network defaults (DB null → entity requires the
         // full network object).
         network: row.network
@@ -44,6 +53,23 @@ export function transformProject(row: ProjectRow) {
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
+}
+
+/** DB plan row → the contract plan shape. */
+export function transformPlan(row: PlanRow): ProjectPlan {
+    return projectPlanSchema.parse({
+        id: row.id,
+        name: row.name,
+        description: row.description ?? null,
+        entitlements: {
+            seats: row.seats,
+            projects: row.projects,
+            services: row.services,
+            concurrency: row.concurrency,
+            deploysPerMonth: row.deploysPerMonth,
+            storageBytes: row.storageBytes,
+        },
+    })
 }
 
 export function transformCollaborator(row: CollaboratorRow) {

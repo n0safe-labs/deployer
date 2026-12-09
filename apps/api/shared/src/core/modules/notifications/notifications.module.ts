@@ -9,6 +9,10 @@ import { DatabasePort } from '../database/storage'
 import { EventConsumerRegistry } from '../events/consumers/event-consumer-registry'
 import { EventsModule } from '../events/events.module'
 
+import {
+    AlertRuleRepository,
+    type AlertRuleRepositoryShape,
+} from './alert-control.repository'
 import { builtInChannelAdapters } from './channels/adapters'
 import { createEmailChannelAdapter } from './channels/email-adapter'
 import { ChannelAdapterRegistry } from './channels/registry'
@@ -67,6 +71,13 @@ export const NotificationsModule = createGlobalModule({
             inject: [DatabasePort],
         },
         {
+            provide: AlertRuleRepository,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => new AlertRuleRepository.live(database),
+            inject: [DatabasePort],
+        },
+        {
             provide: ChannelAdapterRegistry,
             useFactory: (env: EnvService) => {
                 const registry = new ChannelAdapterRegistry.live()
@@ -91,7 +102,8 @@ export const NotificationsModule = createGlobalModule({
             useFactory: (
                 repository: NotificationRepositoryShape,
                 adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>,
-                control: NotificationControlRepositoryShape
+                control: NotificationControlRepositoryShape,
+                alerts: AlertRuleRepositoryShape
             ) =>
                 new NotificationDispatcher.live(
                     repository,
@@ -99,12 +111,14 @@ export const NotificationsModule = createGlobalModule({
                     undefined,
                     undefined,
                     undefined,
-                    control
+                    control,
+                    alerts
                 ),
             inject: [
                 NotificationRepository,
                 ChannelAdapterRegistry,
                 NotificationControlRepository,
+                AlertRuleRepository,
             ],
         },
         {
@@ -182,6 +196,7 @@ export const NotificationsModule = createGlobalModule({
     exports: [
         NotificationRepository,
         NotificationControlRepository,
+        AlertRuleRepository,
         ChannelAdapterRegistry,
         NotificationDispatcher,
         NotificationDigest,

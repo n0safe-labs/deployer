@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import {
     accessPolicy,
+    actorCeilingStore,
     armAuthzEnforce,
     installAuthzSettings,
+    installMfaPolicy,
     roleTableStore,
 } from './access-policy'
 import { clearRoleSnapshot, installRoleSnapshot } from './role-catalog'
@@ -19,6 +21,7 @@ const actor = (role: string) => ({ id: 'u1', role })
 describe('roleTableStore', () => {
     afterEach(() => {
         clearRoleSnapshot()
+        installMfaPolicy(null)
     })
 
     it('answers a platform role from the shipped table before any snapshot exists', async () => {
@@ -195,6 +198,141 @@ describe('roleTableStore', () => {
             ],
             assignments: [],
         })
+    })
+
+    it('intersects an API key with the permissions it recorded (AUTH-056)', async () => {
+        installRoleSnapshot(12, [
+            { name: 'viewer', permissions: ['project:read', 'user:list'] },
+        ])
+
+        const capabilities = await roleTableStore().capabilities(
+            {
+                id: 'u1',
+                role: 'viewer',
+                credential: {
+                    role: 'viewer',
+                    scope: { type: 'platform' },
+                    permissions: ['project:read'],
+                },
+            },
+            { kind: 'platform' }
+        )
+
+        expect(capabilities.permissions).toEqual(['project:read'])
+        expect(capabilities.sources).toContain('credential ceiling')
+    })
+
+    it('refuses a project-scoped key outside its project, even at the platform', async () => {
+        installRoleSnapshot(
+            12,
+            [
+                {
+                    name: 'release-manager',
+                    permissions: ['service:deploy'],
+                    scope: 'project',
+                    resourceId: 'p-1',
+                },
+            ],
+            [
+                {
+                    id: 'g-1',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'release-manager',
+                    scope: { kind: 'project', id: 'p-1' },
+                    effect: 'allow',
+                },
+            ]
+        )
+        const credential = {
+            role: 'release-manager',
+            scope: { type: 'project' as const, projectId: 'p-1' },
+            permissions: ['service:deploy' as const],
+        }
+
+        const outside = await roleTableStore().capabilities(
+            { id: 'u1', role: 'release-manager', credential },
+            { kind: 'platform' }
+        )
+        const other = await roleTableStore().capabilities(
+            { id: 'u1', role: 'release-manager', credential },
+            { kind: 'project', id: 'p-2' }
+        )
+        const inside = await roleTableStore().capabilities(
+            { id: 'u1', role: 'release-manager', credential },
+            { kind: 'project', id: 'p-1' }
+        )
+
+        expect(outside.permissions).toEqual([])
+        expect(other.permissions).toEqual([])
+        expect(inside.permissions).toEqual(['service:deploy'])
+    })
+
+    it('keeps only reads while the organisation MFA policy is unsatisfied (AUTH-064)', async () => {
+        installRoleSnapshot(13, [
+            {
+                name: 'operator',
+                permissions: ['project:read', 'service:deploy'],
+            },
+        ])
+        installMfaPolicy({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator'],
+            projects: [],
+        })
+
+        const outstanding = await roleTableStore().capabilities(
+            { id: 'u1', role: 'operator', mfa: { totp: true, passkey: false } },
+            { kind: 'platform' }
+        )
+        const satisfied = await roleTableStore().capabilities(
+            { id: 'u1', role: 'operator', mfa: { totp: false, passkey: true } },
+            { kind: 'platform' }
+        )
+
+        expect(outstanding.permissions).toEqual(['project:read'])
+        expect(outstanding.sources).toContain('mfa policy')
+        expect(satisfied.permissions).toContain('service:deploy')
+    })
+
+    it('applies the key ceiling to a scope source union too (SEC-059)', async () => {
+        const sourceStore = {
+            capabilities: () =>
+                Promise.resolve({
+                    permissions: ['service:deploy' as const],
+                    sources: ['project membership'],
+                }),
+        }
+        const store = actorCeilingStore(sourceStore)
+
+        const outside = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                credential: {
+                    role: 'operator',
+                    scope: { type: 'project', projectId: 'p-1' },
+                    permissions: ['service:deploy'],
+                },
+            },
+            { kind: 'environment', id: 'e-9' }
+        )
+        const inside = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                credential: {
+                    role: 'operator',
+                    scope: { type: 'project', projectId: 'p-1' },
+                    permissions: ['service:deploy'],
+                },
+            },
+            { kind: 'project', id: 'p-1' }
+        )
+
+        expect(outside.permissions).toEqual([])
+        expect(inside.permissions).toEqual(['service:deploy'])
     })
 })
 

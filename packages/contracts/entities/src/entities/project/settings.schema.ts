@@ -159,9 +159,10 @@ export const projectResourceSettingsSchema = z
         maxReplicasPerService: z.int().min(1).max(100).nullable().optional(),
         /**
          * Total measured storage a project may hold, in bytes. This is a real
-         * quota: the deploy path measures labelled volumes and refuses when the
-         * project is already over it. Null/absent means "not enforced"; it is
-         * never read as zero.
+         * quota: the deploy path measures labelled volumes and build artifacts
+         * and refuses when the project is already over it. Null/absent means "no
+         * extra project override"; the project's plan storage entitlement still
+         * applies. It is never read as zero.
          */
         maxStorageBytes: z.number().int().nonnegative().nullable().optional(),
     })

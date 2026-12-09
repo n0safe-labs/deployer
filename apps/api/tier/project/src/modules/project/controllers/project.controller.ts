@@ -3,12 +3,15 @@ import { Implement } from '@orpc/nest'
 
 import {
     accessDeferred,
+    accessDelegated,
     accessRequired,
     procedure,
 } from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
-
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
 
 import {
@@ -93,10 +96,13 @@ export class ProjectController {
                 const projects = yield* ProjectService
                 // The create contract is COMPACT input (body-only schema) — `input`
                 // IS the create payload, not `input.body`.
-                const project = yield* projects.createProject({
-                    ...input,
-                    ownerId: actorFromContext(context).userId,
-                })
+                const project = yield* projects.createProject(
+                    {
+                        ...input,
+                        ownerId: actorFromContext(context).userId,
+                    },
+                    actorFromContext(context).role
+                )
                 return { status: 201 as const, headers: {}, body: project }
             })
     }
@@ -115,6 +121,26 @@ export class ProjectController {
                     id,
                     actorFromContext(context).userId,
                     data
+                )
+            })
+    }
+
+    @Implement(projectContract.setPlan)
+    setPlan() {
+        return procedure(projectContract.setPlan)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
+            .use(
+                accessDelegated(
+                    'platform plan changes are a platform-administrator decision; the role gate above is the policy'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.setPlan(
+                    input.params.id,
+                    input.body.planId,
+                    actorFromContext(context).userId
                 )
             })
     }

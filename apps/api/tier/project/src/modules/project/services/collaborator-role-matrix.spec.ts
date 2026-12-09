@@ -160,6 +160,8 @@ describe('collaborator role matrix (PROJ-155)', () => {
             findUserByEmail: vi.fn(() =>
                 Effect.succeed({ id: INVITEE_ID, email: 'new@example.com' })
             ),
+            findPlanForProject: vi.fn(() => Effect.succeed(null)),
+            countCollaborators: vi.fn(() => Effect.succeed(0)),
             createCollaborator: vi.fn((data: { role: GrantableRole }) =>
                 Effect.succeed({
                     ok: true as const,

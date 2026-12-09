@@ -9,6 +9,10 @@ import type {
     UsageRange,
 } from '@deployer/bff-contracts'
 import {
+    PROJECT_PLAN_CATALOG,
+    type ProjectPlanId,
+} from '@deployer/contracts-entities'
+import {
     Bytes,
     Button,
     DataTable,
@@ -22,6 +26,7 @@ import {
     Panel,
     ReadError,
     SegmentedControl,
+    Select,
     TextInput,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
@@ -47,6 +52,7 @@ function figure(value: number | null, format: 'num' | 'bytes' = 'num') {
 interface Draft {
     projectId: string
     projectName: string
+    planId: ProjectPlanId
     maxCpuLimit: string
     maxMemoryLimit: string
     maxReplicasPerService: string
@@ -58,6 +64,7 @@ function toDraft(row: MeteringQuotaRow): Draft {
     return {
         projectId: row.projectId,
         projectName: row.projectName,
+        planId: row.planId,
         maxCpuLimit: row.maxCpuLimit ?? '',
         maxMemoryLimit: row.maxMemoryLimit ?? '',
         maxReplicasPerService:
@@ -162,6 +169,51 @@ export default function MeteringPage() {
             ),
         },
         {
+            id: 'plan',
+            header: 'Plan',
+            cell: (row) => (
+                <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">{row.planName}</span>
+                    <span className="text-muted-foreground text-xs">
+                        {row.planId}
+                    </span>
+                </span>
+            ),
+        },
+        {
+            id: 'capacity',
+            header: 'Usage / entitlement',
+            cell: (row) => (
+                <span className="flex flex-col gap-0.5 text-sm">
+                    <span>
+                        <Num value={row.usage.seats} /> /{' '}
+                        <Num value={row.entitlements.seats} /> seats
+                    </span>
+                    <span>
+                        <Num value={row.usage.projects} /> /{' '}
+                        <Num value={row.entitlements.projects} /> projects
+                    </span>
+                    <span>
+                        <Num value={row.usage.services} /> /{' '}
+                        <Num value={row.entitlements.services} /> services
+                    </span>
+                    <span>
+                        <Num value={row.usage.liveDeployments} /> /{' '}
+                        <Num value={row.entitlements.concurrency} /> live
+                    </span>
+                    <span>
+                        <Num value={row.usage.deploymentsThisMonth} /> /{' '}
+                        <Num value={row.entitlements.deploysPerMonth} /> deploys
+                        this month
+                    </span>
+                    <span>
+                        {figure(row.usage.storageBytes, 'bytes')} /{' '}
+                        <Bytes value={row.entitlements.storageBytes} />
+                    </span>
+                </span>
+            ),
+        },
+        {
             id: 'cpu',
             header: 'CPU cap',
             cell: (row) =>
@@ -194,7 +246,7 @@ export default function MeteringPage() {
             align: 'end',
             cell: (row) =>
                 row.maxStorageBytes === null ? (
-                    <span className="text-muted-foreground">Not enforced</span>
+                    <span className="text-muted-foreground">Plan only</span>
                 ) : (
                     <Bytes value={row.maxStorageBytes} />
                 ),
@@ -274,7 +326,7 @@ export default function MeteringPage() {
                 </Panel>
             ) : (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
                         <Panel title="CPU" padded>
                             <p className="text-2xl font-semibold">
                                 {figure(data.figures.cpuHours)} h
@@ -298,6 +350,11 @@ export default function MeteringPage() {
                         <Panel title="Running replicas" padded>
                             <p className="text-2xl font-semibold">
                                 {figure(data.figures.runningReplicas)}
+                            </p>
+                        </Panel>
+                        <Panel title="Registry reclaimed" padded>
+                            <p className="text-2xl font-semibold">
+                                {figure(data.figures.reclaimedBytes, 'bytes')}
                             </p>
                         </Panel>
                     </div>
@@ -325,7 +382,7 @@ export default function MeteringPage() {
 
                     <Panel
                         title="Project quotas"
-                        description="CPU and memory caps are per service; storage is the project's measured total. The service-count quota is the project service's existing one."
+                        description="Each project's plan entitlement and explicit caps. CPU and memory caps are per service; storage is the project's measured total. The service-count quota is the project service's existing one."
                     >
                         {quotas.length === 0 ? (
                             <EmptyState
@@ -377,6 +434,7 @@ export default function MeteringPage() {
                     update.mutate(
                         {
                             projectId: draft.projectId,
+                            planId: draft.planId,
                             maxCpuLimit: optionalText(draft.maxCpuLimit),
                             maxMemoryLimit: optionalText(draft.maxMemoryLimit),
                             maxReplicasPerService: maxReplicas,
@@ -393,6 +451,24 @@ export default function MeteringPage() {
             >
                 {draft === null ? null : (
                     <>
+                        <Field
+                            label="Plan"
+                            hint="A plan is the capacity ceiling for the project. Changing it is a platform-admin action."
+                        >
+                            <Select
+                                value={draft.planId}
+                                onValueChange={(value) => {
+                                    setDraft({
+                                        ...draft,
+                                        planId: value as ProjectPlanId,
+                                    })
+                                }}
+                                options={PROJECT_PLAN_CATALOG.map((plan) => ({
+                                    value: plan.id,
+                                    label: plan.name,
+                                }))}
+                            />
+                        </Field>
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 label="CPU cap per service"
@@ -461,7 +537,7 @@ export default function MeteringPage() {
                         </div>
                         <Field
                             label="Storage cap for the project"
-                            hint="Measured labelled volume bytes, in GiB. Blank means the quota is not enforced."
+                            hint="Measured labelled volume bytes, in GiB. Blank keeps the plan's storage entitlement."
                         >
                             <TextInput
                                 mono

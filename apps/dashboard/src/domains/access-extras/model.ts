@@ -457,11 +457,31 @@ export interface ReviewPerson {
     name: string
     email: string
     roleLabel: string | null
+    /** The role SLUG, when the row carries it; the policy names slugs, not labels. */
+    role?: string | null
     suspended: boolean
     /** `null` when unknown. */
     lastActiveAt: string | null
     /** `null` when unknown. */
     mfa: boolean | null
+}
+
+/** The part of the MFA policy the review needs: whether it is on, and which roles it names. */
+export interface ReviewMfaPolicy {
+    enabled: boolean
+    factor: 'totp' | 'passkey' | 'either'
+    roles: string[]
+}
+
+/** Whether the policy requires a factor for this person. An empty role list means every role. */
+export function policyAppliesToPerson(
+    person: Pick<ReviewPerson, 'role' | 'roleLabel'>,
+    policy: ReviewMfaPolicy | null | undefined
+): boolean {
+    if (!policy?.enabled) return false
+    if (policy.roles.length === 0) return true
+    const role = person.role ?? person.roleLabel
+    return role != null && policy.roles.includes(role)
 }
 
 /** Whole days since `lastActiveAt`; `null` when it is unknown or unreadable. */
@@ -476,18 +496,32 @@ export function inactiveDays(
 }
 
 /** Why a person is on the review list, in words. Empty when they are not. */
-export function reviewReasons(person: ReviewPerson, now: Date): string[] {
+export function reviewReasons(
+    person: ReviewPerson,
+    now: Date,
+    policy?: ReviewMfaPolicy | null
+): string[] {
     const reasons: string[] = []
     const days = inactiveDays(person.lastActiveAt, now)
     if (days !== null && days > INACTIVE_LIMIT_DAYS) {
         reasons.push(`Inactive for ${String(days)} days`)
     }
-    if (person.mfa === false) reasons.push('No multi-factor sign-in')
+    if (person.mfa === false) {
+        reasons.push(
+            policyAppliesToPerson(person, policy)
+                ? 'Required by the sign-in policy: no second factor'
+                : 'No multi-factor sign-in'
+        )
+    }
     return reasons
 }
 
-export function needsReview(person: ReviewPerson, now: Date): boolean {
-    return reviewReasons(person, now).length > 0
+export function needsReview(
+    person: ReviewPerson,
+    now: Date,
+    policy?: ReviewMfaPolicy | null
+): boolean {
+    return reviewReasons(person, now, policy).length > 0
 }
 
 export type ReviewDecision = 'keep' | 'remove'

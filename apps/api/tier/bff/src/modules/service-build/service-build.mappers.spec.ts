@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     toServiceBuildRun,
     toServiceBuildSettings,
+    toServiceBuildTrigger,
 } from './service-build.mappers'
 
 import type { ServiceBuildDeploymentRow } from './service-build.mappers'
@@ -90,5 +91,67 @@ describe('toServiceBuildSettings', () => {
         expect(settings.timeoutMinutes).toBeNull()
         expect(settings.buildCpu).toBeNull()
         expect(settings.buildMemoryMiB).toBeNull()
+    })
+})
+
+describe('toServiceBuildTrigger', () => {
+    it('maps the full rule, including path conditions and the PR action', () => {
+        const trigger = toServiceBuildTrigger({
+            id: '1b6e6f4c-0000-4000-8000-000000000003',
+            name: 'PR preview',
+            description: 'Preview every pull request',
+            event: 'pull_request',
+            action: 'preview',
+            isActive: true,
+            priority: 20,
+            branchPattern: 'main',
+            tagPattern: null,
+            pathConditions: {
+                include: ['apps/web/**'],
+                exclude: ['docs/**'],
+                requireAll: true,
+            },
+            customCondition: 'actor.role == "maintainer"',
+            bypassCache: true,
+        })
+
+        expect(trigger).toEqual({
+            id: '1b6e6f4c-0000-4000-8000-000000000003',
+            name: 'PR preview',
+            description: 'Preview every pull request',
+            event: 'pull_request',
+            action: 'preview',
+            enabled: true,
+            priority: 20,
+            branchPattern: 'main',
+            tagPattern: null,
+            watchPaths: ['apps/web/**'],
+            excludePaths: ['docs/**'],
+            requireAllPaths: true,
+            customCondition: 'actor.role == "maintainer"',
+            bypassCache: true,
+        })
+    })
+
+    it('reads an absent path condition as no restriction', () => {
+        const trigger = toServiceBuildTrigger({
+            id: '1b6e6f4c-0000-4000-8000-000000000004',
+            name: 'Main',
+            description: null,
+            event: 'push',
+            action: 'deploy',
+            isActive: false,
+            priority: 0,
+            branchPattern: 'main',
+            tagPattern: null,
+            pathConditions: null,
+            customCondition: null,
+            bypassCache: false,
+        })
+
+        expect(trigger.watchPaths).toEqual([])
+        expect(trigger.excludePaths).toEqual([])
+        expect(trigger.requireAllPaths).toBe(false)
+        expect(trigger.enabled).toBe(false)
     })
 })

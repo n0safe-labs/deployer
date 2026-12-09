@@ -62,6 +62,7 @@ function fakeRepository(samples: MeteringSample[]) {
             return Promise.resolve(0)
         }),
         getProjectStorageBytes: vi.fn(() => Promise.resolve(null)),
+        getRegistryReclaimedBytes: vi.fn(() => Promise.resolve(0)),
     }
     return { repository, stored, deleted }
 }

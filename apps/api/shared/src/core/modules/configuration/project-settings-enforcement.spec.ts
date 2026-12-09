@@ -49,7 +49,6 @@ describe('project settings enforcement registry', () => {
         // `enforced`. Changing the list is a deliberate act, not an accident.
         expect(UNENFORCED_VISIBLE_SETTINGS.slice().sort()).toEqual([
             'allowedDomains',
-            'defaultStorageLimit',
             'enableBasicAuth',
             'enableEmailNotifications',
             'enableHttpsRedirect',

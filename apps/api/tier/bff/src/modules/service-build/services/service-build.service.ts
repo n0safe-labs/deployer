@@ -7,6 +7,9 @@ import type {
     ServiceBuildRuns,
     ServiceBuildSaveInput,
     ServiceBuildSaved,
+    ServiceBuildTrigger,
+    ServiceBuildTriggerPatchInput,
+    ServiceBuildTriggerWriteInput,
 } from '@deployer/bff-contracts'
 import { projectContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
@@ -22,6 +25,28 @@ import {
     toServiceBuildTrigger,
 } from '../service-build.mappers'
 import { ServiceBuildClientsPort } from '../service-build.ports'
+
+/** The owner's `pathConditions` object, built only when the input names one of its members. */
+function rulePathConditions(input: ServiceBuildTriggerWriteInput): {
+    include: string[]
+    exclude: string[]
+    requireAll: boolean
+} | null {
+    if (
+        input.watchPaths === undefined &&
+        input.excludePaths === undefined &&
+        input.requireAllPaths === undefined
+    ) {
+        return null
+    }
+    const include = input.watchPaths ?? []
+    const exclude = input.excludePaths ?? []
+    const requireAll = input.requireAllPaths ?? false
+    // An empty object is not "no filter": `include: []` matches nothing. No
+    // restriction is the owner's null/absent object.
+    if (include.length === 0 && exclude.length === 0 && !requireAll) return null
+    return { include, exclude, requireAll }
+}
 
 /**
  * The service build screen: the saved settings, the project's deployment rules and the
@@ -77,6 +102,162 @@ class ServiceBuildServiceImpl {
                 denied: [...outcomes.denied].sort(),
             }
             return overview
+        })
+    }
+
+    /**
+     * The project behind a service, or the typed not-found every service screen
+     * already renders. Deployment rules are project-owned, so the project id is
+     * resolved from the service row rather than trusted from the client.
+     */
+    private projectIdOf(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = yield* ScreenReadService
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
+                })
+            }
+            return service.projectId
+        })
+    }
+
+    triggers(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.projectIdOf(serviceId)
+            const clients = yield* ServiceBuildClientsPort
+            const projects = clients.effectFor('project', projectContract)
+            const rules = yield* projects.listDeploymentRules({
+                params: { id: projectId },
+            })
+            const triggers: ServiceBuildTrigger[] = rules.rules.map(
+                toServiceBuildTrigger
+            )
+            return { triggers }
+        })
+    }
+
+    createTrigger(serviceId: string, input: ServiceBuildTriggerWriteInput) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.projectIdOf(serviceId)
+            const clients = yield* ServiceBuildClientsPort
+            const projects = clients.effectFor('project', projectContract)
+            const pathConditions = rulePathConditions(input)
+            const created = yield* projects.createDeploymentRule({
+                params: { id: projectId },
+                body: {
+                    name: input.name,
+                    description: input.description ?? null,
+                    priority: input.priority ?? 0,
+                    isActive: input.enabled ?? true,
+                    event: input.event,
+                    action: input.action,
+                    branchPattern: input.branchPattern ?? null,
+                    tagPattern: input.tagPattern ?? null,
+                    ...(pathConditions === null ? {} : { pathConditions }),
+                    customCondition: input.customCondition ?? null,
+                    bypassCache: input.bypassCache ?? false,
+                },
+            })
+            return toServiceBuildTrigger(created)
+        })
+    }
+
+    updateTrigger(
+        serviceId: string,
+        triggerId: string,
+        input: ServiceBuildTriggerPatchInput
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.projectIdOf(serviceId)
+            const clients = yield* ServiceBuildClientsPort
+            const projects = clients.effectFor('project', projectContract)
+            // Path conditions are one object in the owner's contract. A PATCH that
+            // touches one member must merge with the stored rule, or an unset
+            // exclude list would be silently wiped.
+            const touchesPaths =
+                input.watchPaths !== undefined ||
+                input.excludePaths !== undefined ||
+                input.requireAllPaths !== undefined
+            const existing = touchesPaths
+                ? (yield* projects.listDeploymentRules({
+                      params: { id: projectId },
+                  })).rules.find((rule) => rule.id === triggerId)
+                : undefined
+            const mergedPaths = touchesPaths
+                ? {
+                      include:
+                          input.watchPaths ??
+                          existing?.pathConditions?.include ??
+                          [],
+                      exclude:
+                          input.excludePaths ??
+                          existing?.pathConditions?.exclude ??
+                          [],
+                      requireAll:
+                          input.requireAllPaths ??
+                          existing?.pathConditions?.requireAll ??
+                          false,
+                  }
+                : null
+            // Emptying every member means "no path restriction", which the owner
+            // stores as a null object — not `{ include: [] }`, which matches nothing.
+            const pathConditions =
+                mergedPaths !== null &&
+                mergedPaths.include.length === 0 &&
+                mergedPaths.exclude.length === 0 &&
+                !mergedPaths.requireAll
+                    ? null
+                    : mergedPaths
+            const updated = yield* projects.updateDeploymentRule({
+                params: { id: projectId, ruleId: triggerId },
+                body: {
+                    ...(input.name === undefined ? {} : { name: input.name }),
+                    ...(input.description === undefined
+                        ? {}
+                        : { description: input.description }),
+                    ...(input.priority === undefined
+                        ? {}
+                        : { priority: input.priority }),
+                    ...(input.enabled === undefined
+                        ? {}
+                        : { isActive: input.enabled }),
+                    ...(input.event === undefined
+                        ? {}
+                        : { event: input.event }),
+                    ...(input.action === undefined
+                        ? {}
+                        : { action: input.action }),
+                    ...(input.branchPattern === undefined
+                        ? {}
+                        : { branchPattern: input.branchPattern }),
+                    ...(input.tagPattern === undefined
+                        ? {}
+                        : { tagPattern: input.tagPattern }),
+                    ...(touchesPaths ? { pathConditions } : {}),
+                    ...(input.customCondition === undefined
+                        ? {}
+                        : { customCondition: input.customCondition }),
+                    ...(input.bypassCache === undefined
+                        ? {}
+                        : { bypassCache: input.bypassCache }),
+                },
+            })
+            return toServiceBuildTrigger(updated)
+        })
+    }
+
+    deleteTrigger(serviceId: string, triggerId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.projectIdOf(serviceId)
+            const clients = yield* ServiceBuildClientsPort
+            const projects = clients.effectFor('project', projectContract)
+            const answer = yield* projects.deleteDeploymentRule({
+                params: { id: projectId, ruleId: triggerId },
+            })
+            return { deleted: answer.success }
         })
     }
 

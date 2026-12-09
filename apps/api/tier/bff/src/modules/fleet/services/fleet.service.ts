@@ -1461,7 +1461,17 @@ class FleetServiceImpl {
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
             const answer = yield* cluster.pullImage({ reference })
-            return { ...answer, nodeId }
+            return {
+                ...answer,
+                nodeId,
+                // A pull is storage on a node, not a release. No sealed policy and
+                // no scanner exist for this path, so the answer says "skipped"
+                // rather than letting the caller read a pull as a gated image.
+                securityScan: {
+                    status: 'skipped' as const,
+                    reason: 'A manual node pull does not run the release image scan. Deploy the image through a release to gate it on vulnerabilities.',
+                },
+            }
         })
     }
 

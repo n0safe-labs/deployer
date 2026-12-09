@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm'
 
 import { runtimeLogs } from '@deployer/nest-schema/global/runtime/logs'
+import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogsQuery } from '@deployer/runtime-contracts/modules/observability/index'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
@@ -74,6 +75,67 @@ export class RuntimeLogsRepository {
                     inArray(sql`lower(${runtimeLogs.containerName})`, wanted)
                 ) ?? sql`false`
             )
+        }
+        if (query.levels !== undefined && query.levels.length > 0) {
+            conditions.push(inArray(runtimeLogs.level, [...query.levels]))
+        }
+        if (query.search !== undefined) {
+            conditions.push(
+                ilike(runtimeLogs.message, `%${escapeLike(query.search)}%`)
+            )
+        }
+        if (query.since !== undefined) {
+            conditions.push(gte(runtimeLogs.occurredAt, query.since))
+        }
+        if (query.until !== undefined) {
+            conditions.push(lte(runtimeLogs.occurredAt, query.until))
+        }
+        if (query.before !== undefined) {
+            conditions.push(lt(runtimeLogs.occurredAt, query.before))
+        }
+
+        const rows = await this.databaseService.db
+            .select()
+            .from(runtimeLogs)
+            .where(and(...conditions))
+            .orderBy(desc(runtimeLogs.occurredAt), desc(runtimeLogs.id))
+            .limit(query.limit + 1)
+        signal?.throwIfAborted()
+        const truncated = rows.length > query.limit
+        const page = truncated ? rows.slice(0, query.limit) : rows
+        return {
+            lines: page.map(toRecord).reverse(),
+            truncated,
+        }
+    }
+
+    /**
+     * One newest-first page across the services the BFF resolved as visible.
+     *
+     * The service-id list is the authorization boundary the BFF already applied;
+     * every other predicate is a screen filter. `projectId` stays an optional
+     * narrowing label so a project-scoped screen can ask for one project without
+     * trusting the runtime to know membership.
+     */
+    async explore(
+        query: LogsExplorerQuery,
+        signal?: AbortSignal
+    ): Promise<{ lines: RuntimeLogRecord[]; truncated: boolean }> {
+        signal?.throwIfAborted()
+        const conditions = [
+            inArray(runtimeLogs.serviceId, [...query.serviceIds]),
+        ]
+        if (query.projectId !== undefined) {
+            conditions.push(eq(runtimeLogs.projectId, query.projectId))
+        }
+        if (query.deploymentId !== undefined) {
+            conditions.push(eq(runtimeLogs.deploymentId, query.deploymentId))
+        }
+        if (query.environment !== undefined) {
+            conditions.push(eq(runtimeLogs.environment, query.environment))
+        }
+        if (query.streams !== undefined && query.streams.length > 0) {
+            conditions.push(inArray(runtimeLogs.stream, [...query.streams]))
         }
         if (query.levels !== undefined && query.levels.length > 0) {
             conditions.push(inArray(runtimeLogs.level, [...query.levels]))

@@ -181,4 +181,28 @@ export class ConfigRepoController {
                 return yield* configRepo.sync(input.branch)
             })
     }
+
+    @Implement(configRepoContract.publishPreview)
+    publishPreview() {
+        return procedure(configRepoContract.publishPreview)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.publishPreview(input)
+            })
+    }
+
+    @Implement(configRepoContract.publish)
+    publish() {
+        return procedure(configRepoContract.publish)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.publish(input, actor)
+            })
+    }
 }

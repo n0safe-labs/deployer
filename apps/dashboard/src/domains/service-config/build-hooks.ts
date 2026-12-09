@@ -19,6 +19,8 @@ import { keepPreviousData } from '@tanstack/react-query'
 import type {
     ServiceBuildOverview,
     ServiceBuildSaveInput,
+    ServiceBuildTriggerPatchInput,
+    ServiceBuildTriggerWriteInput,
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
@@ -97,6 +99,48 @@ export function useSaveServiceBuild(serviceId: string) {
             orpcClient.serviceBuild.save({
                 params: { serviceId },
                 body: input,
+            }),
+        invalidate: [orpc.serviceBuild.key()],
+    })
+}
+
+export function useCreateServiceBuildTrigger(serviceId: string) {
+    return useMutationToast({
+        label: 'Create deployment rule',
+        success:
+            'Deployment rule created. It applies to the next matching event.',
+        mutationFn: (input: ServiceBuildTriggerWriteInput) =>
+            orpcClient.serviceBuild.createTrigger({
+                params: { serviceId },
+                body: input,
+            }),
+        invalidate: [orpc.serviceBuild.key()],
+    })
+}
+
+export function useUpdateServiceBuildTrigger(serviceId: string) {
+    return useMutationToast({
+        label: 'Save deployment rule',
+        success: 'Deployment rule saved.',
+        mutationFn: (input: {
+            triggerId: string
+            patch: ServiceBuildTriggerPatchInput
+        }) =>
+            orpcClient.serviceBuild.updateTrigger({
+                params: { serviceId, triggerId: input.triggerId },
+                body: input.patch,
+            }),
+        invalidate: [orpc.serviceBuild.key()],
+    })
+}
+
+export function useDeleteServiceBuildTrigger(serviceId: string) {
+    return useMutationToast({
+        label: 'Delete deployment rule',
+        success: 'Deployment rule deleted.',
+        mutationFn: (triggerId: string) =>
+            orpcClient.serviceBuild.deleteTrigger({
+                params: { serviceId, triggerId },
             }),
         invalidate: [orpc.serviceBuild.key()],
     })

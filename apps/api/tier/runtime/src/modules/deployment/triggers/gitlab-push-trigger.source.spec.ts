@@ -215,9 +215,32 @@ describe('GitlabPushTriggerSource', () => {
         )
     })
 
-    it('ignores a tag push, a deleted branch and an unlinked project', async () => {
+    it('deploys a tag push to the service environment, using the tag as the ref', async () => {
         const { run } = setup({})
-        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toBeNull()
+        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toEqual([
+            {
+                serviceId: 'svc-1',
+                environment: 'production',
+                source: {
+                    sourceType: 'gitlab',
+                    repositoryUrl: PROJECT_URL,
+                    branch: 'v1.0.0',
+                    commitSha: 'da1560886d4f094c3e6c9ef40349f7d38b5d27d7',
+                },
+            },
+        ])
+    })
+
+    it('does not deploy a tag outside the saved tag pattern', async () => {
+        const { run } = setup({ providerConfig: { tagPattern: 'v1.*' } })
+        expect(await run(pushPayload({ ref: 'refs/tags/v2.0.0' }))).toBeNull()
+        expect(
+            await run(pushPayload({ ref: 'refs/tags/v1.2.3' }))
+        ).toHaveLength(1)
+    })
+
+    it('ignores a deleted branch and an unlinked project', async () => {
+        const { run } = setup({})
         expect(
             await run(
                 pushPayload({

@@ -13,7 +13,9 @@ import {
     mutationBody,
     planBody,
     rollbackBody,
+    statusVersionLabel,
     stepProgress,
+    updateSourceLabel,
     upgradeActions,
     upgradeStatusMark,
 } from './model'
@@ -48,6 +50,14 @@ describe('upgrade access vocabulary', () => {
         expect(isUpgradeOperator('operator')).toBe(true)
         expect(isUpgradeOperator('viewer')).toBe(false)
         expect(isUpgradeOperator(null)).toBe(false)
+    })
+
+    it('names the update-check source once', () => {
+        expect(updateSourceLabel('channel-index')).toBe('Channel index')
+        expect(updateSourceLabel('manifest')).toBe('Release manifest')
+        expect(updateSourceLabel('unconfigured')).toBe('Not configured')
+        expect(updateSourceLabel('unreachable')).toBe('Unreachable')
+        expect(updateSourceLabel('invalid')).toBe('Unreadable')
     })
 
     it('says each coordinator state once', () => {
@@ -151,7 +161,7 @@ describe('confirmation copy', () => {
             kind: 'rollback',
             operationId: 'upgrade-op-1',
         })
-        expect(rollback.consequence).toContain('does not restore')
+        expect(rollback.consequence).toContain('cannot pull or restore')
         expect(rollback.confirmLabel).toBe('Roll back')
 
         expect(confirmationFor({ kind: 'plan' }).confirmLabel).toBe(
@@ -199,7 +209,7 @@ describe('what the operator may do next', () => {
         expect(actions.some((action) => action.kind === 'begin')).toBe(false)
     })
 
-    it('offers a retry and a rollback after failure, and nothing after a terminal success', () => {
+    it('offers a retry and a rollback after failure, then begins the plan again after a rollback', () => {
         expect(
             upgradeActions(
                 plan,
@@ -225,8 +235,23 @@ describe('what the operator may do next', () => {
                     operationId: 'upgrade-op-1',
                 })
             )
-        ).toEqual([{ kind: 'plan' }])
+        ).toEqual([
+            { kind: 'begin', planId: 'upgrade-plan-1' },
+            { kind: 'plan' },
+        ])
 
+        expect(
+            upgradeActions(
+                plan,
+                status({
+                    status: 'rolled_back',
+                    operationId: 'upgrade-op-1',
+                })
+            ).some((action) => action.kind === 'apply')
+        ).toBe(false)
+    })
+
+    it('offers rollback after a succeeded run, so an upgrade can be undone', () => {
         expect(
             upgradeActions(
                 plan,
@@ -235,7 +260,19 @@ describe('what the operator may do next', () => {
                     operationId: 'upgrade-op-1',
                 })
             )
-        ).toEqual([{ kind: 'plan' }])
+        ).toEqual([
+            { kind: 'rollback', operationId: 'upgrade-op-1' },
+            { kind: 'plan' },
+        ])
+    })
+
+    it('labels the version the coordinator recorded', () => {
+        expect(statusVersionLabel(status({ status: 'idle' }))).toBe(
+            'Current version'
+        )
+        expect(statusVersionLabel(status({ status: 'tier_rolling' }))).toBe(
+            'Version before this run'
+        )
     })
 
     it('labels each action as a verb', () => {

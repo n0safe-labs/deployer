@@ -121,7 +121,8 @@ export function buildEmbeddedRegistrySpec(input: {
         env: [
             `REGISTRY_HTTP_ADDR=0.0.0.0:${String(EMBEDDED_REGISTRY_INTERNAL_PORT)}`,
             `REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY=${EMBEDDED_REGISTRY_STORAGE_PATH}`,
-            // Garbage collection is an explicit operator action; the flag only makes it possible.
+            // The registry API needs this flag for the runtime's blob GC to
+            // delete manifests and blobs; the sweep decides what is safe.
             'REGISTRY_STORAGE_DELETE_ENABLED=true',
             'REGISTRY_AUTH=htpasswd',
             'REGISTRY_AUTH_HTPASSWD_REALM=Deployer embedded registry',

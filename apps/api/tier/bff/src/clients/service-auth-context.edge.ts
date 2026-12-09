@@ -5,6 +5,10 @@ import {
     signActorClaim,
     type ClaimKeyPair,
 } from '@deployer/auth/server/actor-claim'
+import {
+    apiKeyCredentialOfSession,
+    mfaMethodsOf,
+} from '@deployer/auth/server/session'
 import type { HttpEdgeEntry } from '@deployer/shared/server'
 
 import type { UserSession } from '@/core/modules/auth/orpc/auth-utils'
@@ -103,12 +107,19 @@ function handlerFor(
             runWithServiceAuth(
                 session === null
                     ? context
-                    : { ...context, claimFor: claimIssuer(session, claimKey) },
+                    : {
+                          ...context,
+                          claimFor: claimIssuer(
+                              session,
+                              claimKey,
+                              context.apiKey !== undefined
+                          ),
+                      },
                 next
             )
         }
 
-        void resolveSession(headersWith(cookie))
+        void resolveSession(headersWith(cookie, context.apiKey))
             .then(proceed)
             .catch(() => {
                 // A lookup failure is "no session", logged by the resolver, never a 500 on a public route.
@@ -117,23 +128,40 @@ function handlerFor(
     }
 }
 
-function headersWith(cookie: string): Headers {
+function headersWith(cookie: string, apiKey?: string): Headers {
     const headers = new Headers()
     headers.set('cookie', cookie)
+    // The ceiling reader keys off this header: without it an API-key request that ALSO carries a cookie resolves as a
+    // plain session and the claim loses the key's scope (`AUTH-056`).
+    if (apiKey !== undefined && apiKey !== '') headers.set('x-api-key', apiKey)
     return headers
 }
 
 /** The claim per audience: the actor facts are fixed for the request, only the `aud` changes. */
 function claimIssuer(
     session: UserSession,
-    key: ClaimKeyPair
+    key: ClaimKeyPair,
+    apiKey: boolean
 ): (audience: string) => string {
+    // The key's ceiling (`AUTH-056`) travels with the claim: a service resolves GRANTS from the shared database, but the
+    // `apikey` row is identity's, so the scope and the recorded permission set have to come from the BFF that read it.
+    const credentialCeiling = apiKeyCredentialOfSession(session)
     const subject = {
         id: session.user.id,
         role: session.user.role ?? 'user',
         sessionId: session.session.id,
-        credential: 'session' as const,
+        credential: apiKey ? ('api_token' as const) : ('session' as const),
         aal: 1 as const,
+        mfa: mfaMethodsOf(session),
+        ...(credentialCeiling === null
+            ? {}
+            : {
+                  credentialCeiling: {
+                      role: credentialCeiling.role,
+                      scope: credentialCeiling.scope,
+                      permissions: credentialCeiling.permissions,
+                  },
+              }),
     }
     return (audience) => signActorClaim(subject, audience, key)
 }

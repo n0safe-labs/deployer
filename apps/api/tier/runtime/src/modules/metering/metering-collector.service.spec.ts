@@ -7,6 +7,8 @@ import { MeteringRepositoryPort } from './metering.ports'
 import {
     MeteringCollector,
     meteringSleepDelayMs,
+    volumeServiceId,
+    volumeUsage,
     type MeteringCollectorShape,
 } from './services/metering-collector.service'
 
@@ -73,6 +75,7 @@ function fakeRepository() {
         deleteSamplesBefore: vi.fn(() => Promise.resolve(0)),
         deleteRollupsBefore: vi.fn(() => Promise.resolve(0)),
         getProjectStorageBytes: vi.fn(() => Promise.resolve(null)),
+        getRegistryReclaimedBytes: vi.fn(() => Promise.resolve(0)),
     }
     return { repository, samples }
 }
@@ -91,6 +94,55 @@ function runCollect(
             )
     )
 }
+
+describe('volume attribution', () => {
+    it('attributes an unlabelled platform volume by its stable name', () => {
+        expect(volumeServiceId(`deployer-storage-${SERVICE}`, [SERVICE])).toBe(
+            SERVICE
+        )
+        expect(
+            volumeServiceId(
+                `deployer_${SERVICE.replaceAll('-', '').slice(0, 8)}_app_data`,
+                [SERVICE]
+            )
+        ).toBe(SERVICE)
+        expect(volumeServiceId('someone-elses-volume', [SERVICE])).toBeNull()
+    })
+
+    it('sums bytes from labelled and name-attributed volumes for one service', () => {
+        const usage = volumeUsage(
+            [
+                {
+                    Name: 'labelled',
+                    Labels: {
+                        'deployer.service_id': SERVICE,
+                        'deployer.environment': 'production',
+                    },
+                    UsageData: { Size: 100 },
+                },
+                {
+                    Name: `deployer-storage-${SERVICE}`,
+                    UsageData: { Size: 50 },
+                },
+            ],
+            [
+                {
+                    projectId: PROJECT,
+                    serviceId: SERVICE,
+                    environment: 'production',
+                },
+            ]
+        )
+
+        expect(usage).toEqual([
+            {
+                serviceId: SERVICE,
+                environment: 'production',
+                bytes: 150,
+            },
+        ])
+    })
+})
 
 describe('MeteringCollector', () => {
     it('writes counter deltas, not cumulative readings, across ticks', async () => {

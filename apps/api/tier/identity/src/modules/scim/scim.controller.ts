@@ -201,10 +201,10 @@ export class ScimController {
         @Param('id') id: string,
         @Body() body: Record<string, unknown>
     ) {
-        return this.withActor(authorization, () =>
+        return this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                return yield* scim.patchUser(id, body)
+                return yield* scim.patchUser(id, body, actor)
             })
         )
     }
@@ -215,10 +215,10 @@ export class ScimController {
         @Headers('authorization') authorization: string | undefined,
         @Param('id') id: string
     ) {
-        await this.withActor(authorization, () =>
+        await this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                yield* scim.deleteUser(id)
+                yield* scim.deleteUser(id, actor)
             })
         )
     }
@@ -292,10 +292,10 @@ export class ScimController {
         @Headers('authorization') authorization: string | undefined,
         @Param('id') id: string
     ) {
-        await this.withActor(authorization, () =>
+        await this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                yield* scim.deleteGroup(id)
+                yield* scim.deleteGroup(id, actor)
             })
         )
     }

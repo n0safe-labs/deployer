@@ -5,8 +5,20 @@ import {
     PROJECT_SETTINGS_EMAIL_CHANNEL,
     SERVICE_HEALTH_CHANNEL_PREFIX,
     SERVICE_HEALTH_EMAIL_CHANNEL_PREFIX,
+    alertRuleProblems,
+    alertSilenceProblems,
+    evaluateAlertRules,
+    evaluateAlertSilences,
     parseEmailRecipients,
     planAlertRuleChannels,
+    selectAlertRule,
+} from './alert-rules'
+
+import type {
+    AlertRuleDefinition,
+    AlertRuleState,
+    AlertSignal,
+    AlertSilenceDefinition,
 } from './alert-rules'
 
 const slack = 'https://hooks.slack.com/services/T/B/SECRET'
@@ -181,5 +193,331 @@ describe('planAlertRuleChannels', () => {
             )
         ).toEqual(['a@example.com', 'b@example.com'])
         expect(parseEmailRecipients(null)).toEqual([])
+    })
+})
+
+// ─── First-class rules and silences ─────────────────────────────────────────
+
+const rule = (
+    overrides: Partial<AlertRuleDefinition> = {}
+): AlertRuleDefinition => ({
+    id: 'rule-1',
+    name: 'Database latency',
+    description: null,
+    scope: 'service',
+    projectId: 'project-1',
+    serviceId: 'service-1',
+    environmentId: null,
+    condition: {
+        kind: 'metric',
+        eventType: null,
+        metric: 'service.latency.p95',
+        comparator: 'gt',
+        threshold: 1000,
+        durationSeconds: 0,
+    },
+    severity: 'critical',
+    routing: { channelIds: ['channel-1'], allChannels: false },
+    labels: {},
+    cooldownSeconds: 900,
+    enabled: true,
+    createdBy: null,
+    ...overrides,
+})
+
+const signal = (overrides: Partial<AlertSignal> = {}): AlertSignal => ({
+    kind: 'metric',
+    name: 'service.latency.p95',
+    subjectKey: 'service:service-1',
+    projectId: 'project-1',
+    serviceId: 'service-1',
+    environmentId: null,
+    severity: 'critical',
+    value: 1500,
+    since: null,
+    labels: { service: 'service-1' },
+    title: 'Latency high',
+    message: 'p95 is 1500ms',
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+})
+
+describe('evaluateAlertRules', () => {
+    it('matches a metric rule above its threshold for the same service', () => {
+        const matches = evaluateAlertRules({
+            rules: [rule()],
+            signals: [signal()],
+            states: [],
+            at: new Date('2026-01-01T00:00:00.000Z'),
+        })
+
+        expect(matches).toHaveLength(1)
+        expect(matches[0]?.fired).toBe(true)
+    })
+
+    it('never matches an unknown value, a wrong service or a below-threshold value', () => {
+        const at = new Date('2026-01-01T00:00:00.000Z')
+        expect(
+            evaluateAlertRules({
+                rules: [rule()],
+                signals: [signal({ value: null })],
+                states: [],
+                at,
+            })
+        ).toHaveLength(0)
+        expect(
+            evaluateAlertRules({
+                rules: [rule()],
+                signals: [signal({ serviceId: 'service-2' })],
+                states: [],
+                at,
+            })
+        ).toHaveLength(0)
+        expect(
+            evaluateAlertRules({
+                rules: [rule()],
+                signals: [signal({ value: 500 })],
+                states: [],
+                at,
+            })
+        ).toHaveLength(0)
+    })
+
+    it('holds a sustained rule until the stored condition is old enough', () => {
+        const at = new Date('2026-01-01T00:10:00.000Z')
+        const sustained = rule({
+            condition: { ...rule().condition, durationSeconds: 600 },
+        })
+        const states: AlertRuleState[] = [
+            {
+                ruleId: 'rule-1',
+                subjectKey: 'service:service-1',
+                conditionSince: new Date('2026-01-01T00:00:00.000Z'),
+                lastValue: 1500,
+                lastSeenAt: at,
+                lastNotifiedAt: null,
+            },
+        ]
+
+        const matches = evaluateAlertRules({
+            rules: [sustained],
+            signals: [signal()],
+            states,
+            at,
+        })
+        expect(matches[0]?.fired).toBe(true)
+    })
+
+    it('records a match that has not held long enough without firing it', () => {
+        const at = new Date('2026-01-01T00:02:00.000Z')
+        const sustained = rule({
+            condition: { ...rule().condition, durationSeconds: 600 },
+        })
+        const matches = evaluateAlertRules({
+            rules: [sustained],
+            signals: [signal()],
+            states: [
+                {
+                    ruleId: 'rule-1',
+                    subjectKey: 'service:service-1',
+                    conditionSince: new Date('2026-01-01T00:00:00.000Z'),
+                    lastValue: 1500,
+                    lastSeenAt: at,
+                    lastNotifiedAt: null,
+                },
+            ],
+            at,
+        })
+
+        expect(matches[0]?.fired).toBe(false)
+        expect(selectAlertRule(matches)).toBeNull()
+    })
+
+    it('prefers the more specific rule when two match', () => {
+        const at = new Date('2026-01-01T00:00:00.000Z')
+        const platform = rule({
+            id: 'platform',
+            name: 'A platform rule',
+            scope: 'platform',
+            projectId: null,
+            serviceId: null,
+        })
+        const service = rule({ id: 'service', name: 'A service rule' })
+        const matches = evaluateAlertRules({
+            rules: [platform, service],
+            signals: [signal()],
+            states: [],
+            at,
+        })
+
+        expect(selectAlertRule(matches)?.rule.id).toBe('service')
+    })
+
+    it('treats an event rule label as delivery metadata, not a match criterion', () => {
+        const at = new Date('2026-01-01T00:00:00.000Z')
+        const eventRule = rule({
+            condition: {
+                kind: 'event',
+                eventType: 'deployment.failed',
+                metric: null,
+                comparator: null,
+                threshold: null,
+                durationSeconds: 0,
+            },
+            scope: 'platform',
+            projectId: null,
+            serviceId: null,
+            labels: { team: 'database' },
+        })
+        const deployment: AlertSignal = signal({
+            kind: 'event',
+            name: 'deployment.failed',
+            severity: 'critical',
+            value: null,
+            labels: {},
+        })
+
+        expect(
+            evaluateAlertRules({
+                rules: [eventRule],
+                signals: [deployment],
+                states: [],
+                at,
+            })
+        ).toHaveLength(1)
+    })
+
+    it('does not let an event rule lower the event severity', () => {
+        const at = new Date('2026-01-01T00:00:00.000Z')
+        const eventRule = rule({
+            condition: {
+                kind: 'event',
+                eventType: 'deployment.failed',
+                metric: null,
+                comparator: null,
+                threshold: null,
+                durationSeconds: 0,
+            },
+            scope: 'platform',
+            projectId: null,
+            serviceId: null,
+            severity: 'critical',
+        })
+        const info: AlertSignal = signal({
+            kind: 'event',
+            name: 'deployment.failed',
+            severity: 'info',
+            value: null,
+        })
+
+        expect(
+            evaluateAlertRules({
+                rules: [eventRule],
+                signals: [info],
+                states: [],
+                at,
+            })
+        ).toHaveLength(0)
+    })
+})
+
+describe('alertRuleProblems', () => {
+    it('refuses a comparator without a threshold and a target that disagrees with the scope', () => {
+        const problems = alertRuleProblems(
+            rule({
+                scope: 'platform',
+                projectId: 'project-1',
+                condition: { ...rule().condition, threshold: null },
+            })
+        )
+
+        expect(problems).toContain('only a project rule may name a project')
+        expect(problems).toContain(
+            'a threshold and a comparator must be set together'
+        )
+    })
+})
+
+const silence = (
+    overrides: Partial<AlertSilenceDefinition> = {}
+): AlertSilenceDefinition => ({
+    id: 'silence-1',
+    name: 'Working on it',
+    scope: 'service',
+    projectId: null,
+    serviceId: 'service-1',
+    ruleId: null,
+    labelKey: null,
+    labelValue: null,
+    startsAt: new Date('2026-01-01T00:00:00.000Z'),
+    endsAt: new Date('2026-01-01T01:00:00.000Z'),
+    reason: 'database migration',
+    createdBy: null,
+    ...overrides,
+})
+
+describe('evaluateAlertSilences', () => {
+    const at = new Date('2026-01-01T00:30:00.000Z')
+    const subject = {
+        ruleId: 'rule-1',
+        projectId: 'project-1',
+        serviceId: 'service-1',
+        labels: { team: 'database' },
+        at,
+    }
+
+    it('matches a service silence while it is active', () => {
+        expect(evaluateAlertSilences([silence()], subject)).toMatchObject({
+            silenced: true,
+            silence: { id: 'silence-1' },
+        })
+    })
+
+    it('stops matching after its end and for another service', () => {
+        expect(
+            evaluateAlertSilences(
+                [silence({ endsAt: new Date('2026-01-01T00:10:00.000Z') })],
+                subject
+            ).silenced
+        ).toBe(false)
+        expect(
+            evaluateAlertSilences(
+                [silence({ serviceId: 'service-2' })],
+                subject
+            ).silenced
+        ).toBe(false)
+    })
+
+    it('matches a label silence by key and value, and a rule silence by id', () => {
+        expect(
+            evaluateAlertSilences(
+                [
+                    silence({
+                        scope: 'label',
+                        serviceId: null,
+                        labelKey: 'team',
+                        labelValue: 'database',
+                    }),
+                ],
+                subject
+            ).silenced
+        ).toBe(true)
+        expect(
+            evaluateAlertSilences(
+                [silence({ scope: 'rule', serviceId: null, ruleId: 'rule-1' })],
+                subject
+            ).silenced
+        ).toBe(true)
+    })
+
+    it('requires a reason and an end after the start', () => {
+        const problems = alertSilenceProblems(
+            silence({
+                reason: ' ',
+                endsAt: new Date('2025-12-31T23:00:00.000Z'),
+            })
+        )
+        expect(problems).toContain('the silence needs a reason')
+        expect(problems).toContain('the silence must end after it starts')
     })
 })

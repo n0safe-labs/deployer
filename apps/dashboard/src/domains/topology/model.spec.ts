@@ -523,6 +523,74 @@ describe('state changes', () => {
         expect(next.bindings.length).toBe(seed().bindings.length + 1)
         expect(created[1]?.components[0]?.placement.mode).toBe('stateful')
     })
+
+    it('uses the ids the API returned for a split import', () => {
+        const compose = parseCompose(
+            'services:\n  web:\n    image: x/web\n    ports: ["80:3000"]\n    depends_on: [db]\n  db:\n    image: postgres:16'
+        )
+        const next = applySplitPlan(
+            seed(),
+            planSplit(compose),
+            'stack.yml',
+            undefined,
+            {
+                ids: new Map([
+                    ['web', 'svc-web'],
+                    ['db', 'svc-db'],
+                ]),
+                environments: ['Production'],
+            }
+        )
+        const web = next.services.find(
+            (service) => service.serviceId === 'svc-web'
+        )
+        expect(web?.name).toBe('web')
+        expect(web?.environments).toEqual(['Production'])
+        expect(web?.origin).toMatchObject({
+            type: 'compose',
+            ref: 'stack.yml',
+        })
+        expect(
+            next.bindings.some(
+                (binding) =>
+                    binding.consumerId === 'svc-web' &&
+                    binding.providerId === 'svc-db'
+            )
+        ).toBe(true)
+        expect(
+            next.routers.some((router) =>
+                router.id.startsWith('svc-web:router:')
+            )
+        ).toBe(true)
+    })
+
+    it('wires a public compose port to a route and carries volumes and health checks', () => {
+        const compose = parseCompose(
+            'services:\n  web:\n    image: x/web\n    ports: ["80:3000"]\n    volumes:\n      - data:/app\n    healthcheck:\n      test: ["CMD-SHELL", "curl -f http://localhost:3000/"]\n  data:\n    image: postgres:16'
+        )
+        const next = applySplitPlan(seed(), planSplit(compose), 'stack.yml')
+        const created = next.services.filter((service) =>
+            service.serviceId.startsWith('local-')
+        )
+        const web = created.find((service) => service.name === 'web')
+        expect(web?.components[0]?.runner).toMatchObject({
+            command: '',
+            health: { type: 'exec', command: 'curl -f http://localhost:3000/' },
+            volumes: [{ mountPath: '/app', sizeGiB: 1, persistent: true }],
+        })
+        expect(
+            next.routers
+                .filter((router) => router.id.startsWith(web?.serviceId ?? ''))
+                .map((router) => router.hosts[0])
+        ).toEqual(['web.shop.example.test'])
+        // The database publishes nothing: it gets no route.
+        const data = created.find((service) => service.name === 'data')
+        expect(
+            next.routers.some((router) =>
+                router.id.startsWith(data?.serviceId ?? 'missing')
+            )
+        ).toBe(false)
+    })
 })
 
 describe('names and references', () => {

@@ -5,7 +5,11 @@ import {
     authzGrants,
     authzRoles,
 } from '@deployer/nest-schema/global/identity/authz'
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import {
+    apikey,
+    session,
+    user,
+} from '@deployer/nest-schema/global/identity/auth'
 import {
     scimGroups,
     scimUsers,
@@ -221,6 +225,15 @@ export type ScimRepositoryShape = {
     ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
     /** Deactivation revokes every SCIM-sourced grant the account holds. */
     readonly revokeUserGrants: (
+        userId: string
+    ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
+    /**
+     * End every credential a deprovisioned account holds (`SEC-081`).
+     *
+     * Better Auth checks `banned` when a session is CREATED, so a ban alone leaves existing sessions and API keys
+     * authenticating. Deactivation deletes both rows, mirroring the user service's ban path.
+     */
+    readonly revokeUserCredentials: (
         userId: string
     ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
 }
@@ -699,6 +712,20 @@ export class ScimRepository extends Context.Service<
                             )
                         )
                 )
+            })
+        }
+
+        revokeUserCredentials(
+            userId: string
+        ): ReturnType<ScimRepositoryShape['revokeUserCredentials']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                yield* attempt(async () => {
+                    await db.delete(session).where(eq(session.userId, userId))
+                    await db
+                        .delete(apikey)
+                        .where(eq(apikey.referenceId, userId))
+                })
             })
         }
     }

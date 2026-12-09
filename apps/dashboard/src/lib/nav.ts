@@ -19,6 +19,7 @@ import {
     Route,
     Server,
     Settings,
+    ScrollText,
     ShieldCheck,
     Users,
     SlidersHorizontal,
@@ -123,6 +124,13 @@ export const WORK: readonly NavItem[] = [
         icon: Activity,
         key: 'q',
         description: 'Traefik access-log traffic, errors and latency',
+    },
+    {
+        href: '/logs',
+        label: 'Logs',
+        icon: ScrollText,
+        key: 'l',
+        description: 'Persisted output across every service you can see',
     },
     {
         href: '/network',

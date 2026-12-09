@@ -280,3 +280,28 @@ missing database or failed snapshot aborts before routing) and
 configured). When either runs, the workflow records `preDeploySnapshot` and a
 `rollbackPlan` (schema-migrated flag plus the snapshot restore pointer) in the
 deployment metadata before touching routes.
+
+## Release policy, tag/release triggers and config publish
+
+### Added: 2026-12-09
+
+`manifest.releasePolicy.read` / `write` on the project contract
+(`GET`/`PUT /projects/{projectId}/services/{serviceId}/release-policy`) carry the
+`releasePolicyRecordSchema`: the full policy (mode, branch/tag, schedule,
+rules, freeze windows, concurrency, approvals, rollback, hook scripts), a
+monotonic `version`, and validation `problems`. Webhook secrets are replaced by
+`secretSet` in the view. A write is a full replace; `expectedVersion` makes a
+stale editor a conflict.
+
+`configRepo.publishPreview` and `configRepo.publish` are the explicit
+write/push/pull-request path. Preview validates the files against the repository
+layout and returns a `previewHash`; publish refuses a different hash or a moved
+base commit, then commits and pushes. A pull request is a pushed branch plus the
+provider's compare URL (`pullRequestUrl`), or `null` when the host has no known
+compare shape.
+
+`deploymentRuleEventSchema` gains `release`, `schedule` and `manual`; the rule
+contract gains `releasePattern`, a `schedule` object
+(`{ kind: 'deploy', cron, timezone, catchUp }`) and read-only `triggerState`
+(`lastMatchedAt`, `lastMatchedRef`, `lastDeploymentId`, `lastOutcome`). The rule
+evaluator writes the state; the settings screen only reads it.

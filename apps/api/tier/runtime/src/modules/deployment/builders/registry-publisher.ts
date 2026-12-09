@@ -1,5 +1,9 @@
 import { Effect } from 'effect'
 
+import type {
+    SupplyChainEvidence,
+    SupplyChainPolicy,
+} from '@deployer/contracts-entities'
 import {
     findRegistryCredential,
     imageDigestOf,
@@ -13,11 +17,14 @@ import {
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
+import { ImageSupplyChain } from './image-supply-chain'
 import { registryPushConfig, type RegistryPushConfig } from './registry-config'
 
 /** What a build hands the publisher once its image exists. */
 export type PublishArtifactInput = {
     readonly deploymentId: string
+    /** The service the artifact belongs to; the supply-chain row records it. */
+    readonly serviceId?: string | undefined
     /** The locally built tag, e.g. `deployer/<service>:<deployment>-<builder>`. */
     readonly image: string
     /**
@@ -38,6 +45,8 @@ export type PublishArtifactInput = {
      * registry's host — the SAME row the swarm tasks and the pull path use.
      */
     readonly registryCredentials: readonly RegistryCredential[]
+    /** C10: the sealed supply-chain policy; absent keeps the image unverified (legacy plans). */
+    readonly supplyChain?: SupplyChainPolicy | undefined
     readonly onProgressLine?: ((line: string) => void) | undefined
     readonly signal?: AbortSignal | undefined
 }
@@ -48,6 +57,24 @@ export type ReleaseArtifactRecorder = {
         deploymentId: string,
         artifact: { image: string; digest: string; recordedAt: string }
     ) => Promise<unknown>
+    /** C10: merge the verified evidence into the sealed release plan. */
+    readonly recordReleaseSupplyChain?:
+        | ((
+              deploymentId: string,
+              evidence: SupplyChainEvidence
+          ) => Promise<unknown>)
+        | undefined
+    /** C10: persist the SBOM row for this image. */
+    readonly recordImageSupplyChain?:
+        | ((record: {
+              deploymentId: string
+              serviceId: string
+              image: string
+              digest: string
+              evidence: SupplyChainEvidence
+              document: Record<string, unknown> | null
+          }) => Promise<unknown>)
+        | undefined
 }
 
 /**
@@ -75,7 +102,8 @@ export class RegistryPublisher {
     constructor(
         private readonly engine: DockerEngineShape,
         private readonly recorder: ReleaseArtifactRecorder,
-        private readonly config: RegistryPushConfig | null = registryPushConfig()
+        private readonly config: RegistryPushConfig | null = registryPushConfig(),
+        private readonly supplyChain: ImageSupplyChain | null = null
     ) {}
 
     /**
@@ -107,40 +135,110 @@ export class RegistryPublisher {
             }
 
             const config = this.config
+            let published: { image: string; digest: string }
             if (config === null) {
                 // Single node: the tag is the artifact, and the engine can still name the exact
                 // bytes (repo digest when the base was pulled, else the local image id), so the
                 // row gets a digest without a registry.
                 const info = yield* engine.images.inspect(input.image)
-                yield* this.record(input.deploymentId, {
+                published = {
                     image: input.image,
                     digest: imageDigestOf(info),
+                }
+                yield* this.record(input.deploymentId, published)
+            } else {
+                const { repository, tag } = splitImageReference(input.image)
+                const targetRepository = `${config.prefix}/${repository}`
+                const target = `${targetRepository}:${tag}`
+                yield* engine.images.tag(input.image, {
+                    repository: targetRepository,
+                    tag,
                 })
-                return input.image
+                const credential = findRegistryCredential(
+                    target,
+                    input.registryCredentials
+                )
+                const pushed: PushedImage = yield* engine.images.push(target, {
+                    ...(credential === null
+                        ? {}
+                        : { registryAuth: toRegistryAuthConfig(credential) }),
+                    ...(input.onProgressLine
+                        ? { onProgressLine: input.onProgressLine }
+                        : {}),
+                    ...(input.signal ? { signal: input.signal } : {}),
+                })
+                published = { image: pushed.image, digest: pushed.digest }
+                yield* this.record(input.deploymentId, published)
             }
+            // C10: verify and persist the supply-chain evidence BEFORE the runner may
+            // start these bytes. A `required` policy refuses here, with the previous
+            // release still serving.
+            yield* this.verifySupplyChain(input, published)
+            return published.image
+        })
+    }
 
-            const { repository, tag } = splitImageReference(input.image)
-            const targetRepository = `${config.prefix}/${repository}`
-            const target = `${targetRepository}:${tag}`
-            yield* engine.images.tag(input.image, {
-                repository: targetRepository,
-                tag,
+    private verifySupplyChain(
+        input: PublishArtifactInput,
+        published: { image: string; digest: string }
+    ): Effect.Effect<void, RuntimeInvalid> {
+        const policy = input.supplyChain
+        if (
+            policy === undefined ||
+            !policy.enabled ||
+            this.supplyChain === null
+        ) {
+            return Effect.void
+        }
+        const supplyChain = this.supplyChain
+        const recorder = this.recorder
+        const localImage = this.config === null
+        return Effect.gen(function* () {
+            const verified = yield* supplyChain.verify({
+                deploymentId: input.deploymentId,
+                serviceId: input.serviceId ?? '',
+                image: published.image,
+                digest: published.digest,
+                policy,
+                localImage,
             })
-            const credential = findRegistryCredential(
-                target,
-                input.registryCredentials
-            )
-            const pushed: PushedImage = yield* engine.images.push(target, {
-                ...(credential === null
-                    ? {}
-                    : { registryAuth: toRegistryAuthConfig(credential) }),
-                ...(input.onProgressLine
-                    ? { onProgressLine: input.onProgressLine }
-                    : {}),
-                ...(input.signal ? { signal: input.signal } : {}),
-            })
-            yield* this.record(input.deploymentId, pushed)
-            return pushed.image
+            const evidence = verified.evidence
+            if (recorder.recordReleaseSupplyChain !== undefined) {
+                yield* Effect.tryPromise({
+                    try: () =>
+                        recorder.recordReleaseSupplyChain?.(
+                            input.deploymentId,
+                            evidence
+                        ) ?? Promise.resolve(),
+                    catch: (cause) => cause,
+                }).pipe(
+                    Effect.catch((cause) =>
+                        Effect.logWarning(
+                            `Supply-chain evidence for ${published.image} could not be merged into the release plan: ${cause instanceof Error ? cause.message : String(cause)}`
+                        )
+                    )
+                )
+            }
+            if (recorder.recordImageSupplyChain !== undefined) {
+                yield* Effect.tryPromise({
+                    try: () =>
+                        recorder.recordImageSupplyChain?.({
+                            deploymentId: input.deploymentId,
+                            serviceId: input.serviceId ?? '',
+                            image: published.image,
+                            digest: published.digest,
+                            evidence,
+                            document: verified.document,
+                        }) ?? Promise.resolve(),
+                    catch: (cause) => cause,
+                }).pipe(
+                    Effect.catch((cause) =>
+                        Effect.logWarning(
+                            `SBOM row for ${published.image} could not be persisted: ${cause instanceof Error ? cause.message : String(cause)}`
+                        )
+                    )
+                )
+            }
         })
     }
 

@@ -316,6 +316,7 @@ function harness(input: {
         repository,
         {
             handle: () => Effect.void,
+            dispatchAlert: () => Effect.void,
             testChannel: () => Effect.succeed({ delivered: true }),
             deliverToChannel: (delivery) => {
                 const configuredOutcome =

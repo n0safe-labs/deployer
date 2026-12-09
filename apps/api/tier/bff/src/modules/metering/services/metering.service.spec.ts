@@ -39,6 +39,7 @@ function read(overrides: Record<string, unknown> = {}) {
             egressBytes: 2048,
             storageBytes: 4096,
             runningReplicas: 2,
+            reclaimedBytes: 512,
         },
         sampleCount: 60,
         generatedAt: '2026-01-01T00:00:00.000Z',
@@ -52,6 +53,26 @@ function projectPage() {
             {
                 id: PROJECT,
                 name: 'Platform',
+                ownerId: 'user-1',
+                planId: 'free',
+                plan: {
+                    id: 'free',
+                    name: 'Free',
+                    description: null,
+                    entitlements: {
+                        seats: 50,
+                        projects: 10,
+                        services: 20,
+                        concurrency: 3,
+                        deploysPerMonth: 1000,
+                        storageBytes: 10 * 1024 ** 3,
+                    },
+                },
+                usage: {
+                    deploymentsThisMonth: 4,
+                    liveDeployments: 1,
+                },
+                archivedAt: null,
                 settings: {
                     maxCpuLimit: '1',
                     maxMemoryLimit: '1GiB',
@@ -112,13 +133,30 @@ function makeService(options?: {
             maxStorageBytes: 8192,
         })
     )
+    const setPlan = vi.fn(() =>
+        Effect.succeed({
+            ...projectPage().data[0],
+            planId: 'starter',
+        })
+    )
+    const findById = vi.fn(() =>
+        Effect.succeed({
+            ...projectPage().data[0],
+            planId: 'free',
+        })
+    )
     const port = {
         effectFor: (name: string) =>
             name === 'runtime'
                 ? { get: runtimeGet }
                 : name === 'identity'
                   ? { getDeploymentMetrics }
-                  : { list: projectList, updateResourceConfig },
+                  : {
+                        list: projectList,
+                        updateResourceConfig,
+                        setPlan,
+                        findById,
+                    },
     }
     const service = new MeteringService.live()
     const run = <A, E>(effect: Effect.Effect<A, E, MeteringClientsPort>) =>
@@ -133,6 +171,8 @@ function makeService(options?: {
         runtimeGet,
         projectList,
         updateResourceConfig,
+        setPlan,
+        findById,
     }
 }
 
@@ -148,6 +188,7 @@ describe('MeteringService.screen', () => {
             egressBytes: 2048,
             storageBytes: 4096,
             runningReplicas: 2,
+            reclaimedBytes: 512,
         })
         expect(screen.groups[0]).toMatchObject({
             projectName: 'Platform',
@@ -162,10 +203,20 @@ describe('MeteringService.screen', () => {
         })
         expect(screen.quotas[0]).toMatchObject({
             projectName: 'Platform',
+            planId: 'free',
+            planName: 'Free',
             maxCpuLimit: '1',
             maxReplicasPerService: 3,
             currentServices: 2,
             releases: 5,
+            usage: {
+                seats: 1,
+                projects: 1,
+                services: 2,
+                liveDeployments: 1,
+                deploymentsThisMonth: 4,
+                storageBytes: 4096,
+            },
         })
         expect(screen.notChecked).toEqual([])
     })
@@ -221,11 +272,28 @@ describe('MeteringService.updateQuota', () => {
         })
         expect(saved).toMatchObject({
             projectId: PROJECT,
+            planId: 'free',
             maxCpuLimit: '2',
             maxMemoryLimit: null,
             maxReplicasPerService: 4,
             maxStorageBytes: 8192,
             maxServicesPerProject: 10,
+        })
+    })
+
+    it('moves the project onto another plan before saving the quota', async () => {
+        const { service, run, setPlan } = makeService()
+
+        await run(
+            service.updateQuota({
+                projectId: PROJECT,
+                planId: 'starter',
+            })
+        )
+
+        expect(setPlan).toHaveBeenCalledWith({
+            params: { id: PROJECT },
+            body: { planId: 'starter' },
         })
     })
 })

@@ -1,4 +1,8 @@
-import { createModuleContext } from '@deployer/nest-effect'
+import {
+    createModuleContext,
+    EffectHost,
+    effectHostProvider,
+} from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 
@@ -7,7 +11,14 @@ import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { RegistryController } from './controllers/registry.controller'
 import { EmbeddedRegistryStore } from './repositories/embedded-registry.store'
+import { RegistryGcStore } from './repositories/registry-gc.store'
 import { EmbeddedRegistry } from './services/embedded-registry.service'
+import { RegistryClient } from './services/registry-client.service'
+import {
+    REGISTRY_GARBAGE_COLLECTION,
+    RegistryGarbageCollection,
+    startRegistryGarbageCollection,
+} from './services/registry-gc.service'
 
 /**
  * FEAT-043 — the optional embedded OCI registry.
@@ -31,6 +42,21 @@ export class RegistryDomainModule extends createModuleContext({
             provide: EmbeddedRegistryStore,
             useClass: EmbeddedRegistryStore.live,
         },
+        {
+            provide: RegistryGcStore,
+            useClass: RegistryGcStore.live,
+        },
         { provide: EmbeddedRegistry, useClass: EmbeddedRegistry.live },
+        { provide: RegistryClient, useClass: RegistryClient.live },
+        {
+            provide: RegistryGarbageCollection,
+            useClass: RegistryGarbageCollection.live,
+        },
+        effectHostProvider(),
+        {
+            provide: REGISTRY_GARBAGE_COLLECTION,
+            useFactory: startRegistryGarbageCollection,
+            inject: [EffectHost],
+        },
     ],
 }) {}

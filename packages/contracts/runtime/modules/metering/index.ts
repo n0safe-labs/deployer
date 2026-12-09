@@ -16,6 +16,12 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const meteringRangeSchema = z.enum(['7d', '30d', '90d'])
 export type MeteringRange = z.output<typeof meteringRangeSchema>
 
+/**
+ * The `app_config` key the registry blob GC appends its cumulative reclaimed
+ * bytes to. One key, so metering and the GC agree without a new table.
+ */
+export const REGISTRY_GC_RECLAIM_KEY = 'registry.gc.reclaim'
+
 export const meteringResolutionSchema = z.enum(['hour', 'day'])
 export type MeteringResolution = z.output<typeof meteringResolutionSchema>
 
@@ -51,6 +57,12 @@ export const meteringTotalsSchema = z.object({
     storageBytes: z.number().nonnegative().nullable(),
     /** Running containers in the latest bucket per service/environment, summed. */
     runningReplicas: z.number().int().nonnegative().nullable(),
+    /**
+     * Bytes the registry blob GC has reclaimed, cumulative. Zero means no run
+     * has recorded a reclaim yet, which is a measured zero (the GC ran and
+     * removed nothing), not "not reported".
+     */
+    reclaimedBytes: z.number().nonnegative(),
 })
 export type MeteringTotals = z.output<typeof meteringTotalsSchema>
 

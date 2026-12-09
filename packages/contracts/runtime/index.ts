@@ -13,6 +13,7 @@ export * from './modules/backups'
 export * from './modules/backup-destination'
 export * from './modules/build-servers'
 export * from './modules/observability'
+export * from './modules/logs'
 export * from './modules/schedule'
 export * from './modules/preview'
 export * from './modules/registry'
@@ -32,6 +33,7 @@ import {
 import { dockerContract } from './modules/docker'
 import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
+import { logsContract } from './modules/logs'
 import { observabilityContract } from './modules/observability'
 import { embeddedRegistryContract } from './modules/registry'
 import { requestsContract } from './modules/requests'
@@ -66,6 +68,7 @@ export const runtimeContract: {
     secretsProviders: typeof secretsProviderContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
+    logs: typeof logsContract
     schedules: typeof scheduleContract
     registry: typeof embeddedRegistryContract
 } = oc.router({
@@ -80,6 +83,7 @@ export const runtimeContract: {
     secretsProviders: secretsProviderContract,
     docker: dockerContract,
     observability: observabilityContract,
+    logs: logsContract,
     schedules: scheduleContract,
     registry: embeddedRegistryContract,
 })

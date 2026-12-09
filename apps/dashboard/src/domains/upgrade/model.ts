@@ -3,6 +3,7 @@ import type {
     UpgradeRunStatus,
     UpgradeStep,
     UpgradeStatus,
+    UpgradeUpdateSource,
 } from '@deployer/bff-contracts'
 
 /** The platform roles the BFF accepts for the upgrade surface. */
@@ -55,6 +56,33 @@ export function isTerminalStatus(status: UpgradeRunStatus): boolean {
         status === 'rolled_back' ||
         status === 'failed'
     )
+}
+
+/**
+ * The coordinator's `currentVersion` is the version recorded when the plan was
+ * made. For an idle node that is the running version; for a run it is the
+ * version the run started from, which is what a rollback would restore.
+ */
+export function statusVersionLabel(status: UpgradeStatus): string {
+    return status.status === 'idle'
+        ? 'Current version'
+        : 'Version before this run'
+}
+
+/** How the update check's source reads on the screen. */
+export function updateSourceLabel(source: UpgradeUpdateSource): string {
+    switch (source) {
+        case 'channel-index':
+            return 'Channel index'
+        case 'manifest':
+            return 'Release manifest'
+        case 'unconfigured':
+            return 'Not configured'
+        case 'unreachable':
+            return 'Unreachable'
+        case 'invalid':
+            return 'Unreadable'
+    }
 }
 
 /** How many canonical steps are done, for the one determinate bar this screen shows. */
@@ -127,11 +155,16 @@ export function mutationBody(intent: UpgradeIntent) {
 /**
  * What the operator may do next.
  *
- * Begin is offered only for a plan this session holds and only while no
- * operation is active: the coordinator rejects an unknown plan, and a second
- * begin during a roll would overwrite the operation the screen is watching.
- * Apply and rollback always name the id the coordinator issued. A new plan is
- * offered only when no run is in flight.
+ * Begin is offered for a plan this session holds while no operation is active,
+ * and again after a rollback: the coordinator starts a new operation for a
+ * rolled-back plan, so "begin again" is the real retry path. Apply and rollback
+ * always name the id the coordinator issued. A new plan is offered only when no
+ * run is in flight, or after a terminal run.
+ *
+ * Rollback is offered for a failed run (the recovery path) and for a succeeded
+ * run (undo an upgrade you no longer want). It is not offered while a roll is
+ * in flight: the coordinator's rollback is a journal transition, not a way to
+ * cancel work that is still running.
  */
 export function upgradeActions(
     plan: UpgradePlan | null,
@@ -144,11 +177,14 @@ export function upgradeActions(
         status.operationId !== null &&
         !isTerminalStatus(status.status) &&
         status.status !== 'idle'
+    const canBeginAgain =
+        status.status === 'rolled_back' && status.operationId !== null
 
     if (
         plan !== null &&
-        status.operationId === null &&
-        !isTerminalStatus(status.status)
+        (status.operationId === null || canBeginAgain) &&
+        status.status !== 'failed' &&
+        status.status !== 'succeeded'
     ) {
         actions.push({ kind: 'begin', planId: plan.planId })
     }
@@ -165,7 +201,10 @@ export function upgradeActions(
         })
     }
 
-    if (status.operationId !== null && status.status === 'failed') {
+    if (
+        status.operationId !== null &&
+        (status.status === 'failed' || status.status === 'succeeded')
+    ) {
         actions.push({
             kind: 'rollback',
             operationId: status.operationId,
@@ -244,7 +283,7 @@ export function confirmationFor(intent: UpgradeIntent): UpgradeConfirmation {
             return {
                 title: `Roll back operation ${intent.operationId}?`,
                 consequence:
-                    'This marks the run rolled back and asks the orchestrator’s current environment to reconverge. It does not restore the previous orchestrator or images by itself; restore those through the release/CLI path first.',
+                    'The orchestrator marks this operation rolled back and asks the release now running to reconverge. If the release/CLI path has already restored the previous orchestrator image, that restores the previous tier; if it has not, the run is recorded as rolled back and the current tier stays. The console cannot pull or restore an image itself.',
                 confirmLabel: 'Roll back',
                 destructive: true,
             }

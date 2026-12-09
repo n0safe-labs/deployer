@@ -2,6 +2,7 @@ import './globals.css'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
 import { Providers } from '@/components/providers'
+import { siteUrl } from '@/lib/site-url'
 import { cn } from '@/lib/utils'
 
 import type { Metadata, Viewport } from 'next'
@@ -25,9 +26,21 @@ const plexMono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
+    metadataBase: siteUrl(),
     title: { default: 'Deployer', template: '%s · Deployer' },
     description: 'Self-hosted deployment platform',
     applicationName: 'Deployer',
+    openGraph: {
+        type: 'website',
+        siteName: 'Deployer',
+        title: 'Deployer',
+        description: 'Self-hosted deployment platform',
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Deployer',
+        description: 'Self-hosted deployment platform',
+    },
     formatDetection: { telephone: false, address: false, email: false },
 }
 

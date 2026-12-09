@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    composeSecondsOf,
     findReferences,
+    healthFromCompose,
+    interpolateComposeText,
     parseCompose,
+    parseDotEnv,
     planSplit,
     primitiveOf,
     splitComponents,
+    volumesFromCompose,
 } from './compose'
 import { parseYaml } from './miniyaml'
 
@@ -120,6 +125,8 @@ describe('parseCompose', () => {
                 source: 'pgdata',
                 target: '/var/lib/postgresql/data',
                 named: true,
+                readOnly: false,
+                type: 'volume',
             },
         ])
         expect(parsed.namedVolumes).toEqual(['pgdata'])
@@ -134,6 +141,176 @@ describe('parseCompose', () => {
 
     it('reports a file with no services', () => {
         expect(parseCompose('version: "3"').errors[0]).toContain('services')
+    })
+})
+
+describe('compose interpolation', () => {
+    it('resolves ${VAR:-default} and reports a variable nothing supplies', () => {
+        const parsed = parseCompose(
+            'services:\n  web:\n    image: ghcr.io/acme/web:${TAG:-latest}\n    environment:\n      DATABASE_URL: ${DATABASE_URL}\n      PORT: ${PORT:-3000}'
+        )
+        const web = parsed.services[0]!
+        expect(web.image).toBe('ghcr.io/acme/web:latest')
+        expect(web.environment.PORT).toBe('3000')
+        expect(web.environment.DATABASE_URL).toBe('')
+        expect(parsed.unresolved).toEqual([
+            expect.objectContaining({
+                code: 'unresolved-variable',
+                variable: 'DATABASE_URL',
+                expression: '${DATABASE_URL}',
+                path: 'services.web.environment.DATABASE_URL',
+                reason: 'not-set',
+            }),
+        ])
+        // The unresolved value is not carried into the plan as an empty string.
+        expect(
+            planSplit(parsed).services[0]?.components[0]?.environment
+        ).toEqual({ PORT: '3000' })
+    })
+
+    it('reads the value the caller supplies, including inside a default', () => {
+        const parsed = parseCompose(
+            'services:\n  web:\n    image: acme/${NAME:-web}:${TAG:-latest}\n    environment:\n      URL: ${SCHEME:-http}://${HOST:-db}:5432',
+            { environment: { NAME: 'api', HOST: 'postgres' } }
+        )
+        expect(parsed.services[0]?.image).toBe('acme/api:latest')
+        expect(parsed.services[0]?.environment.URL).toBe('http://postgres:5432')
+        expect(parsed.unresolved).toEqual([])
+    })
+
+    it('treats ${VAR:?message} as required, and $$ as a literal dollar', () => {
+        const parsed = parseCompose(
+            'services:\n  web:\n    image: acme/web\n    environment:\n      TOKEN: ${TOKEN:?a token is required}\n      PRICE: $$5'
+        )
+        expect(parsed.services[0]?.environment.PRICE).toBe('$5')
+        expect(parsed.unresolved[0]).toMatchObject({
+            variable: 'TOKEN',
+            reason: 'required',
+        })
+        expect(parsed.unresolved[0]?.message).toContain('a token is required')
+    })
+
+    it('reads bare $VAR, alternatives and nested defaults', () => {
+        expect(
+            interpolateComposeText('$A-${B:-${C:-fallback}}', {
+                A: 'one',
+                B: '',
+            })
+        ).toBe('one-fallback')
+        expect(interpolateComposeText('${SET:+yes}', { SET: '1' })).toBe('yes')
+        expect(interpolateComposeText('${UNSET:+yes}', {})).toBe('')
+    })
+
+    it('warns about a bind mount but keeps its mount point as a volume', () => {
+        const plan = planSplit(
+            parseCompose(
+                'services:\n  web:\n    image: acme/web\n    volumes:\n      - ./src:/app:ro\n      - data:/data'
+            )
+        )
+        const volumes = plan.services[0]?.components[0]?.volumes ?? []
+        expect(volumes).toEqual([
+            {
+                source: './src',
+                target: '/app',
+                named: false,
+                readOnly: true,
+            },
+            { source: 'data', target: '/data', named: true, readOnly: false },
+        ])
+        expect(plan.warnings.join(' ')).toContain('binds ./src into /app')
+        expect(
+            volumesFromCompose(volumes).map((volume) => volume.persistent)
+        ).toEqual([false, true])
+    })
+})
+
+describe('dotenv', () => {
+    it('reads quotes, comments, export and earlier keys', () => {
+        const parsed = parseDotEnv(
+            [
+                '# the file',
+                'TAG=16',
+                'IMAGE="ghcr.io/acme/web:${TAG}"',
+                "LITERAL='no $expansion'",
+                'export PORT=3000 # the port',
+                'EMPTY',
+                'not a line',
+            ].join('\n')
+        )
+        expect(parsed.values).toEqual({
+            TAG: '16',
+            IMAGE: 'ghcr.io/acme/web:16',
+            LITERAL: 'no $expansion',
+            PORT: '3000',
+            EMPTY: '',
+        })
+        expect(parsed.problems).toEqual([
+            'Line 7 is not a KEY=value line and was ignored.',
+        ])
+        expect(parsed.unresolved).toEqual([])
+    })
+
+    it('reports a variable a .env value uses but does not define', () => {
+        const parsed = parseDotEnv('URL=${DATABASE_URL}/app')
+        expect(parsed.values.URL).toBe('/app')
+        expect(parsed.unresolved[0]).toMatchObject({
+            variable: 'DATABASE_URL',
+            path: '.env:URL',
+        })
+    })
+})
+
+describe('compose runtime facts', () => {
+    it('reads a health check command and its timings', () => {
+        const parsed = parseCompose(
+            'services:\n  db:\n    image: postgres:16\n    healthcheck:\n      test: ["CMD-SHELL", "pg_isready -U app"]\n      interval: 1m30s\n      timeout: 5s\n      retries: 5\n      start_period: 20s'
+        )
+        const check = parsed.services[0]?.healthcheckConfig
+        expect(check).toMatchObject({
+            test: 'CMD-SHELL pg_isready -U app',
+            intervalSeconds: 90,
+            timeoutSeconds: 5,
+            retries: 5,
+            startPeriodSeconds: 20,
+        })
+        expect(healthFromCompose(check ?? null)).toMatchObject({
+            type: 'exec',
+            command: 'pg_isready -U app',
+            intervalSeconds: 90,
+            timeoutSeconds: 5,
+            failureThreshold: 5,
+            startPeriodSeconds: 20,
+        })
+    })
+
+    it('keeps a timeout shorter than its interval', () => {
+        expect(
+            healthFromCompose({
+                test: 'curl -f http://localhost/',
+                intervalSeconds: 3,
+                timeoutSeconds: 30,
+                retries: 2,
+                startPeriodSeconds: 0,
+                disabled: false,
+            })
+        ).toMatchObject({ intervalSeconds: 3, timeoutSeconds: 2 })
+        expect(
+            healthFromCompose({
+                test: 'pg_isready',
+                intervalSeconds: null,
+                timeoutSeconds: null,
+                retries: null,
+                startPeriodSeconds: null,
+                disabled: true,
+            })
+        ).toBeNull()
+    })
+
+    it('reads compose durations in whole seconds', () => {
+        expect(composeSecondsOf('500ms')).toBe(1)
+        expect(composeSecondsOf('2m')).toBe(120)
+        expect(composeSecondsOf('1h')).toBe(3600)
+        expect(composeSecondsOf('nonsense')).toBeNull()
     })
 })
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import type { Service } from '@deployer/contracts-entities'
+import { projectPlanById } from '@deployer/contracts-entities'
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -164,6 +165,9 @@ describe('ServiceService', () => {
             catalogFacts: vi.fn(() => Effect.succeed(new Map())),
             findById: vi.fn(() => Effect.succeed(null)),
             getProjectSettings: vi.fn(() => Effect.succeed(null)),
+            getProjectPlan: vi.fn(() =>
+                Effect.succeed(projectPlanById('free'))
+            ),
             countByProject: vi.fn(() => Effect.succeed(0)),
             findByNameInProject: vi.fn(() => Effect.succeed(null)),
             findAncestors: vi.fn(() => Effect.succeed([])),

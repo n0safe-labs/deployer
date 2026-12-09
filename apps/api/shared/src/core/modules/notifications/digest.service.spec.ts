@@ -111,6 +111,7 @@ function makeDispatcher(outcome: DeliveryOutcome = { delivered: true }) {
         >()
     const dispatcher: NotificationDispatcherShape = {
         handle: () => Effect.void,
+        dispatchAlert: () => Effect.void,
         testChannel: () => Effect.succeed({ delivered: true }),
         deliverToChannel: (input) =>
             Effect.sync(() => {

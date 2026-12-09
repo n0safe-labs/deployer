@@ -60,7 +60,7 @@ describe('runtime authz declarations', () => {
             ['volumeBackup', 8],
             ['docker', 42],
             ['metering', 1],
-            ['registry', 5],
+            ['registry', 6],
             ['dockerSwarmData', 6],
         ])
     })

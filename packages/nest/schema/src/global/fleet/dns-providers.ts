@@ -38,6 +38,34 @@ export type DnsProviderFeatures = {
 }
 
 /**
+ * Non-secret provider config. Cloudflare stores the resolved `accountId`; Route 53 stores
+ * the API region/endpoint and, when an operator pins it, a hosted zone id. The union is
+ * deliberately flat and optional: a row written before a provider existed must still parse.
+ */
+export type DnsProviderConfig = {
+    accountId?: string | null
+    /** Route 53 signing region (defaults to us-east-1; the API is global). */
+    region?: string | null
+    /** Route 53 endpoint override, for tests or an AWS-compatible gateway. */
+    endpoint?: string | null
+    /** Optional default hosted zone id for a Route 53 account. */
+    hostedZoneId?: string | null
+}
+
+/**
+ * Encrypted credentials, by provider type:
+ *   cloudflare  { apiToken, accountEmail? }
+ *   route53     { accessKeyId, secretAccessKey, sessionToken? }
+ */
+export type DnsProviderCredentials = {
+    apiToken?: string
+    accountEmail?: string
+    accessKeyId?: string
+    secretAccessKey?: string
+    sessionToken?: string | null
+}
+
+/**
  * First-class DNS provider storage — replaces the historical abuse of the
  * `github_apps` table. One row per provider "app" (e.g. a Cloudflare account
  * connection).
@@ -46,15 +74,15 @@ export const dnsProviders = pgTable(
     'dns_providers',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        /** Lowercase provider type key used for dispatch: "cloudflare", ... */
+        /** Lowercase provider type key used for dispatch: "cloudflare", "route53", ... */
         providerType: text('provider_type').notNull(),
         name: text('name').notNull(),
         isActive: boolean('is_active').notNull().default(true),
-        /** Encrypted JSON credentials: { apiToken?, clientId?, clientSecret? }. */
+        /** Encrypted JSON credentials: { apiToken?, accessKeyId?, secretAccessKey?, sessionToken? }. */
         credentials: encryptedText('credentials').notNull(),
-        /** Provider-specific non-secret config (e.g. account id). */
+        /** Provider-specific non-secret config (account id, region, endpoint, zone). */
         config: jsonb('config')
-            .$type<{ accountId?: string | null }>()
+            .$type<DnsProviderConfig>()
             .notNull()
             .$defaultFn(() => ({ accountId: null })),
         /** Feature flags enabled for this app. */

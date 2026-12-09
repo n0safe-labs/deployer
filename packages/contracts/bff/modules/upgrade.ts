@@ -10,9 +10,18 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * ── WHAT THE ORCHESTRATOR ACTUALLY EXPOSES ─────────────────────────────────
  * The coordinator owns plan, begin, apply, status and rollback. It exposes no
  * channel list, no changelog/release notes, no plan lookup by id and no event
- * stream. This surface therefore proxies exactly those five procedures, adds
- * the ordered steps derived from the coordinator's status enum, and says
- * "unavailable" in the console instead of inventing the rest.
+ * stream. This surface proxies those five procedures, adds the ordered steps
+ * derived from the coordinator's status enum, and adds one advisory read
+ * (`updates`) over the release channel documents. It says "unavailable" in the
+ * console instead of inventing the rest.
+ *
+ * ── WHY UPDATE CHECK IS A SEPARATE READ ────────────────────────────────────
+ * `updates` reads the release channel documents the deployment already publishes
+ * (`DEPLOYER_RELEASE_CHANNEL_INDEX_URLS`, or the single manifest URL). It is an
+ * advisory for the console: the actual upgrade path is the CLI, which verifies
+ * the signed manifest before changing anything. The BFF therefore reports the
+ * source and every warning (no notes, one channel configured, an unreadable
+ * document) instead of presenting a checked update as an upgrade decision.
  *
  * ── WHY APPLY TAKES AN OPERATION ID, NOT A VERSION ─────────────────────────
  * `plan` records the target and images the orchestrator itself resolved;
@@ -107,6 +116,60 @@ export const upgradePlanSchema = z.object({
 })
 export type UpgradePlan = z.output<typeof upgradePlanSchema>
 
+// ─── Update check ───────────────────────────────────────────────────────────
+
+/**
+ * The two channels the console offers. They are a product vocabulary, not the
+ * release package's storage vocabulary: `beta` selects the release channel the
+ * release tooling stores as `next`, and `nightly`/`dev` documents are not
+ * offered as a supported upgrade path.
+ */
+export const upgradeChannelSchema = z.enum(['stable', 'beta'])
+export type UpgradeChannel = z.output<typeof upgradeChannelSchema>
+
+/** One release on a channel, as the channel document and manifest describe it. */
+export const upgradeReleaseSchema = z.object({
+    version: z.string(),
+    channel: upgradeChannelSchema,
+    publishedAt: z.string().nullable(),
+    /** Changelog lines from the release document; empty is a real answer. */
+    notes: z.array(z.string()),
+})
+export type UpgradeRelease = z.output<typeof upgradeReleaseSchema>
+
+export const upgradeChannelStateSchema = z.object({
+    channel: upgradeChannelSchema,
+    /** Newest release on the channel; null when no source or no document. */
+    latest: upgradeReleaseSchema.nullable(),
+    /** Releases newer than the running version, newest first, bounded by the source. */
+    changelog: z.array(upgradeReleaseSchema),
+    /** True only when both versions are known and the latest is newer. */
+    updateAvailable: z.boolean(),
+    /** Why this channel has no answer, when it does not. */
+    detail: z.string().nullable(),
+})
+export type UpgradeChannelState = z.output<typeof upgradeChannelStateSchema>
+
+export const upgradeUpdateSourceSchema = z.enum([
+    'channel-index',
+    'manifest',
+    'unconfigured',
+    'unreachable',
+    'invalid',
+])
+export type UpgradeUpdateSource = z.output<typeof upgradeUpdateSourceSchema>
+
+export const upgradeUpdatesSchema = z.object({
+    currentVersion: z.string().nullable(),
+    channels: z.array(upgradeChannelStateSchema),
+    source: upgradeUpdateSourceSchema,
+    /** The documents that were read; empty when nothing is configured. */
+    sourceUrls: z.array(z.string()),
+    warnings: z.array(z.string()),
+    checkedAt: z.string(),
+})
+export type UpgradeUpdates = z.output<typeof upgradeUpdatesSchema>
+
 /**
  * The body every mutation requires. `false` is the default so an omitted field
  * is a refusal rather than an implicit yes; the service also checks it, so the
@@ -180,10 +243,27 @@ export const upgradeRollbackContract = rollbackOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const updatesOps = standard.zod(upgradeUpdatesSchema, 'upgradeUpdates')
+
+/**
+ * Read-only: the release documents on disk or over HTTP are advisory. A failure
+ * to read them is reported in `warnings`/`source`, not raised as a procedure
+ * failure, because the operator can still see the running version and use the
+ * CLI's verified upgrade path.
+ */
+export const upgradeUpdatesContract = updatesOps
+    .list()
+    .path('/updates')
+    .input(z.object({}))
+    .output(upgradeUpdatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const upgradeContract = oc
     .meta(openapi({ tags: ['Platform upgrade'], prefix: '/upgrade' }))
     .router({
         status: upgradeStatusContract,
+        updates: upgradeUpdatesContract,
         plan: upgradePlanContract,
         begin: upgradeBeginContract,
         apply: upgradeApplyContract,

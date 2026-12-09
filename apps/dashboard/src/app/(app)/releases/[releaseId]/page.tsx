@@ -2048,6 +2048,15 @@ function SecurityScanPanel({ scan }: { scan: ReleaseSecurityScan | null }) {
                             ? 'Blocks the deployment'
                             : 'Continues with a warning',
                     },
+                    ...(scan.skipReason === undefined ||
+                    scan.skipReason === null
+                        ? []
+                        : [
+                              {
+                                  label: 'Why no scan ran',
+                                  value: scan.skipReason,
+                              },
+                          ]),
                 ]}
             />
             {scan.status === 'blocked' ? (

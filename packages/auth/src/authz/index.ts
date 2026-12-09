@@ -105,6 +105,14 @@ export {
 } from './hierarchy'
 export { cappedApiKeyRole } from './api-key-ceiling'
 export {
+    apiKeyCredential,
+    credentialAllows,
+    credentialCeilingOf,
+    credentialRoleOfMetadata,
+    credentialScopeOfMetadata,
+    permissionsOfStatement,
+} from './api-key-ceiling'
+export {
     AuthzDenied,
     PLATFORM_SCOPE,
     type AccessDeclaration,
@@ -126,8 +134,13 @@ export {
     actorFromSession,
     anonymousActor,
     ceilingRefusal,
+    credentialScopeCovers,
+    effectiveCredentialPermissions,
     intersectCeilings,
     meshMemberActor,
+    mfaPolicyApplies,
+    mfaPolicyRefusal,
+    mfaSatisfies,
     riskRank,
     setupClaimActor,
     systemActor,
@@ -138,7 +151,12 @@ export {
     type Assurance,
     type AuthenticatedActor,
     type Ceiling,
+    type CredentialConstraint,
     type CredentialKind,
+    type CredentialScope,
+    type MfaMethods,
+    type MfaPolicy,
+    type MfaPolicyFactor,
     type PrincipalKind,
 } from './actor'
 export {

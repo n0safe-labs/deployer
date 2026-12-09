@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 516,
+  "operationCount": 531,
   "namespaces": [
     {
       "namespace": "access",
@@ -251,11 +251,43 @@
           "tags": []
         },
         {
+          "name": "alerts.createRule",
+          "method": "POST",
+          "path": "/alerts/rules",
+          "summary": "Create a new alertRuleCreate",
+          "description": "Create a new alertRuleCreate in the system",
+          "tags": []
+        },
+        {
+          "name": "alerts.createSilence",
+          "method": "POST",
+          "path": "/alerts/silences",
+          "summary": "Create a new alertSilenceCreate",
+          "description": "Create a new alertSilenceCreate in the system",
+          "tags": []
+        },
+        {
           "name": "alerts.deleteMaintenance",
           "method": "DELETE",
           "path": "/alerts/maintenance/{id}",
           "summary": "Delete alertMaintenanceDelete",
           "description": "Delete a alertMaintenanceDelete by id",
+          "tags": []
+        },
+        {
+          "name": "alerts.deleteRule",
+          "method": "DELETE",
+          "path": "/alerts/rules/{id}",
+          "summary": "Delete alertRuleDelete",
+          "description": "Delete a alertRuleDelete by id",
+          "tags": []
+        },
+        {
+          "name": "alerts.deleteSilence",
+          "method": "DELETE",
+          "path": "/alerts/silences/{id}",
+          "summary": "Delete alertSilenceDelete",
+          "description": "Delete a alertSilenceDelete by id",
           "tags": []
         },
         {
@@ -267,11 +299,35 @@
           "tags": []
         },
         {
+          "name": "alerts.rules",
+          "method": "GET",
+          "path": "/alerts/rules",
+          "summary": "Get alertRulesOverview by id",
+          "description": "Retrieve a specific alertRulesOverview by their id",
+          "tags": []
+        },
+        {
           "name": "alerts.updateMaintenance",
           "method": "PATCH",
           "path": "/alerts/maintenance/{id}",
           "summary": "Partially update alertMaintenanceWindowUpdate",
           "description": "Update specific fields of alertMaintenanceWindowUpdate",
+          "tags": []
+        },
+        {
+          "name": "alerts.updateRule",
+          "method": "PATCH",
+          "path": "/alerts/rules/{id}",
+          "summary": "Partially update alertRuleUpdate",
+          "description": "Update specific fields of alertRuleUpdate",
+          "tags": []
+        },
+        {
+          "name": "alerts.updateSilence",
+          "method": "PATCH",
+          "path": "/alerts/silences/{id}",
+          "summary": "Partially update alertSilenceUpdate",
+          "description": "Update specific fields of alertSilenceUpdate",
           "tags": []
         }
       ]
@@ -1631,6 +1687,26 @@
           "tags": [
             "SCIM"
           ]
+        },
+        {
+          "name": "identitySso.securityPolicy.get",
+          "method": "GET",
+          "path": "/identity-sso/security/mfa-policy",
+          "summary": "Get mfaPolicy by id",
+          "description": "Retrieve a specific mfaPolicy by their id",
+          "tags": [
+            "Security"
+          ]
+        },
+        {
+          "name": "identitySso.securityPolicy.update",
+          "method": "POST",
+          "path": "/identity-sso/security/mfa-policy",
+          "summary": "Create a new mfaPolicy",
+          "description": "Create a new mfaPolicy in the system",
+          "tags": [
+            "Security"
+          ]
         }
       ]
     },
@@ -2304,6 +2380,21 @@
           "description": "Update specific fields of logDrainUpdate",
           "tags": [
             "Log drains"
+          ]
+        }
+      ]
+    },
+    {
+      "namespace": "logs",
+      "operations": [
+        {
+          "name": "logs.explore",
+          "method": "GET",
+          "path": "/logs/explore",
+          "summary": "Read logs across the services a caller can see",
+          "description": "Retrieve a list of logsExplorers",
+          "tags": [
+            "Logs"
           ]
         }
       ]
@@ -3473,6 +3564,22 @@
       "namespace": "serviceBuild",
       "operations": [
         {
+          "name": "serviceBuild.createTrigger",
+          "method": "POST",
+          "path": "/services/{serviceId}/build/triggers",
+          "summary": "Create a deployment rule",
+          "description": "Create a new serviceBuildTrigger in the system",
+          "tags": []
+        },
+        {
+          "name": "serviceBuild.deleteTrigger",
+          "method": "DELETE",
+          "path": "/services/{serviceId}/build/triggers/{triggerId}",
+          "summary": "Delete a deployment rule",
+          "description": "Delete a serviceBuildTrigger by triggerId",
+          "tags": []
+        },
+        {
           "name": "serviceBuild.overview",
           "method": "GET",
           "path": "/services/{serviceId}/build",
@@ -3494,6 +3601,22 @@
           "path": "/services/{serviceId}/build",
           "summary": "Save the build settings of a service",
           "description": "Update specific fields of serviceBuildSave",
+          "tags": []
+        },
+        {
+          "name": "serviceBuild.triggers",
+          "method": "GET",
+          "path": "/services/{serviceId}/build/triggers",
+          "summary": "Deployment rules the project applies to this service",
+          "description": "Retrieve a list of serviceBuildTriggers",
+          "tags": []
+        },
+        {
+          "name": "serviceBuild.updateTrigger",
+          "method": "PUT",
+          "path": "/services/{serviceId}/build/triggers/{triggerId}",
+          "summary": "Update a deployment rule",
+          "description": "Update an existing serviceBuildTrigger in the system",
           "tags": []
         }
       ]
@@ -4385,6 +4508,16 @@
           "path": "/upgrade/status",
           "summary": "List upgradeStatuss",
           "description": "Retrieve a list of upgradeStatuss",
+          "tags": [
+            "Platform upgrade"
+          ]
+        },
+        {
+          "name": "upgrade.updates",
+          "method": "GET",
+          "path": "/upgrade/updates",
+          "summary": "List upgradeUpdatess",
+          "description": "Retrieve a list of upgradeUpdatess",
           "tags": [
             "Platform upgrade"
           ]

@@ -4,7 +4,18 @@ import { orchestratorContract } from '@deployer/orchestrator-contracts'
 
 import { UpgradeConfirmationRequired } from '../upgrade.errors'
 import { toUpgradePlan, toUpgradeStatus } from '../upgrade.mappers'
-import { UpgradeClientsPort } from '../upgrade.ports'
+import {
+    UpgradeClientsPort,
+    UpgradeEnvPort,
+    UpgradeReleaseSourcePort,
+} from '../upgrade.ports'
+import { buildUpgradeUpdates } from '../upgrade.updates'
+
+function nonEmptyString(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return trimmed.length === 0 ? null : trimmed
+}
 
 function requireConfirmation(
     confirm: boolean,
@@ -31,6 +42,74 @@ function requireConfirmation(
  * at `planned` until the external release path verifies one.
  */
 class UpgradeServiceImpl {
+    /**
+     * The advisory update check.
+     *
+     * The orchestrator status is read through the same client as `status`, but a
+     * failure is not fatal: the release documents can still answer which versions
+     * exist. The running version is then `null`, and the response says update
+     * availability is unknown rather than calling the node up to date.
+     */
+    updates() {
+        return Effect.gen(function* () {
+            const clients = yield* UpgradeClientsPort
+            const source = yield* UpgradeReleaseSourcePort
+            const env = yield* UpgradeEnvPort
+
+            const statusVersion = yield* clients
+                .effectFor('orchestrator', orchestratorContract)
+                .upgradeStatus({})
+                .pipe(
+                    Effect.match({
+                        onFailure: () => null,
+                        onSuccess: (status) => status.currentVersion,
+                    })
+                )
+            const currentVersion =
+                nonEmptyString(env.get('DEPLOYER_RELEASE_VERSION')) ??
+                nonEmptyString(env.get('DEPLOYER_VERSION')) ??
+                statusVersion
+
+            // A channel index is small; read every configured source at once so
+            // two channels cost one timeout, not two.
+            const reads = yield* Effect.forEach(
+                source.urls,
+                (url) =>
+                    Effect.tryPromise({
+                        try: () => source.read(url),
+                        catch: (cause) =>
+                            cause instanceof Error
+                                ? cause.message
+                                : 'the request failed',
+                    }).pipe(
+                        Effect.catch((reason) =>
+                            Effect.succeed({ ok: false as const, reason })
+                        ),
+                        Effect.map((read) => ({ url, read }))
+                    ),
+                { concurrency: 'unbounded' }
+            )
+
+            const documents: { url: string; text: string }[] = []
+            const failures: { url: string; reason: string }[] = []
+            for (const { url, read } of reads) {
+                if (read.ok) {
+                    documents.push({ url, text: read.text })
+                } else {
+                    failures.push({ url, reason: read.reason })
+                }
+            }
+
+            return buildUpgradeUpdates({
+                currentVersion,
+                documents,
+                failures,
+                sourceUrls: source.urls,
+                checkedAt: source.now().toISOString(),
+            })
+        })
+    }
+
     status() {
         return Effect.gen(function* () {
             const clients = yield* UpgradeClientsPort

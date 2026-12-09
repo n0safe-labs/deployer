@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { promisify } from 'node:util'
 
 import { Context, Effect } from 'effect'
@@ -88,6 +89,29 @@ export type ConfigRepoGitShape = {
     readonly mergeFastForward: (
         sha: string
     ) => Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable>
+    /**
+     * The explicit WRITE path: write these files, stage everything, and commit.
+     * `apply` never calls it; only `publish` does, after the caller approved a
+     * preview hash. Answers the new commit sha.
+     */
+    readonly writeAndCommit: (
+        files: readonly { readonly path: string; readonly content: string }[],
+        message: string
+    ) => Effect.Effect<string, ConfigRepoInvalid | ConfigRepoUnavailable>
+    /** The branch HEAD is on, or the configured branch on a detached HEAD. */
+    readonly currentBranch: () => Effect.Effect<string, ConfigRepoUnavailable>
+    /** Create and switch to a new branch; fails when it already exists. */
+    readonly createBranch: (
+        branch: string
+    ) => Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable>
+    /** Push HEAD to `refs/heads/<branch>` on `origin`. */
+    readonly push: (
+        branch: string
+    ) => Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable>
+    /** Switch back to an existing local branch. */
+    readonly switchBranch: (
+        branch: string
+    ) => Effect.Effect<void, ConfigRepoUnavailable>
 }
 
 export class ConfigRepoGit extends Context.Service<
@@ -396,6 +420,121 @@ export class ConfigRepoGit extends Context.Service<
                     )
                 }
             })
+        }
+
+        writeAndCommit(
+            files: readonly {
+                readonly path: string
+                readonly content: string
+            }[],
+            message: string
+        ): ReturnType<ConfigRepoGitShape['writeAndCommit']> {
+            return Effect.gen({ self: this }, function* () {
+                const root = this.root
+                for (const file of files) {
+                    if (
+                        file.path.startsWith('/') ||
+                        file.path.split('/').includes('..') ||
+                        file.path.trim() === ''
+                    ) {
+                        return yield* Effect.fail(
+                            new ConfigRepoInvalid({
+                                reason: `"${file.path}" is not a repository-relative path`,
+                            })
+                        )
+                    }
+                }
+                yield* Effect.tryPromise({
+                    try: async () => {
+                        for (const file of files) {
+                            const full = `${root}/${file.path}`
+                            await mkdir(dirname(full), { recursive: true })
+                            await writeFile(full, file.content, 'utf8')
+                        }
+                    },
+                    catch: (error) =>
+                        new ConfigRepoUnavailable({
+                            reason:
+                                error instanceof Error
+                                    ? error.message
+                                    : String(error),
+                        }),
+                })
+                yield* this.git(['add', '--all'])
+                yield* this.git([
+                    '-c',
+                    'user.name=Deployer',
+                    '-c',
+                    'user.email=config@deployer.local',
+                    'commit',
+                    '-m',
+                    message,
+                ])
+                const sha = yield* this.head()
+                if (sha === null) {
+                    return yield* Effect.fail(
+                        new ConfigRepoInvalid({
+                            reason: 'the commit was created but HEAD is unreadable',
+                        })
+                    )
+                }
+                return sha
+            })
+        }
+
+        currentBranch(): Effect.Effect<string, ConfigRepoUnavailable> {
+            return Effect.map(
+                this.gitOrNull(['branch', '--show-current']),
+                (branch) =>
+                    branch === null || branch === '' ? this.branch : branch
+            )
+        }
+
+        createBranch(
+            branch: string
+        ): Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable> {
+            return Effect.gen({ self: this }, function* () {
+                const exists = yield* this.gitOrNull([
+                    'rev-parse',
+                    '--verify',
+                    '--quiet',
+                    `refs/heads/${branch}`,
+                ])
+                if (exists !== null && exists !== '') {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: `Branch "${branch}" already exists in the config repository`,
+                        })
+                    )
+                }
+                yield* this.git(['switch', '-c', branch])
+            })
+        }
+
+        push(
+            branch: string
+        ): Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable> {
+            return Effect.gen({ self: this }, function* () {
+                if (this.remoteUrl === null) {
+                    return yield* Effect.fail(
+                        new ConfigRepoConflict({
+                            reason: 'the config repository has no remote to push to',
+                        })
+                    )
+                }
+                yield* this.git([
+                    'push',
+                    '--set-upstream',
+                    'origin',
+                    `HEAD:refs/heads/${branch}`,
+                ])
+            })
+        }
+
+        switchBranch(
+            branch: string
+        ): Effect.Effect<void, ConfigRepoUnavailable> {
+            return Effect.asVoid(this.git(['switch', branch]))
         }
     }
 }

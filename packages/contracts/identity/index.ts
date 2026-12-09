@@ -10,6 +10,7 @@ export * from './modules/approval'
 export * from './modules/audit'
 export * from './modules/invitation'
 export * from './modules/role'
+export * from './modules/security'
 export * from './modules/step-up'
 export * from './modules/push'
 export * from './modules/sso'
@@ -27,6 +28,7 @@ import { auditContract } from './modules/audit'
 import { invitationContract } from './modules/invitation'
 import { pushContract } from './modules/push'
 import { roleContract } from './modules/role'
+import { securityContract } from './modules/security'
 import { ssoContract } from './modules/sso'
 import { stepUpContract } from './modules/step-up'
 import { userContract } from './modules/user'
@@ -50,6 +52,7 @@ export const identityContract = oc.router({
     audit: auditContract,
     invitation: invitationContract,
     role: roleContract,
+    security: securityContract,
     sso: ssoContract,
     stepUp: stepUpContract,
     push: pushContract,

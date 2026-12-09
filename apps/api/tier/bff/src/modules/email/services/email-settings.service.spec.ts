@@ -72,6 +72,7 @@ function harness(
                 serviceId: null,
                 serviceName: null,
                 environment: null,
+                environmentId: null,
             }),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }

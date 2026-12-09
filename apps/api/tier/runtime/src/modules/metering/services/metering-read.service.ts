@@ -82,6 +82,9 @@ export class MeteringReadService extends Context.Service<
                             : { projectId: query.projectId }),
                     })
                 )
+                const reclaimedBytes = yield* Effect.promise(() =>
+                    repository.getRegistryReclaimedBytes()
+                ).pipe(Effect.catch(() => Effect.succeed(0)))
 
                 const buckets: MeteringBucket[] = rows.map((row) => ({
                     resolution: row.resolution,
@@ -154,6 +157,7 @@ export class MeteringReadService extends Context.Service<
                                       (sum, value) => sum + value,
                                       0
                                   ),
+                        reclaimedBytes,
                     },
                     sampleCount,
                     generatedAt: now.toISOString(),

@@ -108,7 +108,12 @@ describe('SwarmRuntimeRunner', () => {
     }
     let swarmSecrets: { list: ReturnType<typeof vi.fn> }
     let swarmConfigs: { list: ReturnType<typeof vi.fn> }
-    let networks: { ensureOverlay: ReturnType<typeof vi.fn> }
+    let networks: {
+        ensureOverlay: ReturnType<typeof vi.fn>
+        ensureBridge: ReturnType<typeof vi.fn>
+        applyEgressRules: ReturnType<typeof vi.fn>
+        removeEgressRules: ReturnType<typeof vi.fn>
+    }
     let containers: {
         isHealthy: ReturnType<typeof vi.fn>
         health: ReturnType<typeof vi.fn>
@@ -153,7 +158,12 @@ describe('SwarmRuntimeRunner', () => {
         }
         swarmSecrets = { list: vi.fn(() => Effect.succeed([])) }
         swarmConfigs = { list: vi.fn(() => Effect.succeed([])) }
-        networks = { ensureOverlay: vi.fn(() => Effect.void) }
+        networks = {
+            ensureOverlay: vi.fn(() => Effect.void),
+            ensureBridge: vi.fn(() => Effect.void),
+            applyEgressRules: vi.fn(() => Effect.void),
+            removeEgressRules: vi.fn(() => Effect.void),
+        }
         containers = {
             isHealthy: vi.fn(() => Effect.succeed(true)),
             health: vi.fn(() =>

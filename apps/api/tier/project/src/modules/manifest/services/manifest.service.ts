@@ -29,6 +29,7 @@ import {
     hashManifest,
     type ManifestState,
 } from './manifest-diff'
+import { ReleasePolicyService } from './release-policy.service'
 
 /** The state a plan/apply/drift reads, loaded through the existing services. */
 function loadState(
@@ -58,6 +59,13 @@ function loadState(
         )
 
         const projectEnv = settingsEnv(project.settings, environment)
+
+        // The release policy is part of a service's description (WHEN it ships),
+        // so the generator prints the saved document beside provider/builder.
+        const releasePolicies = yield* ReleasePolicyService
+        const savedPolicies = yield* releasePolicies.savedMany(
+            page.data.map((service) => service.id)
+        )
 
         // The tree is owner-scoped; the project's own group is its root and the
         // manifest describes what sits below it.
@@ -94,6 +102,7 @@ function loadState(
                     healthCheckRetries: service.healthCheckRetries,
                     customDomains: service.customDomains,
                     preview: service.preview,
+                    release: savedPolicies.get(service.id) ?? null,
                     metadata: service.metadata,
                     dependsOn: edges.dependencies.map((dependency) => ({
                         id: dependency.id,

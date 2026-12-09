@@ -70,10 +70,14 @@ export type GithubRuleAction = 'deploy' | 'preview' | 'skip'
 export type GithubRuleEvaluationInput = {
     /** The project scope the event belongs to. */
     projectId: string
-    /** The raw GitHub event type, e.g. "push" | "pull_request" | "tag". */
+    /** The raw GitHub event type, e.g. "push" | "pull_request" | "tag" | "release" | "schedule". */
     event: string
     branch?: string | null
     tag?: string | null
+    /** For a `release` event: the release name (defaults to the tag). */
+    releaseName?: string | null
+    /** For a `schedule` event: the slot that fired, for the trigger-state record. */
+    scheduleRef?: string | null
     /** Changed file paths (used to evaluate pathConditions). */
     changedFiles?: string[]
 }
@@ -100,6 +104,13 @@ type GithubDeploymentRuleRecord = {
     event: string
     branchPattern?: string | null
     tagPattern?: string | null
+    releasePattern?: string | null
+    schedule?: {
+        kind: 'deploy'
+        cron: string
+        timezone: string
+        catchUp: 'skip' | 'runOnce'
+    } | null
     pathConditions?: {
         include?: string[]
         exclude?: string[]
@@ -169,6 +180,11 @@ function matchesEvent(
     if (rule.event !== input.event) {
         return false
     }
+    // A schedule rule is matched by the scheduler naming its slot; a rule
+    // without a schedule cannot be fired by the clock.
+    if (input.event === 'schedule' && !rule.schedule) {
+        return false
+    }
     // A rule that names a branch does not apply to an event that has no branch. The old
     // behaviour skipped the check, so a push rule matched every tag and every webhook.
     if (rule.branchPattern) {
@@ -178,6 +194,14 @@ function matchesEvent(
     }
     if (rule.tagPattern) {
         if (!input.tag || !globMatch(rule.tagPattern, input.tag)) {
+            return false
+        }
+    }
+    // A release is identified by its tag AND its name; `releasePattern` filters
+    // the name without forcing a tag pattern.
+    if (rule.releasePattern) {
+        const name = input.releaseName ?? input.tag
+        if (!name || !globMatch(rule.releasePattern, name)) {
             return false
         }
     }
@@ -219,6 +243,19 @@ export class GithubDeploymentRuleService extends Context.Service<
                         `github_deployment_rule "${rule.name}" matched event=${input.event} ` +
                             `branch=${input.branch ?? '-'} -> action=${action}`
                     )
+                    // The contract exposes `triggerState`; this is its writer, so
+                    // the settings screen can show what last matched instead of
+                    // an empty evidence block.
+                    yield* rules.recordTriggerState(rule.id, {
+                        lastMatchedAt: new Date().toISOString(),
+                        lastMatchedRef:
+                            input.tag ??
+                            input.branch ??
+                            input.scheduleRef ??
+                            null,
+                        lastDeploymentId: null,
+                        lastOutcome: action === 'skip' ? 'skipped' : 'deployed',
+                    })
                     return {
                         action,
                         rule: {

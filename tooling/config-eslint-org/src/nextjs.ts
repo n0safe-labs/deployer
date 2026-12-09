@@ -1,11 +1,107 @@
 import { defineConfig, globalIgnores } from 'eslint/config'
-// import nextVitals from 'eslint-config-next/core-web-vitals'
+import nextConfigs from 'eslint-config-next'
+
 import reactConfig, { type ReactConfig } from './react'
 
-export type NextJSConfig = Omit<ReactConfig, 'disableTseslint'>
+import type { ESLint } from 'eslint'
+
+/**
+ * The jsx-a11y rules Deployer enforces at `error`.
+ *
+ * `eslint-config-next` already depends on `eslint-plugin-jsx-a11y`; the plugin object is
+ * taken from its flat config so this package does not add a second copy. Bun's native
+ * linter implements these rules, so they run without a JavaScript plugin round-trip.
+ *
+ * The gate is a ratchet in two lists:
+ *
+ * - `JSX_A11Y_ENFORCED` is clean across the workspaces that opted in (`strictA11y`), so a
+ *   new violation fails lint.
+ * - `JSX_A11Y_BACKLOG` is the known violation set. It warns today and may only shrink:
+ *   fix a rule's sites, move the rule to ENFORCED in the same change.
+ *
+ * Workspaces that have not opted in keep both lists off rather than reporting a backlog
+ * nobody owns. The dashboard is the first adopter.
+ */
+export const JSX_A11Y_ENFORCED = [
+    'alt-text',
+    'anchor-has-content',
+    'anchor-is-valid',
+    'aria-activedescendant-has-tabindex',
+    'aria-props',
+    'aria-proptypes',
+    'aria-role',
+    'aria-unsupported-elements',
+    'autocomplete-valid',
+    'heading-has-content',
+    'html-has-lang',
+    'iframe-has-title',
+    'img-redundant-alt',
+    'lang',
+    'media-has-caption',
+    'mouse-events-have-key-events',
+    'no-access-key',
+    'no-aria-hidden-on-focusable',
+    'no-distracting-elements',
+    'no-redundant-roles',
+    'role-supports-aria-props',
+    'scope',
+    'tabindex-no-positive',
+] as const
+
+/** Known violations: warn now, promote to {@link JSX_A11Y_ENFORCED} once the sites are fixed. */
+export const JSX_A11Y_BACKLOG = [
+    'click-events-have-key-events',
+    'interactive-supports-focus',
+    'label-has-associated-control',
+    'no-autofocus',
+    'no-noninteractive-element-interactions',
+    'no-noninteractive-element-to-interactive-role',
+    'no-noninteractive-tabindex',
+    'no-static-element-interactions',
+    'role-has-required-aria-props',
+] as const
+
+type FlatConfig = {
+    plugins?: Record<string, unknown>
+}
+
+const nextA11yPlugin = (nextConfigs as unknown as FlatConfig[])
+    .map((config) => config.plugins?.['jsx-a11y'])
+    .find((plugin) => plugin !== undefined) as ESLint.Plugin | undefined
+
+export type NextJSConfig = Omit<ReactConfig, 'disableTseslint'> & {
+    /**
+     * Opt this workspace into the jsx-a11y rules.
+     *
+     * `JSX_A11Y_ENFORCED` becomes `error`; `JSX_A11Y_BACKLOG` becomes `warn`. The backlog
+     * is a ratchet: a rule leaves it only by fixing its sites and moving the rule into the
+     * enforced list.
+     */
+    readonly strictA11y?: boolean
+}
 
 const reactBaseFactory = reactConfig.configs.base
 const reactTestFactory = reactConfig.configs.test
+
+const a11y = (options: NextJSConfig) => ({
+    files: ['**/*.{js,mjs,cjs,jsx,mjsx,ts,tsx,mtsx}'],
+    ...(nextA11yPlugin === undefined
+        ? {}
+        : { plugins: { 'jsx-a11y': nextA11yPlugin } }),
+    rules:
+        nextA11yPlugin === undefined
+            ? {}
+            : (Object.fromEntries([
+                  ...JSX_A11Y_ENFORCED.map((rule) => [
+                      `jsx-a11y/${rule}`,
+                      options.strictA11y === true ? 'error' : 'off',
+                  ]),
+                  ...JSX_A11Y_BACKLOG.map((rule) => [
+                      `jsx-a11y/${rule}`,
+                      options.strictA11y === true ? 'warn' : 'off',
+                  ]),
+              ]) as Record<string, 'error' | 'warn' | 'off'>),
+})
 
 const base = (options: NextJSConfig = {}) => {
     // Next.js provides its own TypeScript config, so disable ours to avoid conflicts
@@ -13,6 +109,7 @@ const base = (options: NextJSConfig = {}) => {
 
     return defineConfig([
         reactBaseFactory(reactOptions),
+        a11y(options),
         // ...nextVitals, // actually nextVitals import itself tseslint but use the default version instead of the strict version and it make a duplicate definition of the tseslint package.
         // Override default ignores of eslint-config-next.
         globalIgnores([

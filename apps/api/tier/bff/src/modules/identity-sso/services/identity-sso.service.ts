@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 import type z from 'zod/v4'
 
 import type {
+    mfaPolicyUpdateBody,
     ssoProviderCreateBody,
     ssoProviderUpdateBody,
 } from '@deployer/bff-contracts'
@@ -10,6 +11,7 @@ import { IdentityReadsPort } from '@/clients/service-clients.ports'
 
 type CreateProviderInput = z.input<typeof ssoProviderCreateBody>
 type UpdateProviderInput = z.input<typeof ssoProviderUpdateBody>
+type UpdateMfaPolicyInput = z.input<typeof mfaPolicyUpdateBody>
 
 /**
  * The SSO/SCIM administration screen.
@@ -84,6 +86,20 @@ class IdentitySsoServiceImpl {
             const identity = yield* IdentityReadsPort
             yield* identity.effect.sso.scimTokens.revoke({ params: { id } })
             return { revoked: true as const }
+        })
+    }
+
+    getMfaPolicy() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.security.getMfaPolicy({})
+        })
+    }
+
+    updateMfaPolicy(body: UpdateMfaPolicyInput) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.security.updateMfaPolicy(body)
         })
     }
 }

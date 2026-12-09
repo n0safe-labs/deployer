@@ -9,6 +9,8 @@
  * never zero; the legacy per-service defaults remain the ceiling when no
  * explicit quota is set.
  */
+import type { PlanEntitlements } from '@deployer/contracts-entities'
+
 import type { RuntimeQuotaResource } from '../../core/runtime.errors'
 
 const BYTE_UNITS: Readonly<Record<string, number>> = {
@@ -86,15 +88,22 @@ export type ProjectQuotaPolicy = {
     services: number | null
     /** Total measured project storage in bytes. */
     storageBytes: number | null
+    /** Deployment attempts the project may create in a calendar month. */
+    deploysPerMonth: number | null
 }
 
 /**
  * The effective policy. The explicit quota and the legacy per-service default
  * are both ceilings, so the lower one wins — raising one must never silently
- * loosen the other.
+ * loosen the other. A plan entitlement is a third ceiling: a project cannot
+ * exceed its plan even when its own settings are higher.
  */
 export function projectQuotaFromSettings(
-    settings: Readonly<Record<string, unknown>> | null | undefined
+    settings: Readonly<Record<string, unknown>> | null | undefined,
+    plan?: Pick<
+        PlanEntitlements,
+        'services' | 'storageBytes' | 'deploysPerMonth'
+    > | null
 ): ProjectQuotaPolicy {
     const source = settings ?? {}
     return {
@@ -110,8 +119,15 @@ export function projectQuotaFromSettings(
             return bytes === null ? null : Math.round(bytes / (1024 * 1024))
         })(),
         replicas: parsePositiveInteger(source.maxReplicasPerService),
-        services: parsePositiveInteger(source.maxServicesPerProject),
-        storageBytes: parsePositiveInteger(source.maxStorageBytes),
+        services: minDefined(
+            parsePositiveInteger(source.maxServicesPerProject),
+            plan?.services ?? null
+        ),
+        storageBytes: minDefined(
+            parsePositiveInteger(source.maxStorageBytes),
+            plan?.storageBytes ?? null
+        ),
+        deploysPerMonth: plan?.deploysPerMonth ?? null,
     }
 }
 
@@ -154,6 +170,11 @@ export type DeploymentQuotaRequest = {
      * not measured; it is never treated as zero.
      */
     measuredStorageBytes: number | null
+    /**
+     * Deployment attempts already created this calendar month, or null when the
+     * source did not answer. Null is "cannot decide", never zero.
+     */
+    deploysThisMonth?: number | null
 }
 
 /**
@@ -217,6 +238,24 @@ export function evaluateDeploymentQuota(
                 `This project stores ${formatBytes(request.measuredStorageBytes)}, ` +
                 `above its ${formatBytes(policy.storageBytes)} storage quota. ` +
                 'Remove unused volumes or ask an administrator to raise the quota.',
+        }
+    }
+
+    const deploysThisMonth = request.deploysThisMonth ?? null
+    if (
+        policy.deploysPerMonth !== null &&
+        deploysThisMonth !== null &&
+        deploysThisMonth >= policy.deploysPerMonth
+    ) {
+        return {
+            resource: 'deploys',
+            requested: deploysThisMonth + 1,
+            limit: policy.deploysPerMonth,
+            reason:
+                `This project has used ${String(deploysThisMonth)} of its ` +
+                `${String(policy.deploysPerMonth)} deployments for this calendar month. ` +
+                'Wait for the month to reset or ask an administrator to move the project ' +
+                'to a larger plan.',
         }
     }
 

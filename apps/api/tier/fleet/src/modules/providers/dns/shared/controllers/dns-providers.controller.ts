@@ -52,8 +52,30 @@ export class DnsProvidersController {
                 return yield* apps.createApp({
                     name: input.name,
                     providerType: input.providerType,
-                    apiToken: input.apiToken,
-                    accountEmail: input.accountEmail,
+                    ...(input.apiToken === undefined
+                        ? {}
+                        : { apiToken: input.apiToken }),
+                    ...(input.accountEmail === undefined
+                        ? {}
+                        : { accountEmail: input.accountEmail }),
+                    ...(input.accessKeyId === undefined
+                        ? {}
+                        : { accessKeyId: input.accessKeyId }),
+                    ...(input.secretAccessKey === undefined
+                        ? {}
+                        : { secretAccessKey: input.secretAccessKey }),
+                    ...(input.sessionToken === undefined
+                        ? {}
+                        : { sessionToken: input.sessionToken }),
+                    ...(input.region === undefined
+                        ? {}
+                        : { region: input.region }),
+                    ...(input.endpoint === undefined
+                        ? {}
+                        : { endpoint: input.endpoint }),
+                    ...(input.hostedZoneId === undefined
+                        ? {}
+                        : { hostedZoneId: input.hostedZoneId }),
                     features: input.features,
                 })
             })

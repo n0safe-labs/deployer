@@ -47,6 +47,16 @@ const PLAN: UpgradePlan = {
 function makeWorld(role: string | null) {
     const upgrade = {
         status: vi.fn(() => Effect.succeed(STATUS)),
+        updates: vi.fn(() =>
+            Effect.succeed({
+                currentVersion: '1.0.0',
+                channels: [],
+                source: 'unconfigured' as const,
+                sourceUrls: [],
+                warnings: [],
+                checkedAt: '2026-01-01T00:00:00.000Z',
+            })
+        ),
         plan: vi.fn(() => Effect.succeed(PLAN)),
         begin: vi.fn(() => Effect.succeed(STATUS)),
         apply: vi.fn(() => Effect.succeed(STATUS)),
@@ -79,6 +89,24 @@ describe('upgrade controller access', () => {
             call(controller.status(), {}, { context })
         ).resolves.toMatchObject({ status: 'planned' })
         expect(upgrade.status).toHaveBeenCalledOnce()
+    })
+
+    it('lets a platform operator read the advisory update check', async () => {
+        const { context, upgrade } = makeWorld('operator')
+
+        await expect(
+            call(controller.updates(), {}, { context })
+        ).resolves.toMatchObject({ source: 'unconfigured' })
+        expect(upgrade.updates).toHaveBeenCalledOnce()
+    })
+
+    it('refuses the update check to a non-operations role', async () => {
+        const { context, upgrade } = makeWorld('viewer')
+
+        await expect(
+            call(controller.updates(), {}, { context })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(upgrade.updates).not.toHaveBeenCalled()
     })
 
     it('lets an admin plan and begin', async () => {

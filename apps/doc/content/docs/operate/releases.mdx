@@ -1,6 +1,6 @@
 ---
 title: Releases
-description: "What starts a release, the order Deployer follows when a service has several components, and what the release sheet shows before you press the button."
+description: 'What starts a release, the order Deployer follows when a service has several components, and what the release sheet shows before you press the button.'
 order: 1
 ---
 
@@ -10,34 +10,41 @@ A release puts a new version of a service in front of its users. For a service w
 
 Each component has a provider, and the provider carries a trigger: the event that starts a release for that component.
 
-| Trigger | A release starts when |
-| --- | --- |
-| Every push | a commit lands on the branch the source follows |
-| Every new tag | a tag appears in the repository |
-| New image on a tag | the registry gets a new image under the tag you follow |
-| Upstream release | the service this one is built from is released |
-| Only when you start it | you press Release |
+| Trigger                | A release starts when                                  |
+| ---------------------- | ------------------------------------------------------ |
+| Every push             | a commit lands on the branch the source follows        |
+| Every new tag          | a tag appears in the repository                        |
+| New image on a tag     | the registry gets a new image under the tag you follow |
+| Upstream release       | the service this one is built from is released         |
+| Only when you start it | you press Release                                      |
 
 A component that follows a branch or a tag deploys what that reference points to. A component that follows a digest only moves when you change the digest. Several components can have different triggers inside one service: a web app that deploys on every push, and a database pinned to a tag that never moves on its own.
 
 A trigger can be set once on a group as a default, so every service below starts with it, and an environment can scope it: staging follows the main branch, production follows tags.
 
 <DocCallout tone="warning" title="Planned: wait for CI and build once">
-    Today a push starts a release as soon as it arrives. Deployer will be able to wait for the repository's CI checks and skip the release when they fail. It will also build an image once and promote the same image from staging to production, instead of building again for each environment. The order of promotion comes from the environments declared on the groups above the service, for example development, then staging, then production.
+    Today a push starts a release as soon as it arrives. Deployer will be able
+    to wait for the repository's CI checks and skip the release when they fail.
+    It will also build an image once and promote the same image from staging to
+    production, instead of building again for each environment. The order of
+    promotion comes from the environments declared on the groups above the
+    service, for example development, then staging, then production.
 </DocCallout>
 
 ## The release plan for a stack
 
 A release of several components is not one deploy. Deployer touches the components in a fixed order, so that what other parts depend on is ready first and what users see changes last.
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
     A[One-off jobs] --> B[Data components]
     B --> C[Tools]
     C --> D[Workers]
     D --> E[Scheduled tasks]
     E --> F[Functions and APIs]
     F --> G[Web apps and static sites]
-    G --> H[Gateways and proxies]`} />
+    G --> H[Gateways and proxies]`}
+/>
 
 1. **One-off jobs that run before the release.** The typical case is a job that prepares the database for the new version. If one of these jobs fails, the release stops and nothing else changes. The running version keeps serving.
 2. **Data components, only when their image actually changes.** A database pinned to a tag such as postgres:16 is left alone. It is never restarted just because the web app was released.
@@ -51,12 +58,37 @@ Rollback applies to the whole service, not to one component. See [Rollouts and r
 
 Open the service and choose Release. The release sheet opens with the plan for this service in this environment. Read it, then confirm. You can start a release from any environment the service runs in; each environment gives the service its own instance, such as `shop@production`, with its own copies and links, and a release only touches the instance you chose. A service that runs in no environment has one shared instance, and a release touches that one.
 
-<DocStepFlow steps={[
-  { title: "Open the service", description: "Choose the environment, for example staging." },
-  { title: "Choose Release", description: "The sheet lists the steps in order for this service." },
-  { title: "Read the plan", description: "Check which components will change and which are skipped." },
-  { title: "Confirm", description: "Deployer runs the steps one after the other, in the order shown." }
-]} />
+<DocStepFlow
+    steps={[
+        {
+            title: 'Open the service',
+            description: 'Choose the environment, for example staging.',
+        },
+        {
+            title: 'Choose Release',
+            description: 'The sheet lists the steps in order for this service.',
+        },
+        {
+            title: 'Read the plan',
+            description:
+                'Check which components will change and which are skipped.',
+        },
+        {
+            title: 'Confirm',
+            description:
+                'Deployer runs the steps one after the other, in the order shown.',
+        },
+    ]}
+/>
+
+## Approvals and freeze windows
+
+A release can be held instead of started.
+
+- **Approval.** Turn on the `releases.approvals` setting on a group or service, or require approval on an environment. The release is created in **Waiting for approval** and its queue job does not run. An owner or maintainer decides; the setting can ask for one to ten distinct approvals, narrow the deciders to an allow list, and delegate a decision. A request expires after 24 hours. The break-glass capability can override the gate, and the override is recorded. Pending decisions appear on Releases and in the Inbox.
+- **Freeze window.** The `releases.freezeWindows` setting is a list of recurring local-time windows, up to twenty, with a time zone and an action: **block** or **queue**. A queued release becomes claimable when the window ends; a blocked one is refused. The break-glass capability can override a freeze, with the same audit record.
+
+The release sheet resolves both gates before you confirm and shows the verdict, the window and the reason. Approval and freeze are independent holds: a release needs every hold to clear.
 
 ## What the sheet shows
 
@@ -69,12 +101,25 @@ The sheet shows the plan before anything starts.
 For the Northwind storefront, a release might read: run the catalog job, leave the database alone (pinned), update the worker, update the API, update the web app, nothing to do for the cache.
 
 <DocCallout tone="info" title="A failing first-run job stops everything">
-    The jobs at the top of the plan exist to protect the rest. If the job that prepares the database fails, the web app is never replaced by a version that expects a database layout that does not exist.
+    The jobs at the top of the plan exist to protect the rest. If the job that
+    prepares the database fails, the web app is never replaced by a version that
+    expects a database layout that does not exist.
 </DocCallout>
 
 <DocCallout tone="warning" title="Planned: a release as a flow">
-    The release will become a flow with more steps around the existing ones: wait for CI, build once, back up before the job runs, deploy without traffic to a private address, send a share of traffic, compare metrics with the component's objectives, then continue, wait for a person or roll back by itself. Approvals, freeze windows and previews will be policies you set on a group, optionally limited to an environment kind, so one rule on the company group can require an approval for every production release below it. Services inherit them and can only tighten them. These steps are described in [Rollouts and rollback](/docs/operate/rollouts-and-rollback) and in [Policies and governance](/docs/organization/policies-and-governance).
+    The release will become a flow with more steps around the existing ones:
+    wait for CI, build once, back up before the job runs, deploy without traffic
+    to a private address, send a share of traffic, compare metrics with the
+    component's objectives, then continue, wait for a person or roll back by
+    itself. Promotion along an inherited order, and policies that a group sets
+    once and every service below inherits, are planned too. Approvals and freeze
+    windows themselves are available today, as the two holds above. These steps
+    are described in [Rollouts and
+    rollback](/docs/operate/rollouts-and-rollback) and in [Policies and
+    governance](/docs/organization/policies-and-governance).
 </DocCallout>
+
+The release, approval and inbox procedures are listed in the [API reference](/docs/reference/api) under `releases` and `inbox`.
 
 ## Next
 

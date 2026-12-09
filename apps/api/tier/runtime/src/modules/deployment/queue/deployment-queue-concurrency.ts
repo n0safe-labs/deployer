@@ -90,12 +90,13 @@ const envLimit = (
  */
 export function resolveProjectConcurrencyLimit(
     settings?: unknown,
-    env: Record<string, string | undefined> = process.env
+    env: Record<string, string | undefined> = process.env,
+    fallback: number = DEFAULT_PROJECT_CONCURRENCY
 ): number {
     return (
         settingLimit(settings) ??
         envLimit(env, PROJECT_CONCURRENCY_ENV) ??
-        DEFAULT_PROJECT_CONCURRENCY
+        fallback
     )
 }
 

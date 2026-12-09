@@ -148,6 +148,41 @@ export type EmbeddedRegistryRotationResult = z.output<
     typeof embeddedRegistryRotationResultSchema
 >
 
+/**
+ * One registry blob-GC run.
+ *
+ * `dryRun` defaults to true: the first run reports what it WOULD delete. A real
+ * run deletes manifests and blobs that no deployment, artifact, promotion or
+ * rollback target references and that are older than the retention grace.
+ */
+export const embeddedRegistryGcInputSchema = z.object({
+    dryRun: z.boolean().default(true),
+    /** Images younger than this many days are kept even when unreferenced. */
+    retentionDays: z.int().min(0).max(90).default(7),
+})
+export type EmbeddedRegistryGcInput = z.output<
+    typeof embeddedRegistryGcInputSchema
+>
+
+export const embeddedRegistryGcResultSchema = z.object({
+    dryRun: z.boolean(),
+    scannedRepositories: z.number().int().nonnegative(),
+    scannedManifests: z.number().int().nonnegative(),
+    deletedTags: z.number().int().nonnegative(),
+    deletedManifests: z.number().int().nonnegative(),
+    deletedBlobs: z.number().int().nonnegative(),
+    /** Bytes the deleted blobs occupied; also added to metering's cumulative counter. */
+    reclaimedBytes: z.number().int().nonnegative(),
+    keptManifests: z.number().int().nonnegative(),
+    protectedManifests: z.number().int().nonnegative(),
+    graceManifests: z.number().int().nonnegative(),
+    skippedReason: z.string().nullable(),
+    finishedAt: z.string(),
+})
+export type EmbeddedRegistryGcResult = z.output<
+    typeof embeddedRegistryGcResultSchema
+>
+
 const embeddedRegistryOps = standard.zod(
     embeddedRegistryStatusSchema,
     'embeddedRegistry'
@@ -159,6 +194,10 @@ const embeddedRegistryRotationOps = standard.zod(
 const embeddedRegistryConnectionOps = standard.zod(
     embeddedRegistryConnectionResultSchema,
     'embeddedRegistryConnection'
+)
+const embeddedRegistryGcOps = standard.zod(
+    embeddedRegistryGcResultSchema,
+    'embeddedRegistryGc'
 )
 
 /** GET /registry */
@@ -206,6 +245,15 @@ export const embeddedRegistryTestContract = embeddedRegistryConnectionOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** POST /registry/gc — reference-counted blob GC; dry-run unless the caller opts in. */
+export const embeddedRegistryGcContract = embeddedRegistryGcOps
+    .create()
+    .path('/gc')
+    .input((b) => b.body(embeddedRegistryGcInputSchema))
+    .output(embeddedRegistryGcResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const embeddedRegistryContract = oc
     .meta(openapi({ tags: ['Registry'], prefix: '/registry' }))
     .router({
@@ -214,6 +262,7 @@ export const embeddedRegistryContract = oc
         disable: embeddedRegistryDisableContract,
         rotate: embeddedRegistryRotateContract,
         test: embeddedRegistryTestContract,
+        gc: embeddedRegistryGcContract,
     })
 
 export type EmbeddedRegistryContract = typeof embeddedRegistryContract

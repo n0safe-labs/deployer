@@ -40,11 +40,15 @@ import { AppLink } from '@/lib/app-link'
 import { orpcClient } from '@/lib/orpc'
 
 import {
-    composeServicesFromDetection,
+    composeFromDetection,
+    healthFromCompose,
     parseCompose,
-    planFromDetection,
+    parseDotEnv,
     planSplit,
+    volumesFromCompose,
+    type ComposeInterpolationIssue,
     type PlannedComponent,
+    type SplitPlan,
 } from '../../compose'
 import {
     composeSourceFrom,
@@ -77,6 +81,17 @@ export type Launch =
           components: PlannedComponent[]
           compose?: ComposeSource
           links?: LinkDraft[]
+          /** The file the services came from, kept on each created service. */
+          path: string
+      }
+    | {
+          kind: 'compose-split'
+          /** One service per compose service, with its own ports, build, volumes and health check. */
+          plan: SplitPlan
+          compose?: ComposeSource
+          path: string
+          /** Variables the file interpolates that nothing supplies. */
+          unresolved?: ComposeInterpolationIssue[]
       }
     | { kind: 'primitive'; primitive: Primitive; preset?: string }
 
@@ -298,6 +313,7 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
                     : planned.image === null || planned.image === ''
                       ? base.source
                       : sourceFromImage(planned.image)
+                const health = healthFromCompose(planned.healthcheck)
                 return {
                     ...base,
                     source,
@@ -310,8 +326,14 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
                               context: '.',
                           }
                         : base.build,
-                    runner: { ...base.runner, command: planned.command ?? '' },
+                    runner: {
+                        ...base.runner,
+                        command: planned.command ?? '',
+                        ...(health === null ? {} : { health }),
+                        volumes: volumesFromCompose(planned.volumes),
+                    },
                     replicas: String(planned.replicas),
+                    environment: { ...planned.environment },
                     ports: planned.ports.map((port) => ({
                         number: port.number,
                         name: port.name,
@@ -322,6 +344,10 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
                 }
             })
         }
+        case 'compose-split':
+            // A split is several services: the import step creates them from the plan instead of
+            // editing one draft list.
+            return []
     }
 }
 
@@ -340,6 +366,25 @@ export interface LaunchBadges {
     app?: string
     template?: string
     database?: string
+}
+
+interface ComposeProposal {
+    /** One platform service per compose service: the default shape. */
+    plan: SplitPlan
+    /** The whole file as components of one service: the other shape. */
+    components: PlannedComponent[]
+    bindings: {
+        consumer: string
+        provider: string
+        envVar: string | null
+    }[]
+    warnings: string[]
+    /** Variables the `.env` values and defaults do not resolve, with their place in the file. */
+    unresolved: ComposeInterpolationIssue[]
+    /** `.env` lines that are not `KEY=value`. */
+    problems: string[]
+    snapshot: ComposeSnapshot
+    path: string
 }
 
 function Choice({
@@ -517,18 +562,11 @@ export function LaunchStep({
         'paste'
     )
     const [composeText, setComposeText] = useState('')
+    const [dotenvText, setDotenvText] = useState('')
+    const [composeShape, setComposeShape] = useState<'split' | 'group'>('split')
     const [composeError, setComposeError] = useState<string | null>(null)
-    const [composeProposal, setComposeProposal] = useState<{
-        components: PlannedComponent[]
-        bindings: {
-            consumer: string
-            provider: string
-            envVar: string | null
-        }[]
-        warnings: string[]
-        snapshot: ComposeSnapshot
-        path: string
-    } | null>(null)
+    const [composeProposal, setComposeProposal] =
+        useState<ComposeProposal | null>(null)
     const [composeCandidates, setComposeCandidates] = useState<
         { path: string; kind: string; serviceCount?: number }[]
     >([])
@@ -579,7 +617,7 @@ export function LaunchStep({
         setComposeError(null)
     }
 
-    const toggleComponent = (name: string) => {
+    const toggleName = (name: string) => {
         setSelected((current) => {
             const next = new Set(current)
             if (next.has(name)) next.delete(name)
@@ -588,40 +626,80 @@ export function LaunchStep({
         })
     }
 
-    const readPasted = () => {
-        setComposeError(null)
-        setComposeProposal(null)
-        const parsed = parseCompose(composeText)
-        if (parsed.errors.length > 0) {
-            setComposeError(parsed.errors.join(' '))
-            return
-        }
-        const plan = planSplit(parsed, { type: 'single', name: 'main' })
-        const wiring = planSplit(parsed, { type: 'split' })
-        const components = plan.services[0]?.components ?? []
-        if (components.length === 0) {
+    const namesIn = (proposal: ComposeProposal, shape: 'split' | 'group') =>
+        new Set(
+            shape === 'split'
+                ? proposal.plan.services.map((service) => service.name)
+                : proposal.components.map((component) => component.name)
+        )
+
+    const chooseShape = (next: 'split' | 'group') => {
+        setComposeShape(next)
+        if (composeProposal !== null)
+            setSelected(namesIn(composeProposal, next))
+    }
+
+    const propose = (
+        parsed: ReturnType<typeof parseCompose>,
+        path: string,
+        problems: string[] = [],
+        snapshotSource: ReturnType<typeof parseCompose> = parsed
+    ) => {
+        const split = planSplit(parsed, { type: 'split' })
+        const grouped = planSplit(parsed, { type: 'single', name: 'main' })
+        const components = grouped.services[0]?.components ?? []
+        if (split.services.length === 0 || components.length === 0) {
             setComposeError(
                 'The file declares no service the platform can read. Check the services section.'
             )
             return
         }
-        setComposeProposal({
+        const unresolvedMessages = new Set(
+            parsed.unresolved.map((issue) => issue.message)
+        )
+        const proposal: ComposeProposal = {
+            plan: split,
             components,
-            bindings: wiring.bindings.map((binding) => ({
+            bindings: split.bindings.map((binding) => ({
                 consumer: binding.consumer,
                 provider: binding.provider,
                 envVar: binding.envVar,
             })),
-            warnings: plan.warnings,
-            snapshot: snapshotOfCompose(
-                'compose.yaml',
-                parsed.services,
-                parsed.namedVolumes,
-                parsed.networks
+            warnings: split.warnings.filter(
+                (warning) => !unresolvedMessages.has(warning)
             ),
-            path: 'compose.yaml',
+            unresolved: parsed.unresolved,
+            problems,
+            snapshot: snapshotOfCompose(
+                path,
+                snapshotSource.services,
+                snapshotSource.namedVolumes,
+                snapshotSource.networks
+            ),
+            path,
+        }
+        setComposeProposal(proposal)
+        setSelected(namesIn(proposal, composeShape))
+    }
+
+    const readPasted = () => {
+        setComposeError(null)
+        setComposeProposal(null)
+        const dotenv = parseDotEnv(dotenvText)
+        const parsed = parseCompose(composeText, {
+            environment: dotenv.values,
         })
-        setSelected(new Set(components.map((entry) => entry.name)))
+        if (parsed.errors.length > 0) {
+            setComposeError(parsed.errors.join(' '))
+            return
+        }
+        // The recorded snapshot is the file as written; the plan above is what the .env resolves.
+        propose(
+            parsed,
+            'compose.yaml',
+            dotenv.problems,
+            parseCompose(composeText)
+        )
     }
 
     /**
@@ -666,29 +744,25 @@ export function LaunchStep({
                 )
                 return
             }
-            const services = composeServicesFromDetection(config)
+            const dotenv = parseDotEnv(dotenvText)
+            const parsed = composeFromDetection({
+                ...(config.composeServices === undefined
+                    ? {}
+                    : { composeServices: config.composeServices }),
+                environment: dotenv.values,
+            })
             const path =
                 config.composeFile ?? options.composeFile ?? 'compose.yaml'
-            const coverage = planFromDetection(config, {
-                type: 'single',
-                name: 'main',
-            })
-            const wiring = planFromDetection(config, { type: 'split' })
-            const components = coverage.plan.services[0]?.components ?? []
             setComposeCandidates(config.composeCandidates ?? [])
             setComposePath(path)
-            setComposeProposal({
-                components,
-                bindings: wiring.plan.bindings.map((binding) => ({
-                    consumer: binding.consumer,
-                    provider: binding.provider,
-                    envVar: binding.envVar,
-                })),
-                warnings: coverage.plan.warnings,
-                snapshot: snapshotOfCompose(path, services),
-                path,
+            // The snapshot keeps the file as written, so the review gate compares like with like
+            // when it reads the file again without the .env this import used.
+            const raw = composeFromDetection({
+                ...(config.composeServices === undefined
+                    ? {}
+                    : { composeServices: config.composeServices }),
             })
-            setSelected(new Set(components.map((entry) => entry.name)))
+            propose(parsed, path, dotenv.problems, raw)
         } catch (error) {
             setComposeError(
                 messageOf(error, 'The repository could not be read.')
@@ -702,9 +776,13 @@ export function LaunchStep({
         composeProposal?.components.filter((entry) =>
             selected.has(entry.name)
         ) ?? []
+    const selectedServices =
+        composeProposal?.plan.services.filter((entry) =>
+            selected.has(entry.name)
+        ) ?? []
 
     const useCompose = () => {
-        if (composeProposal === null || selectedComponents.length === 0) return
+        if (composeProposal === null) return
         const compose =
             composeMode === 'repository' &&
             accountId !== '' &&
@@ -718,6 +796,42 @@ export function LaunchStep({
                       at: new Date().toISOString(),
                   })
                 : undefined
+        if (composeShape === 'split') {
+            if (selectedServices.length === 0) return
+            const kept = new Set(
+                selectedServices.map((service) => service.name)
+            )
+            const keptCompose = new Set(
+                selectedServices.flatMap((service) =>
+                    service.components.map(
+                        (component) => component.composeService
+                    )
+                )
+            )
+            onPick({
+                kind: 'compose-split',
+                plan: {
+                    services: selectedServices,
+                    bindings: composeProposal.plan.bindings.filter(
+                        (binding) =>
+                            kept.has(binding.consumer) &&
+                            kept.has(binding.provider)
+                    ),
+                    warnings: composeProposal.warnings,
+                },
+                ...(compose === undefined ? {} : { compose }),
+                path: composeProposal.path,
+                unresolved: composeProposal.unresolved.filter(
+                    (issue) =>
+                        issue.path.startsWith('.env') ||
+                        [...keptCompose].some((name) =>
+                            issue.path.startsWith(`services.${name}.`)
+                        )
+                ),
+            })
+            return
+        }
+        if (selectedComponents.length === 0) return
         // The file's own dependencies become the wires, so the imported service starts from what
         // the compose author declared instead of a guess from the primitives.
         const links: LinkDraft[] = composeProposal.bindings
@@ -743,6 +857,7 @@ export function LaunchStep({
             components: selectedComponents,
             links,
             ...(compose === undefined ? {} : { compose }),
+            path: composeProposal.path,
         })
     }
 
@@ -1036,6 +1151,25 @@ export function LaunchStep({
                         </div>
                     )}
 
+                    <Field
+                        label=".env (optional)"
+                        hint="Values for ${VAR} and ${VAR:-default}. Paste the file's .env here; a variable nothing supplies is listed below, never silently blank."
+                    >
+                        <Textarea
+                            value={dotenvText}
+                            mono
+                            rows={4}
+                            placeholder={
+                                'DATABASE_URL=${DATABASE_URL}\nTAG=latest'
+                            }
+                            onChange={(event) => {
+                                setDotenvText(event.target.value)
+                                setComposeProposal(null)
+                                setComposeError(null)
+                            }}
+                        />
+                    </Field>
+
                     {composeError !== null ? (
                         <InlineAlert
                             tone="warn"
@@ -1047,61 +1181,176 @@ export function LaunchStep({
 
                     {composeProposal === null ? null : (
                         <div className="space-y-3" role="status">
+                            {composeProposal.problems.map((problem) => (
+                                <InlineAlert key={problem} tone="warn">
+                                    {problem}
+                                </InlineAlert>
+                            ))}
+                            {composeProposal.unresolved.length === 0 ? null : (
+                                <InlineAlert
+                                    tone="warn"
+                                    title={`${String(composeProposal.unresolved.length)} variable${composeProposal.unresolved.length === 1 ? '' : 's'} need a value`}
+                                >
+                                    <ul className="list-disc space-y-1 pl-4">
+                                        {composeProposal.unresolved.map(
+                                            (issue) => (
+                                                <li
+                                                    key={`${issue.path}:${issue.expression}`}
+                                                >
+                                                    <span className="font-mono">
+                                                        {issue.path}
+                                                    </span>{' '}
+                                                    uses {issue.expression}. It
+                                                    is not written to the
+                                                    service; supply it on the
+                                                    service&rsquo;s variables
+                                                    after import.
+                                                </li>
+                                            )
+                                        )}
+                                    </ul>
+                                </InlineAlert>
+                            )}
                             {composeProposal.warnings.map((warning) => (
                                 <InlineAlert key={warning} tone="warn">
                                     {warning}
                                 </InlineAlert>
                             ))}
+                            <SegmentedControl
+                                aria-label="How many services the file becomes"
+                                value={composeShape}
+                                onValueChange={(next) => {
+                                    chooseShape(
+                                        next === 'group' ? 'group' : 'split'
+                                    )
+                                }}
+                                options={[
+                                    {
+                                        value: 'split',
+                                        label: 'Separate services',
+                                    },
+                                    {
+                                        value: 'group',
+                                        label: 'One service',
+                                    },
+                                ]}
+                            />
                             <p className="text-sm">
-                                Found {composeProposal.components.length}{' '}
+                                Found {composeProposal.plan.services.length}{' '}
                                 compose{' '}
-                                {composeProposal.components.length === 1
+                                {composeProposal.plan.services.length === 1
                                     ? 'service'
                                     : 'services'}{' '}
                                 in{' '}
                                 <span className="font-mono">
                                     {composeProposal.path}
                                 </span>
-                                . Choose which ones become components of this
-                                service.
+                                .{' '}
+                                {composeShape === 'split'
+                                    ? 'Each one becomes its own service with its own copies, routes and releases.'
+                                    : 'They become the components of one service, released and removed together.'}
                             </p>
-                            <ul className="divide-border divide-y rounded-lg border">
-                                {composeProposal.components.map((component) => (
-                                    <li
-                                        key={component.name}
-                                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
-                                    >
-                                        <Checkbox
-                                            checked={selected.has(
-                                                component.name
-                                            )}
-                                            onCheckedChange={() => {
-                                                toggleComponent(component.name)
-                                            }}
-                                            label={
-                                                <span>
-                                                    {component.name}{' '}
-                                                    <span className="text-muted-foreground">
-                                                        (
-                                                        {primitiveInfo(
-                                                            component.primitive
-                                                        ).label.toLowerCase()}
-                                                        )
+                            {composeShape === 'split' ? (
+                                <ul className="divide-border divide-y rounded-lg border">
+                                    {composeProposal.plan.services.map(
+                                        (service) => {
+                                            const component =
+                                                service.components[0]
+                                            if (component === undefined)
+                                                return null
+                                            return (
+                                                <li
+                                                    key={service.name}
+                                                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
+                                                >
+                                                    <Checkbox
+                                                        checked={selected.has(
+                                                            service.name
+                                                        )}
+                                                        onCheckedChange={() => {
+                                                            toggleName(
+                                                                service.name
+                                                            )
+                                                        }}
+                                                        label={
+                                                            <span>
+                                                                {service.name}{' '}
+                                                                <span className="text-muted-foreground">
+                                                                    (
+                                                                    {primitiveInfo(
+                                                                        component.primitive
+                                                                    ).label.toLowerCase()}
+                                                                    )
+                                                                </span>
+                                                            </span>
+                                                        }
+                                                    />
+                                                    <span className="text-muted-foreground font-mono text-xs">
+                                                        {component.image ??
+                                                            component.build ??
+                                                            'build from the repository'}
+                                                        {component.ports
+                                                            .length === 0
+                                                            ? ''
+                                                            : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)} (${port.exposure})`).join(', ')}`}
+                                                        {component.volumes
+                                                            .length === 0
+                                                            ? ''
+                                                            : ` · ${String(component.volumes.length)} volume${component.volumes.length === 1 ? '' : 's'}`}
+                                                        {component.healthcheck ===
+                                                        null
+                                                            ? ''
+                                                            : ' · health check'}
                                                     </span>
+                                                </li>
+                                            )
+                                        }
+                                    )}
+                                </ul>
+                            ) : (
+                                <ul className="divide-border divide-y rounded-lg border">
+                                    {composeProposal.components.map(
+                                        (component) => (
+                                            <li
+                                                key={component.name}
+                                                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
+                                            >
+                                                <Checkbox
+                                                    checked={selected.has(
+                                                        component.name
+                                                    )}
+                                                    onCheckedChange={() => {
+                                                        toggleName(
+                                                            component.name
+                                                        )
+                                                    }}
+                                                    label={
+                                                        <span>
+                                                            {component.name}{' '}
+                                                            <span className="text-muted-foreground">
+                                                                (
+                                                                {primitiveInfo(
+                                                                    component.primitive
+                                                                ).label.toLowerCase()}
+                                                                )
+                                                            </span>
+                                                        </span>
+                                                    }
+                                                />
+                                                <span className="text-muted-foreground font-mono text-xs">
+                                                    {component.image ??
+                                                        component.build ??
+                                                        'build from the repository'}
+                                                    {component.ports.length ===
+                                                    0
+                                                        ? ''
+                                                        : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)}`).join(', ')}`}
                                                 </span>
-                                            }
-                                        />
-                                        <span className="text-muted-foreground font-mono text-xs">
-                                            {component.image ??
-                                                component.build ??
-                                                'build from the repository'}
-                                            {component.ports.length === 0
-                                                ? ''
-                                                : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)}`).join(', ')}`}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+                                            </li>
+                                        )
+                                    )}
+                                </ul>
+                            )}
                             {composeProposal.bindings.length === 0 ? null : (
                                 <p className="text-muted-foreground text-xs">
                                     Connections the file declares:{' '}
@@ -1114,7 +1363,9 @@ export function LaunchStep({
                                     .
                                 </p>
                             )}
-                            {selectedComponents.length === 0 ? (
+                            {(composeShape === 'split'
+                                ? selectedServices.length
+                                : selectedComponents.length) === 0 ? (
                                 <InlineAlert tone="warn">
                                     Choose at least one compose service to
                                     continue.
@@ -1123,27 +1374,23 @@ export function LaunchStep({
                             <div className="flex flex-wrap items-center gap-3">
                                 <Button
                                     variant="primary"
-                                    disabled={selectedComponents.length === 0}
+                                    disabled={
+                                        (composeShape === 'split'
+                                            ? selectedServices.length
+                                            : selectedComponents.length) === 0
+                                    }
                                     onClick={useCompose}
                                 >
-                                    Use {String(selectedComponents.length)}{' '}
-                                    {selectedComponents.length === 1
-                                        ? 'component'
-                                        : 'components'}{' '}
-                                    as one service
+                                    {composeShape === 'split'
+                                        ? `Import ${String(selectedServices.length)} ${selectedServices.length === 1 ? 'service' : 'services'}`
+                                        : `Use ${String(selectedComponents.length)} ${selectedComponents.length === 1 ? 'component' : 'components'} as one service`}
                                 </Button>
                                 <span className="text-muted-foreground text-xs">
                                     {composeMode === 'repository'
-                                        ? 'The file is recorded as this service’s source. Later changes to it must be reviewed before a release.'
+                                        ? 'The file is recorded as each service’s source. Later changes to it must be reviewed before a release.'
                                         : 'A pasted file is not watched for changes.'}
                                 </span>
                             </div>
-                            <p className="text-muted-foreground text-xs">
-                                They start as components of one service. To give
-                                each its own copies, routes and releases, split
-                                the service from its Components tab after
-                                creating it.
-                            </p>
                         </div>
                     )}
                 </section>

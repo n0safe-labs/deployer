@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
     boolean,
     date,
+    doublePrecision,
     index,
     integer,
     jsonb,
@@ -15,6 +16,25 @@ import {
 import { encryptedText } from '../../codecs/codec-registry'
 import { user } from '../identity/auth'
 import { projects, services } from '../project/deployment'
+import { environments } from '../project/environment'
+
+/**
+ * The first-class alert-rule vocabulary.
+ *
+ * Kept next to the table because both the BFF and the dispatcher read the same
+ * columns; a second literal list in either place is how a stored rule starts
+ * meaning something different from the rule that is evaluated.
+ */
+export type AlertRuleScope = 'platform' | 'project' | 'service'
+export type AlertRuleConditionKind =
+    'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+export type AlertRuleComparator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
+
+/** Where a matched rule delivers. `allChannels` wins over `channelIds`. */
+export type AlertRuleRouting = {
+    channelIds: string[]
+    allChannels: boolean
+}
 
 /**
  * The severity vocabulary shared by the channel matrix and the dispatcher.
@@ -188,6 +208,10 @@ export const notificationDeliveries = pgTable(
             () => notificationIncidents.id,
             { onDelete: 'set null' }
         ),
+        /** The alert rule that routed this delivery; null for an unrouted event. */
+        ruleId: uuid('rule_id').references(() => alertRules.id, {
+            onDelete: 'set null',
+        }),
         status: text('status', {
             enum: ['delivered', 'failed', 'suppressed'],
         }).notNull(),
@@ -201,6 +225,7 @@ export const notificationDeliveries = pgTable(
     (table) => [
         index('notification_deliveries_event_idx').on(table.eventId),
         index('notification_deliveries_created_idx').on(table.createdAt),
+        index('notification_deliveries_rule_idx').on(table.ruleId),
         uniqueIndex('notification_deliveries_event_channel_key').on(
             table.eventId,
             table.channelId
@@ -673,5 +698,199 @@ export const notificationEscalationEvents = pgTable(
             table.createdAt
         ),
         index('notification_escalation_events_created_idx').on(table.createdAt),
+    ]
+)
+
+/**
+ * First-class alert rules.
+ *
+ * ── WHY A RULE IS NOT A CHANNEL SWITCH ──────────────────────────────────────
+ * The channel matrix answers "does channel X want event Y". It cannot say
+ * "page the database team when p99 latency stays above 1 s for ten minutes,
+ * but only for the `api` service in `production`". A rule carries the
+ * condition (event or metric/health/SLO signal), the target (project, service,
+ * environment), the severity it raises, where it routes, how long it must hold
+ * and how often it may repeat.
+ *
+ * `conditionKind` is the one enum that picks which condition columns apply:
+ *
+ * | kind     | `eventType`            | `metric`                         |
+ * |----------|------------------------|----------------------------------|
+ * | `event`  | a registry event type  | null                             |
+ * | `metric` | null                   | a metric key                     |
+ * | `health` | null                   | a health signal key              |
+ * | `slo`    | null                   | an SLO objective key             |
+ * | `budget` | null                   | an error-budget key              |
+ * | `engine` | null                   | an engine/cluster signal key     |
+ *
+ * `durationSeconds` is how long the condition must hold before the rule
+ * fires; an event condition is a transition, so it is satisfied at once.
+ * `routing` is explicit so a rule can page one channel while a broad channel
+ * stays informational. `allChannels: true` means "everything that accepts the
+ * raised event", preserving the old behaviour when an operator wants it.
+ */
+export const alertRules = pgTable(
+    'alert_rules',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: text('name').notNull(),
+        description: text('description'),
+        scope: text('scope', {
+            enum: ['platform', 'project', 'service'],
+        }).notNull(),
+        /** Required for `project`; null otherwise. */
+        projectId: uuid('project_id').references(() => projects.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `service`; null otherwise. */
+        serviceId: uuid('service_id').references(() => services.id, {
+            onDelete: 'cascade',
+        }),
+        /** Optional further narrowing; null means every environment. */
+        environmentId: uuid('environment_id').references(
+            () => environments.id,
+            { onDelete: 'set null' }
+        ),
+        conditionKind: text('condition_kind', {
+            enum: ['event', 'metric', 'health', 'slo', 'budget', 'engine'],
+        }).notNull(),
+        /** A registry event type for `event`; null for a derived signal rule. */
+        eventType: text('event_type'),
+        /** The metric/signal key for a non-event rule. */
+        metric: text('metric'),
+        /** How `value` is compared to `threshold`; null means "presence only". */
+        comparator: text('comparator', {
+            enum: ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'],
+        }),
+        threshold: doublePrecision('threshold'),
+        /** The condition must hold this long before the rule fires (0 = now). */
+        durationSeconds: integer('duration_seconds').notNull().default(0),
+        /** The severity a match raises; an event rule never lowers the event's own. */
+        severity: text('severity', {
+            enum: ['critical', 'warning', 'info'],
+        }).notNull(),
+        /** Where a match goes; `allChannels` ignores `channelIds`. */
+        routing: jsonb('routing')
+            .$type<AlertRuleRouting>()
+            .notNull()
+            .default({ channelIds: [], allChannels: true }),
+        /** Static labels a silence may match (`team=database`). */
+        labels: jsonb('labels')
+            .$type<Record<string, string>>()
+            .notNull()
+            .default({}),
+        /** Minimum seconds between two notifications for the same resource. */
+        cooldownSeconds: integer('cooldown_seconds').notNull().default(900),
+        enabled: boolean('enabled').notNull().default(true),
+        createdBy: text('created_by'),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [
+        index('alert_rules_enabled_idx').on(table.enabled),
+        index('alert_rules_scope_idx').on(
+            table.scope,
+            table.projectId,
+            table.serviceId
+        ),
+        index('alert_rules_condition_idx').on(
+            table.conditionKind,
+            table.eventType,
+            table.metric
+        ),
+    ]
+)
+
+/**
+ * The last evaluation of one rule against one subject.
+ *
+ * `conditionSince` is what makes `durationSeconds` real across evaluations: the
+ * first read that sees a signal records it, and the rule only fires once the
+ * signal has been present for the configured duration. The row is deleted when
+ * the signal clears, so the next firing starts a fresh clock.
+ */
+export const alertRuleStates = pgTable(
+    'alert_rule_states',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        ruleId: uuid('rule_id')
+            .notNull()
+            .references(() => alertRules.id, { onDelete: 'cascade' }),
+        /** The actual subject (`service:<id>`, `node:<id>`, `platform`). */
+        subjectKey: text('subject_key').notNull(),
+        /** When the condition was first observed. */
+        conditionSince: timestamp('condition_since', {
+            withTimezone: true,
+        }).notNull(),
+        /** Last measured value, when the signal carries one. */
+        lastValue: doublePrecision('last_value'),
+        /** Last read that still saw the condition. */
+        lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+        /** Last successful notification, for the rule's own cooldown. */
+        lastNotifiedAt: timestamp('last_notified_at', {
+            withTimezone: true,
+        }),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('alert_rule_states_rule_subject_key').on(
+            table.ruleId,
+            table.subjectKey
+        ),
+        index('alert_rule_states_rule_idx').on(table.ruleId),
+    ]
+)
+
+/**
+ * Ad-hoc silences: a bounded exception on top of the regular schedule.
+ *
+ * A maintenance window is a cadence the platform plans around; a silence is the
+ * answer to "we are doing this right now, stop paging". It is scoped to the
+ * whole platform, one project/service, one rule, or a label (`team=database`),
+ * always carries a reason and an end, and is written to the audit log by the
+ * BFF. The dispatcher evaluates it immediately before delivery, so a silence
+ * takes effect on the next event without a restart.
+ */
+export const alertSilences = pgTable(
+    'alert_silences',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: text('name').notNull(),
+        scope: text('scope', {
+            enum: ['platform', 'project', 'service', 'rule', 'label'],
+        }).notNull(),
+        /** Required for `project`; null otherwise. */
+        projectId: uuid('project_id').references(() => projects.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `service`; null otherwise. */
+        serviceId: uuid('service_id').references(() => services.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `rule`; deleting the rule removes its explicit silences. */
+        ruleId: uuid('rule_id').references(() => alertRules.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `label`; the key a rule/event label must carry. */
+        labelKey: text('label_key'),
+        /** Optional for `label`: null matches the key whatever its value. */
+        labelValue: text('label_value'),
+        /** Half-open interval: [startsAt, endsAt). */
+        startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+        endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+        /** Why the silence exists; required so the screen can explain the quiet. */
+        reason: text('reason').notNull(),
+        createdBy: text('created_by'),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [
+        index('alert_silences_window_idx').on(table.startsAt, table.endsAt),
+        index('alert_silences_scope_idx').on(
+            table.scope,
+            table.projectId,
+            table.serviceId,
+            table.ruleId
+        ),
     ]
 )

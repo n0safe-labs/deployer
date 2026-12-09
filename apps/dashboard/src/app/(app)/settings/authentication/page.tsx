@@ -23,6 +23,8 @@ import {
 
 import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
 
+import { MfaPolicyPanel } from './_components/mfa-policy-panel'
+
 import {
     useCreateScimToken,
     useCreateSsoProvider,
@@ -230,6 +232,7 @@ export default function AuthenticationSettingsPage() {
                 <SkeletonRows rows={4} />
             ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
+                    <MfaPolicyPanel />
                     <Panel
                         title="Single sign-on"
                         description="OIDC discovery or explicit OAuth endpoints. One provider can own an email domain; a provider with no domains is the catch-all."

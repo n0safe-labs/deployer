@@ -395,6 +395,63 @@ export const configSyncResultSchema = z.object({
 })
 export type ConfigSyncResult = z.infer<typeof configSyncResultSchema>
 
+// ─── Publish (write / push / pull request) ──────────────────────────────────
+// `apply` reads a commit; it never writes one. The publish path is the explicit
+// other half: the server renders the documents it would write, the caller
+// approves the preview hash, and only then are files committed and pushed. A
+// pull request is a pushed branch plus the provider's compare URL — no token is
+// stored here, so the result says whether a URL could be built.
+
+export const configRepoFileDraftSchema = z.object({
+    /** Repository-relative path under the layout (`projects/<p>/project.yaml`, …). */
+    path: z
+        .string()
+        .min(1)
+        .max(500)
+        .regex(/^[a-zA-Z0-9._/-]+$/, 'a repository path'),
+    /** The document as YAML text. The server validates it before writing. */
+    content: z.string().min(1).max(2_000_000),
+})
+export type ConfigRepoFileDraft = z.infer<typeof configRepoFileDraftSchema>
+
+export const configPublishModeSchema = z.enum(['push', 'pull-request'])
+export type ConfigPublishMode = z.infer<typeof configPublishModeSchema>
+
+export const configPublishPreviewSchema = z.object({
+    /** The canonical files the server would write, in layout order. */
+    files: z.array(configRepoFileDraftSchema),
+    /** Hash of the approved file set; `publish` refuses a different one. */
+    previewHash: z.string().min(1),
+    /** The commit the write is based on; null for an empty repository. */
+    baseCommit: z.string().nullable(),
+    /** The branch a push would update, or the branch a pull request would create. */
+    branch: z.string().min(1),
+    mode: configPublishModeSchema,
+    /** The working tree has uncommitted changes: a publish is refused. */
+    dirty: z.boolean(),
+    /** False with a reason when the repository has no remote/branch to publish to. */
+    canPublish: z.boolean(),
+    blockers: z.array(z.string()),
+})
+export type ConfigPublishPreview = z.infer<typeof configPublishPreviewSchema>
+
+export const configPublishResultSchema = z.object({
+    mode: configPublishModeSchema,
+    /** The commit the server created. */
+    commit: z.string(),
+    branch: z.string(),
+    pushed: z.boolean(),
+    /**
+     * The provider's compare URL for a pull-request publish. Deterministic from
+     * the remote URL, so it is available without an API token.
+     */
+    pullRequestUrl: z.string().nullable(),
+    compareUrl: z.string().nullable(),
+    previewHash: z.string().min(1),
+    publishedAt: z.string(),
+})
+export type ConfigPublishResult = z.infer<typeof configPublishResultSchema>
+
 // ─── Procedures ─────────────────────────────────────────────────────────────
 // POST throughout: plan/apply are commands (apply writes state), and a proxy
 // that cached a GET must never be able to replay one.
@@ -553,6 +610,60 @@ export const configRepoRestoreContract = restoreOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const publishPreviewOps = standard.zod(
+    configPublishPreviewSchema,
+    'configPublishPreview'
+)
+
+/**
+ * Render and validate a publish WITHOUT effects. The files the caller sends are
+ * checked against the repository layout and each document's schema, rendered in
+ * canonical order, and hashed. `publish` must receive that hash, so the bytes
+ * that were reviewed are the bytes that are written.
+ */
+export const configRepoPublishPreviewContract = publishPreviewOps
+    .create()
+    .summary('Preview the files a publish would write (no effects)')
+    .path('/config-repo/publish/preview')
+    .input((b) =>
+        b.body(
+            z.object({
+                files: z.array(configRepoFileDraftSchema).min(1).max(1000),
+                mode: configPublishModeSchema.default('push'),
+                branch: z.string().min(1).max(200).optional(),
+                message: z.string().min(1).max(500).default('Update config'),
+            })
+        )
+    )
+    .output(configPublishPreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const publishOps = standard.zod(configPublishResultSchema, 'configPublish')
+
+/** The explicit write path: commit the approved files and optionally push a branch. */
+export const configRepoPublishContract = publishOps
+    .create()
+    .summary('Commit and push approved config files (never silent)')
+    .path('/config-repo/publish')
+    .input((b) =>
+        b.body(
+            z.object({
+                files: z.array(configRepoFileDraftSchema).min(1).max(1000),
+                mode: configPublishModeSchema.default('push'),
+                branch: z.string().min(1).max(200).optional(),
+                message: z.string().min(1).max(500),
+                /** The preview the caller approved; a different file set is refused. */
+                previewHash: z.string().min(1),
+                /** The commit the preview was rendered from. */
+                baseCommit: commitShaSchema.nullable().optional(),
+            })
+        )
+    )
+    .output(configPublishResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const configRepoContract = oc.router({
     status: configRepoStatusContract,
     plan: configRepoPlanContract,
@@ -565,5 +676,7 @@ export const configRepoContract = oc.router({
     restore: configRepoRestoreContract,
     managed: configRepoManagedContract,
     sync: configRepoSyncContract,
+    publishPreview: configRepoPublishPreviewContract,
+    publish: configRepoPublishContract,
 })
 export type ConfigRepoContract = typeof configRepoContract

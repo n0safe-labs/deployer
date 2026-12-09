@@ -18,6 +18,7 @@ import {
     autoSleepPolicySchema,
     runnerNetworkModeSchema,
 } from '@deployer/contracts-common'
+import { supplyChainPolicySchema } from '../security-scan.schema'
 
 export {
     autoscalingPolicySchema,
@@ -209,6 +210,11 @@ const executionLevelOptionsShape = {
             })
         )
         .optional(),
+    /**
+     * C10: the supply-chain gate sealed into the plan. The builder verifies the
+     * image and persists its SBOM after the build, before the runner starts it.
+     */
+    supplyChain: supplyChainPolicySchema.optional(),
 } as const
 
 // ─── Runner-specific nested options (one per runner kind) ──────────────────

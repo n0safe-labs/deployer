@@ -1,9 +1,13 @@
 'use client'
 
-import { FileText, Play, RefreshCw, Rocket, Undo2 } from 'lucide-react'
+import { Play, RefreshCw, Rocket, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 
-import type { UpgradePlan, UpgradeStep } from '@deployer/bff-contracts'
+import type {
+    UpgradeChannel,
+    UpgradePlan,
+    UpgradeStep,
+} from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -25,13 +29,16 @@ import {
     usePlanUpgrade,
     useRollbackUpgrade,
     useUpgradeStatus,
+    useUpgradeUpdates,
 } from '@/domains/upgrade/hooks'
 import {
     actionLabel,
     completedSteps,
     confirmationFor,
     isUpgradeOperator,
+    statusVersionLabel,
     stepProgress,
+    updateSourceLabel,
     upgradeActions,
     upgradeStatusMark,
     type UpgradeIntent,
@@ -57,9 +64,14 @@ export default function UpgradePage() {
     const { data: session } = useSession()
     const operator = isUpgradeOperator(session?.user.role)
     const statusQuery = useUpgradeStatus(operator)
+    const updatesQuery = useUpgradeUpdates(operator)
     const status = statusQuery.data ?? null
+    const updates = updatesQuery.data ?? null
     const [plan, setPlan] = useState<UpgradePlan | null>(null)
     const [pending, setPending] = useState<UpgradeIntent | null>(null)
+    const [channel, setChannel] = useState<UpgradeChannel>('stable')
+    const channelState =
+        updates?.channels.find((entry) => entry.channel === channel) ?? null
 
     const planMutation = usePlanUpgrade()
     const beginMutation = useBeginUpgrade()
@@ -184,7 +196,7 @@ export default function UpgradePage() {
                                     ),
                                 },
                                 {
-                                    label: 'Current version',
+                                    label: statusVersionLabel(status),
                                     value:
                                         status.currentVersion ?? 'Not reported',
                                 },
@@ -404,24 +416,222 @@ export default function UpgradePage() {
                 )}
             </Panel>
 
-            <Panel title="Changelog and channels" padded>
-                <div className="flex items-start gap-3">
-                    <FileText
-                        aria-hidden
-                        className="text-muted-foreground mt-0.5 size-4 shrink-0"
+            <Panel
+                title="Updates and changelog"
+                meta={
+                    updates === null ? null : (
+                        <StatusMark
+                            tone={
+                                channelState?.updateAvailable
+                                    ? 'motion'
+                                    : channelState?.latest === null
+                                      ? 'idle'
+                                      : 'live'
+                            }
+                            word={
+                                channelState === null
+                                    ? 'Unknown'
+                                    : channelState.latest === null
+                                      ? 'No source'
+                                      : channelState.updateAvailable
+                                        ? 'Update available'
+                                        : 'Up to date'
+                            }
+                        />
+                    )
+                }
+                description="Read from the release channel documents the deployment publishes. This is an advisory: the CLI verifies the signed manifest and every image digest before it changes anything."
+                padded
+            >
+                {!operator ? (
+                    <p className="text-muted-foreground text-sm">
+                        The update check is part of the platform-operations
+                        surface. The BFF refuses it for any other role.
+                    </p>
+                ) : null}
+
+                {operator && updatesQuery.isError && updates === null ? (
+                    <ReadError
+                        what="the release channels"
+                        onRetry={() => {
+                            void updatesQuery.refetch()
+                        }}
                     />
-                    <div className="space-y-1">
-                        <p className="font-medium">
-                            Not exposed by the orchestrator upgrade contract
-                        </p>
-                        <p className="text-muted-foreground text-sm">
-                            There is no channel list, changelog or release-note
-                            procedure to read. This console does not invent one;
-                            read the release manifest or the CLI’s release
-                            output for notes.
-                        </p>
+                ) : null}
+
+                {operator && updates === null && updatesQuery.isPending ? (
+                    <p className="text-muted-foreground text-sm">
+                        Reading the release channel documents…
+                    </p>
+                ) : null}
+
+                {updates !== null ? (
+                    <div className="space-y-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(
+                                [
+                                    { channel: 'stable', label: 'Stable' },
+                                    { channel: 'beta', label: 'Beta' },
+                                ] as const
+                            ).map((entry) => (
+                                <Button
+                                    key={entry.channel}
+                                    size="sm"
+                                    variant={
+                                        entry.channel === channel
+                                            ? 'primary'
+                                            : 'secondary'
+                                    }
+                                    onClick={() => {
+                                        setChannel(entry.channel)
+                                    }}
+                                >
+                                    {entry.label}
+                                </Button>
+                            ))}
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                    void updatesQuery.refetch()
+                                }}
+                                loading={updatesQuery.isFetching}
+                            >
+                                <RefreshCw aria-hidden />
+                                Check now
+                            </Button>
+                        </div>
+
+                        <KeyValueList
+                            items={[
+                                {
+                                    label: 'Running version',
+                                    value:
+                                        updates.currentVersion ??
+                                        'Not reported',
+                                },
+                                { label: 'Channel', value: channel },
+                                {
+                                    label: 'Newest',
+                                    value:
+                                        channelState?.latest?.version ??
+                                        'No release document',
+                                },
+                                {
+                                    label: 'Checked at',
+                                    value: <Time value={updates.checkedAt} />,
+                                },
+                                {
+                                    label: 'Source',
+                                    value:
+                                        updates.sourceUrls.length === 0
+                                            ? updateSourceLabel(updates.source)
+                                            : `${updateSourceLabel(updates.source)} · ${updates.sourceUrls.join(', ')}`,
+                                },
+                            ]}
+                        />
+
+                        {channelState?.latest === null ? (
+                            <InlineAlert
+                                tone="warn"
+                                title={`No ${channel} release to show`}
+                            >
+                                {channelState.detail ??
+                                    `No ${channel} release document is configured.`}
+                            </InlineAlert>
+                        ) : channelState?.updateAvailable ? (
+                            <InlineAlert
+                                tone="info"
+                                title={`${channelState.latest.version} is available`}
+                            >
+                                You are running{' '}
+                                {updates.currentVersion ?? 'an unknown version'}
+                                . Run <code>deployer upgrade --check</code> to
+                                resolve and verify the release, then{' '}
+                                <code>deployer upgrade</code> to apply it. This
+                                console does not pull images or replace the
+                                orchestrator.
+                            </InlineAlert>
+                        ) : (
+                            <InlineAlert
+                                tone="info"
+                                title="Up to date on this channel"
+                            >
+                                The newest {channel} release is{' '}
+                                {channelState?.latest?.version ??
+                                    'not recorded'}
+                                ; the running version is{' '}
+                                {updates.currentVersion ?? 'not reported'}.
+                            </InlineAlert>
+                        )}
+
+                        <div className="space-y-2">
+                            <h3 className="font-medium">Changelog</h3>
+                            {channelState === null ||
+                            channelState.changelog.length === 0 ? (
+                                <p className="text-muted-foreground text-sm">
+                                    No newer release with notes on this channel.
+                                </p>
+                            ) : (
+                                <ol className="divide-border divide-y rounded-lg border">
+                                    {channelState.changelog.map((release) => (
+                                        <li
+                                            key={release.version}
+                                            className="space-y-1 px-3 py-3"
+                                        >
+                                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                                <span className="font-medium">
+                                                    {release.version}
+                                                </span>
+                                                <span className="text-muted-foreground text-xs">
+                                                    {release.publishedAt ===
+                                                    null ? (
+                                                        'Publish date not recorded'
+                                                    ) : (
+                                                        <Time
+                                                            value={
+                                                                release.publishedAt
+                                                            }
+                                                        />
+                                                    )}
+                                                </span>
+                                            </div>
+                                            {release.notes.length === 0 ? (
+                                                <p className="text-muted-foreground text-sm">
+                                                    The release document carries
+                                                    no notes for this version.
+                                                </p>
+                                            ) : (
+                                                <ul className="list-disc space-y-1 pl-4 text-sm">
+                                                    {release.notes.map(
+                                                        (note) => (
+                                                            <li key={note}>
+                                                                {note}
+                                                            </li>
+                                                        )
+                                                    )}
+                                                </ul>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                        </div>
+
+                        {updates.warnings.length > 0 ? (
+                            <InlineAlert
+                                tone="info"
+                                title="What this check does and does not say"
+                            >
+                                <ul className="list-disc space-y-1 pl-4">
+                                    {updates.warnings.map((warning) => (
+                                        <li key={warning}>{warning}</li>
+                                    ))}
+                                </ul>
+                            </InlineAlert>
+                        ) : null}
                     </div>
-                </div>
+                ) : null}
             </Panel>
 
             <ConfirmDialog
@@ -449,10 +659,10 @@ export default function UpgradePage() {
                 ) : null}
                 {pending?.kind === 'rollback' ? (
                     <p className="text-muted-foreground text-sm">
-                        If the previous orchestrator and images have not been
-                        restored yet, do that first. This action records the
-                        rollback and reconverges; it cannot undo the image
-                        replacement.
+                        After a rollback, the plan stays on this screen. Begin
+                        starts a new operation for it if you want to retry the
+                        target; the release/CLI path owns restoring the previous
+                        orchestrator image.
                     </p>
                 ) : null}
             </ConfirmDialog>

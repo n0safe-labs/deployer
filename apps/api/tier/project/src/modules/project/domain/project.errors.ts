@@ -64,6 +64,40 @@ export class ProjectInvalid extends domainError(
     }
 }
 
+/**
+ * A plan entitlement would be exceeded.
+ *
+ * Separate from `ProjectConflict` so a client can tell "the name is taken"
+ * from "this account's capacity is full", and so the numbers travel with the
+ * refusal instead of only appearing in a sentence. `entitlement` is the
+ * machine-readable key (`seats`, `projects`, `services`, …).
+ */
+export class ProjectEntitlementExceeded extends domainError(
+    'ProjectEntitlementExceeded',
+    'conflict'
+)<{
+    readonly entitlement:
+        | 'seats'
+        | 'projects'
+        | 'services'
+        | 'concurrency'
+        | 'deploysPerMonth'
+        | 'storageBytes'
+    readonly planId: string
+    readonly limit: number
+    readonly used: number
+    readonly requested: number
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** Every failure a project use case raises on purpose. */
 export type ProjectDomainFailure =
-    ResourceNotFound | ProjectConflict | ProjectForbidden | ProjectInvalid
+    | ResourceNotFound
+    | ProjectConflict
+    | ProjectForbidden
+    | ProjectInvalid
+    | ProjectEntitlementExceeded

@@ -14,7 +14,9 @@ import {
     webhookActor,
     type Assurance,
     type AuthenticatedActor,
+    type CredentialConstraint,
     type CredentialKind,
+    type MfaMethods,
 } from '../authz/actor'
 import { capabilitiesOfRole, isPermission } from '../authz/definition'
 
@@ -50,6 +52,10 @@ export interface CredentialRequest {
         readonly role: string
         readonly sessionId: string
         readonly assurance?: Assurance
+        /** The API key's scoped ceiling, when the session was minted from one (`AUTH-056`). */
+        readonly credential?: CredentialConstraint
+        /** Enrolled second factors, for the organisation MFA policy (`AUTH-064`). */
+        readonly mfa?: MfaMethods
     }
     /** Only a procedure that declared `access.public({ reason })` may finish without a credential. */
     readonly allowAnonymous?: boolean
@@ -117,7 +123,20 @@ export function sessionVerifier(): CredentialVerifier {
             Promise.resolve(
                 request.session === undefined
                     ? null
-                    : actorFromSession(request.session)
+                    : actorFromSession({
+                          userId: request.session.userId,
+                          role: request.session.role,
+                          sessionId: request.session.sessionId,
+                          ...(request.session.assurance === undefined
+                              ? {}
+                              : { assurance: request.session.assurance }),
+                          ...(request.session.credential === undefined
+                              ? {}
+                              : { credential: request.session.credential }),
+                          ...(request.session.mfa === undefined
+                              ? {}
+                              : { mfa: request.session.mfa }),
+                      })
             ),
     }
 }
@@ -151,6 +170,11 @@ export interface ApiTokenRecord {
         readonly permissions?: readonly Permission[]
     }
     readonly constraints: TokenConstraints
+    /**
+     * The API key's own ceiling (`AUTH-056`), when the row is an `apikey` rather than a `token_constraints` row. The
+     * effective permission set is the intersection of the owner's grants, this list and `constraints.permissions`.
+     */
+    readonly credential?: CredentialConstraint
 }
 
 export type ApiTokenResolver = (token: string) => Promise<ApiTokenRecord | null>
@@ -161,20 +185,27 @@ export type ApiTokenResolver = (token: string) => Promise<ApiTokenRecord | null>
  * `token_constraints` is data, so a row (or a stale grant) can name a permission beyond the owner's role. The ceiling is
  * an intersection with the owner's grants, never a replacement for them: a scoped token cannot widen what its subject
  * could do without it. Unknown strings are dropped for the same reason.
+ *
+ * Every list that is present narrows the answer; a caller with no lists at all keeps `undefined` (no cap), which is what
+ * makes a plain PAT the owner's own capability set.
  */
 function tokenPermissions(
     owner: ApiTokenRecord['owner'],
-    permissions: readonly string[] | undefined
+    ...lists: readonly (readonly string[] | undefined)[]
 ): readonly Permission[] | undefined {
-    if (permissions === undefined) return undefined
+    const present = lists.filter(
+        (list): list is readonly string[] => list !== undefined
+    )
+    if (present.length === 0) return undefined
     const held = new Set<string>(
         owner.permissions ?? capabilitiesOfRole(owner.role)
     )
-    return permissions.filter(
+    const caps = present.map((list) => new Set<string>(list))
+    return [...held].filter(
         // The predicate is what narrows `string[]` to `Permission[]`; a plain
         // boolean callback (even one calling `isPermission`) does not.
         (permission): permission is Permission =>
-            isPermission(permission) && held.has(permission)
+            isPermission(permission) && caps.every((cap) => cap.has(permission))
     )
 }
 
@@ -267,9 +298,11 @@ export function apiTokenVerifier(options: {
                 return null
             }
 
+            const credential = record.credential
             const permissions = tokenPermissions(
                 record.owner,
-                record.constraints.permissions
+                record.constraints.permissions,
+                credential?.permissions
             )
 
             return {
@@ -298,6 +331,16 @@ export function apiTokenVerifier(options: {
                         ? {}
                         : { expiresAt: record.constraints.expiresAt }),
                 },
+                ...(credential === undefined
+                    ? {}
+                    : {
+                          credentialCeiling: {
+                              ...credential,
+                              ...(permissions === undefined
+                                  ? {}
+                                  : { permissions }),
+                          },
+                      }),
                 sessionId: null,
                 credentialId: record.tokenId,
             }
@@ -318,6 +361,9 @@ export function tokenCeilingRefusal(input: {
         permission: input.permission,
         risk: input.risk,
         scope: input.scope,
+        ...(input.actor.credentialCeiling === undefined
+            ? {}
+            : { credential: input.actor.credentialCeiling }),
         ...(input.now === undefined ? {} : { now: input.now }),
     })
 }

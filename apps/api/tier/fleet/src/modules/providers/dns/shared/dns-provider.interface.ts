@@ -1,5 +1,8 @@
 import type { DnsRecordType } from '@deployer/contracts-common'
 
+/** The record types an adapter may be asked to write; `ALIAS` is Route 53's apex form. */
+export type DnsProviderRecordType = DnsRecordType | 'ALIAS'
+
 /**
  * DNS Provider Interface — the shapes every DNS provider adapter answers.
  *
@@ -37,7 +40,7 @@ export type DnsProviderRecord = {
 
 export type CreateDnsRecordInput = {
     zoneId: string
-    type: DnsRecordType
+    type: DnsProviderRecordType
     name: string
     content: string
     ttl?: number
@@ -45,6 +48,11 @@ export type CreateDnsRecordInput = {
     /** A marker Cloudflare keeps and shows next to the record. */
     comment?: string
     tags?: string[]
+    /**
+     * Route 53 only: the hosted zone of an ALIAS target (an AWS load balancer, CloudFront
+     * distribution, …). Without it an ALIAS is refused rather than guessed.
+     */
+    aliasHostedZoneId?: string
 }
 
 /**

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm'
 
+import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
 import {
     projects,
     services,
@@ -8,6 +9,7 @@ import {
     meteringRollups,
     meteringSamples,
 } from '@deployer/nest-schema/global/runtime/metering'
+import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import type {
@@ -258,5 +260,32 @@ export class MeteringRepository implements MeteringRepositoryShape {
         }
         if (latest.size === 0) return null
         return [...latest.values()].reduce((sum, value) => sum + value, 0)
+    }
+
+    /**
+     * Cumulative bytes the registry blob GC reclaimed, read from the one
+     * `app_config` key the GC writes. A missing row is 0 — the GC has not run
+     * yet — which is a measured zero for this counter.
+     */
+    async getRegistryReclaimedBytes(): Promise<number> {
+        const [row] = await this.databaseService.db
+            .select({ value: appConfig.value })
+            .from(appConfig)
+            .where(eq(appConfig.key, REGISTRY_GC_RECLAIM_KEY))
+            .limit(1)
+        if (!row) return 0
+        try {
+            const parsed: unknown = JSON.parse(row.value)
+            if (typeof parsed !== 'object' || parsed === null) return 0
+            const bytes = (parsed as Record<string, unknown>).bytes
+            return typeof bytes === 'number' &&
+                Number.isFinite(bytes) &&
+                bytes > 0
+                ? Math.floor(bytes)
+                : 0
+        } catch {
+            // A corrupt ledger is a reportable zero, never a crash of the screen.
+            return 0
+        }
     }
 }

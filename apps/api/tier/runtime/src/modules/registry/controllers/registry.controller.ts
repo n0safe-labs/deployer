@@ -10,6 +10,7 @@ import {
 
 import { Registry } from '../registry.resources'
 import { EmbeddedRegistry } from '../services/embedded-registry.service'
+import { RegistryGarbageCollection } from '../services/registry-gc.service'
 
 /** A registry carries credentials and schedules platform infrastructure: operators only. */
 const REGISTRY_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']
@@ -80,6 +81,18 @@ export class RegistryController {
             .effect(function* () {
                 const registry = yield* EmbeddedRegistry
                 return yield* registry.testConnection()
+            })
+    }
+
+    @Implement(embeddedRegistryContract.gc)
+    gc() {
+        return procedure(embeddedRegistryContract.gc)
+            .use(requireAuth())
+            .use(accessRequired(Registry.can('write')))
+            .use(requirePlatformRole(REGISTRY_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const gc = yield* RegistryGarbageCollection
+                return yield* gc.run(input)
             })
     }
 }

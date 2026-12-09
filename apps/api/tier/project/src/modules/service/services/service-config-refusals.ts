@@ -3,9 +3,9 @@
  * write boundary instead of being kept for a deploy that ignores it.
  *
  * Two service fields have no reader anywhere:
- *  - `resourceLimits.storage` is a quota no runner enforces. Storage policies
- *    mount paths (`metadata.storage`) and enforce no size; persistent volumes
- *    are PROJ-044.
+ *  - `resourceLimits.storage` is a per-service override no runner reads. Storage
+ *    policies mount paths and enforce no size; the project's `defaultStorageLimit`
+ *    is the service quota the storage preflight enforces (C07).
  *  - `traefikConfig` has neither a reader nor an editor. Routes are derived
  *    from `customDomains`; the per-service dynamic document was never wired.
  *
@@ -31,7 +31,7 @@ export function refusedServiceConfigFields(
     const storedStorage = stored.resourceLimits?.storage?.trim() ?? ''
     if (storage.length > 0 && storage !== storedStorage) {
         refused.push(
-            'resourceLimits.storage: no runner enforces a storage quota (persistent volumes are PROJ-044); remove the value'
+            'resourceLimits.storage: per-service storage overrides are not read; the project defaultStorageLimit is the enforced service quota (persistent volumes are PROJ-044); remove the value'
         )
     }
 

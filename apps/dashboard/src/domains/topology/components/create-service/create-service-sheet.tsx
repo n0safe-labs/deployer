@@ -50,10 +50,12 @@ import {
     type LinkDraft,
 } from '../../create-draft'
 import { renderManifest, TIERS, type Tier } from '../../manifest'
+import { applySplitPlan } from '../../state'
 import { topologyStore } from '../../store'
 import { primitiveInfo } from '../../types'
 
 import { ComponentsStep } from './components-step'
+import { ComposeSplitStep } from './compose-split-step'
 import {
     groupDefaults,
     retargetDraft,
@@ -70,15 +72,25 @@ import {
 import { NameStep } from './name-step'
 import { reachChoices } from './ports-editor'
 import { SetupBox } from './setup-box'
+import { useCreateComposeServices } from './use-create-compose-services'
 import { WiringStep } from './wiring-step'
 
-type Step = 'launch' | 'name' | 'components' | 'wiring'
+import type { SplitPlan } from '../../compose'
+import type { ComposeSource } from '../../compose-source'
+
+type Step = 'launch' | 'name' | 'components' | 'wiring' | 'import'
 
 const STEPS: readonly { id: Step; label: string }[] = [
     { id: 'launch', label: 'What' },
     { id: 'name', label: 'Name' },
     { id: 'components', label: 'Components' },
     { id: 'wiring', label: 'Wiring' },
+]
+
+/** A split import names its services from the file: it has no name, components or wiring step. */
+const IMPORT_STEPS: readonly { id: Step; label: string }[] = [
+    { id: 'launch', label: 'What' },
+    { id: 'import', label: 'Import' },
 ]
 
 type CreateBody = Parameters<
@@ -217,6 +229,11 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
                 : runner.restart === 'never'
                   ? 'none'
                   : 'on-failure',
+        // The values the compose file (after interpolation) gives this service. Unresolved
+        // `${VAR}` expressions never reach here: the import lists them and leaves them out.
+        ...(Object.keys(draft.environment).length === 0
+            ? {}
+            : { environmentVariables: { ...draft.environment } }),
     }
 }
 
@@ -226,6 +243,18 @@ interface Submitted {
     groupId: string
     declarationIds: string[]
     /** Set when blockers remained: the service is saved as a draft with these unmet requirements. */
+    draft: { unmet: string[]; intent: Intent } | null
+}
+
+/** What a split import needs after the rows exist: the plan, the ids and where the services go. */
+interface SubmittedSplit {
+    plan: SplitPlan
+    projectId: string
+    groupId: string
+    declarationIds: string[]
+    composeName: string
+    compose?: ComposeSource
+    environments: readonly string[]
     draft: { unmet: string[]; intent: Intent } | null
 }
 
@@ -261,6 +290,7 @@ export function CreateServiceSheet({
     const [off, setOff] = useState<ReadonlySet<string>>(() => new Set())
     const [choosingGroup, setChoosingGroup] = useState(false)
     const submitted = useRef<Submitted | null>(null)
+    const submittedSplit = useRef<SubmittedSplit | null>(null)
     /** Per draft: what it started with and what the group last gave it, to tell an edit from a default. */
     const tracked = useRef<Record<string, Tracked>>({})
     /** The image already prefilled for this opening; a re-render must not overwrite edits. */
@@ -318,6 +348,45 @@ export function CreateServiceSheet({
         ...stackProblems(drafts, links),
     ]
     const quick = launch?.kind === 'app' || launch?.kind === 'template'
+    const splitPlan = launch?.kind === 'compose-split' ? launch.plan : null
+    const splitNames = new Map(
+        (splitPlan?.services ?? []).map((service) => [
+            service.name,
+            slugOf(service.name),
+        ])
+    )
+    const splitProblems =
+        splitPlan === null
+            ? []
+            : group === ''
+              ? ['Choose a group.']
+              : splitPlan.services.flatMap((service) => {
+                    const problem = slotProblemOf(
+                        state,
+                        group,
+                        slugOf(service.name)
+                    )
+                    return problem === null
+                        ? []
+                        : [`${service.name}: ${problem}`]
+                })
+    // The drafts the plan becomes, so readiness and the create body read the same sources,
+    // ports and health checks the launch step showed.
+    const splitDrafts = useMemo(() => {
+        if (launch?.kind !== 'compose-split') return []
+        const defaults = groupDefaults(state, group)
+        return launch.plan.services.flatMap((service) =>
+            draftsFor({
+                kind: 'compose',
+                components: service.components,
+                ...(launch.compose === undefined
+                    ? {}
+                    : { compose: launch.compose }),
+                path: launch.path,
+            }).map((draft) => startDraft(draft, defaults).draft)
+        )
+    }, [launch, state, group])
+    const plannedDrafts = splitPlan === null ? drafts : splitDrafts
 
     /**
      * FEAT-042: an image picked in the registry browser starts a normal "app" draft with that
@@ -368,7 +437,7 @@ export function CreateServiceSheet({
 
     // What is about to be created decides what the group still needs. It follows the launch, a source
     // switched to an image and any port made public, and is asked again for another group.
-    const intent = useMemo(() => intentOfDrafts(drafts), [drafts])
+    const intent = useMemo(() => intentOfDrafts(plannedDrafts), [plannedDrafts])
     const view = useReadiness(group, intent)
     const blocking = blockers(view.requirements)
     const blocked = !view.isPending && blocking.length > 0
@@ -450,8 +519,66 @@ export function CreateServiceSheet({
         },
     })
 
+    /**
+     * The split import creates one row per compose service, then writes the whole plan (services,
+     * ports, routes, bindings) to the topology under the ids the API returned.
+     */
+    const createdSplit = useCreateComposeServices(group, {
+        onSuccess: (createdList) => {
+            const sent = submittedSplit.current
+            if (sent === null) return
+            submittedSplit.current = null
+            const ids = new Map<string, string>()
+            sent.plan.services.forEach((service, index) => {
+                const row = createdList[index]
+                if (row !== undefined) ids.set(service.name, row.id)
+            })
+            topologyStore(sent.projectId).update((current) =>
+                applySplitPlan(
+                    current,
+                    sent.plan,
+                    sent.composeName,
+                    sent.compose,
+                    { ids, environments: sent.environments }
+                )
+            )
+            apply(
+                (current) => {
+                    let next = current
+                    sent.plan.services.forEach((service, index) => {
+                        const row = createdList[index]
+                        if (row === undefined) return
+                        next = setServiceEnvironments(
+                            assignService(
+                                next,
+                                {
+                                    id: row.id,
+                                    name: row.name,
+                                    projectId: sent.projectId,
+                                },
+                                sent.groupId
+                            ),
+                            row.id,
+                            sent.declarationIds
+                        )
+                    })
+                    return next
+                },
+                `Imported ${String(createdList.length)} compose ${createdList.length === 1 ? 'service' : 'services'}`
+            )
+            if (sent.draft !== null)
+                for (const row of createdList)
+                    markDraft(row.id, sent.draft.unmet, sent.draft.intent)
+            reset()
+            onOpenChange(false)
+            const first = createdList[0]
+            if (first !== undefined) router.push(`/services/${first.id}`)
+        },
+    })
+
     function reset() {
         tracked.current = {}
+        submittedSplit.current = null
         setStep('launch')
         setLaunch(null)
         setDrafts([])
@@ -465,12 +592,20 @@ export function CreateServiceSheet({
     }
 
     function changeOpen(next: boolean) {
-        if (!next && created.pending) return
+        if (!next && (created.pending || createdSplit.pending)) return
         if (!next) reset()
         onOpenChange(next)
     }
 
     function pick(choice: Launch) {
+        if (choice.kind === 'compose-split') {
+            setLaunch(choice)
+            setDrafts([])
+            setLinks([])
+            setName('')
+            setStep('import')
+            return
+        }
         const defaults = groupDefaults(state, group)
         const started = draftsFor(choice).map((entry) =>
             startDraft(entry, defaults)
@@ -574,9 +709,88 @@ export function CreateServiceSheet({
         created.mutate(bodyOf(name.trim(), first))
     }
 
-    const index = STEPS.findIndex((entry) => entry.id === step)
+    /**
+     * The split import: one row per compose service, each from its own component draft. A group
+     * with no project behind it can only hold drafts, exactly like the single-service path.
+     */
+    function submitSplit() {
+        if (launch?.kind !== 'compose-split') return
+        if (splitProblems.length > 0 || view.isPending || createdSplit.pending)
+            return
+        const plan = launch.plan
+        const unmet = blocking.map((entry) => entry.id)
+        const asDraft = unmet.length > 0
+        if (projectId === null) {
+            if (!asDraft) return
+            const createdDrafts = plan.services.map((service) => ({
+                id: treeId('svc'),
+                name: slugOf(service.name),
+            }))
+            apply(
+                (current) =>
+                    createdDrafts.reduce(
+                        (next, service) =>
+                            setServiceEnvironments(
+                                assignService(
+                                    next,
+                                    {
+                                        id: service.id,
+                                        name: service.name,
+                                        projectId: null,
+                                    },
+                                    group
+                                ),
+                                service.id,
+                                declarationIds
+                            ),
+                        current
+                    ),
+                `Saved ${String(createdDrafts.length)} services as drafts`
+            )
+            for (const service of createdDrafts)
+                markDraft(service.id, unmet, intent)
+            reset()
+            onOpenChange(false)
+            return
+        }
+        const defaults = groupDefaults(state, group)
+        const bodies = plan.services.flatMap((service) => {
+            const draft = draftsFor({
+                kind: 'compose',
+                components: service.components,
+                ...(launch.compose === undefined
+                    ? {}
+                    : { compose: launch.compose }),
+                path: launch.path,
+            })[0]
+            if (draft === undefined) return []
+            const started = startDraft(draft, defaults).draft
+            return [bodyOf(slugOf(service.name), started)]
+        })
+        if (bodies.length !== plan.services.length) return
+        submittedSplit.current = {
+            plan,
+            projectId,
+            groupId: group,
+            declarationIds,
+            composeName: launch.path,
+            ...(launch.compose === undefined
+                ? {}
+                : { compose: launch.compose }),
+            environments: chosenNames,
+            draft: asDraft ? { unmet, intent } : null,
+        }
+        createdSplit.mutate(bodies)
+    }
+
+    const shownSteps = splitPlan === null ? STEPS : IMPORT_STEPS
+    const index = shownSteps.findIndex((entry) => entry.id === step)
     const canCreate =
-        slotProblem === null && drafts.length > 0 && !view.isPending
+        splitPlan === null
+            ? slotProblem === null && drafts.length > 0 && !view.isPending
+            : splitProblems.length === 0 &&
+              splitDrafts.length > 0 &&
+              !view.isPending
 
     const setupBox = (
         <SetupBox
@@ -602,9 +816,11 @@ export function CreateServiceSheet({
                 </Button>
             ) : (
                 <Button
-                    disabled={created.pending}
+                    disabled={created.pending || createdSplit.pending}
                     onClick={() => {
-                        setStep(STEPS[Math.max(index - 1, 0)]?.id ?? 'launch')
+                        setStep(
+                            shownSteps[Math.max(index - 1, 0)]?.id ?? 'launch'
+                        )
                     }}
                 >
                     Back
@@ -645,6 +861,18 @@ export function CreateServiceSheet({
                     {blocked ? 'Create as draft' : 'Create service'}
                 </Button>
             ) : null}
+            {step === 'import' && splitPlan !== null ? (
+                <Button
+                    type="submit"
+                    variant="primary"
+                    loading={createdSplit.pending}
+                    disabled={!canCreate}
+                >
+                    {blocked
+                        ? `Save ${String(splitPlan.services.length)} services as drafts`
+                        : `Import ${String(splitPlan.services.length)} ${splitPlan.services.length === 1 ? 'service' : 'services'}`}
+                </Button>
+            ) : null}
         </>
     )
 
@@ -652,7 +880,7 @@ export function CreateServiceSheet({
         <Sheet open={open} onOpenChange={changeOpen}>
             <SheetContent
                 title="Add a service"
-                description={`Step ${String(index + 1)} of ${String(STEPS.length)}: ${STEPS[index]?.label ?? ''}`}
+                description={`Step ${String(index + 1)} of ${String(shownSteps.length)}: ${shownSteps[index]?.label ?? ''}`}
                 size="xl"
                 footer={footer}
                 onSubmit={(event) => {
@@ -661,6 +889,8 @@ export function CreateServiceSheet({
                         // Advance even with problems: the wiring step lists them and offers
                         // "Create as draft". Refusing here was the one place the draft promise broke.
                         setStep('wiring')
+                    } else if (step === 'import') {
+                        submitSplit()
                     } else if (step === 'name' || step === 'wiring') {
                         submit()
                     }
@@ -670,7 +900,7 @@ export function CreateServiceSheet({
                     aria-label="Steps"
                     className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm"
                 >
-                    {STEPS.map((entry, at) => (
+                    {shownSteps.map((entry, at) => (
                         <li
                             key={entry.id}
                             aria-current={
@@ -698,6 +928,16 @@ export function CreateServiceSheet({
 
                 {step === 'launch' ? (
                     <LaunchStep onPick={pick} badges={badges} />
+                ) : null}
+
+                {step === 'import' && launch?.kind === 'compose-split' ? (
+                    <ComposeSplitStep
+                        plan={launch.plan}
+                        path={launch.path}
+                        names={splitNames}
+                        problems={splitProblems}
+                        unresolved={launch.unresolved ?? []}
+                    />
                 ) : null}
 
                 {step === 'name' ? (

@@ -52,6 +52,7 @@ describe('globMatch', () => {
 
 describe('GithubDeploymentRuleService', () => {
     const findActiveByProjectId = vi.fn()
+    const recordTriggerState = vi.fn(() => Effect.void)
     // The fake needs nothing from the context beyond what is provided here.
     const service = provideTo(
         new GithubDeploymentRuleService.live(),
@@ -59,6 +60,7 @@ describe('GithubDeploymentRuleService', () => {
             effect.pipe(
                 Effect.provideService(GithubDeploymentRules, {
                     findActiveByProjectId,
+                    recordTriggerState,
                 } as unknown as GithubDeploymentRulesShape)
             ) as Effect.Effect<unknown>
     )
@@ -254,6 +256,59 @@ describe('GithubDeploymentRuleService', () => {
             action: 'skip',
             reason: 'no_rule_matched',
         })
+    })
+
+    it('matches a release by tag and release name, and records the trigger state', async () => {
+        findActiveByProjectId.mockReturnValue(
+            Effect.succeed([
+                rule({
+                    event: 'release',
+                    tagPattern: 'v*',
+                    releasePattern: 'Stable *',
+                    action: 'deploy',
+                }),
+            ])
+        )
+
+        const matched = await Effect.runPromise(
+            service.resolveAction({
+                projectId: 'p1',
+                event: 'release',
+                tag: 'v1.2.3',
+                releaseName: 'Stable 1.2.3',
+            })
+        )
+        expect(matched).toMatchObject({
+            action: 'deploy',
+            reason: 'rule:main only',
+        })
+        expect(recordTriggerState).toHaveBeenCalledWith(
+            'r1',
+            expect.objectContaining({
+                lastMatchedRef: 'v1.2.3',
+                lastOutcome: 'deployed',
+            })
+        )
+
+        const wrongName = await Effect.runPromise(
+            service.resolveAction({
+                projectId: 'p1',
+                event: 'release',
+                tag: 'v1.2.3',
+                releaseName: 'Beta 1.2.3',
+            })
+        )
+        expect(wrongName).toMatchObject({ reason: 'no_rule_matched' })
+    })
+
+    it('does not fire a schedule rule that has no schedule', async () => {
+        findActiveByProjectId.mockReturnValue(
+            Effect.succeed([rule({ event: 'schedule', action: 'deploy' })])
+        )
+        const result = await Effect.runPromise(
+            service.resolveAction({ projectId: 'p1', event: 'schedule' })
+        )
+        expect(result).toMatchObject({ reason: 'no_rule_matched' })
     })
 
     it("lets the repository's failure through, for the host to translate", async () => {

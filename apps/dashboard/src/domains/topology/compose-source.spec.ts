@@ -33,6 +33,7 @@ const service = (
     volumes: [],
     replicas: null,
     healthcheck: null,
+    healthcheckConfig: null,
     labels: {},
     profiles: [],
     restart: null,

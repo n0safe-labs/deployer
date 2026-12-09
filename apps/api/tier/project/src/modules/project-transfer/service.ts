@@ -1096,11 +1096,17 @@ export class ProjectTransferServiceImpl {
                                 reason: 'The existing project keeps its settings.',
                             })
                         } else {
+                            // A transfer installs a project for the target owner;
+                            // it inherits that owner's plan rather than silently
+                            // downgrading the account to free.
+                            const ownerPlanId =
+                                yield* projects.findOwnerPlanId(actorId)
                             const created = yield* projects.create({
                                 name: document.project.name,
                                 description: document.project.description,
                                 baseDomain: document.project.baseDomain,
                                 network: document.project.network,
+                                planId: ownerPlanId ?? 'free',
                                 settings: document.project.settings,
                                 ownerId: actorId,
                             })

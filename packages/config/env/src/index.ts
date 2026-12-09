@@ -377,6 +377,10 @@ export const apiEnvSchema = zod.object({
     DEPLOYER_RELEASE_VERSION: emptyableString(),
     DEPLOYER_VERSION: emptyableString(),
     DEPLOYER_RELEASE_MANIFEST_URL: emptyableString(),
+    // Comma-separated signed channel indexes for the upgrade screen's update
+    // check. A deployment that publishes stable and beta separately names both;
+    // when unset the single manifest URL is read as the one source.
+    DEPLOYER_RELEASE_CHANNEL_INDEX_URLS: emptyableString().optional(),
     DEPLOYER_LOCAL_STACK: zod
         .enum(['compose-prod', 'compose-dev', 'native'])
         .optional(),

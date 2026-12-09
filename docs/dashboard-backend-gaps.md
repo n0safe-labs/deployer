@@ -9,17 +9,17 @@ the backend already has, and what is missing**, so the previews can be replaced 
 
 Every feature gets one of four verdicts.
 
-| Verdict | Meaning | Typical work |
-|---|---|---|
+| Verdict    | Meaning                                                                      | Typical work                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Expose** | The owning service already implements it; the `bff` has no procedure for it. | Add a screen-shaped procedure to `packages/contracts/bff/modules/*` and a `bff` controller that composes the service call(s). No new domain logic. |
-| **Extend** | The service has part of it. | Add fields, procedures or rules to the service, then expose. |
-| **Build** | Nothing exists (no table, no service, no worker). | New domain module, persistence, worker and contract, then expose. |
-| **Fix** | It exists but is broken or unsafe. | Bug or security work. |
+| **Extend** | The service has part of it.                                                  | Add fields, procedures or rules to the service, then expose.                                                                                       |
+| **Build**  | Nothing exists (no table, no service, no worker).                            | New domain module, persistence, worker and contract, then expose.                                                                                  |
+| **Fix**    | It exists but is broken or unsafe.                                           | Bug or security work.                                                                                                                              |
 
 How I checked: I searched `apps/api`, `packages/contracts` and the entity schemas for each capability,
 and read the service contract folders. "No trace found" means a search by name found nothing in code;
 it does not prove nothing is planned (see `docs/audit-2026-10-25/roadmap/features.md`). Items marked
-*unverified* were not read in enough detail to be sure.
+_unverified_ were not read in enough detail to be sure.
 
 ## 0. The tree of groups and services (Build, and it changes how to read everything below)
 
@@ -41,17 +41,17 @@ boundary network policies are persisted with the tree too, and exposure is store
 (only writes are checked), name resolution at deploy, move preview with a resolved diff, aliases
 after a rename, generated Traefik configuration, and the files-in-Git projection.
 
-| Gap | What is missing | Verdict |
-|---|---|---|
-| Group tree | `group` entity (parent, name, path, depth up to 8, reserved flag for `_internal`), `service.group_id`, move with a diff preview, several root groups per install | Build |
-| Environment declarations | Environments declared on a group (name, kind, order, overrides), inherited, added lower down, never removed by a lower level; a service's chosen environments; `service_instance` per pair; a service with none has one shared instance | Build (today: environments are rows of a project) |
-| Settings cascade | Sections (environments, domains, providers, source and runner defaults, network, routing and edge, variables and secrets, placement, releases, access, operations, ownership, blueprint) with override, merge, default and enforce modes, environment-scoped values, effective value **with provenance**, reset to inherited, enforce checks on every write | Build |
-| Blueprints | What a new service created in a group starts with; Add service pre-filled from it | Build |
-| Exposure by distance | A port's exposure is process, service, group, an ancestor group, or public; binding rule: the consumer must be inside the distance; no grant objects (replaces the `shared_grant` idea) | Build (today: project/global plus grants) |
-| Boundaries | A group flag with range, DNS suffix, stance, mutual TLS, egress; the nearest boundary decides; deny, exposure, allow, binding, default stance | Build (today: one network per project) |
-| Inherited access | Roles granted on a group, inherited down, limited by environment kind; a lower level may not loosen an enforced value | Extend (today: project members) |
-| Tree as files | A settings file per group, a directory per service, kept in git with drift as a finding | Build |
-| Component model | `service_component` with source, build and runner per component; execution modes (service, function, schedule, job, daemon, static); engine (auto, docker, swarm); tier and owner; releases per component in a fixed order | Build (see `service-model.md`) |
+| Gap                      | What is missing                                                                                                                                                                                                                                                                                                                                             | Verdict                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Group tree               | `group` entity (parent, name, path, depth up to 8, reserved flag for `_internal`), `service.group_id`, move with a diff preview, several root groups per install                                                                                                                                                                                            | Build                                             |
+| Environment declarations | Environments declared on a group (name, kind, order, overrides), inherited, added lower down, never removed by a lower level; a service's chosen environments; `service_instance` per pair; a service with none has one shared instance                                                                                                                     | Build (today: environments are rows of a project) |
+| Settings cascade         | Sections (environments, domains, providers, source and runner defaults, network, routing and edge, variables and secrets, placement, releases, access, operations, ownership, blueprint) with override, merge, default and enforce modes, environment-scoped values, effective value **with provenance**, reset to inherited, enforce checks on every write | Build                                             |
+| Blueprints               | What a new service created in a group starts with; Add service pre-filled from it                                                                                                                                                                                                                                                                           | Build                                             |
+| Exposure by distance     | A port's exposure is process, service, group, an ancestor group, or public; binding rule: the consumer must be inside the distance; no grant objects (replaces the `shared_grant` idea)                                                                                                                                                                     | Build (today: project/global plus grants)         |
+| Boundaries               | A group flag with range, DNS suffix, stance, mutual TLS, egress; the nearest boundary decides; deny, exposure, allow, binding, default stance                                                                                                                                                                                                               | Build (today: one network per project)            |
+| Inherited access         | Roles granted on a group, inherited down, limited by environment kind; a lower level may not loosen an enforced value                                                                                                                                                                                                                                       | Extend (today: project members)                   |
+| Tree as files            | A settings file per group, a directory per service, kept in git with drift as a finding                                                                                                                                                                                                                                                                     | Build                                             |
+| Component model          | `service_component` with source, build and runner per component; execution modes (service, function, schedule, job, daemon, static); engine (auto, docker, swarm); tier and owner; releases per component in a fixed order                                                                                                                                  | Build (see `service-model.md`)                    |
 
 The dashboard keeps the component model in a per-top-level-group store in the browser
 (`domains/topology/persist.ts`); it survives a reload and is not shared between people.
@@ -72,39 +72,40 @@ The dashboard keeps the component model in a per-top-level-group store in the br
 
 ## 2. Summary table
 
-| Section | Feature (dashboard route) | Verdict | One line |
-|---|---|---|---|
-| 4 | Service dependencies (`/projects/:p/dependencies`) | Expose | `svc-project` has add/list/update/remove/graph; no bff procedure. Impact analysis and ordered redeploy are new. |
-| 5 | Preview environments (`/projects/:p/previews`, service tab) | Extend | Runtime has run/teardown/promote, fleet has list/extend/destroy + TTL job. Rules, PR automation, logs, protection are missing. |
-| 6 | Service logs (`/services/:s/logs`) | Extend | Per-container streaming exists; no per-service aggregation, no history. |
-| 7 | Service and project metrics (`/metrics`, `/monitoring`) | Build | No per-service CPU/memory/network/request/latency history. |
-| 8 | Service variables (`/variables`) | Expose | Service-level variable routes exist; bff only has per-environment CRUD. |
-| 8 | Environment compare, promote, references, groups | Build + Expose | Promotion and `${ref}` resolution have no backend. Variable groups exist in `svc-project`. |
-| 9 | Service build config (`/build`) | Build | No build settings model. |
-| 10 | Service runtime config (`/runtime`) | Extend | Resource config sections exist; scaling policy, update strategy, placement, volumes mostly do not. |
-| 11 | Config history and manifest (`/history`) | Expose | Config-repo and manifest procedures exist in `svc-project`. Deploy-hook exists. |
-| 12 | Databases (`/databases`) | Expose | Runtime manages databases, backups, schedules, connection string. Metrics, restore, resize, password rotation are missing. |
-| 13 | Templates (`/projects/templates`) | Expose | Template CRUD/install contracts exist; not routed in `bffContract`. |
-| 14 | Container detail: logs, processes, files, terminal | Expose | Detail, live stats, processes, files and terminal are exposed; signal, resize, binary upload and stats history are missing. Security review needed. |
-| 15 | Fleet services, tasks, networks, events, image scan | Expose + Extend | Cluster scale/rollback/promote/drain and engine events exist; networks are read-only. |
-| 16 | Certificates and TLS (`/ssl`, `/network/certificates`) | Extend | Inventory + refresh are exposed as `network.certificates` / `refreshCertificates`; upload, auto-renew setting, TLS policy, ACME config do not exist. |
-| 17 | Jobs and release queue (`/jobs`, `/releases/queue`) | Expose + Build | Runtime has a queue, dead letter, retry policies. Scheduled service jobs do not exist (only DB backups). |
-| 18 | Alerts, health checks, status page | Build | No trace of alert rules, health-check jobs or a status page. |
-| 19 | Registries (`/settings/registries`) | Expose (done) | Fleet's CRUD + check are composed by `bff` as `registriesContract`. |
-| 20 | Usage and reports (`/settings/usage`) | Expose | Identity has analytics usage and reporting; bff has none. |
-| 21 | Access: audit names/filters, key scopes, review, sessions | Extend | Audit filters by exact target only; API keys have expiry and last-used but no scopes. |
-| 22 | Notifications centre and preferences | Build | No server-side read state or preferences. |
-| 23 | Git deployment rules and webhooks (`/git`) | Expose | Deployment rules CRUD exists in `svc-project` and `svc-fleet`. |
-| 24 | Board and release extras: pipeline stages, promote, compare | Extend | Stage timings and release diff are not recorded. |
-| 25 | Cross-project services list (`/services`) | Extend | Needs a single paged procedure; the UI currently fans out. |
-| 25 | Project activity feed | Extend | Needs one server-side feed. |
-| 26 | Defects found while doing this | Fix | Listed in section 26. |
+| Section | Feature (dashboard route)                                   | Verdict         | One line                                                                                                                                             |
+| ------- | ----------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4       | Service dependencies (`/projects/:p/dependencies`)          | Expose          | `svc-project` has add/list/update/remove/graph; no bff procedure. Impact analysis and ordered redeploy are new.                                      |
+| 5       | Preview environments (`/projects/:p/previews`, service tab) | Extend          | Runtime has run/teardown/promote, fleet has list/extend/destroy + TTL job. Rules, PR automation, logs, protection are missing.                       |
+| 6       | Service logs (`/services/:s/logs`)                          | Extend          | Per-container streaming exists; no per-service aggregation, no history.                                                                              |
+| 7       | Service and project metrics (`/metrics`, `/monitoring`)     | Build           | No per-service CPU/memory/network/request/latency history.                                                                                           |
+| 8       | Service variables (`/variables`)                            | Expose          | Service-level variable routes exist; bff only has per-environment CRUD.                                                                              |
+| 8       | Environment compare, promote, references, groups            | Build + Expose  | Promotion and `${ref}` resolution have no backend. Variable groups exist in `svc-project`.                                                           |
+| 9       | Service build config (`/build`)                             | Build           | No build settings model.                                                                                                                             |
+| 10      | Service runtime config (`/runtime`)                         | Extend          | Resource config sections exist; scaling policy, update strategy, placement, volumes mostly do not.                                                   |
+| 11      | Config history and manifest (`/history`)                    | Expose          | Config-repo and manifest procedures exist in `svc-project`. Deploy-hook exists.                                                                      |
+| 12      | Databases (`/databases`)                                    | Expose          | Runtime manages databases, backups, schedules, connection string. Metrics, restore, resize, password rotation are missing.                           |
+| 13      | Templates (`/projects/templates`)                           | Expose          | Template CRUD/install contracts exist; not routed in `bffContract`.                                                                                  |
+| 14      | Container detail: logs, processes, files, terminal          | Expose          | Detail, live stats, processes, files and terminal are exposed; signal, resize, binary upload and stats history are missing. Security review needed.  |
+| 15      | Fleet services, tasks, networks, events, image scan         | Expose + Extend | Cluster scale/rollback/promote/drain and engine events exist; networks are read-only.                                                                |
+| 16      | Certificates and TLS (`/ssl`, `/network/certificates`)      | Extend          | Inventory + refresh are exposed as `network.certificates` / `refreshCertificates`; upload, auto-renew setting, TLS policy, ACME config do not exist. |
+| 17      | Jobs and release queue (`/jobs`, `/releases/queue`)         | Expose + Build  | Runtime has a queue, dead letter, retry policies. Scheduled service jobs do not exist (only DB backups).                                             |
+| 18      | Alerts, health checks, status page                          | Build           | No trace of alert rules, health-check jobs or a status page.                                                                                         |
+| 19      | Registries (`/settings/registries`)                         | Expose (done)   | Fleet's CRUD + check are composed by `bff` as `registriesContract`.                                                                                  |
+| 20      | Usage and reports (`/settings/usage`)                       | Expose          | Identity has analytics usage and reporting; bff has none.                                                                                            |
+| 21      | Access: audit names/filters, key scopes, review, sessions   | Extend          | Audit filters by exact target only; API keys have expiry and last-used but no scopes.                                                                |
+| 22      | Notifications centre and preferences                        | Build           | No server-side read state or preferences.                                                                                                            |
+| 23      | Git deployment rules and webhooks (`/git`)                  | Expose          | Deployment rules CRUD exists in `svc-project` and `svc-fleet`.                                                                                       |
+| 24      | Board and release extras: pipeline stages, promote, compare | Extend          | Stage timings and release diff are not recorded.                                                                                                     |
+| 25      | Cross-project services list (`/services`)                   | Extend          | Needs a single paged procedure; the UI currently fans out.                                                                                           |
+| 25      | Project activity feed                                       | Extend          | Needs one server-side feed.                                                                                                                          |
+| 26      | Defects found while doing this                              | Fix             | Listed in section 26.                                                                                                                                |
 
 ---
 
 ## 3. Platform foundations (needed by many features)
 
 ### 3.1 Metrics and time-series store: Build
+
 Used by: service metrics, project monitoring, node and fleet resource history, database metrics,
 usage charts, uptime, alert rules, release pipeline timings.
 
@@ -112,21 +113,22 @@ usage charts, uptime, alert rules, release pipeline timings.
   identity analytics (`/metrics/resources`, `/application`, `/database`, `/deployments`, `/health`,
   `/realtime`, each with a stream) and the Docker engine API for container stats.
 - **Missing:**
-  - A collector that samples **per container and per service** (CPU, memory, network I/O, restarts,
-    OOM kills) on an interval on every node, tagged with `serviceId`, `projectId`, `environmentId`,
-    `nodeId`.
-  - **Storage with retention and downsampling** (for example 10 s for 1 h, 1 min for 24 h, 15 min for
-    30 d, 1 h for 1 y). A new table family or an embedded TSDB; today nothing is persisted.
-  - **Request metrics** (rate, error rate, p50/p95/p99 latency) per service. Source options:
-    Traefik access logs or Prometheus metrics (entrypoint and service labels), aggregated by the
-    same collector. Without this the request/latency charts cannot be real.
-  - A read API: `metrics.query({ scope, metric, from, to, step })` returning aligned series, plus a
-    stream for "live" views.
+    - A collector that samples **per container and per service** (CPU, memory, network I/O, restarts,
+      OOM kills) on an interval on every node, tagged with `serviceId`, `projectId`, `environmentId`,
+      `nodeId`.
+    - **Storage with retention and downsampling** (for example 10 s for 1 h, 1 min for 24 h, 15 min for
+      30 d, 1 h for 1 y). A new table family or an embedded TSDB; today nothing is persisted.
+    - **Request metrics** (rate, error rate, p50/p95/p99 latency) per service. Source options:
+      Traefik access logs or Prometheus metrics (entrypoint and service labels), aggregated by the
+      same collector. Without this the request/latency charts cannot be real.
+    - A read API: `metrics.query({ scope, metric, from, to, step })` returning aligned series, plus a
+      stream for "live" views.
 - **Fleet-wide:** the mesh already moves node state; decide whether samples are collected locally
   and pulled by `svc-fleet`, or pushed.
 - **Size:** L (largest shared item). Do it once and the six features above become Expose.
 
 ### 3.2 Log aggregation and retention: Extend
+
 - **Exists:** container log read and stream in `svc-runtime`; deployment (build) logs with download.
 - **Missing:** a per-**service** log API that merges all replicas across nodes with replica and stream
   labels (`stdout`/`stderr`), cursor pagination and time-range query, server-side search and level
@@ -135,11 +137,13 @@ usage charts, uptime, alert rules, release pipeline timings.
 - **Size:** M to L.
 
 ### 3.3 Event and audit emission: Extend
+
 Many screens show "who did what". Make every mutation emit an audit event with a stable `actorId`,
 `action`, `resourceType`, `resourceId`, `projectId`, `before`/`after` (or a diff). Today the audit log
 can only be filtered by exact `targetId`, and the dashboard cannot show names (section 21).
 
 ### 3.4 Scheduler and durable jobs: Build
+
 Needed by scheduled service jobs, report schedules, preview expiry, certificate renewal, alert
 evaluation. Backups already have a schedule model (`backup.rules.ts`, `database-backup.service.ts`).
 Generalise it into a platform scheduler with leader election (single runner per cluster), missed-run
@@ -147,12 +151,14 @@ policy and run history. The roadmap lists "Scheduled jobs and cron" in
 `docs/audit-2026-10-25/roadmap/features.md`.
 
 ### 3.5 Secrets handling: Extend
+
 The gap catalogue (S-1, S-2) records environment variable values stored in plaintext and `isSecret`
 never enforced. Several screens (variables, API keys, registries, certificates private keys) assume
 write-only secrets: the API must never return a stored secret value, only a masked form or a
 fingerprint, and must encrypt at rest (`encryptedText` already exists for provider credentials).
 
 ### 3.6 Real-time channel for the dashboard: Extend
+
 Lists poll today (5 to 15 s). Expose a single multiplexed stream (`events.subscribe(scopes)`) for
 release status, preview status, node state, incidents and approvals, so the Board, inbox bell and
 queue update without polling.
@@ -169,6 +175,7 @@ analysis and ordered redeploy.
 routes `/services/:id/dependencies`, `/dependencies/graph`, `/dependencies/:dependencyId`.
 
 **Missing:**
+
 - **Expose:** `projects.dependencies.graph/add/update/remove` in the bff.
 - **Edge model:** confirm the stored edge has `kind`, `condition` and `required`. If it has only
   "depends on", extend the table and contract.
@@ -189,6 +196,7 @@ protection, approval, PR comment); a live list with expiry; create manually; det
 variables and activity; extend, redeploy, destroy, promote.
 
 **Exists:**
+
 - `svc-runtime`: previews run, teardown, promote, previews per service; `previews.ts` in the
   deployment contract.
 - `svc-fleet`: `/previews/project/:projectId`, extend, destroy; `PreviewTtlCleanup` (every 10 min).
@@ -196,6 +204,7 @@ variables and activity; extend, redeploy, destroy, promote.
 - bff: list, extend, destroy only.
 
 **Missing:**
+
 - **Preview rules entity** (per project): branch/PR patterns, included services, TTL default,
   max concurrent, URL pattern, protection mode, approval, comment toggle. Deployment rules cover
   "which event deploys where" but not preview policy.
@@ -229,7 +238,6 @@ the stream; there is no range parameter and none is faked. Still missing: histor
 p95 latency, and `replicas.restart` — those need a runtime/store change first. Resource limits come from the
 service config (section 10).
 
-
 ## 8. Variables, environments, promotion, references, groups
 
 **Dashboard expects:** per-service variable view with secrets masked; paste `.env`; restart-needed
@@ -242,9 +250,10 @@ groups with attachments, resolved variables, service-environment links, and a pe
 `environment-variables` route.
 
 **Missing:**
+
 - **Expose:** service-scoped variables, groups, templates, resolved variables.
 - **Build: promotion** (the gap catalogue notes the table is schema-only): `environments.promote
-  ({ from, to, keys, overwrite })` with a diff endpoint `environments.diff({ from, to })` that never
+({ from, to, keys, overwrite })` with a diff endpoint `environments.diff({ from, to })` that never
   returns secret values (compare by keyed hash).
 - **Build: dynamic variables.** No trace of `isDynamic`, `template`, `resolvedValue`,
   `resolutionStatus` in code. Needs a resolver (parse `${service.KEY}`, resolve against other
@@ -273,9 +282,13 @@ boot log), a plan compiler (`compiler.ts`, `plan-snapshot.ts`) and provider sche
 stores `providerConfig` (`rootPath`, `dockerfilePath`, `watchPaths`, `autoSyncEnabled`),
 `builderConfig` (`buildArgs`, `startCommand`, `gracefulShutdownSeconds`) and `builderId`;
 `serviceBuild.overview`/`save` edit that row, `serviceBuild.runs` derives build/release history from
-the runtime deployment ledger, and `serviceBuild.overview` lists the project's deployment rules.
+the runtime deployment ledger, and `serviceBuild.triggers`/`createTrigger`/`updateTrigger`/
+`deleteTrigger` read and edit the project's deployment rules through the project service. The
+Build screen's Deployment rules panel is the dashboard surface for those procedures; it warns that
+the rules are project-wide.
 
 **Missing (Build):**
+
 - A **service build settings model** for the fields the row does not store: build timeout, build
   CPU and build memory. They read `null` and the screen says "Not reported".
 - Three of five builders are unavailable at runtime; Nixpacks, Buildpacks and Static must be
@@ -300,8 +313,8 @@ placement constraints, persistent volumes.
 `autoscaling` object, but only as fields (no controller or loop found).
 
 **Exposed for the Ports tab (2026-11-30):** `bff.services.servicePorts` returns the ports a service
-*declares* (`port`, `portMappings` on the service row) beside the ports its running containers
-*report* (`docker.containers.list`, each row tied to the container), with `notChecked`/`denied` when
+_declares_ (`port`, `portMappings` on the service row) beside the ports its running containers
+_report_ (`docker.containers.list`, each row tied to the container), with `notChecked`/`denied` when
 the runtime did not answer. `bff.services.servicePortProcesses` returns the processes of the
 containers that report one port; the runtime has no per-listener attribution, so the payload says
 `association: 'container'` rather than pretending a pid owns the port. Still missing: per-process
@@ -332,6 +345,7 @@ attributed to the service (`association: 'service'`): the runtime records no per
 container, so no row claims one.
 
 **Missing:**
+
 - **Expose** resource and deployment config to the bff.
 - **Build: autoscaler.** A control loop reading metrics (3.1) and calling scale; policy storage,
   cooldowns, min/max, audit of scale events.
@@ -357,6 +371,7 @@ these; the config-repo revision ledger is addressed as `resourceType: 'service'`
 resolves the project behind the service.
 
 **Missing:**
+
 - **Drift reconcile** action (`drift` reads; applying a fix needs a procedure). The History tab's
   Drift view is read-only until one exists.
 - **Deploy hook:** create/rotate and revoke exist; still no "last used" and no delivery log, so the
@@ -371,6 +386,7 @@ resolves the project behind the service.
 backup schedules, backup executions, create backup (all present in the boot route log).
 
 **Missing:**
+
 - **Expose** everything above in the bff (project-scoped).
 - **Restore** from a backup (no restore route seen), point-in-time recovery if wanted.
 - **Resize storage**, change version, move node, **rotate password**.
@@ -387,6 +403,7 @@ folder `template/` (create, update, delete, find, list, install, migration, comp
 resolver, validation) but it is **not mounted** in `bffContract`.
 
 **Missing:**
+
 - **Mount** the template router in `bffContract` and implement its bff controllers.
 - **A catalogue source** (official templates, versions, community submissions). The dashboard shows
   13 sample templates; the backend needs seed data or a registry.
@@ -406,6 +423,7 @@ and inspect reads into one container with its configuration; `containers.metrics
 The dashboard's container detail page reads and writes through them; its preview data is gone.
 
 **Still missing (the runtime contract has no procedure for them):**
+
 - **Process signal/kill.** Only the process list exists; the screen says signals are unavailable.
 - **Terminal resize.** The terminal has open/stream/input/close but no resize.
 - **File upload.** The runtime writes a UTF-8 string (`filesystem.write`); there is no multipart
@@ -415,7 +433,6 @@ The dashboard's container detail page reads and writes through them; its preview
 - **Authorization and audit hardening.** File write and terminal are remote code execution. The
   runtime already gates `files:write` / `exec` and consumes an approval for a shell, but step-up
   authentication, a dedicated role, per-session audit and an idle timeout still need review.
-
 
 ## 15. Fleet: services, tasks, networks, events, image scanning
 
@@ -437,6 +454,7 @@ encrypted overlay), force-update, per-service update history, mounts and update 
 the service payload, a fleet-wide node-tagged event collection, and a browsable scan history.
 
 **Missing:**
+
 - **Expose** swarm node resources to the bff (services and tasks are exposed now; the node detail
   reads tasks per node).
 - **Networks:** create, remove, connect, disconnect, encrypted overlay option. Listing and
@@ -461,6 +479,7 @@ rows and names the inventory in `notChecked` (or `denied` when the caller may no
 fleet does not answer.
 
 **Missing:**
+
 - **Upload custom certificate** (PEM and key, validation, storage encrypted per 3.5) and switch back
   to automatic. No fleet contract on either side of the BFF.
 - **ACME configuration:** account email, CA directory (production or staging), default challenge,
@@ -479,6 +498,7 @@ dead letter list/get/replay) and `retry-policy.ts` (list, resolve). The BFF comp
 `releases.queueSnapshot`, `releases.queueDeadLetters` and `releases.queueReplayDeadLetter`.
 
 **Missing:**
+
 - **Concurrency limits:** global and per project, enforced by the queue (gap catalogue D-5); a
   settings entity and a way to edit it.
 - **Retry policy editing** (only list and resolve exist).
@@ -502,6 +522,7 @@ and the service's recent deployment outcomes, with `notChecked`/`denied`. `histo
 because a container row carries no node id.
 
 **Build:**
+
 - **Alert rules:** entity (metric, operator, threshold, duration, scope, severity, channels,
   re-notify, auto-resolve), an **evaluator** running on the scheduler against metrics (3.1) and
   platform events (release failed, node offline, certificate expiring), alert state machine
@@ -524,6 +545,7 @@ because a container row carries no node id.
 `/settings/registries`.
 
 **Missing:**
+
 - **Stored probe history:** fleet records neither `lastUsedAt` nor a last-checked verdict. The
   screen renders "not reported" for the former and keeps a live probe's answer for the visit only.
 - **Pre-save probe:** `check` takes a saved registry id, so credentials cannot be tested before
@@ -539,6 +561,7 @@ streams) and `reporting` (generate, list, get, delete, download, content, config
 create/list/update/delete).
 
 **Missing:**
+
 - **Expose** to the bff; the dashboard uses sample data today.
 - **Per-project attribution:** usage routes are platform-level; the by-project table needs
   `projectId` grouping (depends on 3.1 tagging).
@@ -553,11 +576,12 @@ create/list/update/delete).
 `expiresAt` and `lastUsedAt`), step-up, approvals, push.
 
 **Missing:**
+
 - **Audit:**
-  - Resolve actors: return `actor: { id, name, email }` with each entry (the UI shows raw ids).
-  - Filters: actor, action group, resource type, date range, outcome (today: exact `targetId`).
-  - Event detail with IP, user agent and before/after.
-  - Server-side export for the filtered set.
+    - Resolve actors: return `actor: { id, name, email }` with each entry (the UI shows raw ids).
+    - Filters: actor, action group, resource type, date range, outcome (today: exact `targetId`).
+    - Event detail with IP, user agent and before/after.
+    - Server-side export for the filtered set.
 - **API keys:** **scopes** (no trace in the schema), per-key usage statistics, **rotate**, expiry
   presets enforced server side, "created by", and an expiring-soon query.
 - **Access review:** per-user `lastActiveAt`, `mfaEnabled`, inactivity, plus a record of review
@@ -572,6 +596,7 @@ create/list/update/delete).
 **Exists:** push subscriptions and channels, deliveries log, inbox items, snooze, dismiss, seen.
 
 **Missing (Build):**
+
 - **Server-side read state** for notifications (per user) so unread survives devices; the dashboard
   keeps it in the browser.
 - **Per-user notification preferences:** categories (releases, incidents, approvals, node changes,
@@ -585,6 +610,7 @@ create/list/update/delete).
 deployment rules per project, repos, branches, detect; GitLab apps.
 
 **Missing:**
+
 - **Expose** rules, connected repositories and webhook status to the bff.
 - **Rule evaluation order** ("first match wins") and **path filters / skip patterns**: confirm the
   rule schema; add fields if absent.
@@ -601,6 +627,7 @@ environment changes), release activity history, fleet resource history.
 **Exists:** release status, timestamps, logs, rollback targets, insights (success rate series).
 
 **Missing:**
+
 - **Stage timing:** the runtime state machine has phases and lifecycle events (`state-machine.ts`,
   `lifecycle-events.ts`); store start/end per phase and return them on the release detail.
 - **Release promotion** (re-deploy the same image to another environment without a rebuild):
@@ -624,18 +651,18 @@ environment changes), release activity history, fleet resource history.
 
 These are independent of the features but block or distort them.
 
-| Defect | Where | Effect |
-|---|---|---|
-| "Serve the public lane" fails with `ClusterSettingsUnavailable` | fleet `cluster-settings.ts` ↔ node agent `roster.setting` | The Cloudflare tunnel setting is not written. The door client now reports why (timeout or refusal); needs a rebuild and a retry to learn the cause. The node agent shows "interface down", no bootstrap peers, and repeated empty WireGuard passes. |
-| `Preview TTL cleanup failed: Cannot destructure property 'db'` | fleet `PreviewTtlCleanup` | Previews never expire. |
-| `Deployment retention skipped: no deployment repository is wired on this host` | runtime `DeploymentRetention` | No retention of deployment history. |
-| `access never decided` warnings | runtime procedures marked `accessDeferred` | Authorization gaps are silent under `AUTHZ_MODE=shadow`. |
-| `EnrollmentController.describe/enroll` undeclared access | fleet | Fails the access audit. |
-| Orchestrator procedures all undeclared (20) | orchestrator | Same. |
-| `Subnet`/`Gateway` type error | runtime `docker-networks.repository.ts` | Blocks type-check of the runtime; network create work will touch it. |
-| Working tree deletes `apps/api/shared/src/core/modules/secrets/*` and the fleet `secrets` module | shared, fleet | Secrets handling (3.5) must be restored or replaced before secret features. |
-| Pre-existing failing specs | identity (authz-declarations, analytics ×2), bff authz-declarations ×2, svc-project ×7, svc-fleet ×5, svc-runtime ×2 | Red baseline hides regressions. |
-| Mesh agent: `WireGuard pass failed` every 5 s, no peers | node agent | Mesh features and the cluster-settings write above. |
+| Defect                                                                                           | Where                                                                                                                | Effect                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Serve the public lane" fails with `ClusterSettingsUnavailable`                                  | fleet `cluster-settings.ts` ↔ node agent `roster.setting`                                                            | The Cloudflare tunnel setting is not written. The door client now reports why (timeout or refusal); needs a rebuild and a retry to learn the cause. The node agent shows "interface down", no bootstrap peers, and repeated empty WireGuard passes. |
+| `Preview TTL cleanup failed: Cannot destructure property 'db'`                                   | fleet `PreviewTtlCleanup`                                                                                            | Previews never expire.                                                                                                                                                                                                                              |
+| `Deployment retention skipped: no deployment repository is wired on this host`                   | runtime `DeploymentRetention`                                                                                        | No retention of deployment history.                                                                                                                                                                                                                 |
+| `access never decided` warnings                                                                  | runtime procedures marked `accessDeferred`                                                                           | Authorization gaps are silent under `AUTHZ_MODE=shadow`.                                                                                                                                                                                            |
+| `EnrollmentController.describe/enroll` undeclared access                                         | fleet                                                                                                                | Fails the access audit.                                                                                                                                                                                                                             |
+| Orchestrator procedures all undeclared (20)                                                      | orchestrator                                                                                                         | Same.                                                                                                                                                                                                                                               |
+| `Subnet`/`Gateway` type error                                                                    | runtime `docker-networks.repository.ts`                                                                              | Blocks type-check of the runtime; network create work will touch it.                                                                                                                                                                                |
+| Working tree deletes `apps/api/shared/src/core/modules/secrets/*` and the fleet `secrets` module | shared, fleet                                                                                                        | Secrets handling (3.5) must be restored or replaced before secret features.                                                                                                                                                                         |
+| Pre-existing failing specs                                                                       | identity (authz-declarations, analytics ×2), bff authz-declarations ×2, svc-project ×7, svc-fleet ×5, svc-runtime ×2 | Red baseline hides regressions.                                                                                                                                                                                                                     |
+| Mesh agent: `WireGuard pass failed` every 5 s, no peers                                          | node agent                                                                                                           | Mesh features and the cluster-settings write above.                                                                                                                                                                                                 |
 
 ## 27. Suggested order
 
@@ -666,19 +693,19 @@ dashboard yet. Reads and writes should move behind one contract.
 
 Proposed `@deployer/bff-contracts` surface (names illustrative, follow the module's conventions):
 
-| Procedure | Purpose |
-|---|---|
-| `graph.snapshot` | the whole graph (nodes, edges, events) with `notChecked` sources; replaces the client assembly |
-| `graph.node.get` | one node with its meta, findings and recent events |
-| `graph.node.create` | create a group, or a service in a group (path-addressed); tools, domains, routers and providers are settings of a group or service, not tree nodes |
-| `graph.node.update` | label, summary, status, placement, replicas, metadata |
-| `graph.node.remove` | remove a node; requires a dry-run that returns `blastRadius` and dependents |
-| `graph.node.move` | re-parent a service or group; returns the diff of effective settings (domain, boundary, approvals, environments) before applying |
+| Procedure                       | Purpose                                                                                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `graph.snapshot`                | the whole graph (nodes, edges, events) with `notChecked` sources; replaces the client assembly                                                                            |
+| `graph.node.get`                | one node with its meta, findings and recent events                                                                                                                        |
+| `graph.node.create`             | create a group, or a service in a group (path-addressed); tools, domains, routers and providers are settings of a group or service, not tree nodes                        |
+| `graph.node.update`             | label, summary, status, placement, replicas, metadata                                                                                                                     |
+| `graph.node.remove`             | remove a node; requires a dry-run that returns `blastRadius` and dependents                                                                                               |
+| `graph.node.move`               | re-parent a service or group; returns the diff of effective settings (domain, boundary, approvals, environments) before applying                                          |
 | `settings.get` / `settings.set` | a section of a group or service; `settings.resolve` returns the effective value with its provenance for a node and environment; writes refuse to loosen an enforced value |
-| `environments.declare` | declare or add an environment on a group; services opt in |
-| `graph.edge.create` | binding, route or tool attachment with the same shape the model uses |
-| `graph.edge.remove` | remove a binding/route/attachment; refuses while a production dependent needs it |
-| `graph.findings` | server-computed findings (the rules in `domains/infra/findings.ts` are the spec) |
+| `environments.declare`          | declare or add an environment on a group; services opt in                                                                                                                 |
+| `graph.edge.create`             | binding, route or tool attachment with the same shape the model uses                                                                                                      |
+| `graph.edge.remove`             | remove a binding/route/attachment; refuses while a production dependent needs it                                                                                          |
+| `graph.findings`                | server-computed findings (the rules in `domains/infra/findings.ts` are the spec)                                                                                          |
 
 The client's `blastRadius`, `dependencies`, `crossings` and `eventsUnder` are pure and can be moved
 server-side unchanged.
@@ -746,19 +773,23 @@ an access declaration, see section 1):
 ```ts
 export const networkTunnelDetailSchema = z.object({
     tunnelId: z.string(),
-    connectors: z.array(z.object({
-        id: z.string(),
-        version: z.string().nullable(),
-        originIp: z.string().nullable(),
-        dataCentre: z.string().nullable(),
-        connectedAt: z.string().nullable(),
-        pendingReconnect: z.boolean(),
-    })),
-    ingress: z.array(z.object({
-        hostname: z.string().nullable(),   // null = the catch-all rule
-        path: z.string().nullable(),
-        service: z.string(),
-    })),
+    connectors: z.array(
+        z.object({
+            id: z.string(),
+            version: z.string().nullable(),
+            originIp: z.string().nullable(),
+            dataCentre: z.string().nullable(),
+            connectedAt: z.string().nullable(),
+            pendingReconnect: z.boolean(),
+        })
+    ),
+    ingress: z.array(
+        z.object({
+            hostname: z.string().nullable(), // null = the catch-all rule
+            path: z.string().nullable(),
+            service: z.string(),
+        })
+    ),
     /** `remote` configured in Cloudflare; `local` configured on the connector, so `ingress` is empty by design. */
     configSource: z.enum(['remote', 'local', 'unknown']),
     /** Parts that could not be read: their arrays are empty, not zero. */

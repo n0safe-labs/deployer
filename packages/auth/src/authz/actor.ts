@@ -70,6 +70,43 @@ export interface ActorRef {
     readonly principal: PrincipalKind
 }
 
+/**
+ * The resource an API key was minted for (`AUTH-021`, `AUTH-056`).
+ *
+ * The identity service records this on the key (metadata + columns). It is a CEILING, not a grant: the role still says
+ * which actions are possible, and the scope says where they are possible. A project key may act at its project, an
+ * environment key at its environment, and neither at the platform.
+ */
+export type CredentialScope =
+    | { readonly type: 'platform' }
+    | { readonly type: 'project'; readonly projectId: string }
+    | {
+          readonly type: 'environment'
+          readonly projectId: string
+          readonly environmentId: string
+      }
+
+/**
+ * The credential's own limit, carried from the key row into every decision (`AUTH-056`, `AUTH-061`).
+ *
+ * `permissions` is what the key RECORDED at mint time. A key may be narrower than the role it was minted from (a future
+ * narrowing edit, a role whose catalogue changed), so the effective set is always the resolved grants INTERSECTED with
+ * this list — never the role alone, and never the credentials' list alone. `null` role marks a legacy row, which
+ * `cappedApiKeyRole` caps at the default role.
+ */
+export interface CredentialConstraint {
+    readonly role: string | null
+    readonly scope: CredentialScope
+    /** Absent means "whatever the role grants" — the legacy, pre-ceiling shape. */
+    readonly permissions?: readonly Permission[]
+}
+
+/** Which second factors an account has ENROLLED (not which one it used for this request). */
+export interface MfaMethods {
+    readonly totp: boolean
+    readonly passkey: boolean
+}
+
 /** The verifier's output. Assignable to the gate's `Actor`, so adoption needs no gate change. */
 export interface AuthenticatedActor {
     readonly id: string
@@ -82,6 +119,10 @@ export interface AuthenticatedActor {
     readonly sessionId?: string | null
     /** The individual credential (key id, device id), when one exists. Never the secret. */
     readonly credentialId?: string
+    /** The scoped ceiling an API key carries, when this actor authenticated with one. */
+    readonly credentialCeiling?: CredentialConstraint
+    /** Enrolled second factors, for the organisation MFA policy. Absent means "unknown", never "satisfied". */
+    readonly mfa?: MfaMethods
     readonly onBehalfOf?: readonly ActorRef[]
 }
 
@@ -102,11 +143,139 @@ export function allCeiling(): Ceiling {
     return { kind: 'all' }
 }
 
+/** Whether a credential scope contains a requested scope. The platform covers everything; a resource covers itself. */
+export function credentialScopeCovers(
+    credential: CredentialScope,
+    requested: Scope
+): boolean {
+    switch (credential.type) {
+        case 'platform':
+            return true
+        case 'project':
+            return (
+                requested.kind === 'project' &&
+                requested.id === credential.projectId
+            )
+        case 'environment':
+            return (
+                requested.kind === 'environment' &&
+                requested.id === credential.environmentId
+            )
+    }
+}
+
+/**
+ * The resolved permissions a request may actually use (`AUTH-061`).
+ *
+ * Both halves must allow: the scope must be inside the credential's scope, and every permission must be in the set the
+ * key recorded. Outside the scope the answer is EMPTY rather than "the role's set", which is what makes a project key
+ * unable to act at the platform. A credential with no recorded permissions keeps the resolved set: that is the legacy
+ * shape, and the role ceiling still applies to it.
+ */
+export function effectiveCredentialPermissions(input: {
+    readonly permissions: readonly Permission[]
+    readonly credential?: CredentialConstraint | undefined
+    readonly scope: Scope
+}): readonly Permission[] {
+    const { credential } = input
+    if (credential === undefined) return input.permissions
+    if (!credentialScopeCovers(credential.scope, input.scope)) return []
+    if (credential.permissions === undefined) return input.permissions
+    const recorded = new Set<Permission>(credential.permissions)
+    return input.permissions.filter((permission) => recorded.has(permission))
+}
+
+// ── Organisational MFA policy (AUTH-064) ─────────────────────────────────────
+
+/** Which factor satisfies the policy. `either` accepts TOTP or a passkey. */
+export type MfaPolicyFactor = 'totp' | 'passkey' | 'either'
+
+/**
+ * The platform's MFA requirement.
+ *
+ * `roles` empty means every platform role; `projects` empty means every project. `factor: 'passkey'` is the
+ * phishing-resistant option; a TOTP-only account does NOT satisfy it. The policy is data (the identity service owns the
+ * row), so this type is the ONE shape every reader agrees on.
+ */
+export interface MfaPolicy {
+    readonly enabled: boolean
+    readonly factor: MfaPolicyFactor
+    readonly roles: readonly string[]
+    readonly projects: readonly string[]
+    readonly updatedAt?: Date
+    readonly updatedBy?: string | null
+}
+
+/** Whether the policy names this role/project. An empty list means "all". */
+export function mfaPolicyApplies(
+    policy: MfaPolicy,
+    input: { readonly role: string; readonly projectId?: string | null }
+): boolean {
+    if (!policy.enabled) return false
+    const roleNamed =
+        policy.roles.length === 0 || policy.roles.includes(input.role)
+    if (!roleNamed) return false
+    if (policy.projects.length === 0) return true
+    // A process that cannot name the project (a platform-scope check in a tier that only sees project lineage refs)
+    // must not read "unknown" as "outside": that is how a project-scoped requirement gets bypassed.
+    if (input.projectId === undefined || input.projectId === null) return true
+    return policy.projects.includes(input.projectId)
+}
+
+/** Whether the enrolled factors satisfy the named factor. A passkey satisfies TOTP; TOTP never satisfies a passkey. */
+export function mfaSatisfies(
+    policy: Pick<MfaPolicy, 'factor'>,
+    methods: MfaMethods | undefined
+): boolean {
+    if (methods === undefined) return false
+    switch (policy.factor) {
+        case 'passkey':
+            return methods.passkey
+        case 'totp':
+            return methods.totp || methods.passkey
+        case 'either':
+            return methods.totp || methods.passkey
+    }
+}
+
+/**
+ * The policy's refusal for one permission, or null.
+ *
+ * Reads stay open on purpose: an account that owes a factor must still be able to enrol one, and a read cannot change the
+ * organisation. Everything mutating or disclosing is refused until the factor exists.
+ */
+export function mfaPolicyRefusal(input: {
+    readonly policy: MfaPolicy | null
+    readonly role: string
+    readonly methods: MfaMethods | undefined
+    readonly risk: Risk
+    readonly projectId?: string | null
+}): string | null {
+    const { policy } = input
+    if (!policy?.enabled) return null
+    if (
+        !mfaPolicyApplies(policy, {
+            role: input.role,
+            projectId: input.projectId,
+        })
+    )
+        return null
+    if (input.risk === 'read') return null
+    if (mfaSatisfies(policy, input.methods)) return null
+    return policy.factor === 'passkey'
+        ? 'a passkey is required by the organisation policy'
+        : 'multi-factor sign-in is required by the organisation policy'
+}
+
 export function actorFromSession(input: {
     readonly userId: string
     readonly role: string
     readonly sessionId: string
     readonly assurance?: Assurance
+    /** The scoped ceiling an API-key session carries (`AUTH-056`). */
+    readonly credential?: CredentialConstraint
+    /** Enrolled second factors, for the organisation MFA policy (`AUTH-064`). */
+    readonly mfa?: MfaMethods
 }): AuthenticatedActor {
     return {
         id: input.userId,
@@ -116,6 +285,10 @@ export function actorFromSession(input: {
         assurance: input.assurance ?? { aal: 1 },
         ceiling: allCeiling(),
         sessionId: input.sessionId,
+        ...(input.credential === undefined
+            ? {}
+            : { credentialCeiling: input.credential }),
+        ...(input.mfa === undefined ? {} : { mfa: input.mfa }),
     }
 }
 
@@ -266,9 +439,23 @@ export function ceilingRefusal(input: {
     readonly permission: Permission
     readonly risk: Risk
     readonly scope: Scope
+    /** The API key's own recorded ceiling, when the actor authenticated with one (`AUTH-056`). */
+    readonly credential?: CredentialConstraint | undefined
     readonly now?: Date
 }): string | null {
     const { ceiling, permission, risk, scope } = input
+    const credential = input.credential
+    if (credential !== undefined) {
+        if (!credentialScopeCovers(credential.scope, scope)) {
+            return 'scope outside the credential scope'
+        }
+        if (
+            credential.permissions !== undefined &&
+            !credential.permissions.includes(permission)
+        ) {
+            return 'permission outside the credential permissions'
+        }
+    }
     if (ceiling.kind === 'all') return null
 
     const now = input.now ?? new Date()

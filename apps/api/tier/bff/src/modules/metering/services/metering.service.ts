@@ -11,6 +11,7 @@ import type {
     UsageRange,
     UsageSeries,
 } from '@deployer/bff-contracts'
+import type { ProjectPlanId } from '@deployer/contracts-entities'
 import { analyticsContract } from '@deployer/identity-contracts'
 import { projectContract } from '@deployer/project-contracts'
 import {
@@ -24,8 +25,27 @@ import { MeteringClientsPort } from '../metering.ports'
 type ProjectRow = {
     id: string
     name: string
+    ownerId: string
+    planId: ProjectPlanId
+    plan: {
+        id: ProjectPlanId
+        name: string
+        entitlements: {
+            seats: number
+            projects: number
+            services: number
+            concurrency: number
+            deploysPerMonth: number
+            storageBytes: number
+        }
+    }
+    usage: {
+        deploymentsThisMonth: number
+        liveDeployments: number
+    }
     settings: Record<string, unknown> | null
-    _count: { services: number }
+    archivedAt: string | null
+    _count: { services: number; members: number }
 }
 
 function toCpuHours(coreSeconds: number): number {
@@ -180,6 +200,10 @@ class MeteringServiceImpl {
                 egressBytes: measured ? read.totals.egressBytes : null,
                 storageBytes: measured ? read.totals.storageBytes : null,
                 runningReplicas: measured ? read.totals.runningReplicas : null,
+                // The registry reclaim ledger is independent of container
+                // samples: a GC run can record bytes before the first sample.
+                reclaimedBytes:
+                    read === null ? null : read.totals.reclaimedBytes,
             }
 
             const projectsById = new Map<string, ProjectRow>(
@@ -188,6 +212,17 @@ class MeteringServiceImpl {
                     project as ProjectRow,
                 ])
             )
+            // The plan's `projects` cap is per OWNER, so the screen needs the
+            // owner's live count, not the page count.
+            const projectsByOwner = new Map<string, number>()
+            for (const project of projectPage?.data ?? []) {
+                const row = project as ProjectRow
+                if (row.archivedAt !== null) continue
+                projectsByOwner.set(
+                    row.ownerId,
+                    (projectsByOwner.get(row.ownerId) ?? 0) + 1
+                )
+            }
 
             const byService = new Map<
                 string,
@@ -253,6 +288,18 @@ class MeteringServiceImpl {
                     return {
                         projectId: row.id,
                         projectName: row.name,
+                        planId: row.planId,
+                        planName: row.plan.name,
+                        entitlements: row.plan.entitlements,
+                        usage: {
+                            seats: row._count.members,
+                            projects: projectsByOwner.get(row.ownerId) ?? 1,
+                            services: row._count.services,
+                            liveDeployments: row.usage.liveDeployments,
+                            deploymentsThisMonth:
+                                row.usage.deploymentsThisMonth,
+                            storageBytes: usage.storageBytes,
+                        },
                         maxCpuLimit: stringOrNull(settings.maxCpuLimit),
                         maxMemoryLimit: stringOrNull(settings.maxMemoryLimit),
                         maxReplicasPerService: numberOrNull(
@@ -306,6 +353,12 @@ class MeteringServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* MeteringClientsPort
             const projects = clients.effectFor('project', projectContract)
+            if (input.planId !== undefined) {
+                yield* projects.setPlan({
+                    params: { id: input.projectId },
+                    body: { planId: input.planId },
+                })
+            }
             const body = {
                 ...(input.maxCpuLimit === undefined
                     ? {}
@@ -331,8 +384,12 @@ class MeteringServiceImpl {
                 params: { id: input.projectId },
                 body,
             })
+            const project = yield* projects.findById({
+                params: { id: input.projectId },
+            })
             const updated: MeteringQuotaUpdated = {
                 projectId: input.projectId,
+                planId: project?.planId ?? input.planId ?? 'free',
                 maxCpuLimit: saved.maxCpuLimit ?? null,
                 maxMemoryLimit: saved.maxMemoryLimit ?? null,
                 maxReplicasPerService: saved.maxReplicasPerService ?? null,

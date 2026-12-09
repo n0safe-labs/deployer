@@ -9,6 +9,10 @@ import {
     imageDigestOf,
     platformOverlayForPrefix,
 } from '@deployer/docker'
+import {
+    renderWorkloadEgressRules,
+    resolveWorkloadEgress,
+} from '@deployer/shared/core/modules/egress/workload-egress'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
@@ -849,6 +853,9 @@ export class DockerRuntimeRunner extends Context.Service<
                 const credentialSource = yield* RegistryCredentials
                 const registryAuth =
                     yield* credentialSource.authForImage(containerImage)
+                // C10: the primary network the container joins. `platform` keeps the
+                // platform network; static/none replace it with the egress bridge below.
+                let workloadNetworkMode = networkMode
                 const managedLabels = {
                     'deployer.managed': 'true',
                     'deployer.managed_by': 'deployment_service',
@@ -861,9 +868,80 @@ export class DockerRuntimeRunner extends Context.Service<
                     ...(deployment.environment
                         ? { 'deployer.environment': deployment.environment }
                         : {}),
-                    'deployer.network_mode': networkMode,
+                    'deployer.network_mode': workloadNetworkMode,
                     'deployer.runtime_runner': RUNNER_TYPE,
                     'deployer.image_ref': containerImage,
+                }
+                // ── C10: the workload's egress boundary ─────────────────────────
+                // `platform` keeps the platform network and its NAT. `static`/`none`
+                // create a per-service bridge the platform owns, apply its chain, and
+                // make it the container's primary network; the platform network stays
+                // attached for ingress. A worker and the web container share it.
+                const egressMode = deployment.network?.egress.mode ?? 'platform'
+                const egressBridgeName = `dkre-${egressMode.slice(0, 2)}${deployment.serviceId
+                    .replace(/-/g, '')
+                    .slice(0, 8)}`
+                if (egressMode === 'static' || egressMode === 'none') {
+                    const egressNetworkName = `deployer-egress-${egressMode}-${deployment.serviceId.slice(0, 8)}`
+                    const egressSubnet =
+                        deployment.network?.range ??
+                        deployment.network?.egress.subnet ??
+                        null
+                    const egressPlan = resolveWorkloadEgress({
+                        mode: egressMode,
+                        networkName: egressNetworkName,
+                        interfaceName:
+                            deployment.network?.egress.interfaceName ?? null,
+                        subnet: egressSubnet,
+                        staticDestinations:
+                            deployment.network?.egress.staticDestinations ?? [],
+                        dnsResolvers:
+                            deployment.network?.egress.dnsResolvers ?? [],
+                        selector: {
+                            kind: 'interface',
+                            value: egressBridgeName,
+                        },
+                    })
+                    if (!egressPlan.enforceable) {
+                        return yield* Effect.fail(
+                            new RuntimeInvalid({
+                                reason: `Workload egress '${egressMode}' cannot be enforced for service ${deployment.serviceId}: ${egressPlan.unenforceableReason ?? 'no network range'}. Set network.range on the boundary or choose platform/none.`,
+                            })
+                        )
+                    }
+                    yield* docker.networks.ensureBridge({
+                        name: egressNetworkName,
+                        labels: {
+                            ...managedLabels,
+                            'deployer.egress': egressMode,
+                        },
+                        internal: egressMode === 'none',
+                        ...(egressSubnet === null
+                            ? {}
+                            : { subnet: egressSubnet }),
+                        options: {
+                            'com.docker.network.bridge.name': egressBridgeName,
+                        },
+                    })
+                    yield* docker.networks
+                        .applyEgressRules(
+                            egressPlan.chain,
+                            renderWorkloadEgressRules(egressPlan).enable
+                        )
+                        .pipe(
+                            Effect.catchTag('DockerUnavailable', (error) =>
+                                egressMode === 'static'
+                                    ? Effect.fail(
+                                          new RuntimeInvalid({
+                                              reason: `Static egress could not be enforced for service ${deployment.serviceId}: ${error.reason}`,
+                                          })
+                                      )
+                                    : Effect.logWarning(
+                                          `Workload egress '${egressMode}' rules were not installed for ${egressNetworkName}: ${error.reason}`
+                                      )
+                            )
+                        )
+                    workloadNetworkMode = egressNetworkName
                 }
                 const storageMaterialization: ReturnType<
                     typeof materializeStorageBinding
@@ -872,7 +950,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     catch: (cause) => cause,
                 })
                 const hostConfig = {
-                    NetworkMode: networkMode,
+                    NetworkMode: workloadNetworkMode,
                     // DEPLOY-061: a container that crashes was previously left dead — the
                     // engine's default is "no". `unless-stopped` restarts it, and an operator
                     // stopping it by hand still wins (unlike `always`). PROJ-042: a saved
@@ -1109,18 +1187,48 @@ export class DockerRuntimeRunner extends Context.Service<
                                 // platform network, so a sibling and the ingress
                                 // reach it as `http://<service-id>:<port>`. A
                                 // worker joins the network under its own name only.
-                                ...(networkMode !== 'host' &&
-                                networkMode !== 'none' &&
-                                plan.sharesServiceAlias
+                                // C10: a dedicated egress bridge is the primary
+                                // network, so the platform network is attached as a
+                                // second endpoint; both carry the alias for the web
+                                // container.
+                                ...(workloadNetworkMode !== 'host' &&
+                                workloadNetworkMode !== 'none' &&
+                                (plan.sharesServiceAlias ||
+                                    workloadNetworkMode !== networkMode)
                                     ? {
                                           NetworkingConfig: {
-                                              EndpointsConfig: {
-                                                  [networkMode]: {
-                                                      Aliases: [
-                                                          deployment.serviceId,
-                                                      ],
-                                                  },
-                                              },
+                                              EndpointsConfig:
+                                                  workloadNetworkMode ===
+                                                  networkMode
+                                                      ? {
+                                                            [workloadNetworkMode]:
+                                                                {
+                                                                    ...(plan.sharesServiceAlias
+                                                                        ? {
+                                                                              Aliases:
+                                                                                  [
+                                                                                      deployment.serviceId,
+                                                                                  ],
+                                                                          }
+                                                                        : {}),
+                                                                },
+                                                        }
+                                                      : networkMode !==
+                                                              'host' &&
+                                                          networkMode !== 'none'
+                                                        ? {
+                                                              [networkMode]: {
+                                                                  ...(plan.sharesServiceAlias
+                                                                      ? {
+                                                                            Aliases:
+                                                                                [
+                                                                                    deployment.serviceId,
+                                                                                ],
+                                                                        }
+                                                                      : {}),
+                                                              },
+                                                          }
+                                                        : {},
                                           },
                                       }
                                     : {}),

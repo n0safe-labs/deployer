@@ -19,7 +19,7 @@ import {
 import type { DnsProviderAccountRef } from '@/modules/providers/dns/shared/dns-provider.interface'
 import { DEPLOYER_DNS_COMMENT } from '@/modules/providers/dns/shared/dns-provider.interface'
 
-import type { LaneDnsRecordPlan } from './lane-dns-plan'
+import { recordTypeForProvider, type LaneDnsRecordPlan } from './lane-dns-plan'
 
 export type LaneDnsResult = {
     lane: LaneDnsRecordPlan['lane']
@@ -31,7 +31,7 @@ export type LaneDnsResult = {
 }
 
 /** The record types a lane name may carry; anything else at that name is left alone. */
-const LANE_OWNED_TYPES = new Set(['A', 'AAAA', 'CNAME'])
+const LANE_OWNED_TYPES = new Set(['A', 'AAAA', 'CNAME', 'ALIAS'])
 
 const describe = (error: unknown) =>
     error instanceof Error ? error.message : String(error)
@@ -119,6 +119,13 @@ function convergeRecord(
                 detail: `No configured DNS provider owns this zone — create ${plan.type} ${plan.name} → ${plan.contents.join(', ')} manually`,
             }
         }
+        // Apex CNAMEs are provider-specific: Cloudflare flattens them, Route 53 needs ALIAS.
+        const recordType = recordTypeForProvider({
+            name: plan.name,
+            type: plan.type,
+            zoneName: zone.zoneName,
+            providerType: zone.account.providerType,
+        })
         const existing = (yield* registry.listRecords(
             zone.account,
             zone.zoneId
@@ -130,7 +137,7 @@ function convergeRecord(
         const present = new Set<string>()
         for (const record of existing) {
             const keep =
-                record.type === plan.type &&
+                record.type === recordType &&
                 plan.contents.includes(record.content) &&
                 record.proxied === plan.proxied
             if (!keep) {
@@ -147,7 +154,7 @@ function convergeRecord(
             if (present.has(content)) continue
             const created = yield* registry.createRecord(zone.account, {
                 zoneId: zone.zoneId,
-                type: plan.type,
+                type: recordType,
                 name: plan.name,
                 content,
                 ttl: 1,
@@ -170,7 +177,7 @@ function convergeRecord(
                 .filter(
                     (record) =>
                         record.name.toLowerCase() === plan.name.toLowerCase() &&
-                        record.type === plan.type &&
+                        record.type === recordType &&
                         record.proxied === plan.proxied
                 )
                 .map((record) => record.content)

@@ -41,6 +41,18 @@ export class UpgradeController {
             })
     }
 
+    @Implement(contract.updates)
+    updates() {
+        return procedure(contract.updates)
+            .use(requireAuth())
+            .use(requirePlatformRole([...UPGRADE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const upgrade = yield* UpgradeService
+                return yield* upgrade.updates()
+            })
+    }
+
     @Implement(contract.plan)
     plan() {
         return procedure(contract.plan)

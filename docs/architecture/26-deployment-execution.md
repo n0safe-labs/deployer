@@ -496,6 +496,34 @@ they do not read this policy, and a non-swarm runner still reports it
 **unsupported** rather than pretending to scale. Cluster autoscaling belongs to
 the cluster (HPA / Nomad scaling) or to a later runner implementation.
 
+## Release guard: freeze calendar and maintenance windows
+
+Every new attempt — a trigger, a rollback, a promotion, a retry, and the
+dry-run that previews one — passes the same release guard before a row or job
+is written. Two independent holds feed it:
+
+- the release calendar (`releases.freezeWindows`, a JSON setting validated by
+  `evaluateFreezePolicy`), and
+- the operator's maintenance windows (`maintenance_windows`, the same rows the
+  alerts module uses), evaluated by `evaluateMaintenanceDeployment` for the
+  attempt's project and service. A node-scoped window is not matched at trigger
+  time: the attempt names no node until the scheduler places it.
+
+`mergeReleaseGuards` is the only merge rule: **block beats queue**, and among
+equal actions the **latest close wins**, so a release cannot land inside the
+second hold. A `block` refuses with `DeploymentRefused` (`freeze_window`,
+`maintenance_window`, or `deployment_policy_invalid`); a `queue` parks the row
+and the queue job until the merged `until` and records
+`metadata.releaseGuard` (`decision`, `source`, `until`, `reason`, `label`).
+Break glass is the explicit deployment capability and applies to the freeze
+calendar only — a maintenance window is work that makes a deploy unsafe and has
+no bypass. A maintenance store that is configured but unreadable fails the
+attempt rather than silently allowing it.
+
+The dry-run returns the same merged answer in `verdicts.freeze`
+(`decision`, `source`, `window`, `reason`, `until`), so the release sheet can
+show "held by a maintenance window" instead of only naming a freeze.
+
 ## Image security scan gate (FEAT-067)
 
 A service can block a release when the image it built has vulnerabilities at or
@@ -559,12 +587,31 @@ record the same shape with their own status. The record stores counts,
 severities and scanner names only — never a vulnerability description, package
 name or secret value.
 
-No build means no scan: a rollback, a self-replay, a restart or a preview wake
-replays an artifact that was gated when it was first built. The release page
-shows the recorded verdict (blocked/warning/passed/disabled) with counts,
-threshold and scanner names; it does not dump the CVE list. The service Runtime
-tab edits the policy through the same `overview`/`save` procedures that read and
-write the service row.
+A replay is re-checked, not inherited. A rollback, a self-replay and a
+promotion all run the **sealed** policy against the image they are about to run
+(the scanner reuses a persisted scan for that image identity, so an unchanged
+image is cheap), record `metadata.securityScan` on the replay row, and block
+before the runner starts when the policy says so. The automatic restore of the
+previously healthy release is the one exception: keeping the service up
+outranks a scan, so it records an explicit `disabled` verdict with a
+`skipReason` instead of pretending the image was gated.
+
+An absent sealed policy is not the same answer as `enabled: false`. The verdict
+records `skipReason` for both — "this release did not seal a policy" versus "the
+sealed policy has the scan off" — so the release page never reads a release that
+predates the gate as one the operator chose not to scan. The same reason is on
+the dry-run's `verdicts.scan` (`reason` plus the target environment's `lastScan`),
+because a dry-run has not built or scanned anything and must not claim a pass.
+
+A manual fleet image pull is storage on a node, not a release: no sealed policy
+and no scanner exist on that path, so the BFF's pull answer carries
+`securityScan: { status: 'skipped', reason }` rather than implying the image was
+gated. Deploying the image through a release scans it.
+
+The release page shows the recorded verdict (blocked/warning/passed/disabled)
+with counts, threshold, scanner names and, for a skipped scan, why; it does not
+dump the CVE list. The service Runtime tab edits the policy through the same
+`overview`/`save` procedures that read and write the service row.
 
 ## Image auto-update (FEAT-069)
 

@@ -14,8 +14,13 @@ import { assertProjectAccess } from './project-access'
 function assertValidPatterns(input: {
     branchPattern?: string | null | undefined
     tagPattern?: string | null | undefined
+    releasePattern?: string | null | undefined
 }) {
-    for (const pattern of [input.branchPattern, input.tagPattern]) {
+    for (const pattern of [
+        input.branchPattern,
+        input.tagPattern,
+        input.releasePattern,
+    ]) {
         if (!pattern?.startsWith('regex:')) continue
         try {
             new RegExp(pattern.slice('regex:'.length))

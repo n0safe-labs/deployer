@@ -9,6 +9,7 @@ import {
     projectTransferDocumentSchema,
     projectTransferFormatSchema,
     type ProjectTransferDocument,
+    type ProjectTransferDeploymentRule,
     type ProjectTransferDomain,
     type ProjectTransferFormat,
     type ProjectTransferGroup,
@@ -179,7 +180,7 @@ export type TransferDeploymentRuleSnapshot = {
     description: string | null
     priority: number
     isActive: boolean
-    event: 'push' | 'pull_request' | 'tag'
+    event: ProjectTransferDeploymentRule['event']
     branchPattern: string | null
     tagPattern: string | null
     pathConditions: {

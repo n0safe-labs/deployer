@@ -36,10 +36,16 @@ prints a one-time secret; treat stdout as sensitive.
 ## Build and publish
 
 ```bash
-bun --cwd apps/cli run build   # dist/main.js (Bun target)
+bun run --cwd apps/cli build         # bundled dist/main.js (Bun target)
+bun run --cwd apps/cli pack:prepare  # dist/package.json + README for the tarball
+bun run --cwd apps/cli test:install  # packs, installs and runs the installed bin
 ```
 
-The package ships the built bin; `prepublishOnly` rebuilds it. It requires Bun
-1.4+ at runtime.
+The build bundles every workspace package and runtime dependency into one
+`dist/main.js`; the publishable manifest is generated in `dist` so npm never
+tries to resolve a private `@deployer/*` package. The source workspace package
+stays private; `dist/package.json` is the published one. The workflow publishes
+on a `cli-vX.Y.Z` tag after the install smoke test passes. It requires Bun 1.4+
+at runtime.
 
 See `apps/doc/content/docs/guides/cli.mdx` for the full walkthrough.

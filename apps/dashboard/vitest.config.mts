@@ -4,11 +4,12 @@ import { createNodeConfig } from '@n0safe-labs/config-vitest/node'
 import { defineConfig } from 'vitest/config'
 
 /**
- * The dashboard's test config.
+ * The dashboard's unit config.
  *
- * Only pure modules are under test (the view models, formatters and URL-state helpers,
- * and the like), so this is the plain Node config: no DOM, no Next, no Nest. Imports from
- * workspace packages in those modules are `import type` and are erased before they run.
+ * Pure modules are under test here (view models, formatters, URL-state helpers, the
+ * performance budget maths), so this is the plain Node config: no DOM, no Next, no Nest.
+ * Imports from workspace packages in those modules are `import type` and are erased before
+ * they run. Components live in `vitest.component.mts` (jsdom + Testing Library).
  */
 export default defineConfig(
     createNodeConfig({
@@ -32,7 +33,7 @@ export default defineConfig(
             },
             globals: false,
             environment: 'node',
-            include: ['src/**/*.spec.ts'],
+            include: ['src/**/*.spec.ts', 'perf/**/*.spec.ts'],
             exclude: ['node_modules', '.next'],
         },
     })

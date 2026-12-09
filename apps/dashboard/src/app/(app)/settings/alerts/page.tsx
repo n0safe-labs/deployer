@@ -25,6 +25,7 @@ import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
+import { AlertControlPanel } from './_components/alert-control-panel'
 import { IncidentSheet } from './_components/incident-sheet'
 import {
     incidentSeverityMark,
@@ -160,9 +161,10 @@ export default function AlertsPage() {
 
             <p className="text-muted-foreground text-sm">
                 An incident opens when the platform pages a notification
-                channel. Maintenance windows below silence alerts and can hold
-                or refuse releases without editing the alert rule itself.
-                Delivery channels live under{' '}
+                channel. Rules decide which condition, target and severity
+                reaches which channel; silences and maintenance windows stop a
+                delivery without editing the rule itself. Delivery channels live
+                under{' '}
                 <AppLink
                     href="/settings/integrations/notifications"
                     className="text-foreground font-medium underline-offset-2 hover:underline"
@@ -171,6 +173,8 @@ export default function AlertsPage() {
                 </AppLink>
                 .
             </p>
+
+            <AlertControlPanel />
 
             <MaintenancePanel />
 

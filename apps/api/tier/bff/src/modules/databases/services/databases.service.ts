@@ -1,8 +1,10 @@
 import { Context, Effect, Stream } from 'effect'
 
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { stepUpContract } from '@deployer/identity-contracts'
 import { databaseContract } from '@deployer/runtime-contracts'
 
+import { DatabaseRevealStepUpRequired } from '../databases.errors'
 import { DatabasesClientsPort } from '../databases.ports'
 
 import type { ContractRouterClient } from '@orpc/contract'
@@ -82,9 +84,21 @@ class DatabasesServiceImpl {
      * The one-shot reveal. The plaintext URL/password crosses this method and is
      * returned to the caller; it is deliberately never logged, cached or copied
      * into another field by the BFF.
+     *
+     * A passkey step-up is required first: the connection string is a credential,
+     * and the runtime cannot ask identity on this caller's behalf. Identity answers
+     * the caller's own session (`status`), so a stale or TOTP-only proof is refused
+     * before the reveal is forwarded.
      */
     connectionString(input: DatabaseInput<'connectionString'>) {
         return Effect.gen(function* () {
+            const clients = yield* DatabasesClientsPort
+            const stepUp = yield* clients
+                .effectFor('identity', stepUpContract)
+                .status({})
+            if (!stepUp.critical) {
+                return yield* new DatabaseRevealStepUpRequired({})
+            }
             const runtime = yield* databaseClient()
             return yield* runtime.connectionString(input)
         })

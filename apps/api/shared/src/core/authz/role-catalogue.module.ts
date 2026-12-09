@@ -13,7 +13,7 @@ import {
 
 import { BackgroundDatabasePort } from '../modules/database/storage'
 
-import { installAuthzSettings } from './access-policy'
+import { installAuthzSettings, installMfaPolicy } from './access-policy'
 import { PermissionStoreService } from './permission-store.service'
 import { installRoleSnapshot } from './role-catalog'
 
@@ -81,6 +81,11 @@ export class RoleCatalogueRefresher extends Context.Service<
                         catalogue.modes ?? {},
                         catalogue.killSwitch ?? null
                     )
+                    // `AUTH-064`: the factor policy is installed with the roles it names. A snapshot that does not
+                    // carry one (an older remote endpoint) keeps the previous policy rather than clearing it.
+                    if (catalogue.mfaPolicy !== undefined) {
+                        installMfaPolicy(catalogue.mfaPolicy ?? null)
+                    }
                 }),
                 Effect.catch((error) =>
                     Effect.logWarning(

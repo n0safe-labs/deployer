@@ -7,6 +7,7 @@ import {
     desc,
     eq,
     gt,
+    gte,
     inArray,
     isNotNull,
     isNull,
@@ -27,16 +28,20 @@ import {
     type DeploymentQueueJobPayload,
     type DeploymentStream,
     type EnvironmentTrigger,
+    type PlanEntitlements,
+    type ProjectPlanId,
     type ServicePatch,
     type ServicePortMapping,
     type ServiceProcess,
     type ServiceSidecar,
     type ServiceConfigFile,
+    type SupplyChainEvidence,
 } from '@deployer/contracts-entities'
 import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
 import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import {
     projects,
     projectCollaborators,
@@ -66,6 +71,7 @@ import {
     environmentPromotions,
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
+import { dockerImageSboms } from '@deployer/nest-schema/global/runtime/docker-security-scan'
 import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type {
@@ -1288,6 +1294,14 @@ export class DeploymentRepository {
         groupName: string | null
         groupId: string | null
         projectSettings: Record<string, unknown> | null
+        /**
+         * The project's capacity plan, joined here so the deploy and queue paths
+         * read the same entitlements the seat/service paths enforce.
+         */
+        plan: {
+            id: ProjectPlanId
+            entitlements: PlanEntitlements
+        } | null
         /** The service's own registry values (service scope), applied before resolving. Absent on legacy/fake seeds. */
         settings?: Record<string, unknown> | undefined
         service: {
@@ -1343,6 +1357,12 @@ export class DeploymentRepository {
             configFiles?: ServiceConfigFile[] | null
             /** FEAT-046: file overlays applied to the checkout before the build. */
             patches?: ServicePatch[] | null
+            /** C10: boundary network settings resolved from the group ladder. */
+            networkSettings?: {
+                egress?: unknown
+                range?: unknown
+                dnsSuffix?: unknown
+            } | null
         }
     } | null> {
         const db = this.databaseService.db
@@ -1353,6 +1373,7 @@ export class DeploymentRepository {
                 groupName: groups.name,
                 groupId: services.groupId,
                 projectSettings: projects.settings,
+                plan: platformPlans,
                 name: services.name,
                 providerId: services.providerId,
                 providerConfig: services.providerConfig,
@@ -1386,6 +1407,7 @@ export class DeploymentRepository {
             })
             .from(services)
             .innerJoin(projects, eq(projects.id, services.projectId))
+            .leftJoin(platformPlans, eq(platformPlans.id, projects.planId))
             .leftJoin(groups, eq(groups.id, services.groupId))
             .where(eq(services.id, serviceId))
             .limit(1)
@@ -1495,6 +1517,19 @@ export class DeploymentRepository {
             groupName: row.groupName ?? null,
             groupId: row.groupId ?? null,
             projectSettings: row.projectSettings ?? null,
+            plan: row.plan
+                ? {
+                      id: row.plan.id as ProjectPlanId,
+                      entitlements: {
+                          seats: row.plan.seats,
+                          projects: row.plan.projects,
+                          services: row.plan.services,
+                          concurrency: row.plan.concurrency,
+                          deploysPerMonth: row.plan.deploysPerMonth,
+                          storageBytes: row.plan.storageBytes,
+                      },
+                  }
+                : null,
             settings: effective,
             service: {
                 name: row.name,
@@ -1514,6 +1549,20 @@ export class DeploymentRepository {
                 sidecars: row.sidecars ?? null,
                 configFiles: row.configFiles ?? null,
                 metadata: row.metadata ?? null,
+                // C10: the group boundary decides the workload's egress mode. It travels on
+                // the seed's service (the resolver does not read group tables itself).
+                ...(effective['network.boundary'] === true ||
+                effective['network.egress'] !== undefined ||
+                effective['network.range'] !== undefined ||
+                effective['network.dnsSuffix'] !== undefined
+                    ? {
+                          networkSettings: {
+                              egress: effective['network.egress'],
+                              range: effective['network.range'],
+                              dnsSuffix: effective['network.dnsSuffix'],
+                          },
+                      }
+                    : {}),
                 providerConfig: isRecord(row.providerConfig)
                     ? row.providerConfig
                     : null,
@@ -2436,6 +2485,96 @@ export class DeploymentRepository {
                 updatedAt: new Date(),
             })
             .where(eq(deployments.id, id))
+    }
+
+    /**
+     * C10: merge the supply-chain evidence into the sealed release plan. The manifest is the
+     * dry-run's source of truth; the SBOM row below is the durable document.
+     */
+    async recordReleaseSupplyChain(
+        id: string,
+        evidence: SupplyChainEvidence
+    ): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ releaseManifest: deployments.releaseManifest })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .limit(1)
+        if (!row) return
+        const manifest = isRecord(row.releaseManifest)
+            ? row.releaseManifest
+            : {}
+        await db
+            .update(deployments)
+            .set({
+                releaseManifest: { ...manifest, supplyChain: evidence },
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+    }
+
+    /** C10: one row per image/digest/format; a rebuild of the same bytes updates the evidence. */
+    async recordImageSupplyChain(record: {
+        deploymentId: string
+        serviceId: string
+        image: string
+        digest: string
+        evidence: SupplyChainEvidence
+        document: Record<string, unknown> | null
+    }): Promise<void> {
+        const db = this.databaseService.db
+        const { evidence } = record
+        const document = record.document ?? {}
+        const values = {
+            deploymentId: record.deploymentId || null,
+            serviceId: record.serviceId || null,
+            image: record.image,
+            digest: record.digest,
+            format: evidence.sbom.format,
+            document,
+            documentSha256: evidence.sbom.digest ?? '',
+            generator: evidence.sbom.generator,
+            packageCount: evidence.sbom.packageCount,
+            sbomStatus: evidence.sbom.status,
+            sbomPath: evidence.sbom.path,
+            sbomReason: evidence.sbom.reason,
+            cosignStatus: evidence.cosign.status,
+            cosignSignature: evidence.cosign.signature,
+            cosignAttestation: evidence.cosign.attestation,
+            cosignDetail: evidence.cosign.detail,
+            verifiedAt:
+                evidence.cosign.checkedAt === null
+                    ? null
+                    : new Date(evidence.cosign.checkedAt),
+        }
+        await db
+            .insert(dockerImageSboms)
+            .values(values)
+            .onConflictDoUpdate({
+                target: [
+                    dockerImageSboms.image,
+                    dockerImageSboms.digest,
+                    dockerImageSboms.format,
+                ],
+                set: {
+                    deploymentId: values.deploymentId,
+                    serviceId: values.serviceId,
+                    document: values.document,
+                    documentSha256: values.documentSha256,
+                    generator: values.generator,
+                    packageCount: values.packageCount,
+                    sbomStatus: values.sbomStatus,
+                    sbomPath: values.sbomPath,
+                    sbomReason: values.sbomReason,
+                    cosignStatus: values.cosignStatus,
+                    cosignSignature: values.cosignSignature,
+                    cosignAttestation: values.cosignAttestation,
+                    cosignDetail: values.cosignDetail,
+                    verifiedAt: values.verifiedAt,
+                    updatedAt: new Date(),
+                },
+            })
     }
 
     /**
@@ -3387,6 +3526,60 @@ export class DeploymentRepository {
             if (typeof row.bytes !== 'number') continue
             const key = `${row.serviceId}|${row.environment}`
             if (!latest.has(key)) latest.set(key, row.bytes)
+        }
+        if (latest.size === 0) return null
+        return [...latest.values()].reduce((sum, value) => sum + value, 0)
+    }
+
+    /**
+     * Deployment attempts a project created since `since`, for the plan's
+     * deploys-per-month entitlement. Every attempt counts — a failed build is
+     * still work the platform performed.
+     */
+    async countProjectDeploymentsSince(
+        projectId: string,
+        since: Date
+    ): Promise<number> {
+        const [row] = await this.databaseService.db
+            .select({ value: count() })
+            .from(deployments)
+            .innerJoin(services, eq(services.id, deployments.serviceId))
+            .where(
+                and(
+                    eq(services.projectId, projectId),
+                    gte(deployments.createdAt, since)
+                )
+            )
+        return row?.value ?? 0
+    }
+
+    /**
+     * The service's latest measured storage, summed over environments. Null when
+     * no rollup measured it; the caller must not read null as zero.
+     */
+    async getServiceStorageBytes(serviceId: string): Promise<number | null> {
+        const rows = await this.databaseService.db
+            .select({
+                environment: meteringRollups.environment,
+                bytes: meteringRollups.storageBytesMax,
+            })
+            .from(meteringRollups)
+            .where(
+                and(
+                    eq(meteringRollups.serviceId, serviceId),
+                    isNotNull(meteringRollups.storageBytesMax)
+                )
+            )
+            .orderBy(
+                asc(meteringRollups.environment),
+                desc(meteringRollups.bucketStart)
+            )
+        const latest = new Map<string, number>()
+        for (const row of rows) {
+            if (typeof row.bytes !== 'number') continue
+            if (!latest.has(row.environment)) {
+                latest.set(row.environment, row.bytes)
+            }
         }
         if (latest.size === 0) return null
         return [...latest.values()].reduce((sum, value) => sum + value, 0)

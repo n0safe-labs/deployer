@@ -2,6 +2,7 @@
     "name": "@deployer/cli",
     "version": "0.1.0",
     "description": "Deployer command line: device-flow login, releases, approvals, release sets, previews, domains, databases, backups, access and audit. Talks to the public BFF only.",
+    "private": true,
     "type": "module",
     "bin": {
         "deployer": "./dist/main.js"
@@ -22,9 +23,12 @@
         "type-check": "bun check --no-script",
         "test": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
+        "test:install": "bun --bun scripts/smoke-install.ts",
         "start": "bun --bun src/main.ts",
-        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
-        "prepublishOnly": "bun run build"
+        "clean": "rm -rf dist",
+        "build": "bun run clean && bun build src/main.ts --target=bun --outdir=dist --external @nestjs/websockets --external @nestjs/microservices --external class-transformer --external class-validator",
+        "pack:prepare": "bun --bun scripts/prepare-package.ts",
+        "prepublishOnly": "bun run build && bun run pack:prepare"
     },
     "dependencies": {
         "@deployer/auth": "*",
@@ -75,6 +79,7 @@
         "vitest": "catalog:testing"
     },
     "publishConfig": {
-        "access": "public"
+        "access": "public",
+        "provenance": true
     }
 }

@@ -368,7 +368,14 @@ export function platformRoleStore(
 export function actorOf(context: unknown): Actor | null {
     const user = (
         context as {
-            auth?: { user?: { id?: unknown; role?: unknown } | null }
+            auth?: {
+                user?: {
+                    id?: unknown
+                    role?: unknown
+                    credential?: unknown
+                    mfa?: unknown
+                } | null
+            }
         } | null
     )?.auth?.user
     if (user === null || user === undefined || typeof user.id !== 'string')
@@ -376,6 +383,14 @@ export function actorOf(context: unknown): Actor | null {
     return {
         id: user.id,
         role: typeof user.role === 'string' ? user.role : 'member',
+        // Written by the session resolver: the key's scoped ceiling (`AUTH-056`) and the account's enrolled factors
+        // (`AUTH-064`). A malformed value is ignored, which only narrows what the store may enforce.
+        ...(typeof user.credential === 'object' && user.credential !== null
+            ? { credential: user.credential as Actor['credential'] }
+            : {}),
+        ...(typeof user.mfa === 'object' && user.mfa !== null
+            ? { mfa: user.mfa as Actor['mfa'] }
+            : {}),
     }
 }
 

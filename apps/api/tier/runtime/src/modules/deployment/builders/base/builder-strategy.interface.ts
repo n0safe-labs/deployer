@@ -1,3 +1,4 @@
+import type { SupplyChainPolicy } from '@deployer/contracts-entities'
 import type {
     DockerEngineShape,
     DockerError,
@@ -152,6 +153,8 @@ export type BuilderStrategyContext = {
     readonly composeFile?: string | undefined
     /** Compose profiles to activate when building/realizing the stack. */
     readonly composeProfiles?: readonly string[] | undefined
+    /** C10: the supply-chain policy the publisher applies after the build. */
+    readonly supplyChain?: SupplyChainPolicy | undefined
 }
 
 export type StaticSiteBuildInput = {

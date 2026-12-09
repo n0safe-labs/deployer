@@ -1,4 +1,14 @@
 import {
+    effectiveCredentialPermissions,
+    mfaPolicyApplies,
+    mfaSatisfies,
+    PERMISSIONS,
+    type CapabilitySet,
+    type MfaPolicy,
+    type Scope,
+    type Actor,
+} from '@deployer/auth/authz'
+import {
     scopeCapabilityStore,
     type ScopeCapabilitySource,
 } from '@deployer/nest-effect'
@@ -74,6 +84,23 @@ export function installAuthzSettings(
     killSwitch = nextKillSwitch === 'shadow' ? 'shadow' : null
 }
 
+/**
+ * The organisation MFA policy this process last read (`AUTH-064`).
+ *
+ * Installed by the catalogue refresher, on the same tick as the roles: a policy read against a stale catalogue would
+ * enforce a requirement for a role that no longer exists. `null` means "no policy", never "require nothing" — a read
+ * failure keeps the previous value (the refresher's catch), which is the safe direction.
+ */
+let mfaPolicy: MfaPolicy | null = null
+
+export function installMfaPolicy(policy: MfaPolicy | null): void {
+    mfaPolicy = policy
+}
+
+export function installedMfaPolicy(): MfaPolicy | null {
+    return mfaPolicy
+}
+
 /** What was installed, for a spec and for `deployer authz` output. */
 export function authzAreaSettings(): {
     readonly modes: AuthzAreaModes
@@ -104,19 +131,80 @@ export function roleTableStore(): PermissionStore {
                 scope,
                 builtIn
             )
+
             const sources = [
                 ...(scope.kind === 'platform' && builtIn.length > 0
                     ? [`role ${actor.role}`]
                     : []),
                 ...effective.sources,
             ]
-            return Promise.resolve({
-                permissions: effective.permissions,
-                sources,
-            })
+            return Promise.resolve(
+                constrainCapabilities(actor, scope, {
+                    permissions: effective.permissions,
+                    sources,
+                })
+            )
         },
         // The same snapshot the capabilities answer from, as the `PermissionStore` port carries it (`AUTHZ-019`).
         snapshot: () => Promise.resolve(roleCatalogueSnapshot()),
+    }
+}
+
+/** Apply the credential ceiling and the MFA policy to a capability set, whatever store produced it. */
+function constrainCapabilities(
+    actor: Actor,
+    scope: Scope,
+    capabilities: CapabilitySet
+): CapabilitySet {
+    const permitted = effectiveCredentialPermissions({
+        permissions: capabilities.permissions,
+        ...(actor.credential === undefined
+            ? {}
+            : { credential: actor.credential }),
+        scope,
+    })
+    const policy = mfaPolicy
+    const policyApplies =
+        policy !== null &&
+        mfaPolicyApplies(policy, {
+            role: actor.role,
+            ...(scope.kind === 'project' && scope.id !== undefined
+                ? { projectId: scope.id }
+                : {}),
+        })
+    const mfaOutstanding = policyApplies && !mfaSatisfies(policy, actor.mfa)
+    return {
+        permissions: mfaOutstanding
+            ? permitted.filter(
+                  (permission) => PERMISSIONS[permission].risk === 'read'
+              )
+            : permitted,
+        sources: [
+            ...capabilities.sources,
+            ...(actor.credential === undefined ? [] : ['credential ceiling']),
+            ...(mfaOutstanding ? ['mfa policy'] : []),
+        ],
+    }
+}
+
+/**
+ * Enforce the caller-specific limits over ANY store answer.
+ *
+ * `scopeCapabilityStore` UNIONS the platform capabilities, the scoped base and every installed scope source. The
+ * store that owns the rows (project membership) knows nothing about an API key's scope or an account's enrolled
+ * factors, so the limit has to be applied to the union — otherwise a project-scoped key could inherit a project
+ * source's capabilities outside its project.
+ */
+export function actorCeilingStore(inner: PermissionStore): PermissionStore {
+    const snapshot = inner.snapshot
+    return {
+        capabilities: (actor, scope) =>
+            inner
+                .capabilities(actor, scope)
+                .then((capabilities) =>
+                    constrainCapabilities(actor, scope, capabilities)
+                ),
+        ...(snapshot === undefined ? {} : { snapshot: () => snapshot() }),
     }
 }
 
@@ -144,7 +232,11 @@ export function accessPolicy(): AuthzOptions {
 
     return {
         // The scoped sources answer for their own rows; `roleTableStore()` remains the platform (and fallback) answer.
-        store: scopeCapabilityStore(roleTableStore(), () => scopeSources),
+        // `actorCeilingStore` is applied LAST: a scope source's union must still respect the key's scope and the MFA
+        // policy (`AUTH-056`, `AUTH-064`).
+        store: actorCeilingStore(
+            scopeCapabilityStore(roleTableStore(), () => scopeSources)
+        ),
         mode,
         // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow. A flip
         // to `enforce` is honoured only when the boot audit proved every mounted controller declares access (`SEC-083`).

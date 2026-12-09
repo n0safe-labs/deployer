@@ -121,7 +121,10 @@ export class DeploymentScaleService extends Context.Service<
                 // refusal names the operator's cap, not the environment range.
                 if (seed) {
                     const quota = evaluateReplicaQuota(
-                        projectQuotaFromSettings(seed.projectSettings),
+                        projectQuotaFromSettings(
+                            seed.projectSettings,
+                            seed.plan?.entitlements ?? null
+                        ),
                         input.replicas
                     )
                     if (quota !== null) {

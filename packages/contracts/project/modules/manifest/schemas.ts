@@ -8,6 +8,8 @@ import {
 } from '@deployer/contracts-common'
 import { previewSourceTemplateSchema } from '@deployer/contracts-entities'
 
+import { manifestReleasePolicySchema } from './release-policy'
+
 /**
  * `deployer.yaml` — the declarative description of a project.
  *
@@ -290,6 +292,13 @@ export const manifestServiceSchema = z
         domains: z.array(z.string().min(1)).default([]),
         /** The existing per-service preview template (resolver input). */
         preview: previewSourceTemplateSchema.optional(),
+        /**
+         * WHEN a release starts, plus its freeze windows, concurrency and hook
+         * scripts. The same shape the server stores and the dashboard edits; a
+         * file-managed service carries it so the repository describes the
+         * release policy, not just the workload.
+         */
+        release: manifestReleasePolicySchema.optional(),
         resourceLimits: z
             .object({
                 memory: z.string().optional(),

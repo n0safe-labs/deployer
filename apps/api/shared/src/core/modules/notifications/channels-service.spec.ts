@@ -100,12 +100,14 @@ function makeService() {
                 projectId: null,
                 serviceId: null,
                 environment: null,
+                environmentId: null,
                 serviceName: null,
             }),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     const dispatcher: NotificationDispatcherShape = {
         handle: () => Effect.void,
+        dispatchAlert: () => Effect.void,
         testChannel: () => Effect.succeed({ delivered: true, statusCode: 200 }),
         deliverToChannel: () =>
             Effect.succeed({ delivered: true, statusCode: 200 }),

@@ -138,6 +138,109 @@ describe('the request → audit event mapper', () => {
         }
     })
 
+    it('names managed-database reveals, backups and PITR actions', () => {
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/databases/db-1/connection-string',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'database.connection_string.reveal',
+            resourceType: 'database',
+            resourceId: 'db-1',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/databases/db-1/backups',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'database.backup.run',
+            resourceId: 'db-1',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/databases/db-1/backups/drill',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({ action: 'database.backup.drill' })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/databases/db-1/pitr/restore',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({ action: 'database.pitr.restore' })
+    })
+
+    it('names platform backup and secrets-provider actions', () => {
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/backups',
+                params: {},
+                result: { id: 'b-1' },
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'backup.create',
+            resourceId: 'b-1',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/backups/b-1/restore',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({ action: 'backup.restore', resourceId: 'b-1' })
+        expect(
+            mapAuditRequest({
+                method: 'PUT',
+                path: '/secrets-providers/vault',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'secrets_provider.upsert',
+            resourceId: 'vault',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/secrets-providers/vault/rotate',
+                params: {},
+                status: 200,
+            })
+        ).toMatchObject({ action: 'secrets_provider.rotate' })
+    })
+
+    it('ignores the provider key preview and the restore plan', () => {
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/secrets-providers/vault/keys',
+                params: {},
+                status: 200,
+            })
+        ).toBeNull()
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/databases/db-1/pitr/restore/plan',
+                params: {},
+                status: 200,
+            })
+        ).toBeNull()
+    })
+
     it('normalizes an /api prefix and a query string before matching', () => {
         expect(normalizeAuditPath('/api/services/svc-1/?x=1')).toBe(
             '/services/svc-1'

@@ -10,7 +10,9 @@ import type {
 } from '@deployer/contracts-entities'
 import {
     planVolumeLifecycle,
+    projectPlanById,
     resolveSavedServiceVolumes,
+    type PlanEntitlements,
 } from '@deployer/contracts-entities'
 import type { ServiceCatalogQuery } from '@deployer/project-contracts/modules/service/catalog'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
@@ -46,8 +48,13 @@ import {
 import {
     ResourceNotFound,
     ProjectConflict,
+    ProjectEntitlementExceeded,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
+import {
+    checkServiceCreation,
+    effectiveServiceLimit,
+} from '@/modules/project/domain/plan.policy'
 import { configurationRule } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
@@ -230,16 +237,12 @@ function loadServiceWithConfig(id: string) {
     })
 }
 
-/** Default cap when the project never set `maxServicesPerProject` (PROJ-082). */
-const DEFAULT_MAX_SERVICES_PER_PROJECT = 20
-
 /** The project's service quota and resource defaults, as `/config/resource` stores them. */
 type ProjectResourcePolicy = {
     maxServices: number
     defaultCpuLimit: string | null
     defaultMemoryLimit: string | null
 }
-
 /**
  * The `projects.settings` JSONB as the flat record every config surface writes.
  * The column's declared type only names the keys older code read, so the cast is
@@ -261,7 +264,8 @@ function settingsRecord(settings: unknown): Record<string, unknown> | null {
  * exactly that reason — copying it would only manufacture dead data.
  */
 function projectResourcePolicy(
-    settings: Record<string, unknown> | null
+    settings: Record<string, unknown> | null,
+    entitlements: PlanEntitlements
 ): ProjectResourcePolicy {
     const text = (key: string): string | null => {
         const value = settings?.[key]
@@ -269,10 +273,10 @@ function projectResourcePolicy(
     }
     const max = settings?.maxServicesPerProject
     return {
-        maxServices:
-            typeof max === 'number' && Number.isFinite(max) && max > 0
-                ? Math.floor(max)
-                : DEFAULT_MAX_SERVICES_PER_PROJECT,
+        maxServices: effectiveServiceLimit(
+            entitlements,
+            typeof max === 'number' ? max : null
+        ),
         defaultCpuLimit: text('defaultCpuLimit'),
         defaultMemoryLimit: text('defaultMemoryLimit'),
     }
@@ -951,18 +955,37 @@ export class ServiceServiceImpl {
 
             yield* assertProjectAccess(input.projectId, requesterId, 'deploy')
 
-            // PROJ-082: the project's service quota is checked BEFORE anything is
-            // written, and `maxServicesPerProject` counts sub-services too — the
-            // request's whole tree is what will be inserted.
+            // PROJ-082 / C07: the project's service quota is checked BEFORE anything
+            // is written. The plan's `services` entitlement and the project's own
+            // `maxServicesPerProject` are both ceilings, so the lower one wins;
+            // `maxServicesPerProject` counts sub-services too, and the request's
+            // whole tree is what will be inserted.
             const projectSettings = settingsRecord(
                 yield* services.getProjectSettings(input.projectId)
             )
-            const policy = projectResourcePolicy(projectSettings)
+            const plan =
+                (yield* services.getProjectPlan(input.projectId)) ??
+                projectPlanById('free')
+            const policy = projectResourcePolicy(
+                projectSettings,
+                plan.entitlements
+            )
             const existingCount = yield* services.countByProject(
                 input.projectId
             )
             const incoming = countServiceTree(input)
             if (existingCount + incoming > policy.maxServices) {
+                const violation = checkServiceCreation({
+                    planId: plan.id,
+                    entitlements: plan.entitlements,
+                    used: existingCount,
+                    requested: incoming,
+                })
+                if (violation !== null) {
+                    return yield* Effect.fail(
+                        new ProjectEntitlementExceeded(violation)
+                    )
+                }
                 return yield* Effect.fail(
                     new ProjectInvalid({
                         reason:

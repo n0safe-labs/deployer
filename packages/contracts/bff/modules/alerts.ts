@@ -4,12 +4,17 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
- * Alerts → maintenance windows.
+ * Alerts → maintenance windows, rules and silences.
  *
  * A window is either a one-off absolute interval or a recurring local-time range. It
  * can silence alerts, block or queue deployments, or all three; the screen edits one
  * row and the dispatcher/release policy read the same semantics. The incident list
  * itself stays `inbox.incidents`; this namespace adds the scheduled silence.
+ *
+ * A rule is the first-class condition (event or metric/health/SLO/budget/engine signal,
+ * with an optional comparator, threshold and duration), target, severity, routing and
+ * cooldown. A silence is the bounded, reasoned exception on top of that. Both are
+ * evaluated by the dispatcher, so the screen and the pager read one row.
  *
  * Every exported symbol is prefixed `alert…`: the BFF barrel re-exports every module
  * with `export *`.
@@ -187,6 +192,478 @@ export type AlertMaintenanceDeleteResult = z.output<
     typeof alertMaintenanceDeleteResultSchema
 >
 
+// ─── First-class alert rules ────────────────────────────────────────────────
+//
+// A rule is condition + target + severity + routing + cooldown + enabled. The
+// condition either names a registry event (`kind: 'event'`) or a metric/health/
+// SLO/budget/engine signal with an optional comparator, threshold and duration.
+// The same row is evaluated by the dispatcher (events) and the BFF's platform
+// alert evaluator (derived signals), so the screen and the pager agree.
+
+export const alertRuleScopeSchema = z.enum(['platform', 'project', 'service'])
+export type AlertRuleScope = z.output<typeof alertRuleScopeSchema>
+
+export const alertRuleConditionKindSchema = z.enum([
+    'event',
+    'metric',
+    'health',
+    'slo',
+    'budget',
+    'engine',
+])
+export type AlertRuleConditionKind = z.output<
+    typeof alertRuleConditionKindSchema
+>
+
+export const alertRuleComparatorSchema = z.enum([
+    'gt',
+    'gte',
+    'lt',
+    'lte',
+    'eq',
+    'neq',
+])
+export type AlertRuleComparator = z.output<typeof alertRuleComparatorSchema>
+
+export const alertRuleSeveritySchema = z.enum(['critical', 'warning', 'info'])
+export type AlertRuleSeverity = z.output<typeof alertRuleSeveritySchema>
+
+export const alertRuleConditionSchema = z.object({
+    kind: alertRuleConditionKindSchema,
+    /** A registry event type for `event`; null for a derived signal. */
+    eventType: z.string().trim().min(1).max(200).nullable(),
+    /** The metric/signal key for a derived signal; null for an event. */
+    metric: z.string().trim().min(1).max(200).nullable(),
+    /** Presence-only when both comparator and threshold are null. */
+    comparator: alertRuleComparatorSchema.nullable(),
+    threshold: z.number().nullable(),
+    /** The condition must hold this long before the rule fires. */
+    durationSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(7 * 24 * 60 * 60),
+})
+export type AlertRuleCondition = z.output<typeof alertRuleConditionSchema>
+
+export const alertRuleRoutingSchema = z.object({
+    channelIds: z.array(z.string().min(1)).max(100),
+    /** When true, every channel that accepts the raised event receives it. */
+    allChannels: z.boolean(),
+})
+export type AlertRuleRouting = z.output<typeof alertRuleRoutingSchema>
+
+export const alertRuleSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    scope: alertRuleScopeSchema,
+    projectId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    environmentId: z.string().nullable(),
+    condition: alertRuleConditionSchema,
+    severity: alertRuleSeveritySchema,
+    routing: alertRuleRoutingSchema,
+    labels: z.record(z.string(), z.string()),
+    cooldownSeconds: z.number().int().nonnegative(),
+    enabled: z.boolean(),
+    createdBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    /** Whether the last evaluation produced a fired match for this rule. */
+    firing: z.boolean(),
+})
+export type AlertRule = z.output<typeof alertRuleSchema>
+
+export const alertRuleShape = z.object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(500).nullable().default(null),
+    scope: alertRuleScopeSchema,
+    projectId: z.string().min(1).nullable().default(null),
+    serviceId: z.string().min(1).nullable().default(null),
+    environmentId: z.string().min(1).nullable().default(null),
+    condition: alertRuleConditionSchema,
+    severity: alertRuleSeveritySchema,
+    routing: alertRuleRoutingSchema,
+    labels: z.record(z.string(), z.string()).default({}),
+    cooldownSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(7 * 24 * 60 * 60)
+        .default(900),
+    enabled: z.boolean().default(true),
+})
+
+const alertRuleScopeRefinement = (
+    value: {
+        scope: AlertRuleScope
+        projectId: string | null
+        serviceId: string | null
+    },
+    context: z.RefinementCtx
+): void => {
+    if (value.scope === 'project' && value.projectId === null)
+        context.addIssue({
+            code: 'custom',
+            message: 'a project rule needs a project',
+            path: ['projectId'],
+        })
+    if (value.scope !== 'project' && value.projectId !== null)
+        context.addIssue({
+            code: 'custom',
+            message: 'only a project rule may name a project',
+            path: ['projectId'],
+        })
+    if (value.scope === 'service' && value.serviceId === null)
+        context.addIssue({
+            code: 'custom',
+            message: 'a service rule needs a service',
+            path: ['serviceId'],
+        })
+    if (value.scope !== 'service' && value.serviceId !== null)
+        context.addIssue({
+            code: 'custom',
+            message: 'only a service rule may name a service',
+            path: ['serviceId'],
+        })
+}
+
+const alertRuleConditionRefinement = (
+    value: {
+        condition: {
+            kind: AlertRuleConditionKind
+            eventType: string | null
+            metric: string | null
+            comparator: AlertRuleComparator | null
+            threshold: number | null
+            durationSeconds: number
+        }
+    },
+    context: z.RefinementCtx
+): void => {
+    if (value.condition.kind === 'event') {
+        if (value.condition.eventType === null)
+            context.addIssue({
+                code: 'custom',
+                message: 'an event rule needs an event type',
+                path: ['condition', 'eventType'],
+            })
+        if (value.condition.metric !== null)
+            context.addIssue({
+                code: 'custom',
+                message: 'an event rule must not name a metric',
+                path: ['condition', 'metric'],
+            })
+        if (value.condition.durationSeconds > 0)
+            context.addIssue({
+                code: 'custom',
+                message:
+                    'an event rule fires at once; a duration belongs to a signal rule',
+                path: ['condition', 'durationSeconds'],
+            })
+        return
+    }
+    if (value.condition.metric === null)
+        context.addIssue({
+            code: 'custom',
+            message: 'a signal rule needs a metric or signal key',
+            path: ['condition', 'metric'],
+        })
+    if (value.condition.eventType !== null)
+        context.addIssue({
+            code: 'custom',
+            message: 'a signal rule must not name an event type',
+            path: ['condition', 'eventType'],
+        })
+    if (
+        (value.condition.comparator === null) !==
+        (value.condition.threshold === null)
+    )
+        context.addIssue({
+            code: 'custom',
+            message: 'set both a comparator and a threshold, or neither',
+            path: ['condition', 'threshold'],
+        })
+}
+
+export const alertRuleCreateSchema = alertRuleShape
+    .superRefine(alertRuleConditionRefinement)
+    .superRefine(alertRuleScopeRefinement)
+export type AlertRuleCreate = z.output<typeof alertRuleCreateSchema>
+
+export const alertRuleUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    scope: alertRuleScopeSchema.optional(),
+    projectId: z.string().min(1).nullable().optional(),
+    serviceId: z.string().min(1).nullable().optional(),
+    environmentId: z.string().min(1).nullable().optional(),
+    condition: alertRuleConditionSchema.optional(),
+    severity: alertRuleSeveritySchema.optional(),
+    routing: alertRuleRoutingSchema.optional(),
+    labels: z.record(z.string(), z.string()).optional(),
+    cooldownSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(7 * 24 * 60 * 60)
+        .optional(),
+    enabled: z.boolean().optional(),
+})
+export type AlertRuleUpdate = z.output<typeof alertRuleUpdateSchema>
+
+export const alertRuleDeleteResultSchema = z.object({
+    deleted: z.literal(true),
+})
+export type AlertRuleDeleteResult = z.output<typeof alertRuleDeleteResultSchema>
+
+export const alertRuleMatchSchema = z.object({
+    ruleId: z.string(),
+    ruleName: z.string(),
+    severity: alertRuleSeveritySchema,
+    /** The rule's condition, in the screen's words. */
+    condition: z.string(),
+    subject: z.string(),
+    title: z.string(),
+    message: z.string(),
+    /** The instant the condition began. */
+    since: z.string().nullable(),
+    fired: z.boolean(),
+})
+export type AlertRuleMatch = z.output<typeof alertRuleMatchSchema>
+
+// ─── Ad-hoc silences ────────────────────────────────────────────────────────
+
+export const alertSilenceScopeSchema = z.enum([
+    'platform',
+    'project',
+    'service',
+    'rule',
+    'label',
+])
+export type AlertSilenceScope = z.output<typeof alertSilenceScopeSchema>
+
+export const alertSilenceSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    scope: alertSilenceScopeSchema,
+    projectId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    ruleId: z.string().nullable(),
+    labelKey: z.string().nullable(),
+    labelValue: z.string().nullable(),
+    startsAt: z.string(),
+    endsAt: z.string(),
+    reason: z.string(),
+    createdBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    /** Whether the silence covers `generatedAt`. */
+    active: z.boolean(),
+    /** The instant it ends (always known: a silence is bounded). */
+    until: z.string(),
+})
+export type AlertSilence = z.output<typeof alertSilenceSchema>
+
+export const alertSilenceShape = z.object({
+    name: z.string().trim().min(1).max(120),
+    scope: alertSilenceScopeSchema,
+    projectId: z.string().min(1).nullable().default(null),
+    serviceId: z.string().min(1).nullable().default(null),
+    ruleId: z.string().min(1).nullable().default(null),
+    labelKey: z.string().trim().min(1).max(100).nullable().default(null),
+    /** Null matches any value of `labelKey`. */
+    labelValue: z.string().trim().max(200).nullable().default(null),
+    startsAt: z.iso.datetime(),
+    endsAt: z.iso.datetime(),
+    reason: z.string().trim().min(1).max(500),
+})
+
+const alertSilenceScopeRefinement = (
+    value: {
+        scope: AlertSilenceScope
+        projectId: string | null
+        serviceId: string | null
+        ruleId: string | null
+        labelKey: string | null
+    },
+    context: z.core.$RefinementCtx
+): void => {
+    const check = (active: boolean, message: string, path: string): void => {
+        if (!active) context.addIssue({ code: 'custom', message, path: [path] })
+    }
+    check(
+        value.scope === 'project'
+            ? value.projectId !== null
+            : value.projectId === null,
+        'a project silence needs a project; other scopes must not name one',
+        'projectId'
+    )
+    check(
+        value.scope === 'service'
+            ? value.serviceId !== null
+            : value.serviceId === null,
+        'a service silence needs a service; other scopes must not name one',
+        'serviceId'
+    )
+    check(
+        value.scope === 'rule' ? value.ruleId !== null : value.ruleId === null,
+        'a rule silence needs a rule; other scopes must not name one',
+        'ruleId'
+    )
+    check(
+        value.scope === 'label'
+            ? value.labelKey !== null
+            : value.labelKey === null,
+        'a label silence needs a label key; other scopes must not name one',
+        'labelKey'
+    )
+}
+
+export const alertSilenceCreateSchema = alertSilenceShape
+    .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), {
+        message: 'the silence must end after it starts',
+        path: ['endsAt'],
+    })
+    .superRefine(alertSilenceScopeRefinement)
+export type AlertSilenceCreate = z.output<typeof alertSilenceCreateSchema>
+
+export const alertSilenceUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    scope: alertSilenceScopeSchema.optional(),
+    projectId: z.string().min(1).nullable().optional(),
+    serviceId: z.string().min(1).nullable().optional(),
+    ruleId: z.string().min(1).nullable().optional(),
+    labelKey: z.string().trim().min(1).max(100).nullable().optional(),
+    labelValue: z.string().trim().max(200).nullable().optional(),
+    startsAt: z.iso.datetime().optional(),
+    endsAt: z.iso.datetime().optional(),
+    reason: z.string().trim().min(1).max(500).optional(),
+})
+export type AlertSilenceUpdate = z.output<typeof alertSilenceUpdateSchema>
+
+export const alertSilenceDeleteResultSchema = z.object({
+    deleted: z.literal(true),
+})
+export type AlertSilenceDeleteResult = z.output<
+    typeof alertSilenceDeleteResultSchema
+>
+
+/** The alerts screen's one rule/silence read, including what is firing now. */
+export const alertRuleEventOptionSchema = z.object({
+    type: z.string(),
+    severity: z.string(),
+    producer: z.string(),
+})
+export type AlertRuleEventOption = z.output<typeof alertRuleEventOptionSchema>
+
+export const alertRuleChannelOptionSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.string(),
+    enabled: z.boolean(),
+})
+export type AlertRuleChannelOption = z.output<
+    typeof alertRuleChannelOptionSchema
+>
+
+export const alertRulesOverviewSchema = z.object({
+    rules: z.array(alertRuleSchema),
+    silences: z.array(alertSilenceSchema),
+    /** The most recent evaluation's fired matches. */
+    matches: z.array(alertRuleMatchSchema),
+    /** The fixed event vocabulary a rule may name, for the condition picker. */
+    events: z.array(alertRuleEventOptionSchema),
+    /** Channels a rule may route to, without a second read of the channel screen. */
+    channels: z.array(alertRuleChannelOptionSchema),
+    firingCount: z.number().int().nonnegative(),
+    activeSilenceCount: z.number().int().nonnegative(),
+    generatedAt: z.string(),
+})
+export type AlertRulesOverview = z.output<typeof alertRulesOverviewSchema>
+
+const rulesOverviewOps = standard.zod(
+    alertRulesOverviewSchema,
+    'alertRulesOverview'
+)
+const ruleCreateOps = standard.zod(alertRuleSchema, 'alertRuleCreate')
+const ruleUpdateOps = standard.zod(alertRuleSchema, 'alertRuleUpdate')
+const ruleDeleteOps = standard.zod(
+    alertRuleDeleteResultSchema,
+    'alertRuleDelete'
+)
+const silenceCreateOps = standard.zod(alertSilenceSchema, 'alertSilenceCreate')
+const silenceUpdateOps = standard.zod(alertSilenceSchema, 'alertSilenceUpdate')
+const silenceDeleteOps = standard.zod(
+    alertSilenceDeleteResultSchema,
+    'alertSilenceDelete'
+)
+
+export const alertRulesOverviewContract = rulesOverviewOps
+    .read()
+    .path('/alerts/rules')
+    .input(z.object({}))
+    .output(alertRulesOverviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertRuleCreateContract = ruleCreateOps
+    .create()
+    .path('/alerts/rules')
+    .input((b) => b.body(alertRuleCreateSchema))
+    .output(alertRuleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertRuleUpdateContract = ruleUpdateOps
+    .patch()
+    .path('/alerts/rules/{id}')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(alertRuleUpdateSchema)
+    )
+    .output(alertRuleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertRuleDeleteContract = ruleDeleteOps
+    .delete()
+    .path('/alerts/rules/{id}')
+    .input((b) => b.params(z.object({ id: z.string().min(1) })))
+    .output(alertRuleDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertSilenceCreateContract = silenceCreateOps
+    .create()
+    .path('/alerts/silences')
+    .input((b) => b.body(alertSilenceCreateSchema))
+    .output(alertSilenceSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertSilenceUpdateContract = silenceUpdateOps
+    .patch()
+    .path('/alerts/silences/{id}')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(alertSilenceUpdateSchema)
+    )
+    .output(alertSilenceSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertSilenceDeleteContract = silenceDeleteOps
+    .delete()
+    .path('/alerts/silences/{id}')
+    .input((b) => b.params(z.object({ id: z.string().min(1) })))
+    .output(alertSilenceDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const overviewOps = standard.zod(
     alertMaintenanceOverviewSchema,
     'alertMaintenanceOverview'
@@ -245,6 +722,13 @@ export const alertsContract = oc.router({
     createMaintenance: alertMaintenanceCreateContract,
     updateMaintenance: alertMaintenanceUpdateContract,
     deleteMaintenance: alertMaintenanceDeleteContract,
+    rules: alertRulesOverviewContract,
+    createRule: alertRuleCreateContract,
+    updateRule: alertRuleUpdateContract,
+    deleteRule: alertRuleDeleteContract,
+    createSilence: alertSilenceCreateContract,
+    updateSilence: alertSilenceUpdateContract,
+    deleteSilence: alertSilenceDeleteContract,
 })
 
 export type AlertsContract = typeof alertsContract

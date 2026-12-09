@@ -126,9 +126,25 @@ export const githubDeploymentRules = pgTable(
         isActive: boolean('is_active').notNull().default(true),
 
         // Trigger Configuration
-        event: text('event').notNull(), // 'push', 'pull_request', 'tag', etc.
+        event: text('event').notNull(), // 'push', 'pull_request', 'tag', 'release', 'schedule'
         branchPattern: text('branch_pattern'),
         tagPattern: text('tag_pattern'),
+        /** For a `release` event: a glob over the release name. */
+        releasePattern: text('release_pattern'),
+        /** For a `schedule` event: the deploy schedule (cron + catch-up). */
+        schedule: jsonb('schedule').$type<{
+            kind: 'deploy'
+            cron: string
+            timezone: string
+            catchUp: 'skip' | 'runOnce'
+        }>(),
+        /** Evidence of the last match; the evaluator writes it. */
+        triggerState: jsonb('trigger_state').$type<{
+            lastMatchedAt: string | null
+            lastMatchedRef: string | null
+            lastDeploymentId: string | null
+            lastOutcome: 'deployed' | 'skipped' | 'failed' | null
+        }>(),
 
         // Path-based Conditions
         pathConditions: jsonb('path_conditions').$type<{

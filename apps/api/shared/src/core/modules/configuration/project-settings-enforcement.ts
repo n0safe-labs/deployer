@@ -175,9 +175,9 @@ export const PROJECT_SETTING_ENFORCEMENT = {
         visibleInUi: true,
     },
     defaultStorageLimit: {
-        enforced: false,
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/runners/storage/storage-quota.policy.ts#evaluateStorageQuota',
         visibleInUi: true,
-        reason: 'Stored only: no runner or volume enforces a storage quota, and a new service storing `resourceLimits.storage` is refused (PROJ-040) until volumes land (PROJ-044).',
     },
     maxServicesPerProject: {
         enforced: true,
@@ -240,7 +240,7 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     maxStorageBytes: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts#projectQuotaFromSettings',
+        readBy: 'apps/api/tier/runtime/src/modules/runners/storage/storage-quota.policy.ts#evaluateStorageQuota',
         visibleInUi: true,
     },
 

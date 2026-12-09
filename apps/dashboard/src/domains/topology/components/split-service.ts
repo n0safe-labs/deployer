@@ -38,7 +38,27 @@ export function planFromService(service: ServiceTopology): SplitPlan {
                 })),
             composeService: component.composeService ?? name,
             stateful: component.placement.mode === 'stateful',
-            volumes: [],
+            volumes: (component.runner?.volumes ?? []).map((volume) => ({
+                source: '',
+                target: volume.mountPath,
+                named: volume.persistent,
+                readOnly: false,
+            })),
+            environment: {},
+            healthcheck:
+                component.runner?.health.type === 'exec'
+                    ? {
+                          test: `CMD-SHELL ${component.runner.health.command}`,
+                          intervalSeconds:
+                              component.runner.health.intervalSeconds,
+                          timeoutSeconds:
+                              component.runner.health.timeoutSeconds,
+                          retries: component.runner.health.failureThreshold,
+                          startPeriodSeconds:
+                              component.runner.health.startPeriodSeconds,
+                          disabled: false,
+                      }
+                    : null,
         }
         return { name, components: [planned] }
     })

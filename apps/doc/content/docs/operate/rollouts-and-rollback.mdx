@@ -1,6 +1,6 @@
 ---
 title: Rollouts and rollback
-description: "How a component moves from the old version to the new one, how copies are placed, and how a whole service goes back to the previous release."
+description: 'How a component moves from the old version to the new one, how copies are placed, and how a whole service goes back to the previous release.'
 order: 2
 ---
 
@@ -8,28 +8,31 @@ Every component declares two things about how it changes: its placement, which s
 
 ## Rollout strategies
 
-| Strategy | What happens | Good for |
-| --- | --- | --- |
-| Rolling | Copies are replaced a few at a time; the service never drops to zero | Web apps and APIs with two or more copies |
-| Recreate | The old copies stop, then the new ones start; there is a short gap | Databases and anything that must never run two versions at once |
-| Blue-green | The new version starts beside the old one; traffic switches when it is ready | Changes you want to switch all at once |
-| Canary | A share of traffic goes to the new version first, in steps | Changes you want to prove on a few users |
+| Strategy   | What happens                                                                 | Good for                                                        |
+| ---------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Rolling    | Copies are replaced a few at a time; the service never drops to zero         | Web apps and APIs with two or more copies                       |
+| Recreate   | The old copies stop, then the new ones start; there is a short gap           | Databases and anything that must never run two versions at once |
+| Blue-green | The new version starts beside the old one; traffic switches when it is ready | Changes you want to switch all at once                          |
+| Canary     | A share of traffic goes to the new version first, in steps                   | Changes you want to prove on a few users                        |
 
 A database starts as one stateful copy with the recreate strategy: two versions must not write the same data at once.
 
 During a canary, the traffic split follows the canary steps you set, for example 10 percent, then 50, then 100. The shop.com example in [Routes and traffic splits](/docs/traffic/routes-and-traffic-splits) shows a storefront sending 10 percent to a new checkout.
 
 <DocCallout tone="warning" title="Planned: metric-gated canary">
-    Today a canary moves through its steps as you set them. Deployer will let a canary compare the new version against the component's objectives and metrics at each step, then continue, wait for a person when the result is inconclusive, or roll back by itself when it fails.
+    Today a canary moves through its steps as you set them. Deployer will let a
+    canary compare the new version against the component's objectives and
+    metrics at each step, then continue, wait for a person when the result is
+    inconclusive, or roll back by itself when it fails.
 </DocCallout>
 
 ## Placement
 
-| Placement | Meaning | Typical component |
-| --- | --- | --- |
-| Replicated | A set number of identical copies, spread over the available nodes | Web app, API, worker |
-| Per node | Exactly one copy on every matching node | An agent that watches each server |
-| Stateful | Copies with a stable identity, each with its own volume | Database, queue |
+| Placement  | Meaning                                                           | Typical component                 |
+| ---------- | ----------------------------------------------------------------- | --------------------------------- |
+| Replicated | A set number of identical copies, spread over the available nodes | Web app, API, worker              |
+| Per node   | Exactly one copy on every matching node                           | An agent that watches each server |
+| Stateful   | Copies with a stable identity, each with its own volume           | Database, queue                   |
 
 The primitive picks a sensible default. A database starts with one stateful copy, a web app starts with two replicated copies. You can change both, but the form only asks questions that make sense for the component.
 
@@ -40,29 +43,42 @@ Rollback applies to the whole service. If the storefront release changed the job
 Rollback is started from the service's history. What the history offers today may be narrower than described here, so check it before relying on it.
 
 <DocCallout tone="warning" title="What rollback does not undo">
-    Rollback returns code and settings. It does not undo changes a job made to data. A job that changed the database layout needs to be safe for the previous version, or you need a backup. See [Data and backups](/docs/operate/data-and-backups).
+    Rollback returns code and settings. It does not undo changes a job made to
+    data. A job that changed the database layout needs to be safe for the
+    previous version, or you need a backup. See [Data and
+    backups](/docs/operate/data-and-backups).
 </DocCallout>
+
+## Approvals and freeze windows
+
+Two holds can sit in front of a release. Both are available today.
+
+- **Approvals** park a release in **Waiting for approval**. The gate is the environment's approval flag, the project's approval setting, or the `releases.approvals` setting resolved for the service. The `releases.approvers` setting asks for one to ten distinct approvals; an environment can narrow the deciders to an allow list, and a decision can be delegated. A request expires after 24 hours. An owner or maintainer decides on the release page or in the Inbox.
+- **Freeze windows** are recurring local-time ranges in the `releases.freezeWindows` setting: up to twenty, each with a time zone and an action of **block** or **queue**. A queued release becomes claimable when the window ends. A blocked release is refused.
+
+Both gates report their verdict in the release sheet before anything starts. Either can be overridden with the break-glass capability, and every override is recorded in the audit log. Approval and freeze are independent holds.
 
 ## Planned release safety
 
 <DocCallout tone="warning" title="Planned">
-    The following are described in the model but not available yet. They are listed here so you can see where releases are going.
+    The following are described in the model but not available yet. They are
+    listed here so you can see where releases are going.
 </DocCallout>
 
-| Capability | What it will do |
-| --- | --- |
-| Bake time | Keep the old version of a blue-green release running for a set time after the switch, so rollback is instant |
-| Test route for blue-green | Reach the new version on its own address before any user does |
-| Revision URLs | Give every release a private address before it gets traffic, then ramp up |
-| Promotion | Move the same image along the promotion order declared on the groups above the service, for example staging then production |
-| Approvals | Hold a release for a person to review the change before production |
-| Freeze windows | Block releases at set times, one-off or weekly, with a time zone; an override needs a role and is logged |
-| Previews | A temporary instance of one service for one change, allowed or not and with a lifetime, set by the preview policy of the group |
-| Staged changes | Collect settings edits into one diff you review, then apply them as one release |
-| Maintenance mode | Answer public requests with a maintenance page while private traffic and shell access keep working |
-| Skew protection | Keep a visitor on the version they loaded while a rollout runs |
+| Capability                | What it will do                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Bake time                 | Keep the old version of a blue-green release running for a set time after the switch, so rollback is instant                   |
+| Test route for blue-green | Reach the new version on its own address before any user does                                                                  |
+| Revision URLs             | Give every release a private address before it gets traffic, then ramp up                                                      |
+| Promotion                 | Move the same image along the promotion order declared on the groups above the service, for example staging then production    |
+| Previews                  | A temporary instance of one service for one change, allowed or not and with a lifetime, set by the preview policy of the group |
+| Staged changes            | Collect settings edits into one diff you review, then apply them as one release                                                |
+| Maintenance mode          | Answer public requests with a maintenance page while private traffic and shell access keep working                             |
+| Skew protection           | Keep a visitor on the version they loaded while a rollout runs                                                                 |
 
-Approvals, freeze windows and previews will be policies on a group, limited by environment kind. A rule set on the company group for production covers every service below it, a team group can add stricter ones, and none of them can be loosened lower down. The rollout strategy itself is an ordinary setting: the nearest level that sets it wins, so a group can choose canary for all its services and one service can override it. See [Policies and governance](/docs/organization/policies-and-governance) and [Groups and settings](/docs/concepts/groups-and-settings).
+Approvals and freeze windows are settings you can use today. Making them policies that a group sets once, inherited down the tree and limited by environment kind, is planned. A rule set on the company group for production will then cover every service below it, a team group can add stricter ones, and none of them can be loosened lower down. The rollout strategy itself is an ordinary setting: the nearest level that sets it wins, so a group can choose canary for all its services and one service can override it. See [Policies and governance](/docs/organization/policies-and-governance) and [Groups and settings](/docs/concepts/groups-and-settings).
+
+The release and approval procedures are listed in the [API reference](/docs/reference/api) under `releases` and `inbox`.
 
 ## Next
 

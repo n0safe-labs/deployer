@@ -60,6 +60,23 @@ capabilities (`user:read`, `user:set-role`, …). They are declared in `authz/pl
 | `RoleDefinition` | `authz/roles`         | A role as DATA (name, scope, rank, permissions), so roles can move to a table without touching call sites.   |
 | `ResourceRule`   | `rules/types`         | One row-level rule inside `role_rules` (resource + condition).                                               |
 
+## Credential ceilings and the organisation MFA policy
+
+Two limits are applied on top of a role's grants, at the same seam (`roleTableStore` / `actorCeilingStore` in
+`@deployer/shared/core/authz/access-policy`):
+
+- **API-key ceiling (`AUTH-056`).** An `apikey` row records `credentialRole`, `credentialScope` and the permission
+  strings it was minted with. `CredentialConstraint` carries them into the session (`user.credential`) and the signed
+  actor claim. The effective set is the owner's resolved grants **intersected** with the recorded set; a project or
+  environment key resolves to nothing outside its scope. `accessSelf` refuses a scoped key on account-level routes.
+- **Organisation MFA policy (`AUTH-064`).** `auth_mfa_policy` (migration `0116`) names a factor (`totp`, `passkey`,
+  `either`) and the roles/projects it covers. The catalogue refresher installs it with the role snapshot. While an
+  account owes a factor it keeps read capabilities (so it can enrol) and loses every mutating or disclosing one; a
+  passkey satisfies every factor, and TOTP never satisfies `passkey`.
+
+The policy row is written through the identity contract (`security.getMfaPolicy` / `security.updateMfaPolicy`) and shown
+on the dashboard's Authentication settings and Access review screens.
+
 ## Adding a permission
 
 1. Add it to `authz/catalog.ts` (`PERMISSIONS`) with its risk.

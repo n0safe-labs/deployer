@@ -54,6 +54,40 @@ describe('actor claim', () => {
         })
     })
 
+    it('carries an API key’s scope and recorded permissions (AUTH-056)', async () => {
+        const token = signActorClaim(
+            {
+                ...ada,
+                credential: 'api_token',
+                credentialCeiling: {
+                    role: 'viewer',
+                    scope: { type: 'project', projectId: 'p-1' },
+                    permissions: ['project:read'],
+                },
+            },
+            'project',
+            key
+        )
+        const claim = await verify(token)
+
+        expect(claim).toMatchObject({
+            cred: 'api_token',
+            credential: {
+                role: 'viewer',
+                scope: { type: 'project', projectId: 'p-1' },
+                permissions: ['project:read'],
+            },
+        })
+        expect(actorFromClaim(claim!)).toMatchObject({
+            id: 'u-1',
+            credential: {
+                role: 'viewer',
+                scope: { type: 'project', projectId: 'p-1' },
+                permissions: ['project:read'],
+            },
+        })
+    })
+
     it('expires after the 30 s window', async () => {
         const now = new Date()
         const token = signActorClaim(ada, 'project', key, now)
