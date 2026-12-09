@@ -197,7 +197,8 @@ export function planRegionPlacement(
     }
 
     if (regions.length === 1) {
-        const region = regions[0] as string
+        const region = regions[0]
+        if (region === undefined) return { ...base, warnings: [] }
         const constraints = [...base.constraints, REGION_EQUALS(region)]
         if (available !== undefined && !available.includes(region)) {
             return {
