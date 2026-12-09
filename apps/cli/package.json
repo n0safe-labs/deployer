@@ -58,7 +58,7 @@
         "nest-commander": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "ws": "^8.21.0",
+        "ws": "^8.23.1",
         "zod": "catalog:utils"
     },
     "devDependencies": {
@@ -69,7 +69,7 @@
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@types/bun": "catalog:build",
         "@types/node": "catalog:build",
-        "@types/ws": "^8.18.0",
+        "@types/ws": "^8.18.2",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"

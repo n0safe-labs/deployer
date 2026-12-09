@@ -49,7 +49,7 @@
         "express": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "systeminformation": "^5.33.15",
+        "systeminformation": "^5.33.32",
         "web-push": "^3.6.7",
         "zod": "catalog:utils",
         "@deployer/orchestrator": "*"
@@ -68,7 +68,7 @@
         "@n0safe-labs/config-vitest": "^1.0.0",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
-        "unplugin-swc": "^1.5.9",
+        "unplugin-swc": "^1.6.0",
         "vitest": "catalog:testing"
     }
 }

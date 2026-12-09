@@ -34,7 +34,7 @@
         "@deployer/contracts-entities": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "effect": "catalog:effect",
-        "systeminformation": "^5.33.15"
+        "systeminformation": "^5.33.32"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

@@ -32,7 +32,7 @@
     },
     "peerDependencies": {
         "unplugin-swc": "^1.5.9",
-        "vitest": "^4.1.9"
+        "vitest": "^4.1.12"
     },
     "devDependencies": {
         "@types/node": "catalog:build",
@@ -40,7 +40,7 @@
         "@n0safe-labs/pkg-build": "^1.0.3",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
-        "unplugin-swc": "^1.5.9",
+        "unplugin-swc": "^1.6.0",
         "vitest": "catalog:testing"
     },
     "license": "MIT",

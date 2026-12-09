@@ -34,9 +34,9 @@
         "express": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "ws": "^8.21.0",
+        "ws": "^8.23.1",
         "zod": "catalog:utils",
-        "ioredis": "^5.4.1"
+        "ioredis": "^5.11.1"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
@@ -49,10 +49,10 @@
         "@n0safe-labs/pkg-build": "^1.0.3",
         "@types/express": "catalog:api:nest",
         "@types/node": "catalog:build",
-        "@types/ws": "^8.18.0",
+        "@types/ws": "^8.18.2",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
-        "unplugin-swc": "^1.5.9",
+        "unplugin-swc": "^1.6.0",
         "vitest": "catalog:testing"
     }
 }

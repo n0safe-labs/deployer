@@ -39,7 +39,7 @@
         "@orpc/client": "catalog:orpc",
         "@orpc/effect": "catalog:orpc",
         "effect": "catalog:effect",
-        "ws": "^8.21.0",
+        "ws": "^8.23.1",
         "zod": "catalog:utils"
     },
     "peerDependencies": {
@@ -49,7 +49,7 @@
         "@deployer/config-eslint": "^0.1.0",
         "@orpc/server": "catalog:orpc",
         "@types/node": "catalog:build",
-        "@types/ws": "^8.18.0",
+        "@types/ws": "^8.18.2",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
