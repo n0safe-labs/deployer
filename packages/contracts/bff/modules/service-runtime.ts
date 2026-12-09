@@ -699,6 +699,21 @@ export type ServiceRuntimeWakeResult = z.output<
     typeof serviceRuntimeWakeResultSchema
 >
 
+/**
+ * Sleeping stops the newest successful deployment in the named environment.
+ *
+ * The environment is required: an omitted target used to mean "newest
+ * successful deployment in any environment", which could stop production from a
+ * preview action. Production additionally needs an explicit confirmation.
+ */
+export const serviceRuntimeSleepTargetSchema = z.object({
+    environment: z.string().trim().min(1).max(128),
+    confirmProduction: z.boolean().optional(),
+})
+export type ServiceRuntimeSleepTarget = z.output<
+    typeof serviceRuntimeSleepTargetSchema
+>
+
 const serviceRuntimeSleepOps = standard.zod(
     projectAckSchema,
     'serviceRuntimeSleep'
@@ -711,7 +726,7 @@ export const serviceRuntimeSleepContract = serviceRuntimeSleepOps
                 (p) =>
                     p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/sleep`
             )
-            .body(serviceRuntimePreviewTargetSchema)
+            .body(serviceRuntimeSleepTargetSchema)
     )
     .output(projectAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

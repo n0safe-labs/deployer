@@ -17,6 +17,31 @@ export class ServiceRuntimeNoSuccessfulReleaseError extends domainError(
 }
 
 /**
+ * Sleep needs an explicit environment.
+ *
+ * The old body treated an omission as "newest successful deployment in any
+ * environment", which can scale production to zero from a preview action.
+ */
+export class ServiceRuntimeSleepTargetRequiredError extends domainError(
+    'ServiceRuntimeSleepTargetRequiredError',
+    'validation'
+)<{ readonly serviceId: string }>() {
+    override publicMessage() {
+        return 'Choose the environment to sleep. Sleep never falls back to another environment.'
+    }
+}
+
+/** Production is only stopped after an explicit confirmation. */
+export class ServiceRuntimeProductionSleepRefusedError extends domainError(
+    'ServiceRuntimeProductionSleepRefusedError',
+    'forbidden'
+)<{ readonly serviceId: string; readonly environment: string }>() {
+    override publicMessage() {
+        return `Sleeping ${this.environment} needs an explicit production confirmation.`
+    }
+}
+
+/**
  * The runtime could not compare the saved environment with the release in force,
  * so there is nothing to apply. `needed: null` is a real answer, not a failure of
  * the request: a preview is resolved per run and may carry no sealed plan.

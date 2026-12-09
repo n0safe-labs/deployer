@@ -422,10 +422,16 @@ export class SleepTargetRequiredError extends Error {
 }
 
 /** The sleep body, or a typed refusal when the target is blank. */
-export function sleepPreviewBody(environment: string): { environment: string } {
+export function sleepPreviewBody(
+    environment: string,
+    confirmProduction = false
+): { environment: string; confirmProduction?: boolean } {
     const target = environment.trim()
     if (target === '') throw new SleepTargetRequiredError()
-    return { environment: target }
+    return {
+        environment: target,
+        ...(confirmProduction ? { confirmProduction: true } : {}),
+    }
 }
 
 /**
@@ -440,10 +446,16 @@ export function useSleepPreview(serviceId: string) {
         label: 'Sleep preview',
         success: (_data, variables) =>
             `The newest successful deployment in ${variables.environment.trim()} was scaled to zero. The next visit wakes it.`,
-        mutationFn: (input: { environment: string }) =>
+        mutationFn: (input: {
+            environment: string
+            confirmProduction?: boolean
+        }) =>
             orpcClient.serviceRuntime.sleepPreview({
                 params: { serviceId },
-                body: sleepPreviewBody(input.environment),
+                body: sleepPreviewBody(
+                    input.environment,
+                    input.confirmProduction ?? false
+                ),
             }),
         invalidate: [
             orpc.serviceRuntime.key(),

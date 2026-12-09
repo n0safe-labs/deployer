@@ -75,7 +75,8 @@ export class ServiceRuntimeController {
                 const runtime = yield* ServiceRuntimeService
                 return yield* runtime.sleepPreview(
                     input.params.serviceId,
-                    input.body?.environment
+                    input.body?.environment ?? '',
+                    input.body?.confirmProduction ?? false
                 )
             })
     }

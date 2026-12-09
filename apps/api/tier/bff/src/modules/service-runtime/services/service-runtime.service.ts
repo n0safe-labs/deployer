@@ -49,6 +49,8 @@ import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
     ServiceRuntimeEnvironmentNotComparableError,
     ServiceRuntimeNoSuccessfulReleaseError,
+    ServiceRuntimeProductionSleepRefusedError,
+    ServiceRuntimeSleepTargetRequiredError,
 } from '../service-runtime.errors'
 import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 
@@ -1132,11 +1134,27 @@ class ServiceRuntimeServiceImpl {
         })
     }
 
-    sleepPreview(serviceId: string, environment?: string) {
+    sleepPreview(
+        serviceId: string,
+        environment: string,
+        confirmProduction = false
+    ) {
         return Effect.gen({ self: this }, function* () {
+            const target = environment.trim()
+            if (target === '') {
+                return yield* new ServiceRuntimeSleepTargetRequiredError({
+                    serviceId,
+                })
+            }
+            if (target.toLowerCase() === 'production' && !confirmProduction) {
+                return yield* new ServiceRuntimeProductionSleepRefusedError({
+                    serviceId,
+                    environment: target,
+                })
+            }
             const latest = yield* this.latestSuccessfulDeployment(
                 serviceId,
-                environment
+                target
             )
             if (latest === null) {
                 return yield* new ServiceRuntimeNoSuccessfulReleaseError({

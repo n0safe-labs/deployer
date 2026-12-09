@@ -56,6 +56,7 @@ import {
     draftFromOverview,
     draftToBuilderConfigYaml,
     draftToSaveBody,
+    isProductionEnvironment,
     preferredSleepEnvironment,
     sleepConfirmation,
     useCopyVolumeBackup,
@@ -712,6 +713,8 @@ function RuntimeEditor({
                         if (sleepEnvironment === null) return
                         await sleepPreview.mutateAsync({
                             environment: sleepEnvironment.name,
+                            confirmProduction:
+                                isProductionEnvironment(sleepEnvironment),
                         })
                     }}
                 />

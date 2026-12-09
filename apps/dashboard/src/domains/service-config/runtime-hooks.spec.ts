@@ -195,6 +195,13 @@ describe('sleep target', () => {
     it('refuses a blank target before any request', () => {
         expect(() => sleepPreviewBody('   ')).toThrow(SleepTargetRequiredError)
         expect(sleepPreviewBody('  pr-42 ')).toEqual({ environment: 'pr-42' })
+        expect(sleepPreviewBody('production')).toEqual({
+            environment: 'production',
+        })
+        expect(sleepPreviewBody('production', true)).toEqual({
+            environment: 'production',
+            confirmProduction: true,
+        })
     })
 
     it('cannot stop production from an unqualified sleep', () => {
