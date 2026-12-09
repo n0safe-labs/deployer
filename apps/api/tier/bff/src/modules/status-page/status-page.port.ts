@@ -48,6 +48,18 @@ export type StatusPageProjectReads = {
         StorageFailure,
         DatabasePort
     >
+    /**
+     * Is `slug` already claimed by a DIFFERENT published root?
+     *
+     * Publishing is still `groups.save`, which does not validate setting values; the
+     * panel calls the BFF validation first, and this is the reservation query it
+     * runs. A slug only matters while it is published, so an unpublished draft
+     * elsewhere does not block the address.
+     */
+    readonly slugTaken: (
+        slug: string,
+        excludeRootId: string
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
 }
 
 /**

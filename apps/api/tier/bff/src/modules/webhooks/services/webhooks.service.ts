@@ -4,10 +4,12 @@ import type {
     Webhook,
     WebhookCreateBody,
     WebhookDeliveries,
+    WebhookDelivery,
     WebhookDeliveryDetail,
     WebhookDeliveryStatus,
     WebhookList,
     WebhookRotateSecretBody,
+    WebhookSecretReveal,
     WebhookTestResult,
     WebhookUpdateBody,
 } from '@deployer/bff-contracts/modules/webhooks'
@@ -41,7 +43,7 @@ class WebhooksServiceImpl {
     create(input: WebhookCreateBody) {
         return Effect.gen({ self: this }, function* () {
             const runtime = yield* this.runtime()
-            return (yield* runtime.create(input)) satisfies Webhook
+            return (yield* runtime.create(input)) satisfies WebhookSecretReveal
         })
     }
 
@@ -77,13 +79,15 @@ class WebhooksServiceImpl {
             return (yield* runtime.rotateSecret({
                 params: { id },
                 body: input,
-            })) satisfies Webhook
+            })) satisfies WebhookSecretReveal
         })
     }
 
     deliveries(input: {
         subscriptionId?: string | undefined
         status?: WebhookDeliveryStatus | undefined
+        cursor?: string | undefined
+        search?: string | undefined
         limit?: number | undefined
     }) {
         return Effect.gen({ self: this }, function* () {
@@ -100,6 +104,15 @@ class WebhooksServiceImpl {
             return (yield* runtime.delivery({
                 params: { id },
             })) satisfies WebhookDeliveryDetail
+        })
+    }
+
+    redeliver(id: string) {
+        return Effect.gen({ self: this }, function* () {
+            const runtime = yield* this.runtime()
+            return (yield* runtime.redeliver({
+                params: { id },
+            })) satisfies WebhookDelivery
         })
     }
 }

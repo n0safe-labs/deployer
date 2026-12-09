@@ -110,6 +110,26 @@ export type StatusPageIncident = z.output<typeof statusPageIncidentSchema>
 export const statusPageNotCheckedSchema = z.enum(['incidents', 'checks'])
 export type StatusPageNotChecked = z.output<typeof statusPageNotCheckedSchema>
 
+/**
+ * The one address grammar a published page may have.
+ *
+ * Exported so the console's form and the server-side publish check validate the same
+ * thing: a client-only regex is a suggestion, not a reservation.
+ */
+export const STATUS_PAGE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+export const STATUS_PAGE_SLUG_MAX = 63
+
+/** The exact sentence the server and the form both show for an unusable address. */
+export function statusPageSlugProblem(slug: string): string | null {
+    const value = slug.trim()
+    if (value === '') return 'Enter the address the page answers on.'
+    if (value.length > STATUS_PAGE_SLUG_MAX)
+        return `Use at most ${String(STATUS_PAGE_SLUG_MAX)} characters.`
+    if (!STATUS_PAGE_SLUG_PATTERN.test(value))
+        return 'Use lowercase letters, digits and dashes.'
+    return null
+}
+
 export const statusPageViewSchema = z.object({
     title: z.string(),
     /** The operator's own sentence under the title; empty when they wrote none. */
@@ -126,6 +146,84 @@ export const statusPageViewSchema = z.object({
     notChecked: z.array(statusPageNotCheckedSchema),
 })
 export type StatusPageView = z.output<typeof statusPageViewSchema>
+
+/**
+ * The settings screen's draft, overlaid on the stored tree for the preview.
+ *
+ * `enabled` and `slug` decide what the panel says it is about to publish; `title`
+ * and `message` are the two copy fields. Nothing here identifies a service: the
+ * projection always comes from the stored tree.
+ */
+export const statusPageDraftSchema = z.object({
+    enabled: z.boolean(),
+    slug: z.string().max(STATUS_PAGE_SLUG_MAX),
+    title: z.string().max(200),
+    message: z.string().max(2000),
+})
+export type StatusPageDraft = z.output<typeof statusPageDraftSchema>
+
+/**
+ * The preview answer: the same projection a visitor would receive, plus the facts
+ * the panel needs to label it honestly (whether the draft is live and whether it
+ * differs from what is stored).
+ */
+export const statusPagePreviewSchema = z.object({
+    /** Publishing is on after the draft is applied. */
+    enabled: z.boolean(),
+    slug: z.string(),
+    /** The draft changes at least one stored `statusPage.*` value. */
+    dirty: z.boolean(),
+    /** The one projection the public procedure also answers. */
+    view: statusPageViewSchema,
+})
+export type StatusPagePreview = z.output<typeof statusPagePreviewSchema>
+
+/** The publish-time answer: the address is valid and reserved for this root. */
+export const statusPagePublishedSchema = z.object({ ok: z.literal(true) })
+export type StatusPagePublished = z.output<typeof statusPagePublishedSchema>
+
+/** The cache-clear answer; the audit is best-effort and reported separately. */
+export const statusPageInvalidatedSchema = z.object({
+    invalidated: z.literal(true),
+    /** The named audit action that was attempted, so the screen can say what happened. */
+    action: z.enum(['status-page.publish', 'status-page.unpublish']),
+})
+export type StatusPageInvalidated = z.output<typeof statusPageInvalidatedSchema>
+
+export const statusPagePreviewInputSchema = z.object({
+    /** The root group whose tree is previewed; omitted means this caller's root. */
+    rootId: z.uuid().optional(),
+    draft: statusPageDraftSchema.optional(),
+})
+export type StatusPagePreviewInput = z.output<
+    typeof statusPagePreviewInputSchema
+>
+
+/** The publish-time check the panel must pass before it calls `groups.save`. */
+export const statusPageValidateInputSchema = z.object({
+    rootId: z.uuid(),
+    slug: z.string().trim().max(STATUS_PAGE_SLUG_MAX),
+    enabled: z.boolean(),
+})
+export type StatusPageValidateInput = z.output<
+    typeof statusPageValidateInputSchema
+>
+
+/**
+ * What the panel reports after the tree save succeeded: the slugs whose cached
+ * answers must stop being served, and the action to audit.
+ */
+export const statusPageInvalidateInputSchema = z.object({
+    rootId: z.uuid(),
+    /** The address that is published now. Empty when the draft is unpublished. */
+    slug: z.string().trim().max(STATUS_PAGE_SLUG_MAX),
+    /** The address that was published before the save, so its cache also clears. */
+    previousSlug: z.string().trim().max(STATUS_PAGE_SLUG_MAX).optional(),
+    enabled: z.boolean(),
+})
+export type StatusPageInvalidateInput = z.output<
+    typeof statusPageInvalidateInputSchema
+>
 
 const statusPageOps = standard.zod(statusPageViewSchema, 'statusPage')
 
@@ -195,8 +293,76 @@ export const statusPageCheckUpdateContract = statusCheckOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+//
+// ─── Publish path: one projection, server-side reservation, cache clear ─────
+//
+
+const previewOps = standard.zod(statusPagePreviewSchema, 'statusPagePreview')
+const validateOps = standard.zod(
+    statusPagePublishedSchema,
+    'statusPageValidate'
+)
+const invalidateOps = standard.zod(
+    statusPageInvalidatedSchema,
+    'statusPageInvalidate'
+)
+
+/**
+ * The settings screen's preview.
+ *
+ * It composes the SAME `StatusPageView` the public procedure answers, from the
+ * caller's stored tree plus the draft the panel has not saved yet. The preview
+ * therefore cannot disagree with the published page about a component's state,
+ * an incident or the overall verdict; the draft only changes the title, message,
+ * address and publishing flag.
+ */
+export const statusPagePreviewContract = previewOps
+    .create()
+    .path('/status-page/preview')
+    .input((b) => b.body(statusPagePreviewInputSchema))
+    .output(statusPagePreviewSchema)
+    .summary('The visitor projection with the unsaved draft applied')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Reserve an address before the tree save.
+ *
+ * Publishing is still `groups.save`, which validates setting KEYS but not VALUES.
+ * This is the server-side value check the panel calls first: the grammar, the
+ * length and the uniqueness across published roots. A slug another published
+ * page already claims is refused here instead of silently answering 404 for both.
+ */
+export const statusPageValidateContract = validateOps
+    .create()
+    .path('/status-page/validate')
+    .input((b) => b.body(statusPageValidateInputSchema))
+    .output(statusPagePublishedSchema)
+    .summary('Validate and reserve the status page address')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Clear the 5 s public cache after a save, and record the named publish audit.
+ *
+ * The caller must be able to read the root's tree (the project service decides
+ * that); a failed audit never fails the response, because the page is already
+ * stored by the time this runs.
+ */
+export const statusPageInvalidateContract = invalidateOps
+    .create()
+    .path('/status-page/invalidate')
+    .input((b) => b.body(statusPageInvalidateInputSchema))
+    .output(statusPageInvalidatedSchema)
+    .summary('Clear the public cache and audit a publish/unpublish')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const statusPageContract = oc.router({
     get: statusPageGetContract,
+    preview: statusPagePreviewContract,
+    validate: statusPageValidateContract,
+    invalidate: statusPageInvalidateContract,
     checks: statusPageChecksGetContract,
     refreshChecks: statusPageChecksRefreshContract,
     setCheck: statusPageCheckUpdateContract,

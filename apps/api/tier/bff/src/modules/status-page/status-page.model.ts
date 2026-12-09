@@ -2,10 +2,12 @@ import type {
     InboxIncident,
     StatusPageCertificate,
     StatusPageIncident,
+    StatusPageNotChecked,
     StatusPageOverall,
     StatusPageService,
     StatusPageServiceState,
     StatusPageUptime,
+    StatusPageView,
 } from '@deployer/bff-contracts'
 import type { StatusCheckPublicService } from '@deployer/fleet-contracts'
 
@@ -172,4 +174,107 @@ export function deriveOverallState(input: {
     if (input.checkedServices === 0) return 'not-checked'
     if (openTotal > 0) return 'degraded'
     return 'operational'
+}
+
+/**
+ * One check row, as the projection reads it.
+ *
+ * The public payload and the operator payload both satisfy this: the projection
+ * never reaches for a host, a target or an error message, so a preview cannot
+ * leak them simply by being composed from the richer read.
+ */
+export type StatusPageCheckFacts = PublicCheckFacts & {
+    readonly serviceId: string
+}
+
+/** The facts both the anonymous page and the console preview answer from. */
+export type StatusPageProjectionInput = {
+    readonly title: string
+    readonly message: string
+    /** Newest of the stored settings, an open incident and the last check sample. */
+    readonly settingsUpdatedAt: Date | null
+    readonly services: readonly StatusPageComponentView[]
+    readonly incidents: readonly InboxIncident[]
+    /** The ledger's own count; `null` means the incident read failed. */
+    readonly openTotal: number | null
+    readonly checks: readonly StatusPageCheckFacts[]
+    /** The check read produced its own answer's timestamp; `null` when it failed. */
+    readonly checksGeneratedAt: string | null
+    readonly checksUnread: boolean
+    readonly notChecked: readonly StatusPageNotChecked[]
+}
+
+/**
+ * The ONE status-page projection.
+ *
+ * The anonymous procedure and the settings preview both call this function. The
+ * only difference between them is where the inputs came from (the published rows
+ * versus the caller's tree and the unsaved draft); the verdict, the component
+ * states, the redaction and the "not checked" naming cannot drift, because there
+ * is no second derivation to drift to.
+ */
+export function composeStatusPageView(
+    input: StatusPageProjectionInput
+): StatusPageView {
+    const serviceNames = new Map(
+        input.services.map((service) => [service.id, service.name])
+    )
+    const checkById = new Map(
+        input.checks.map((check) => [check.serviceId, check])
+    )
+    const checked = input.checks.filter(
+        (check) => check.state === 'operational' || check.state === 'degraded'
+    )
+
+    return {
+        title: input.title,
+        message: input.message,
+        generatedAt: generatedAtOf({
+            settingsUpdatedAt: input.settingsUpdatedAt,
+            incidents: input.incidents,
+            checksGeneratedAt: input.checksGeneratedAt,
+        }),
+        overall: deriveOverallState({
+            services: input.services,
+            incidents: input.incidents,
+            openTotal: input.openTotal,
+            checksUnread: input.checksUnread,
+            checkedServices: checked.length,
+            degradedChecks: checked.filter(
+                (check) => check.state === 'degraded'
+            ).length,
+        }),
+        services: input.services.map((service) =>
+            toPublicService(service, checkById.get(service.id))
+        ),
+        incidents: input.incidents.map((incident) =>
+            toPublicIncident(incident, serviceNames)
+        ),
+        notChecked: [...input.notChecked],
+    }
+}
+
+/**
+ * When the published answer last changed.
+ *
+ * The read clock made every response different, which defeats a snapshot/change
+ * comparison and makes a cached page look fresher than its evidence. The newest of
+ * the root settings, an open incident and the last stored check sample is the honest
+ * "as of" time; a failed check read contributes nothing rather than "now".
+ */
+export function generatedAtOf(input: {
+    readonly settingsUpdatedAt: Date | null
+    readonly incidents: readonly { readonly openedAt: string }[]
+    readonly checksGeneratedAt: string | null
+}): string {
+    let newest = input.settingsUpdatedAt?.getTime() ?? 0
+    for (const incident of input.incidents) {
+        const at = Date.parse(incident.openedAt)
+        if (Number.isFinite(at) && at > newest) newest = at
+    }
+    if (input.checksGeneratedAt !== null) {
+        const at = Date.parse(input.checksGeneratedAt)
+        if (Number.isFinite(at) && at > newest) newest = at
+    }
+    return new Date(newest).toISOString()
 }

@@ -1,8 +1,9 @@
 'use client'
 
 import { ExternalLink } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
+import type { StatusPageDraft } from '@deployer/bff-contracts'
 import {
     Button,
     Checkbox,
@@ -16,107 +17,71 @@ import {
     StatusMark,
     Textarea,
     TextInput,
+    errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { rootGroup } from '@/domains/tree/path'
-import { resolveSetting, validateWrite } from '@/domains/tree/settings'
+import {
+    normalizeStatusPageDraft,
+    sameStatusPageDraft,
+    statusPageDraftProblems,
+} from '@/domains/status-page/model'
+import {
+    useStatusPageSaved,
+    useValidateStatusPageSlug,
+} from '@/domains/status-page/hooks'
+import { validateWrite } from '@/domains/tree/settings'
 import { removeSetting, setSetting } from '@/domains/tree/state'
 import { useTree } from '@/domains/tree/store'
-import { ROOT_ID, type TreeState } from '@/domains/tree/types'
+import type { TreeState } from '@/domains/tree/types'
 
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const TITLE_MAX = 80
 const MESSAGE_MAX = 500
 
-interface Draft {
-    enabled: boolean
-    slug: string
-    title: string
-    message: string
-}
-
-function textOf(value: unknown): string {
-    return typeof value === 'string' ? value.trim() : ''
-}
-
-function readDraft(state: TreeState, rootId: string): Draft {
-    return {
-        enabled:
-            resolveSetting(state, rootId, 'statusPage.enabled')?.value === true,
-        slug: textOf(resolveSetting(state, rootId, 'statusPage.slug')?.value),
-        title: textOf(resolveSetting(state, rootId, 'statusPage.title')?.value),
-        message: textOf(
-            resolveSetting(state, rootId, 'statusPage.message')?.value
-        ),
-    }
-}
-
-function sameDraft(a: Draft, b: Draft): boolean {
-    return (
-        a.enabled === b.enabled &&
-        a.slug === b.slug &&
-        a.title === b.title &&
-        a.message === b.message
-    )
-}
-
 /**
  * Publishing is a root-group setting, not a browser state: the same `statusPage.*` keys the
- * public procedure reads, written through the one tree save path. The address is shown as
- * the real `/status/<slug>` URL so Copy/Open act on the page a visitor would reach.
+ * public procedure reads, written through the one tree save path.
+ *
+ * ── WHY THE SAVE IS AWAITED ────────────────────────────────────────────────
+ * `apply` is the fire-and-forget tree write; the panel used to toast "Published" and then
+ * learn about a refusal from a second toast. `applyPersisted` rejects, so this panel keeps
+ * the dialog open, shows the server's sentence inline and only then adopts the stored
+ * values. The "Published" mark is the STORED state, never the draft.
+ *
+ * ── WHY THE SERVER IS ASKED BEFORE THE SAVE ────────────────────────────────
+ * `groups.save` validates setting keys, not values. The BFF validation checks the grammar,
+ * the length and the uniqueness against the published roots, and a collision is a 409 the
+ * panel renders here instead of a page that silently answers 404 for two owners.
  */
-export function PublishingPanel() {
-    const { state, ready, apply } = useTree()
-    const root = useMemo(
-        () => (ready ? rootGroup(state) : undefined),
-        [ready, state]
-    )
-    const rootId = root?.id ?? ROOT_ID
-
-    const configured = useMemo(() => readDraft(state, rootId), [state, rootId])
-    const [draft, setDraft] = useState(configured)
+export function PublishingPanel({
+    rootId,
+    configured,
+    draft,
+    onChange,
+}: {
+    /** The root group being published; undefined while the tree is unread. */
+    rootId: string | undefined
+    /** What is stored in the tree right now. */
+    configured: StatusPageDraft
+    /** The unsaved form values, owned by the page so the preview can compose them. */
+    draft: StatusPageDraft
+    onChange: (next: StatusPageDraft) => void
+}) {
+    const { state, applyPersisted } = useTree()
+    const validateSlug = useValidateStatusPageSlug()
+    const statusSaved = useStatusPageSaved()
     const [origin, setOrigin] = useState('')
     const [error, setError] = useState<string | null>(null)
     const [attempted, setAttempted] = useState(false)
+    const [saving, setSaving] = useState(false)
 
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- window.location is only readable after mount
         setOrigin(window.location.origin)
     }, [])
 
-    // The tree is the source of truth. A save (or an Undo) replaces it; adopt the stored
-    // values instead of leaving the form showing an edit that is no longer what is published.
-    useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the tree read is the source of truth; adopt it when a save or undo replaces it
-        setDraft(configured)
-        setError(null)
-        setAttempted(false)
-    }, [configured])
-
-    const normalized: Draft = {
-        enabled: draft.enabled,
-        slug: draft.slug.trim(),
-        title: draft.title.trim(),
-        message: draft.message.trim(),
-    }
-    const dirty = !sameDraft(normalized, configured)
-
-    const titleError =
-        normalized.title.length > TITLE_MAX
-            ? `Use at most ${String(TITLE_MAX)} characters.`
-            : undefined
-    const slugError =
-        normalized.slug === ''
-            ? 'Enter the address the page answers on.'
-            : !SLUG.test(normalized.slug)
-              ? 'Use lowercase letters, digits and dashes.'
-              : normalized.slug.length > 63
-                ? 'Use at most 63 characters.'
-                : undefined
-    const messageError =
-        normalized.message.length > MESSAGE_MAX
-            ? `Use at most ${String(MESSAGE_MAX)} characters.`
-            : undefined
+    const normalized = normalizeStatusPageDraft(draft)
+    const dirty = !sameStatusPageDraft(normalized, configured)
+    const problems = statusPageDraftProblems(draft)
 
     const liveUrl =
         configured.enabled && configured.slug !== ''
@@ -125,15 +90,15 @@ export function PublishingPanel() {
     const draftUrl =
         normalized.slug === '' ? '' : `${origin}/status/${normalized.slug}`
 
-    function save() {
-        if (root === undefined) return
+    async function save() {
+        if (rootId === undefined) return
         setAttempted(true)
-        const problems = [
-            titleError,
+        const writeProblems = [
+            problems.title,
+            problems.message,
             normalized.enabled || normalized.slug !== ''
-                ? slugError
+                ? problems.slug
                 : undefined,
-            messageError,
             validateWrite(
                 state,
                 rootId,
@@ -149,47 +114,47 @@ export function PublishingPanel() {
                 normalized.message
             ),
         ].filter((problem): problem is string => problem != null)
-
-        if (problems.length > 0) {
-            setError(problems[0] ?? null)
+        if (writeProblems.length > 0) {
+            setError(writeProblems[0] ?? null)
             return
         }
         setError(null)
-        apply(
-            (current) => {
-                let next = setSetting(
-                    current,
-                    rootId,
-                    'statusPage.enabled',
-                    normalized.enabled
-                )
-                next =
-                    normalized.slug === ''
-                        ? removeSetting(next, rootId, 'statusPage.slug')
-                        : setSetting(
-                              next,
-                              rootId,
-                              'statusPage.slug',
-                              normalized.slug
-                          )
-                next = setSetting(
-                    next,
-                    rootId,
-                    'statusPage.title',
-                    normalized.title
-                )
-                next = setSetting(
-                    next,
-                    rootId,
-                    'statusPage.message',
-                    normalized.message
-                )
-                return next
-            },
-            normalized.enabled && normalized.slug !== ''
-                ? `Published the status page at /status/${normalized.slug}`
-                : 'Updated the status page'
-        )
+        setSaving(true)
+        try {
+            // The server is the reservation: the client regex is a courtesy.
+            await validateSlug.mutateAsync({
+                rootId,
+                slug: normalized.slug,
+                enabled: normalized.enabled,
+            })
+            await applyPersisted(
+                (current) => writeDraft(current, rootId, normalized),
+                normalized.enabled && normalized.slug !== ''
+                    ? `Published the status page at /status/${normalized.slug}`
+                    : 'Updated the status page'
+            )
+        } catch (failure) {
+            setError(errorMessage(failure))
+            return
+        } finally {
+            setSaving(false)
+        }
+        // The tree has committed. Clearing the 5 s cache and writing the audit is
+        // the visibility step: a failure here cannot un-publish the stored page,
+        // so it is not reported as a failed save.
+        try {
+            await statusSaved.mutateAsync({
+                rootId,
+                slug: normalized.enabled ? normalized.slug : '',
+                ...(configured.slug === ''
+                    ? {}
+                    : { previousSlug: configured.slug }),
+                enabled: normalized.enabled,
+            })
+        } catch {
+            // The cache expires on its own; the row is already in the audit ledger
+            // when the call reaches it. Nothing to roll back.
+        }
     }
 
     return (
@@ -204,7 +169,7 @@ export function PublishingPanel() {
                 )
             }
         >
-            {!ready || root === undefined ? (
+            {rootId === undefined ? (
                 <div className="space-y-3 p-4" aria-busy="true">
                     <Skeleton className="h-6 w-64" />
                     <Skeleton className="h-9 w-full" />
@@ -214,14 +179,14 @@ export function PublishingPanel() {
                 <Form
                     onSubmit={(event) => {
                         event.preventDefault()
-                        save()
+                        void save()
                     }}
                 >
                     <div className="space-y-5 p-4">
                         <Checkbox
                             checked={draft.enabled}
                             onCheckedChange={(enabled) => {
-                                setDraft((current) => ({ ...current, enabled }))
+                                onChange({ ...draft, enabled })
                             }}
                             label="Publish the status page"
                             description="Visitors can read the title, components and open incidents without signing in. Turning this off answers 404 at the address."
@@ -233,7 +198,7 @@ export function PublishingPanel() {
                             error={
                                 attempted &&
                                 (draft.enabled || draft.slug !== '')
-                                    ? slugError
+                                    ? problems.slug
                                     : undefined
                             }
                             required={draft.enabled}
@@ -242,13 +207,14 @@ export function PublishingPanel() {
                                 mono
                                 value={draft.slug}
                                 placeholder="status"
+                                maxLength={63}
                                 autoComplete="off"
                                 spellCheck={false}
                                 onChange={(event) => {
-                                    setDraft((current) => ({
-                                        ...current,
+                                    onChange({
+                                        ...draft,
                                         slug: event.target.value,
-                                    }))
+                                    })
                                 }}
                             />
                         </Field>
@@ -300,7 +266,7 @@ export function PublishingPanel() {
                         <Field
                             label="Title"
                             hint="The heading a visitor reads first. Empty uses the company group's name."
-                            error={attempted ? titleError : undefined}
+                            error={attempted ? problems.title : undefined}
                             optional
                         >
                             <TextInput
@@ -308,10 +274,10 @@ export function PublishingPanel() {
                                 placeholder="Acme status"
                                 maxLength={TITLE_MAX}
                                 onChange={(event) => {
-                                    setDraft((current) => ({
-                                        ...current,
+                                    onChange({
+                                        ...draft,
                                         title: event.target.value,
-                                    }))
+                                    })
                                 }}
                             />
                         </Field>
@@ -319,7 +285,7 @@ export function PublishingPanel() {
                         <Field
                             label="Message"
                             hint="One sentence under the title. Leave empty to show only the components and incidents."
-                            error={attempted ? messageError : undefined}
+                            error={attempted ? problems.message : undefined}
                             optional
                         >
                             <Textarea
@@ -328,10 +294,10 @@ export function PublishingPanel() {
                                 placeholder="We are watching the platform."
                                 maxLength={MESSAGE_MAX}
                                 onChange={(event) => {
-                                    setDraft((current) => ({
-                                        ...current,
+                                    onChange({
+                                        ...draft,
                                         message: event.target.value,
-                                    }))
+                                    })
                                 }}
                             />
                         </Field>
@@ -348,9 +314,9 @@ export function PublishingPanel() {
                         <FormActions>
                             <Button
                                 variant="quiet"
-                                disabled={!dirty}
+                                disabled={!dirty || saving}
                                 onClick={() => {
-                                    setDraft(configured)
+                                    onChange(configured)
                                     setError(null)
                                     setAttempted(false)
                                 }}
@@ -360,7 +326,8 @@ export function PublishingPanel() {
                             <Button
                                 type="submit"
                                 variant="primary"
-                                disabled={!dirty}
+                                loading={saving}
+                                disabled={!dirty || saving}
                             >
                                 {normalized.enabled ? 'Publish' : 'Save'}
                             </Button>
@@ -370,4 +337,19 @@ export function PublishingPanel() {
             )}
         </Panel>
     )
+}
+
+/** The four `statusPage.*` writes, in one tree change. */
+function writeDraft(
+    current: TreeState,
+    rootId: string,
+    draft: StatusPageDraft
+): TreeState {
+    let next = setSetting(current, rootId, 'statusPage.enabled', draft.enabled)
+    next =
+        draft.slug === ''
+            ? removeSetting(next, rootId, 'statusPage.slug')
+            : setSetting(next, rootId, 'statusPage.slug', draft.slug)
+    next = setSetting(next, rootId, 'statusPage.title', draft.title)
+    return setSetting(next, rootId, 'statusPage.message', draft.message)
 }

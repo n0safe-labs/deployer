@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, lte, or } from 'drizzle-orm'
+import { and, desc, eq, ilike, inArray, lt, lte, or } from 'drizzle-orm'
 
 import {
     webhookDeliveries,
@@ -10,6 +10,8 @@ import type {
     WebhookRetryPolicy,
 } from '@deployer/runtime-contracts/modules/webhooks'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+
+import { decodeWebhookDeliveryCursor } from './webhooks.rules'
 
 import type {
     WebhookDeliveryAttemptRecord,
@@ -82,6 +84,10 @@ export type WebhookAttemptCreateInput = {
 export type WebhookDeliveryListInput = {
     readonly subscriptionId?: string | undefined
     readonly status?: WebhookDeliveryStatus | undefined
+    /** Opaque keyset cursor from the previous page. */
+    readonly cursor?: string | undefined
+    /** Case-insensitive substring of the event type or the subscription name. */
+    readonly search?: string | undefined
     readonly limit?: number | undefined
 }
 
@@ -488,6 +494,11 @@ export class WebhookRepository implements WebhookStoreShape {
     async listDeliveries(
         input: WebhookDeliveryListInput
     ): Promise<WebhookDeliveryRecord[]> {
+        const cursor =
+            input.cursor === undefined
+                ? null
+                : decodeWebhookDeliveryCursor(input.cursor)
+        const needle = input.search?.trim() ?? ''
         const conditions = [
             ...(input.subscriptionId === undefined
                 ? []
@@ -495,6 +506,27 @@ export class WebhookRepository implements WebhookStoreShape {
             ...(input.status === undefined
                 ? []
                 : [eq(webhookDeliveries.status, input.status)]),
+            ...(needle === ''
+                ? []
+                : [
+                      or(
+                          ilike(webhookDeliveries.eventType, `%${needle}%`),
+                          ilike(webhookSubscriptions.name, `%${needle}%`)
+                      ),
+                  ]),
+            // Keyset: strictly older than (createdAt, id). The tuple ordering
+            // matches the sort below, so a page boundary can never skip a row.
+            ...(cursor === null
+                ? []
+                : [
+                      or(
+                          lt(webhookDeliveries.createdAt, cursor.createdAt),
+                          and(
+                              eq(webhookDeliveries.createdAt, cursor.createdAt),
+                              lt(webhookDeliveries.id, cursor.id)
+                          )
+                      ),
+                  ]),
         ]
         const where =
             conditions.length === 0
@@ -513,7 +545,10 @@ export class WebhookRepository implements WebhookStoreShape {
                 eq(webhookDeliveries.subscriptionId, webhookSubscriptions.id)
             )
             .where(where)
-            .orderBy(desc(webhookDeliveries.createdAt))
+            .orderBy(
+                desc(webhookDeliveries.createdAt),
+                desc(webhookDeliveries.id)
+            )
             .limit(input.limit ?? 50)
         return rows.map((row) =>
             toDelivery(row.delivery, row.subscriptionName ?? null)

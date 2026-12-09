@@ -44,4 +44,16 @@ describe('StatusPageProjectRepository', () => {
         expect(view).toBeNull()
         expect(select).not.toHaveBeenCalled()
     })
+
+    it('reserves nothing for an empty address and never queries for it', async () => {
+        const select = vi.fn()
+        const taken = await Effect.runPromise(
+            new StatusPageProjectRepository.live()
+                .slugTaken('   ', '11111111-1111-4111-8111-111111111111')
+                .pipe(provide({ select }))
+        )
+
+        expect(taken).toBe(false)
+        expect(select).not.toHaveBeenCalled()
+    })
 })

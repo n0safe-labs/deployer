@@ -161,6 +161,30 @@ export const DELIVERY_STATUS: Record<
     'dead-letter': { tone: 'fault', word: 'Dead-lettered' },
 }
 
+/**
+ * Was this failure "your role may not read this" rather than "the server could
+ * not answer"? A 401 is included: an expired session is not a retryable outage.
+ */
+export function isAccessDenied(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as {
+        code?: unknown
+        status?: unknown
+        data?: { status?: unknown; code?: unknown } | null
+    }
+    const denied = (value: unknown): boolean =>
+        value === 401 ||
+        value === 403 ||
+        value === 'UNAUTHORIZED' ||
+        value === 'FORBIDDEN'
+    return (
+        denied(candidate.code) ||
+        denied(candidate.status) ||
+        denied(candidate.data?.status) ||
+        denied(candidate.data?.code)
+    )
+}
+
 export function hostOfUrl(url: string): string {
     try {
         return new URL(url).host
@@ -307,8 +331,8 @@ function headersIssue(text: string): string | null {
  * Build the create/update body from the form.
  *
  * A blank secret is OMITTED: on create the runtime generates one and returns
- * `secretConfigured`; on update the stored secret is kept. It is never sent
- * back, and an empty field never means "clear".
+ * it once in the create answer; on update the stored secret is kept. The sheet
+ * only sets it, never reads it back, and an empty field never means "clear".
  */
 export function toWebhookBody(
     values: WebhookFormValues,

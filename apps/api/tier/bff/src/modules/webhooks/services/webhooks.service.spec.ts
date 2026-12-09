@@ -76,8 +76,13 @@ describe('the webhooks screen forwarding', () => {
         expect(result).toBe(list)
     })
 
-    it('forwards a create body unchanged', async () => {
-        const create = vi.fn(() => Effect.succeed(webhook()))
+    it('forwards a create body unchanged and keeps the one-time secret', async () => {
+        const create = vi.fn(() =>
+            Effect.succeed({
+                webhook: webhook(),
+                secret: 'a-generated-secret-1234',
+            })
+        )
         const { service } = makeService({ create })
         const input: WebhookCreateBody = {
             name: 'Deploy hooks',
@@ -89,7 +94,8 @@ describe('the webhooks screen forwarding', () => {
         }
         const result = await Effect.runPromise(service.create(input))
         expect(create).toHaveBeenCalledWith(input)
-        expect(result.id).toBe(WEBHOOK_ID)
+        expect(result.webhook.id).toBe(WEBHOOK_ID)
+        expect(result.secret).toBe('a-generated-secret-1234')
     })
 
     it('forwards update, test, rotation, list and detail', async () => {
@@ -104,7 +110,10 @@ describe('the webhooks screen forwarding', () => {
             })
         )
         const rotateSecret = vi.fn(() =>
-            Effect.succeed(webhook({ secretRotatedAt: NOW }))
+            Effect.succeed({
+                webhook: webhook({ secretRotatedAt: NOW }),
+                secret: 'a-new-secret-value-1234',
+            })
         )
         const deliveries = vi.fn(() =>
             Effect.succeed({ deliveries: [deliveryRow], generatedAt: NOW })
@@ -170,6 +179,23 @@ describe('the webhooks screen forwarding', () => {
             params: { id: deliveryRow.id },
         })
         expect(detail.attempts).toHaveLength(1)
+    })
+
+    it('forwards a redelivery and returns the new delivery', async () => {
+        const redeliver = vi.fn(() =>
+            Effect.succeed({
+                ...deliveryRow,
+                id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            })
+        )
+        const { service } = makeService({ redeliver })
+        const result = await Effect.runPromise(
+            service.redeliver(deliveryRow.id)
+        )
+        expect(redeliver).toHaveBeenCalledWith({
+            params: { id: deliveryRow.id },
+        })
+        expect(result.id).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
     })
 
     it('does not swallow a runtime refusal', async () => {

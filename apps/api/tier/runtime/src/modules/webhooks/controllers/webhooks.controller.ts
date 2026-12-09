@@ -19,10 +19,11 @@ const DELEGATED =
 /**
  * `/settings/webhooks`.
  *
- * Reads are available to any authenticated caller; every write, test and secret
- * rotation is a platform-administrator action. The runtime re-validates the URL
- * (including the SSRF guard), headers and event selection; the controller adds
- * no rule.
+ * The subscription rows carry full destination URLs and the ledger carries
+ * payloads, so every read is a platform-administrator action too. Every write,
+ * test and secret rotation is likewise administrator work. The runtime
+ * re-validates the URL (including the SSRF guard), headers and event selection;
+ * the controller adds no rule.
  */
 @Controller()
 export class WebhooksController {
@@ -30,6 +31,7 @@ export class WebhooksController {
     list() {
         return procedure(webhookContract.list)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* () {
                 const webhooks = yield* WebhookService
@@ -104,6 +106,7 @@ export class WebhooksController {
     deliveries() {
         return procedure(webhookContract.deliveries)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const webhooks = yield* WebhookService
@@ -115,10 +118,23 @@ export class WebhooksController {
     delivery() {
         return procedure(webhookContract.delivery)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const webhooks = yield* WebhookService
                 return yield* webhooks.delivery(input.params.id)
+            })
+    }
+
+    @Implement(webhookContract.redeliver)
+    redeliver() {
+        return procedure(webhookContract.redeliver)
+            .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const webhooks = yield* WebhookService
+                return yield* webhooks.redeliver(input.params.id)
             })
     }
 }

@@ -74,6 +74,7 @@ function get(checkReads: StatusPageChecksReads): Promise<PublicView> {
                             { id: SERVICE_ID, name: 'Web', active: true },
                         ],
                     }),
+                slugTaken: () => Effect.succeed(false),
             }),
             Effect.provideService(StatusPageChecksPort, checkReads),
             Effect.provideService(IncidentService, {
@@ -155,7 +156,10 @@ describe('the public status page composes checks', () => {
         )
         const service = new StatusPageService.live(() => clock, 5_000, 8)
         const view = service.get(SLUG).pipe(
-            Effect.provideService(StatusPageProjectPort, { read: projectRead }),
+            Effect.provideService(StatusPageProjectPort, {
+                read: projectRead,
+                slugTaken: () => Effect.succeed(false),
+            }),
             Effect.provideService(StatusPageChecksPort, checks()),
             Effect.provideService(IncidentService, {
                 list: () => Effect.succeed(emptyIncidents),
@@ -257,6 +261,7 @@ function pageFor(
                             active: true,
                         })),
                     }),
+                slugTaken: () => Effect.succeed(false),
             }),
             Effect.provideService(StatusPageChecksPort, checks()),
             Effect.provideService(IncidentService, { list } as never),

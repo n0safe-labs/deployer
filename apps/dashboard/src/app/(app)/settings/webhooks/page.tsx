@@ -12,23 +12,28 @@ import type {
 import {
     Button,
     ConfirmDialog,
+    CopyButton,
     DataTable,
     Dialog,
     DialogContent,
     EmptyState,
+    InlineAlert,
     Num,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
+    SearchInput,
     Select,
     StatusMark,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/use-can'
 import {
     useDeleteWebhook,
+    useRedeliverWebhook,
     useRotateWebhookSecret,
     useTestWebhook,
     useToggleWebhook,
@@ -41,6 +46,7 @@ import {
     eventLabel,
     eventSummary,
     hostOfUrl,
+    isAccessDenied,
     retrySummary,
 } from '@/domains/webhooks/model'
 
@@ -60,10 +66,21 @@ const STATUSES: readonly {
     { value: 'dead-letter', label: 'Dead-lettered' },
 ]
 
+/** One secret, held only while the reveal dialog is open. Never queried again. */
+interface RevealedSecret {
+    name: string
+    secret: string
+}
+
 export default function WebhooksPage() {
+    // Webhook reads are platform-administrator only: the rows carry the full
+    // destination URL and the ledger carries payloads. The capability mirrors
+    // the two roles the BFF accepts; the server stays the authority.
+    const canAdmin = useCan('settings:manage')
     const query = useWebhooks()
     const [subscriptionFilter, setSubscriptionFilter] = useState(ALL)
     const [statusFilter, setStatusFilter] = useState(ALL)
+    const [search, setSearch] = useState('')
     const deliveries = useWebhookDeliveries({
         ...(subscriptionFilter === ALL
             ? {}
@@ -71,20 +88,32 @@ export default function WebhooksPage() {
         ...(statusFilter === ALL
             ? {}
             : { status: statusFilter as WebhookDeliveryStatus }),
+        search,
     })
     const test = useTestWebhook()
     const toggle = useToggleWebhook()
     const remove = useDeleteWebhook()
-    const rotate = useRotateWebhookSecret()
     const [sheet, setSheet] = useState<Webhook | null | undefined>(undefined)
     const [doomed, setDoomed] = useState<Webhook | null>(null)
     const [rotating, setRotating] = useState<Webhook | null>(null)
+    const [revealed, setRevealed] = useState<RevealedSecret | null>(null)
     const [detailId, setDetailId] = useState<string | null>(null)
     const detail = useWebhookDelivery(detailId)
+    const rotate = useRotateWebhookSecret((result) => {
+        setRevealed({ name: result.webhook.name, secret: result.secret })
+    })
+    const redeliver = useRedeliverWebhook((created) => {
+        // Follow the NEW delivery; the original row is unchanged.
+        setDetailId(created.id)
+    })
 
     const webhooks = query.data?.webhooks ?? []
     const byId = new Map(webhooks.map((webhook) => [webhook.id, webhook]))
-    const deliveryRows = deliveries.data?.deliveries ?? []
+    const deliveryRows =
+        deliveries.data?.pages.flatMap((page) => page.deliveries) ?? []
+
+    const denied = isAccessDenied(query.error)
+    const nonAdminEmpty = !canAdmin && query.data === undefined
 
     const columns: DataTableColumn<Webhook>[] = [
         {
@@ -293,6 +322,19 @@ export default function WebhooksPage() {
         },
     ]
 
+    if (denied || nonAdminEmpty) {
+        return (
+            <PageFrame>
+                <PageHeader title="Webhooks" />
+                <InlineAlert title="Not available to your role">
+                    Webhook subscriptions and their delivery ledger are platform
+                    configuration: only a platform administrator can read the
+                    destination addresses, payloads and response bodies.
+                </InlineAlert>
+            </PageFrame>
+        )
+    }
+
     return (
         <PageFrame>
             <PageHeader
@@ -311,15 +353,17 @@ export default function WebhooksPage() {
                             <RefreshCw aria-hidden />
                             Refresh
                         </Button>
-                        <Button
-                            variant="primary"
-                            onClick={() => {
-                                setSheet(null)
-                            }}
-                        >
-                            <Plus aria-hidden />
-                            Add webhook
-                        </Button>
+                        {canAdmin ? (
+                            <Button
+                                variant="primary"
+                                onClick={() => {
+                                    setSheet(null)
+                                }}
+                            >
+                                <Plus aria-hidden />
+                                Add webhook
+                            </Button>
+                        ) : null}
                     </>
                 }
             />
@@ -345,66 +389,80 @@ export default function WebhooksPage() {
                     empty={
                         <EmptyState
                             title="No webhook yet"
-                            hint="Add an endpoint to receive signed deployment, fleet and platform events."
+                            hint={
+                                canAdmin
+                                    ? 'Add an endpoint to receive signed deployment, fleet and platform events.'
+                                    : 'A platform administrator can add an endpoint.'
+                            }
                             action={
-                                <Button
-                                    variant="primary"
-                                    onClick={() => {
-                                        setSheet(null)
-                                    }}
-                                >
-                                    Add webhook
-                                </Button>
+                                canAdmin ? (
+                                    <Button
+                                        variant="primary"
+                                        onClick={() => {
+                                            setSheet(null)
+                                        }}
+                                    >
+                                        Add webhook
+                                    </Button>
+                                ) : undefined
                             }
                         />
                     }
-                    rowActions={(webhook) => [
-                        {
-                            label: test.isPending
-                                ? 'Sending test…'
-                                : 'Send test event',
-                            onSelect: () => {
-                                if (!test.isPending)
-                                    test.mutate({ params: { id: webhook.id } })
-                            },
-                        },
-                        {
-                            label: 'Edit',
-                            onSelect: () => {
-                                setSheet(webhook)
-                            },
-                        },
-                        {
-                            label: webhook.active ? 'Deactivate' : 'Activate',
-                            onSelect: () => {
-                                toggle.mutate({
-                                    id: webhook.id,
-                                    active: !webhook.active,
-                                })
-                            },
-                        },
-                        {
-                            label: 'Rotate signing secret',
-                            onSelect: () => {
-                                setRotating(webhook)
-                            },
-                        },
-                        {
-                            label: 'Delete',
-                            tone: 'danger',
-                            separatorBefore: true,
-                            onSelect: () => {
-                                setDoomed(webhook)
-                            },
-                        },
-                    ]}
+                    rowActions={(webhook) =>
+                        canAdmin
+                            ? [
+                                  {
+                                      label: test.isPending
+                                          ? 'Sending test…'
+                                          : 'Send test event',
+                                      onSelect: () => {
+                                          if (!test.isPending)
+                                              test.mutate({
+                                                  params: { id: webhook.id },
+                                              })
+                                      },
+                                  },
+                                  {
+                                      label: 'Edit',
+                                      onSelect: () => {
+                                          setSheet(webhook)
+                                      },
+                                  },
+                                  {
+                                      label: webhook.active
+                                          ? 'Deactivate'
+                                          : 'Activate',
+                                      onSelect: () => {
+                                          toggle.mutate({
+                                              id: webhook.id,
+                                              active: !webhook.active,
+                                          })
+                                      },
+                                  },
+                                  {
+                                      label: 'Rotate signing secret',
+                                      onSelect: () => {
+                                          setRotating(webhook)
+                                      },
+                                  },
+                                  {
+                                      label: 'Delete',
+                                      tone: 'danger' as const,
+                                      separatorBefore: true,
+                                      onSelect: () => {
+                                          setDoomed(webhook)
+                                      },
+                                  },
+                              ]
+                            : []
+                    }
                     rowActionsLabel={(webhook) => `Actions for ${webhook.name}`}
                 />
             </Panel>
 
             <Panel
                 title="Delivery ledger"
-                description="One row per event and subscription; the detail shows one row per HTTP attempt. Dead-lettered deliveries keep their attempts and are not retried."
+                description="One row per event and subscription; the detail shows one row per HTTP attempt, including the redacted request and the bounded response body. Dead-lettered deliveries keep their attempts and are not retried automatically."
                 meta={`${String(deliveryRows.length)} loaded`}
             >
                 <DataTable<WebhookDelivery>
@@ -429,6 +487,14 @@ export default function WebhooksPage() {
                     }
                     toolbar={
                         <>
+                            <SearchInput
+                                className="max-w-xs"
+                                aria-label="Search deliveries"
+                                placeholder="Search event or webhook"
+                                value={search}
+                                onValueChange={setSearch}
+                                debounceMs={250}
+                            />
                             <Select
                                 aria-label="Webhook"
                                 value={subscriptionFilter}
@@ -465,6 +531,21 @@ export default function WebhooksPage() {
                     rowActionsLabel={(delivery) =>
                         `Attempts for ${delivery.eventId}`
                     }
+                    footer={
+                        deliveries.hasNextPage ? (
+                            <div className="flex justify-center px-4 py-3">
+                                <Button
+                                    variant="secondary"
+                                    loading={deliveries.isFetchingNextPage}
+                                    onClick={() => {
+                                        void deliveries.fetchNextPage()
+                                    }}
+                                >
+                                    Load older deliveries
+                                </Button>
+                            </div>
+                        ) : undefined
+                    }
                 />
             </Panel>
 
@@ -474,6 +555,14 @@ export default function WebhooksPage() {
                     webhook={sheet}
                     onClose={() => {
                         setSheet(undefined)
+                    }}
+                    onSaved={(saved) => {
+                        setSheet(undefined)
+                        if ('secret' in saved)
+                            setRevealed({
+                                name: saved.webhook.name,
+                                secret: saved.secret,
+                            })
                     }}
                 />
             ) : null}
@@ -503,7 +592,7 @@ export default function WebhooksPage() {
                 title={`Rotate the signing secret for ${
                     rotating?.name ?? 'this webhook'
                 }?`}
-                consequence="The new secret is generated by the runtime and never shown. The receiver must be updated from the runtime secret store before the next delivery verifies."
+                consequence="A new secret is generated (or the one you type is used) and shown once after confirmation. Until you update the receiver with it, every delivery fails verification."
                 confirmLabel="Rotate secret"
                 pending={rotate.pending}
                 onConfirm={async () => {
@@ -514,6 +603,43 @@ export default function WebhooksPage() {
             />
 
             <Dialog
+                open={revealed !== null}
+                onOpenChange={(open) => {
+                    if (open) return
+                    setRevealed(null)
+                    // The mutation result is the only other place the secret
+                    // could linger; drop it when the dialog closes.
+                    rotate.reset()
+                }}
+            >
+                <DialogContent
+                    title="Copy the signing secret now"
+                    description={`The new HMAC secret for ${revealed?.name ?? 'this webhook'}. It is shown once and cannot be recovered; if you lose it, rotate again.`}
+                    footer={
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setRevealed(null)
+                                rotate.reset()
+                            }}
+                        >
+                            I saved it
+                        </Button>
+                    }
+                >
+                    <div className="flex flex-col gap-3">
+                        <code className="bg-muted rounded-md p-3 font-mono text-sm break-all">
+                            {revealed?.secret ?? ''}
+                        </code>
+                        <CopyButton
+                            value={revealed?.secret ?? ''}
+                            label="the signing secret"
+                        />
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
                 open={detailId !== null}
                 onOpenChange={(open) => {
                     if (!open) setDetailId(null)
@@ -522,14 +648,33 @@ export default function WebhooksPage() {
                 <DialogContent
                     title="Delivery attempts"
                     footer={
-                        <Button
-                            variant="secondary"
-                            onClick={() => {
-                                setDetailId(null)
-                            }}
-                        >
-                            Close
-                        </Button>
+                        <div className="flex flex-wrap justify-end gap-2">
+                            {detail.data !== undefined &&
+                            (detail.data.delivery.status === 'failed' ||
+                                detail.data.delivery.status ===
+                                    'dead-letter') &&
+                            canAdmin ? (
+                                <Button
+                                    variant="secondary"
+                                    loading={redeliver.pending}
+                                    onClick={() => {
+                                        redeliver.mutate(
+                                            detail.data.delivery.id
+                                        )
+                                    }}
+                                >
+                                    Redeliver event
+                                </Button>
+                            ) : null}
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setDetailId(null)
+                                }}
+                            >
+                                Close
+                            </Button>
+                        </div>
                     }
                 >
                     {detail.data === undefined ? (
@@ -575,6 +720,11 @@ export default function WebhooksPage() {
                                     />
                                 </dd>
                             </dl>
+                            <p className="text-muted-foreground text-xs">
+                                Redelivering creates a new delivery with a new
+                                event id from the stored redacted payload. The
+                                row below and its attempts stay unchanged.
+                            </p>
                             <DataTable<WebhookDeliveryAttempt>
                                 caption="Delivery attempts"
                                 rows={detail.data.attempts}
@@ -588,6 +738,46 @@ export default function WebhooksPage() {
                                     </p>
                                 }
                             />
+                            {detail.data.attempts.map((attempt) => (
+                                <details
+                                    key={attempt.id}
+                                    className="border-border rounded-md border"
+                                >
+                                    <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                                        Attempt {attempt.attempt} — request and
+                                        response
+                                    </summary>
+                                    <div className="flex flex-col gap-3 border-t px-3 py-3">
+                                        <div>
+                                            <p className="text-muted-foreground mb-1 text-xs">
+                                                Request body (redacted)
+                                            </p>
+                                            <pre className="bg-muted max-h-64 overflow-auto rounded-md p-3 text-xs">
+                                                {JSON.stringify(
+                                                    attempt.requestPayload,
+                                                    null,
+                                                    2
+                                                )}
+                                            </pre>
+                                        </div>
+                                        <div>
+                                            <p className="text-muted-foreground mb-1 text-xs">
+                                                Response body (bounded)
+                                            </p>
+                                            {attempt.responseBody === null ? (
+                                                <p className="text-muted-foreground text-sm">
+                                                    The endpoint did not answer
+                                                    with a body.
+                                                </p>
+                                            ) : (
+                                                <pre className="bg-muted max-h-64 overflow-auto rounded-md p-3 text-xs">
+                                                    {attempt.responseBody}
+                                                </pre>
+                                            )}
+                                        </div>
+                                    </div>
+                                </details>
+                            ))}
                             <details>
                                 <summary className="cursor-pointer text-sm font-medium">
                                     Redacted payload snapshot

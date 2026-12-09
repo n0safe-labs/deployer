@@ -9,6 +9,7 @@ import {
     eventSummary,
     headersToText,
     hostOfUrl,
+    isAccessDenied,
     parseHeadersText,
     retrySummary,
     toWebhookBody,
@@ -207,6 +208,12 @@ describe('webhook form', () => {
                 backoffMaxMs: 20_000,
             },
         })
+    })
+
+    it('distinguishes a role refusal from an outage', () => {
+        expect(isAccessDenied({ code: 'UNAUTHORIZED' })).toBe(true)
+        expect(isAccessDenied({ status: 403 })).toBe(true)
+        expect(isAccessDenied({ status: 502 })).toBe(false)
     })
 
     it('can clear stored headers while editing', () => {

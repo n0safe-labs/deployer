@@ -55,6 +55,12 @@ export type WebhookDispatcherShape = ServiceLifecycleShape & {
     readonly flush: (signal?: AbortSignal) => Promise<void>
     /** Send one synthetic event through the real signing/transport path. */
     readonly test: (subscriptionId: string) => Promise<WebhookTestResult>
+    /**
+     * Re-send one recorded delivery as a NEW row: fresh event id, the stored
+     * redacted payload and the subscription's current signing/retry policy.
+     * The original delivery and its attempts are never modified.
+     */
+    readonly redeliver: (deliveryId: string) => Promise<WebhookDeliveryRecord>
 }
 
 /**
@@ -228,6 +234,43 @@ export class WebhookDispatcher extends Context.Service<
                 eventId,
                 at: finishedAt.toISOString(),
             }
+        }
+
+        async redeliver(deliveryId: string): Promise<WebhookDeliveryRecord> {
+            const original = await this.store.findDelivery(deliveryId)
+            if (original === null) throw new WebhookNotFoundError(deliveryId)
+            const subscription = await this.store.findById(
+                original.subscriptionId
+            )
+            if (subscription === null)
+                throw new WebhookNotFoundError(original.subscriptionId)
+
+            const now = new Date(this.now())
+            const eventId = randomUUID()
+            const { id } = await this.store.createDelivery({
+                subscriptionId: original.subscriptionId,
+                eventId,
+                eventType: original.eventType,
+                maxAttempts: subscription.retry.maxAttempts,
+                payload: original.payload,
+                occurredAt: now,
+                nextAttemptAt: now,
+            })
+            const created = await this.store.findDelivery(id)
+            if (created === null)
+                throw new Error(`Webhook redelivery '${id}' disappeared`)
+
+            // Lease the new row before sending so the background loop cannot
+            // claim and send it concurrently with this request.
+            await this.store.updateDelivery(id, {
+                status: 'delivering',
+                lockedAt: now,
+            })
+            await this.deliver(created, undefined)
+            const updated = await this.store.findDelivery(id)
+            if (updated === null)
+                throw new Error(`Webhook redelivery '${id}' disappeared`)
+            return updated
         }
 
         // The runner owns the fiber and interrupts it at shutdown.

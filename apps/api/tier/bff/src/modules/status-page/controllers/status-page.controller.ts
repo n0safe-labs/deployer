@@ -16,6 +16,9 @@ const PUBLIC_REASON =
 const CHECKS_REASON =
     'fleet enforces edge read/manage and its operator roles on the checks procedures; the BFF forwards the caller credentials'
 
+const PREVIEW_REASON =
+    'the preview, the address reservation and the cache clear all read the caller’s own group tree through the project service, which decides access; the response is the same redacted projection the anonymous page serves'
+
 /**
  * The published status page, and the settings screen's synthetic checks.
  *
@@ -34,6 +37,43 @@ export class StatusPageController {
             .effect(function* ({ input }) {
                 const statusPage = yield* StatusPageService
                 return yield* statusPage.get(input.params.slug)
+            })
+    }
+
+    @Implement(contract.preview)
+    preview() {
+        return procedure(contract.preview)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.preview(input)
+            })
+    }
+
+    @Implement(contract.validate)
+    validate() {
+        return procedure(contract.validate)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.validate(input)
+            })
+    }
+
+    @Implement(contract.invalidate)
+    invalidate() {
+        return procedure(contract.invalidate)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ context, input }) {
+                const statusPage = yield* StatusPageService
+                const { user } = context.auth.requireAuth()
+                return yield* statusPage.invalidate(input, {
+                    userId: user.id,
+                    label: user.name.trim() || user.email || user.id,
+                })
             })
     }
 

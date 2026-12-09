@@ -195,6 +195,8 @@ class FakeStore implements WebhookServiceStore {
     listDeliveries(input: {
         subscriptionId?: string
         status?: WebhookDeliveryStatus
+        cursor?: string
+        search?: string
         limit?: number
     }): Promise<WebhookDeliveryRecord[]> {
         return Promise.resolve(
@@ -252,6 +254,7 @@ const makeService = (
             eventId: string
             at: string
         }>
+        redeliver?: (id: string) => Promise<WebhookDeliveryRecord>
     } = {}
 ) =>
     new WebhookService.live(
@@ -267,12 +270,23 @@ const makeService = (
                         eventId: '66666666-6666-4666-8666-666666666666',
                         at: NOW.toISOString(),
                     })),
+            redeliver:
+                options.redeliver ??
+                (() =>
+                    Promise.resolve(
+                        delivery({
+                            id: 'delivery-2',
+                            eventId: '77777777-7777-4777-8777-777777777777',
+                            status: 'pending',
+                            attempts: 0,
+                        })
+                    )),
         },
         { resolve: options.resolve ?? publicResolver }
     )
 
 describe('WebhookService', () => {
-    it('creates a subscription with a generated secret, sealed headers and default policy, never returning either', async () => {
+    it('creates a subscription and returns the generated secret exactly once', async () => {
         const store = new FakeStore([])
         const service = makeService(store)
         const created = await Effect.runPromise(
@@ -282,8 +296,9 @@ describe('WebhookService', () => {
                 })
             )
         )
+        const generated = store.subscriptions[0]!.secret
 
-        expect(created).toMatchObject({
+        expect(created.webhook).toMatchObject({
             name: 'Deploy hooks',
             url: 'https://hooks.example.com/deployer',
             eventTypes: ['deployment.failed'],
@@ -298,13 +313,21 @@ describe('WebhookService', () => {
                 backoffMaxMs: 60_000,
             },
         })
-        expect(store.subscriptions[0]!.secret).toMatch(/^[0-9a-f]{64}$/)
-        expect(JSON.stringify(created)).not.toContain(
-            store.subscriptions[0]!.secret
+        expect(generated).toMatch(/^[0-9a-f]{64}$/)
+        expect(created.secret).toBe(generated)
+        expect(JSON.stringify(created.webhook)).not.toContain(generated)
+        expect(JSON.stringify(created.webhook)).not.toContain('tenant-a')
+        expect(JSON.stringify(created.webhook)).not.toContain('headers')
+
+        // Later reads never carry the secret again.
+        const listed = await Effect.runPromise(service.list())
+        const updated = await Effect.runPromise(
+            service.update(created.webhook.id, { name: 'Renamed' })
         )
-        expect(JSON.stringify(created)).not.toContain('tenant-a')
-        expect(JSON.stringify(created)).not.toContain('"secret"')
-        expect(JSON.stringify(created)).not.toContain('headers')
+        expect(JSON.stringify(listed)).not.toContain(generated)
+        expect(JSON.stringify(updated)).not.toContain(generated)
+        expect(JSON.stringify(updated)).not.toContain('secret":"')
+        expect(updated.secretConfigured).toBe(true)
     })
 
     it('refuses an unsafe URL with a validation error', async () => {
@@ -371,7 +394,7 @@ describe('WebhookService', () => {
         )
     })
 
-    it('rotates the secret with the dedicated operation and never returns the value', async () => {
+    it('rotates the secret and returns the new value exactly once', async () => {
         const store = new FakeStore()
         const service = makeService(store)
         const oldSecret = store.subscriptions[0]!.secret
@@ -381,11 +404,10 @@ describe('WebhookService', () => {
 
         expect(store.subscriptions[0]!.secret).not.toBe(oldSecret)
         expect(store.subscriptions[0]!.secret).toMatch(/^[0-9a-f]{64}$/)
-        expect(rotated.secretConfigured).toBe(true)
-        expect(rotated.secretRotatedAt).not.toBeNull()
-        expect(JSON.stringify(rotated)).not.toContain(
-            store.subscriptions[0]!.secret
-        )
+        expect(rotated.secret).toBe(store.subscriptions[0]!.secret)
+        expect(rotated.webhook.secretConfigured).toBe(true)
+        expect(rotated.webhook.secretRotatedAt).not.toBeNull()
+        expect(JSON.stringify(rotated.webhook)).not.toContain(rotated.secret)
     })
 
     it('refuses a short supplied rotation secret', async () => {
@@ -433,7 +455,51 @@ describe('WebhookService', () => {
         const detail = await Effect.runPromise(service.delivery('delivery-1'))
         expect(detail.delivery.id).toBe('delivery-1')
         expect(detail.attempts).toHaveLength(1)
-        expect(detail.payload).toEqual({ deploymentId: 'deployment-1' })
+        expect(detail.payload).toEqual({
+            aggregateType: 'deployment',
+            aggregateId: 'deployment-1',
+            data: { deploymentId: 'deployment-1' },
+        })
+    })
+
+    it('redelivers through the dispatcher and returns the new delivery', async () => {
+        const redeliver = vi.fn((_id: string) =>
+            Promise.resolve(
+                delivery({
+                    id: 'delivery-2',
+                    eventId: '77777777-7777-4777-8777-777777777777',
+                    status: 'retrying',
+                    attempts: 1,
+                })
+            )
+        )
+        const service = makeService(new FakeStore(), { redeliver })
+        const result = await Effect.runPromise(service.redeliver('delivery-1'))
+        expect(redeliver).toHaveBeenCalledWith('delivery-1')
+        expect(result.id).toBe('delivery-2')
+        expect(result.eventId).toBe('77777777-7777-4777-8777-777777777777')
+    })
+
+    it('rejects a cursor it did not mint', async () => {
+        const service = makeService(new FakeStore())
+        const error = await Effect.runPromise(
+            Effect.flip(service.deliveries({ cursor: 'not-a-cursor' }))
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+    })
+
+    it('returns the keyset cursor while a full page lasts', async () => {
+        const store = new FakeStore(
+            [subscription()],
+            [delivery(), delivery({ id: 'delivery-2' })]
+        )
+        const service = makeService(store)
+        const page = await Effect.runPromise(service.deliveries({ limit: 2 }))
+        expect(page.deliveries).toHaveLength(2)
+        expect(page.nextCursor).not.toBeNull()
+
+        const end = await Effect.runPromise(service.deliveries({ limit: 5 }))
+        expect(end.nextCursor).toBeNull()
     })
 
     it('maps a missing subscription or delivery to RuntimeNotFound', async () => {

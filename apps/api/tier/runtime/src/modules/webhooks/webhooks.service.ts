@@ -10,6 +10,7 @@ import type {
     WebhookDeliveryStatus,
     WebhookList,
     WebhookRotateSecretBody,
+    WebhookSecretReveal,
     WebhookTestResult,
     WebhookUpdateBody,
 } from '@deployer/runtime-contracts/modules/webhooks'
@@ -20,6 +21,8 @@ import { RuntimeInvalid, RuntimeNotFound } from '../../core/runtime.errors'
 
 import { WebhookNotFoundError, WebhookValidationError } from './webhooks.errors'
 import {
+    decodeWebhookDeliveryCursor,
+    encodeWebhookDeliveryCursor,
     normalizeWebhookEventTypes,
     normalizeWebhookRetryPatch,
     normalizeWebhookRetryPolicy,
@@ -73,6 +76,8 @@ export type WebhookServiceStore = {
     readonly listDeliveries: (input: {
         readonly subscriptionId?: string | undefined
         readonly status?: WebhookDeliveryStatus | undefined
+        readonly cursor?: string | undefined
+        readonly search?: string | undefined
         readonly limit?: number | undefined
     }) => Promise<WebhookDeliveryRecord[]>
     readonly findDelivery: (id: string) => Promise<WebhookDeliveryRecord | null>
@@ -85,7 +90,7 @@ export type WebhookServiceShape = {
     readonly list: () => Effect.Effect<WebhookList, unknown>
     readonly create: (
         input: WebhookCreateBody
-    ) => Effect.Effect<Webhook, unknown>
+    ) => Effect.Effect<WebhookSecretReveal, unknown>
     readonly update: (
         id: string,
         input: WebhookUpdateBody
@@ -95,15 +100,18 @@ export type WebhookServiceShape = {
     readonly rotateSecret: (
         id: string,
         input: WebhookRotateSecretBody
-    ) => Effect.Effect<Webhook, unknown>
+    ) => Effect.Effect<WebhookSecretReveal, unknown>
     readonly deliveries: (input: {
         subscriptionId?: string | undefined
         status?: WebhookDeliveryStatus | undefined
+        cursor?: string | undefined
+        search?: string | undefined
         limit?: number | undefined
     }) => Effect.Effect<WebhookDeliveries, unknown>
     readonly delivery: (
         id: string
     ) => Effect.Effect<WebhookDeliveryDetail, unknown>
+    readonly redeliver: (id: string) => Effect.Effect<WebhookDelivery, unknown>
 }
 
 export type WebhookServiceDeps = {
@@ -177,7 +185,9 @@ const asInvalid = (error: unknown): never => {
  * Every persisted value is validated here; the controller only proves the
  * caller is authenticated (reads) or a platform administrator (writes). Read
  * responses never include a header VALUE or the HMAC secret, only the header
- * names, `secretConfigured` and `secretRotatedAt`.
+ * names, `secretConfigured` and `secretRotatedAt`. Create and rotate are the
+ * one exception: they answer the resolved secret once so the receiver can be
+ * configured, and that value is never readable again.
  */
 export class WebhookService extends Context.Service<
     WebhookService,
@@ -186,7 +196,10 @@ export class WebhookService extends Context.Service<
     static readonly live = class WebhookServiceImpl implements WebhookServiceShape {
         constructor(
             private readonly store: WebhookServiceStore,
-            private readonly dispatcher: Pick<WebhookDispatcherShape, 'test'>,
+            private readonly dispatcher: Pick<
+                WebhookDispatcherShape,
+                'test' | 'redeliver'
+            >,
             private readonly deps: WebhookServiceDeps = {}
         ) {}
 
@@ -245,7 +258,13 @@ export class WebhookService extends Context.Service<
                         retry: validated.retry,
                     })
                 )
-                return toView(subscription, null)
+                // The caller supplied a secret or we generated one; either way
+                // this is the only time it is readable, so it travels in the
+                // create answer and never appears in a later read.
+                return {
+                    webhook: toView(subscription, null),
+                    secret: validated.secret,
+                }
             })
         }
 
@@ -401,21 +420,42 @@ export class WebhookService extends Context.Service<
                 const latest = yield* attempt(() =>
                     this.store.latestDeliveryBySubscription()
                 )
-                return toView(updated, latest.get(id) ?? null)
+                return {
+                    webhook: toView(updated, latest.get(id) ?? null),
+                    secret,
+                }
             })
         }
 
         deliveries(input: {
             subscriptionId?: string | undefined
             status?: WebhookDeliveryStatus | undefined
+            cursor?: string | undefined
+            search?: string | undefined
             limit?: number | undefined
         }): ReturnType<WebhookServiceShape['deliveries']> {
             return Effect.gen({ self: this }, function* () {
+                if (
+                    input.cursor !== undefined &&
+                    decodeWebhookDeliveryCursor(input.cursor) === null
+                ) {
+                    return yield* new RuntimeInvalid({
+                        reason: 'The delivery cursor is not valid',
+                    })
+                }
+                const limit = input.limit ?? 50
                 const rows = yield* attempt(() =>
-                    this.store.listDeliveries(input)
+                    this.store.listDeliveries({ ...input, limit })
                 )
+                const last = rows[rows.length - 1]
                 return {
                     deliveries: rows.map(toDeliveryView),
+                    // A short page is the end. A full page may still be the end,
+                    // so the next read answers an empty page instead of a lie.
+                    nextCursor:
+                        rows.length < limit || last === undefined
+                            ? null
+                            : encodeWebhookDeliveryCursor(last),
                     generatedAt: new Date().toISOString(),
                 }
             })
@@ -436,9 +476,28 @@ export class WebhookService extends Context.Service<
                 return {
                     delivery: toDeliveryView(delivery),
                     attempts: attempts.map(toAttemptView),
-                    payload: delivery.payload.data,
+                    // The whole redacted snapshot, not only `data`: the
+                    // aggregate and its id are part of what the receiver saw.
+                    payload: delivery.payload,
                     generatedAt: new Date().toISOString(),
                 }
+            })
+        }
+
+        redeliver(id: string): ReturnType<WebhookServiceShape['redeliver']> {
+            return Effect.gen({ self: this }, function* () {
+                return yield* attempt(() => this.dispatcher.redeliver(id)).pipe(
+                    Effect.map(toDeliveryView),
+                    Effect.catch((error) =>
+                        error instanceof WebhookNotFoundError
+                            ? Effect.fail(
+                                  new RuntimeNotFound({
+                                      reason: error.message,
+                                  })
+                              )
+                            : Effect.fail(error)
+                    )
+                )
             })
         }
     }

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import { services } from '@deployer/nest-schema/global/project/deployment'
@@ -32,6 +32,7 @@ type GroupRow = {
 type PublishedRootRow = {
     readonly id: string
     readonly ownerId: string
+    readonly organizationId: string
     readonly name: string
     readonly updatedAt: Date
 }
@@ -90,8 +91,10 @@ function settingsUpdatedAtOf(
  * every group and every service for each visitor. It first selects only root groups
  * whose `statusPage.slug` equals the requested address, then reads the four
  * `statusPage.*` settings of those candidates, and finally narrows to the published
- * owner's groups and services. A disabled page, a missing slug and two roots claiming
- * one slug all answer `null`, which the caller turns into a 404.
+ * organization's groups and services. The tenant boundary is `organization_id`, not
+ * the legacy `owner_id`: a page published in one organization must never list a
+ * service, incident or group of another. A disabled page, a missing slug and two roots
+ * claiming one slug all answer `null`, which the caller turns into a 404.
  *
  * ── WHY EVERY QUERY IS `storage(...)` ──────────────────────────────────────
  * A Drizzle rejection is a typed `StorageFailure`, not a defect: the anonymous
@@ -113,6 +116,7 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                     .select({
                         id: groups.id,
                         ownerId: groups.ownerId,
+                        organizationId: groups.organizationId,
                         name: groups.name,
                         updatedAt: groups.updatedAt,
                     })
@@ -193,7 +197,7 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                         reserved: groups.reserved,
                     })
                     .from(groups)
-                    .where(eq(groups.ownerId, published.ownerId))
+                    .where(eq(groups.organizationId, published.organizationId))
             )
             const excluded = subtree(
                 ownerGroups,
@@ -247,6 +251,63 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                     .sort((a, b) => a.name.localeCompare(b.name)),
             }
             return view
+        })
+    }
+
+    slugTaken(
+        slug: string,
+        excludeRootId: string
+    ): ReturnType<StatusPageProjectReads['slugTaken']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const requested = slug.trim()
+            if (requested === '') return false
+
+            const claimants = yield* storage(database, (db) =>
+                db
+                    .select({ id: groups.id })
+                    .from(groups)
+                    .innerJoin(
+                        groupSettings,
+                        and(
+                            eq(groupSettings.groupId, groups.id),
+                            eq(groupSettings.key, 'statusPage.slug')
+                        )
+                    )
+                    .where(
+                        and(
+                            isNull(groups.parentId),
+                            ne(groups.id, excludeRootId),
+                            isNull(groupSettings.envKind),
+                            sql`jsonb_typeof(${groupSettings.value}) = 'string'`,
+                            sql`btrim(${groupSettings.value} #>> '{}') = ${requested}`
+                        )
+                    )
+                    .limit(16)
+            )
+            if (claimants.length === 0) return false
+
+            // A slug only reserves the address while it is published. Reading the
+            // enabled flag separately keeps the claim query from depending on a
+            // second join alias for the same settings table.
+            const published = yield* storage(database, (db) =>
+                db
+                    .select({ groupId: groupSettings.groupId })
+                    .from(groupSettings)
+                    .where(
+                        and(
+                            inArray(
+                                groupSettings.groupId,
+                                claimants.map((claimant) => claimant.id)
+                            ),
+                            eq(groupSettings.key, 'statusPage.enabled'),
+                            isNull(groupSettings.envKind),
+                            sql`${groupSettings.value} = 'true'::jsonb`
+                        )
+                    )
+                    .limit(1)
+            )
+            return published.length > 0
         })
     }
 }

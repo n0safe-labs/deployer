@@ -7,7 +7,11 @@ import {
     buildStatusCheckRows,
     certificateMark,
     checkStateMark,
+    normalizeStatusPageDraft,
     publicCertificateWarning,
+    readStatusPageDraft,
+    sameStatusPageDraft,
+    statusPageDraftProblems,
     uptimePercentLabel,
     uptimeTone,
     uptimeTripletLabel,
@@ -148,5 +152,53 @@ describe('check model', () => {
             ['worker', true],
         ])
         expect(activeByServiceId(undefined).size).toBe(0)
+    })
+})
+
+describe('the publishing draft', () => {
+    const base = { enabled: true, slug: 'status', title: '', message: '' }
+
+    it('trims every value the save writes', () => {
+        expect(
+            normalizeStatusPageDraft({
+                enabled: true,
+                slug: '  status  ',
+                title: '  Acme status ',
+                message: ' Watching. ',
+            })
+        ).toEqual({
+            enabled: true,
+            slug: 'status',
+            title: 'Acme status',
+            message: 'Watching.',
+        })
+    })
+
+    it('compares the normalized values, so a whitespace edit is not a publish', () => {
+        expect(
+            sameStatusPageDraft(base, {
+                ...base,
+                slug: ' status ',
+            })
+        ).toBe(true)
+        expect(sameStatusPageDraft(base, { ...base, slug: 'other' })).toBe(
+            false
+        )
+    })
+
+    it('uses the one slug grammar the server also enforces', () => {
+        expect(statusPageDraftProblems(base)).toEqual({})
+        expect(
+            statusPageDraftProblems({ ...base, slug: 'Status Page' }).slug
+        ).toBe('Use lowercase letters, digits and dashes.')
+        expect(statusPageDraftProblems({ ...base, slug: '' }).slug).toBe(
+            'Enter the address the page answers on.'
+        )
+        expect(
+            statusPageDraftProblems({
+                ...base,
+                title: 'x'.repeat(81),
+            }).title
+        ).toBe('Use at most 80 characters.')
     })
 })

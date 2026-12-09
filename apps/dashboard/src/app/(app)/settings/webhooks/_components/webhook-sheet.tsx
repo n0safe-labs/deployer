@@ -1,6 +1,9 @@
 'use client'
 
-import type { Webhook } from '@deployer/bff-contracts/modules/webhooks'
+import type {
+    Webhook,
+    WebhookSecretReveal,
+} from '@deployer/bff-contracts/modules/webhooks'
 import {
     Checkbox,
     errorMessage,
@@ -25,10 +28,13 @@ import {
 export function WebhookSheet({
     webhook,
     onClose,
+    onSaved,
 }: {
     /** The subscription being edited; null adds a new one. */
     webhook: Webhook | null
     onClose: () => void
+    /** Create answers `{ webhook, secret }`; the page owns the reveal dialog. */
+    onSaved?: (saved: WebhookSecretReveal | Webhook) => void
 }) {
     const form = useFormState({
         initial: {
@@ -51,7 +57,7 @@ export function WebhookSheet({
         },
         validate: (values) => webhookFormIssues(values),
     })
-    const save = useSaveWebhook(webhook, onClose)
+    const save = useSaveWebhook(webhook, onSaved)
 
     return (
         <FormSheet
@@ -195,8 +201,8 @@ export function WebhookSheet({
                 label="Signing secret"
                 hint={
                     webhook === null
-                        ? 'Leave empty to generate one. The value is stored sealed and never returned.'
-                        : 'Leave empty to keep the current secret. A new value rotates it; the value is never returned.'
+                        ? 'Leave empty to generate one. It is shown once after you save and cannot be recovered; copy it into the receiver then.'
+                        : 'Leave empty to keep the current secret. A typed value rotates it and is shown once after you save; the current value is never returned.'
                 }
                 error={form.error('secret')}
             >

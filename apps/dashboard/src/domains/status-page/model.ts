@@ -3,10 +3,13 @@ import type {
     StatusPageCertificate,
     StatusPageCheckService,
     StatusPageCheckState,
+    StatusPageDraft,
 } from '@deployer/bff-contracts'
+import { statusPageSlugProblem } from '@deployer/bff-contracts'
 import type { SortState, Tone } from '@deployer/ui/dashboard'
 
 import { pathOfGroup } from '@/domains/tree/path'
+import { resolveSetting } from '@/domains/tree/settings'
 import type { TreeState } from '@/domains/tree/types'
 
 /**
@@ -440,4 +443,85 @@ export function publicCertificateWarning(
     if (certificate.state === 'expiring') return 'expiring'
     if (certificate.state === 'expired') return 'expired'
     return null
+}
+
+// ─── The publishing draft ────────────────────────────────────────────────────
+
+/** What an unpublished page's form starts from. */
+export const EMPTY_STATUS_PAGE_DRAFT: StatusPageDraft = {
+    enabled: false,
+    slug: '',
+    title: '',
+    message: '',
+}
+
+function textOf(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : ''
+}
+
+/**
+ * The stored `statusPage.*` values of one root.
+ *
+ * The form and the preview both read this, so the "configured" side of dirty is
+ * one derivation: the page cannot think it is publishing one address while the
+ * save writes another.
+ */
+export function readStatusPageDraft(
+    state: TreeState,
+    rootId: string
+): StatusPageDraft {
+    return {
+        enabled:
+            resolveSetting(state, rootId, 'statusPage.enabled')?.value === true,
+        slug: textOf(resolveSetting(state, rootId, 'statusPage.slug')?.value),
+        title: textOf(resolveSetting(state, rootId, 'statusPage.title')?.value),
+        message: textOf(
+            resolveSetting(state, rootId, 'statusPage.message')?.value
+        ),
+    }
+}
+
+export function sameStatusPageDraft(
+    a: StatusPageDraft,
+    b: StatusPageDraft
+): boolean {
+    const left = normalizeStatusPageDraft(a)
+    const right = normalizeStatusPageDraft(b)
+    return (
+        left.enabled === right.enabled &&
+        left.slug === right.slug &&
+        left.title === right.title &&
+        left.message === right.message
+    )
+}
+
+/** The trimmed form values a save writes; the client mirror of the server's rule. */
+export function normalizeStatusPageDraft(
+    draft: StatusPageDraft
+): StatusPageDraft {
+    return {
+        enabled: draft.enabled,
+        slug: draft.slug.trim(),
+        title: draft.title.trim(),
+        message: draft.message.trim(),
+    }
+}
+
+/** Field problems, shared by the form and its tests. Empty values are allowed here. */
+export function statusPageDraftProblems(draft: StatusPageDraft): {
+    slug?: string
+    title?: string
+    message?: string
+} {
+    const normalized = normalizeStatusPageDraft(draft)
+    const slug = statusPageSlugProblem(normalized.slug) ?? undefined
+    return {
+        ...(slug === undefined ? {} : { slug }),
+        ...(normalized.title.length > 80
+            ? { title: 'Use at most 80 characters.' }
+            : {}),
+        ...(normalized.message.length > 500
+            ? { message: 'Use at most 500 characters.' }
+            : {}),
+    }
 }

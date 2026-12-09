@@ -14,7 +14,10 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  *
  * `secret` and header VALUES are write-only: the API accepts them on create,
  * update and rotation, and read responses report only `secretConfigured`,
- * `secretRotatedAt` and header NAMES. Both are sealed at rest.
+ * `secretRotatedAt` and header NAMES. Both are sealed at rest. The one
+ * exception is the answer to create and rotate: it carries the resolved secret
+ * exactly once (generated when the caller omitted one) so the receiver can be
+ * configured. No read ever returns it again.
  *
  * Every request carries `X-Deployer-Signature: v1=<hex>`, where the HMAC-SHA256
  * covers `<X-Deployer-Timestamp>.<X-Deployer-Delivery>.<raw body>`,
@@ -246,6 +249,18 @@ export const webhookListSchema = z.object({
 })
 export type WebhookList = z.output<typeof webhookListSchema>
 
+/**
+ * The answer to create and to `rotateSecret`: the subscription as every read
+ * renders it, plus the resolved HMAC secret EXACTLY ONCE. The screen shows it
+ * in a one-shot dialog; it is never persisted client-side and no later read
+ * carries it.
+ */
+export const webhookSecretRevealSchema = z.object({
+    webhook: webhookSchema,
+    secret: z.string(),
+})
+export type WebhookSecretReveal = z.output<typeof webhookSecretRevealSchema>
+
 export const webhookCreateBodySchema = z.object({
     name: z.string().trim().min(1).max(120),
     url: z.string().trim().min(1).max(2048),
@@ -253,7 +268,7 @@ export const webhookCreateBodySchema = z.object({
     enabled: z.boolean().default(true),
     active: z.boolean().default(true),
     headers: webhookHeadersSchema.optional(),
-    /** Write-only. Generated when omitted; never returned. */
+    /** Generated when omitted; the resolved value is returned once by create. */
     secret: z.string().trim().min(16).max(256).optional(),
     timeoutMs: z.number().int().min(1000).max(30_000).default(10_000),
     retry: webhookRetryPolicyPatchSchema.optional(),
@@ -276,7 +291,7 @@ export const webhookUpdateBodySchema = z.object({
 export type WebhookUpdateBody = z.output<typeof webhookUpdateBodySchema>
 
 export const webhookRotateSecretBodySchema = z.object({
-    /** Write-only. Generated when omitted; never returned. */
+    /** Generated when omitted; the resolved value is returned once by rotateSecret. */
     secret: z.string().trim().min(16).max(256).optional(),
 })
 export type WebhookRotateSecretBody = z.output<
@@ -295,14 +310,27 @@ export type WebhookTestResult = z.output<typeof webhookTestResultSchema>
 
 export const webhookDeleteResultSchema = z.object({ deleted: z.literal(true) })
 
+/**
+ * One page of the delivery ledger, newest first.
+ *
+ * `cursor` is the opaque `nextCursor` of the previous page (an ISO timestamp
+ * plus the delivery id). Keyset pagination means a delivery that arrives while
+ * the operator pages does not shift the rows already shown, and paging never
+ * rescans the ledger from the top. `search` is a case-insensitive substring of
+ * the event type or the subscription name as it was read.
+ */
 export const webhookDeliveryQuerySchema = z.object({
     subscriptionId: z.uuid().optional(),
     status: webhookDeliveryStatusSchema.optional(),
+    cursor: z.string().min(1).max(300).optional(),
+    search: z.string().trim().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 
 export const webhookDeliveriesSchema = z.object({
     deliveries: z.array(webhookDeliverySchema),
+    /** The cursor for the next (older) page; null when this page is the end. */
+    nextCursor: z.string().nullable(),
     generatedAt: z.string(),
 })
 export type WebhookDeliveries = z.output<typeof webhookDeliveriesSchema>
@@ -317,11 +345,14 @@ export const webhookDeliveryDetailSchema = z.object({
 export type WebhookDeliveryDetail = z.output<typeof webhookDeliveryDetailSchema>
 
 const listOps = standard.zod(webhookListSchema, 'webhookList')
-const createOps = standard.zod(webhookSchema, 'webhookCreate')
+const createOps = standard.zod(webhookSecretRevealSchema, 'webhookCreate')
 const updateOps = standard.zod(webhookSchema, 'webhookUpdate')
 const deleteOps = standard.zod(webhookDeleteResultSchema, 'webhookDelete')
 const testOps = standard.zod(webhookTestResultSchema, 'webhookTest')
-const rotateOps = standard.zod(webhookSchema, 'webhookRotateSecret')
+const rotateOps = standard.zod(webhookSecretRevealSchema, 'webhookRotateSecret')
+// A re-delivery takes no body: the entity schema is only the operation's
+// carrier, so `create()` does not demand a delivery-shaped body.
+const redeliverOps = standard.zod(z.object({}), 'webhookRedeliver')
 const deliveriesOps = standard.zod(webhookDeliveriesSchema, 'webhookDeliveries')
 const deliveryOps = standard.zod(webhookDeliveryDetailSchema, 'webhookDelivery')
 
@@ -333,11 +364,12 @@ export const webhookListContract = listOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Create, and answer the resolved secret once. */
 export const webhookCreateContract = createOps
     .create()
     .path('/webhooks')
     .input((b) => b.body(webhookCreateBodySchema))
-    .output(webhookSchema)
+    .output(webhookSecretRevealSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -370,7 +402,7 @@ export const webhookTestContract = testOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Replace the HMAC secret. The response never contains the new value. */
+/** Replace the HMAC secret and answer the resolved value once. */
 export const webhookRotateSecretContract = rotateOps
     .create()
     .path('/webhooks/{id}/secret')
@@ -379,7 +411,7 @@ export const webhookRotateSecretContract = rotateOps
             .params(z.object({ id: z.uuid() }))
             .body(webhookRotateSecretBodySchema.optional())
     )
-    .output(webhookSchema)
+    .output(webhookSecretRevealSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -399,6 +431,21 @@ export const webhookDeliveryContract = deliveryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * Re-send one delivery as a NEW delivery: fresh event id, the stored redacted
+ * payload, the same subscription and the real signing/SSRF path. The original
+ * row (and its attempts) is never modified.
+ */
+export const webhookRedeliverContract = redeliverOps
+    .create()
+    .path('/webhooks/deliveries/{id}/redeliver')
+    .input((b) =>
+        b.params(z.object({ id: z.uuid() })).body(z.object({}).optional())
+    )
+    .output(webhookDeliverySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const webhookContract = oc.meta(openapi({ tags: ['Webhooks'] })).router({
     list: webhookListContract,
     create: webhookCreateContract,
@@ -408,6 +455,7 @@ export const webhookContract = oc.meta(openapi({ tags: ['Webhooks'] })).router({
     rotateSecret: webhookRotateSecretContract,
     deliveries: webhookDeliveriesContract,
     delivery: webhookDeliveryContract,
+    redeliver: webhookRedeliverContract,
 })
 
 export type WebhookContract = typeof webhookContract

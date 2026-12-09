@@ -4,6 +4,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { InboxModule } from '../inbox/inbox.module'
+import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 
 import { StatusPageController } from './controllers/status-page.controller'
 import { FleetStatusPageChecksRepository } from './repositories/status-page-checks.repository'
@@ -28,7 +29,7 @@ import {
  */
 export class StatusPageModule extends createModuleContext(
     {
-        imports: [InboxModule],
+        imports: [InboxModule, PlatformAuditModule],
         controllers: [StatusPageController],
         providers: [
             {

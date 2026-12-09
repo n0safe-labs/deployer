@@ -182,6 +182,30 @@ export function resolveWebhookSecret(input: string | undefined): string {
     return value
 }
 
+/**
+ * Keyset cursor for the delivery ledger: `<createdAt ISO>|<id>`.
+ *
+ * The pair is unique and stable, so an older page never repeats or skips a row
+ * when new deliveries arrive between two reads. It is opaque to the caller.
+ */
+export function encodeWebhookDeliveryCursor(row: {
+    readonly createdAt: Date
+    readonly id: string
+}): string {
+    return `${row.createdAt.toISOString()}|${row.id}`
+}
+
+export function decodeWebhookDeliveryCursor(
+    cursor: string
+): { readonly createdAt: Date; readonly id: string } | null {
+    const separator = cursor.lastIndexOf('|')
+    if (separator <= 0) return null
+    const createdAt = new Date(cursor.slice(0, separator))
+    const id = cursor.slice(separator + 1)
+    if (Number.isNaN(createdAt.getTime()) || id === '') return null
+    return { createdAt, id }
+}
+
 /** A backoff of `base × 2^(attempt-1)`, capped. Attempt is 1-based. */
 export function webhookBackoffMs(
     policy: Pick<WebhookRetryPolicy, 'backoffBaseMs' | 'backoffMaxMs'>,

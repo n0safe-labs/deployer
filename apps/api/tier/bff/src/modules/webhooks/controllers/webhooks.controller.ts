@@ -20,9 +20,9 @@ const DELEGATED =
 /**
  * `/settings/webhooks`.
  *
- * Reads are available to any authenticated caller; every write, test and secret
- * rotation is a platform-administrator action. The runtime re-checks the role
- * and re-validates every value on the leg it receives.
+ * The subscription rows carry the full destination URL, and the ledger carries
+ * the payloads and response bodies, so every read is a platform-administrator
+ * action too: the page is platform configuration, not a per-project view.
  */
 @Controller()
 export class WebhooksController {
@@ -30,6 +30,7 @@ export class WebhooksController {
     list() {
         return procedure(webhooksContract.list)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* () {
                 const webhooks = yield* WebhooksService
@@ -104,6 +105,7 @@ export class WebhooksController {
     deliveries() {
         return procedure(webhooksContract.deliveries)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const webhooks = yield* WebhooksService
@@ -115,10 +117,23 @@ export class WebhooksController {
     delivery() {
         return procedure(webhooksContract.delivery)
             .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const webhooks = yield* WebhooksService
                 return yield* webhooks.delivery(input.params.id)
+            })
+    }
+
+    @Implement(webhooksContract.redeliver)
+    redeliver() {
+        return procedure(webhooksContract.redeliver)
+            .use(requireAuth())
+            .use(requirePlatformRole([...WEBHOOK_WRITE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const webhooks = yield* WebhooksService
+                return yield* webhooks.redeliver(input.params.id)
             })
     }
 }

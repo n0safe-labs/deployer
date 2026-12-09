@@ -4,6 +4,8 @@ import type { WebhookRetryPolicy } from '@deployer/runtime-contracts/modules/web
 
 import { WebhookValidationError } from './webhooks.errors'
 import {
+    decodeWebhookDeliveryCursor,
+    encodeWebhookDeliveryCursor,
     generateWebhookSecret,
     normalizeWebhookEventTypes,
     normalizeWebhookRetryPatch,
@@ -26,6 +28,26 @@ const resolver =
     (...values: readonly string[]) =>
     () =>
         Promise.resolve(addresses(...values))
+
+describe('delivery cursor', () => {
+    it('round-trips the creation time and id', () => {
+        const createdAt = new Date('2026-12-09T10:00:00.000Z')
+        const cursor = encodeWebhookDeliveryCursor({
+            createdAt,
+            id: 'delivery-1',
+        })
+        expect(cursor).toBe('2026-12-09T10:00:00.000Z|delivery-1')
+        expect(decodeWebhookDeliveryCursor(cursor)).toEqual({
+            createdAt,
+            id: 'delivery-1',
+        })
+    })
+
+    it('rejects a cursor it did not mint', () => {
+        expect(decodeWebhookDeliveryCursor('not-a-cursor')).toBeNull()
+        expect(decodeWebhookDeliveryCursor('nope|')).toBeNull()
+    })
+})
 
 describe('webhook URL safety', () => {
     it('accepts a public https target', async () => {

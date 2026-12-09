@@ -5,12 +5,14 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import type {
     Webhook,
     WebhookCreateBody,
+    WebhookDelivery,
     WebhookDeliveryStatus,
+    WebhookSecretReveal,
     WebhookUpdateBody,
 } from '@deployer/bff-contracts/modules/webhooks'
 
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 const SCOPE = [orpc.webhooks.key()] as const
@@ -21,7 +23,7 @@ const SCOPE = [orpc.webhooks.key()] as const
  * The runtime owns the subscriptions, the encrypted secret, the event consumer
  * and the delivery ledger. These hooks only read the screen shape and
  * invalidate the one scope after a write, test or rotation — no polling: the
- * ledger is refreshed on demand, unlike a live log stream.
+ * ledger grows an explicit "Load older" page, never a timer.
  */
 export function useWebhooks() {
     return useQuery({
@@ -30,14 +32,21 @@ export function useWebhooks() {
     })
 }
 
+/**
+ * The delivery ledger, newest first, paged by the server's keyset cursor.
+ *
+ * `search` is server-side (event type or subscription name), so it reaches
+ * rows older than the page on screen instead of filtering only what loaded.
+ */
 export function useWebhookDeliveries(input: {
     subscriptionId?: string
     status?: WebhookDeliveryStatus
+    search?: string
     limit?: number
 }) {
-    return useQuery({
-        ...orpc.webhooks.deliveries.queryOptions({
-            input: {
+    return useInfiniteQuery({
+        ...orpc.webhooks.deliveries.infiniteOptions({
+            input: (cursor: string | undefined) => ({
                 query: {
                     ...(input.subscriptionId === undefined
                         ? {}
@@ -45,11 +54,17 @@ export function useWebhookDeliveries(input: {
                     ...(input.status === undefined
                         ? {}
                         : { status: input.status }),
+                    ...(input.search === undefined || input.search.trim() === ''
+                        ? {}
+                        : { search: input.search.trim() }),
+                    ...(cursor === undefined ? {} : { cursor }),
                     limit: input.limit ?? 50,
                 },
-            },
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: (last) => last.nextCursor ?? undefined,
+            placeholderData: keepPreviousData,
         }),
-        placeholderData: keepPreviousData,
     })
 }
 
@@ -62,15 +77,19 @@ export function useWebhookDelivery(id: string | null) {
     })
 }
 
-export function useSaveWebhook(editing: Webhook | null, onSaved?: () => void) {
+export function useSaveWebhook(
+    editing: Webhook | null,
+    onSaved?: (saved: WebhookSecretReveal | Webhook) => void
+) {
     const queryClient = useQueryClient()
     return useMutationToast<
-        Webhook,
+        WebhookSecretReveal | Webhook,
         Error,
         WebhookCreateBody | WebhookUpdateBody
     >({
         label: editing ? 'Save webhook' : 'Add webhook',
-        success: (saved) => `${saved.name} saved`,
+        success: (saved) =>
+            `${'webhook' in saved ? saved.webhook.name : saved.name} saved`,
         mutationFn: (values) => {
             if (editing === null)
                 return orpcClient.webhooks.create(values as WebhookCreateBody)
@@ -80,11 +99,11 @@ export function useSaveWebhook(editing: Webhook | null, onSaved?: () => void) {
             })
         },
         invalidate: SCOPE,
-        onSuccess: () => {
+        onSuccess: (saved) => {
             void queryClient.invalidateQueries({
                 queryKey: orpc.webhooks.key(),
             })
-            onSaved?.()
+            onSaved?.(saved)
         },
     })
 }
@@ -102,29 +121,42 @@ export function useDeleteWebhook(onDeleted?: () => void) {
     })
 }
 
+/**
+ * A refused test is a RESULT, not a failed request: `delivered: false` resolves
+ * normally. The predicate makes the toast report it as a failure with GitHub's
+ * own reason instead of a green "the endpoint refused" success.
+ */
 export function useTestWebhook() {
     return useMutationToast({
         ...orpc.webhooks.test.mutationOptions(),
         label: 'Send test event',
         success: (result) =>
-            result.delivered
-                ? `The endpoint accepted the test event${
-                      result.statusCode === null
-                          ? ''
-                          : ` (HTTP ${String(result.statusCode)})`
-                  }`
-                : `The endpoint refused the test event${
-                      result.error === null ? '' : `: ${result.error}`
-                  }`,
+            `The endpoint accepted the test event${
+                result.statusCode === null
+                    ? ''
+                    : ` (HTTP ${String(result.statusCode)})`
+            }`,
+        successWhen: (result) => result.delivered,
+        failure: (result) =>
+            result.error ??
+            (result.statusCode === null
+                ? 'The endpoint did not accept the test event.'
+                : `The endpoint answered HTTP ${String(result.statusCode)}.`),
         invalidate: SCOPE,
     })
 }
 
-export function useRotateWebhookSecret() {
+/**
+ * Rotate the signing secret. The new value comes back in the mutation's result
+ * exactly once, so the caller opens the one-shot reveal dialog with it; the
+ * toast never repeats it.
+ */
+export function useRotateWebhookSecret(
+    onRotated?: (result: WebhookSecretReveal) => void
+) {
     return useMutationToast({
         label: 'Rotate signing secret',
-        success:
-            'Signing secret rotated. The new value is never shown — update your receiver from the runtime secret store.',
+        success: 'Signing secret rotated',
         mutationFn: (input: { id: string; secret?: string }) =>
             orpcClient.webhooks.rotateSecret({
                 params: { id: input.id },
@@ -135,14 +167,46 @@ export function useRotateWebhookSecret() {
                 },
             }),
         invalidate: SCOPE,
+        onSuccess: (result) => {
+            onRotated?.(result)
+        },
+    })
+}
+
+/**
+ * Re-send a recorded delivery as a new row. The original delivery and its
+ * attempts stay untouched; the answer is the new delivery.
+ */
+export function useRedeliverWebhook(
+    onRedelivered?: (delivery: WebhookDelivery) => void
+) {
+    return useMutationToast({
+        label: 'Redeliver event',
+        success: (delivery) =>
+            delivery.status === 'delivered'
+                ? 'The event was delivered again'
+                : 'The redelivery is scheduled for another attempt',
+        successWhen: (delivery) => delivery.status !== 'dead-letter',
+        failure: (delivery) =>
+            delivery.lastError ?? 'The redelivery was dead-lettered.',
+        mutationFn: (id: string) =>
+            orpcClient.webhooks.redeliver({ params: { id } }),
+        invalidate: SCOPE,
+        onSuccess: (delivery) => {
+            onRedelivered?.(delivery)
+        },
     })
 }
 
 export function useToggleWebhook() {
     return useMutationToast({
         label: 'Change webhook',
+        // The row toggles `active` (the platform switch), not `enabled` (the
+        // operator's own switch): the sentence must name the flag it changed.
         success: (saved) =>
-            saved.enabled ? `${saved.name} enabled` : `${saved.name} disabled`,
+            saved.active
+                ? `${saved.name} activated`
+                : `${saved.name} deactivated`,
         mutationFn: (input: {
             id: string
             enabled?: boolean

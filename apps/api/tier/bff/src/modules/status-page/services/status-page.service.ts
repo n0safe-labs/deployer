@@ -1,33 +1,47 @@
 import { Context, Effect } from 'effect'
 
-import type { StatusPageView } from '@deployer/bff-contracts'
+import type {
+    StatusPageInvalidateInput,
+    StatusPagePreview,
+    StatusPagePreviewInput,
+    StatusPageValidateInput,
+    StatusPageView,
+} from '@deployer/bff-contracts'
+import { statusPageSlugProblem } from '@deployer/bff-contracts'
 import type {
     StatusCheckRefreshResult,
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts'
+import type { GroupTreeView } from '@deployer/project-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 import { failedSources } from '../../inbox/inbox-items'
 import { IncidentService } from '../../inbox/services/incident.service'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     optional,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { StatusPageNotFoundError } from '../status-page.errors'
 import {
-    deriveOverallState,
-    toPublicIncident,
-    toPublicService,
-} from '../status-page.model'
+    StatusPageNotFoundError,
+    StatusPageRootNotFoundError,
+    StatusPageSlugInvalidError,
+    StatusPageSlugTakenError,
+} from '../status-page.errors'
+import { composeStatusPageView } from '../status-page.model'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
     StatusPageProjectPort,
+    type StatusPageComponentView,
 } from '../status-page.port'
 
 import type { AttentionClientsPort } from '../../attention/attention.ports'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 
 /** The public page shows the first page of open incidents; the ledger caps a page at 100. */
 const OPEN_INCIDENT_LIMIT = 100
@@ -50,29 +64,73 @@ type CachedView = {
     readonly view: StatusPageView
 }
 
-/**
- * When the published answer last changed.
- *
- * The read clock made every response different, which defeats a snapshot/change
- * comparison and makes a cached page look fresher than its evidence. The newest of
- * the root settings, an open incident and the last stored check sample is the honest
- * "as of" time; the check read already computes its own from samples/configs.
- */
-function generatedAtOf(input: {
-    readonly settingsUpdatedAt: Date | null
-    readonly incidents: readonly { readonly openedAt: string }[]
-    readonly checks: { readonly generatedAt: string } | null
-}): string {
-    let newest = input.settingsUpdatedAt?.getTime() ?? 0
-    for (const incident of input.incidents) {
-        const at = Date.parse(incident.openedAt)
-        if (Number.isFinite(at) && at > newest) newest = at
+/** The four `statusPage.*` values, as stored (or defaulted). */
+type StoredStatusPageSettings = {
+    readonly enabled: boolean
+    readonly slug: string
+    readonly title: string
+    readonly message: string
+}
+
+function textOf(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : ''
+}
+
+function storedSettingsOf(
+    tree: GroupTreeView,
+    rootId: string
+): StoredStatusPageSettings {
+    const own = new Map(
+        tree.settings
+            .filter(
+                (setting) =>
+                    setting.groupId === rootId && setting.envKind === null
+            )
+            .map((setting) => [setting.key, setting.value])
+    )
+    return {
+        enabled: own.get('statusPage.enabled') === true,
+        slug: textOf(own.get('statusPage.slug')),
+        title: textOf(own.get('statusPage.title')),
+        message: textOf(own.get('statusPage.message')),
     }
-    if (input.checks !== null) {
-        const at = Date.parse(input.checks.generatedAt)
-        if (Number.isFinite(at) && at > newest) newest = at
+}
+
+/** Every group at or below the reserved roots, so an internal subtree is never published. */
+function reservedSubtree(groups: GroupTreeView['groups']): Set<string> {
+    const children = new Map<string, string[]>()
+    for (const group of groups) {
+        if (group.parentId === null) continue
+        const holders = children.get(group.parentId)
+        if (holders === undefined) children.set(group.parentId, [group.id])
+        else holders.push(group.id)
     }
-    return new Date(newest).toISOString()
+    const found = new Set(
+        groups.filter((group) => group.reserved).map((group) => group.id)
+    )
+    const queue = [...found]
+    while (queue.length > 0) {
+        const id = queue.pop()
+        if (id === undefined) break
+        for (const child of children.get(id) ?? []) {
+            if (found.has(child)) continue
+            found.add(child)
+            queue.push(child)
+        }
+    }
+    return found
+}
+
+function rootOf(
+    groups: GroupTreeView['groups'],
+    requested: string | undefined
+): GroupTreeView['groups'][number] | undefined {
+    if (requested !== undefined) {
+        return groups.find(
+            (group) => group.id === requested && group.parentId === null
+        )
+    }
+    return groups.find((group) => group.parentId === null)
 }
 
 export type StatusPageServiceShape = {
@@ -87,6 +145,47 @@ export type StatusPageServiceShape = {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
+        | DatabasePort
+    >
+    /**
+     * The settings screen's preview: the SAME projection as `get`, composed from the
+     * caller's stored tree and the unsaved draft. Nothing here reads project tables
+     * directly; `group.tree` is the authenticated read and it decides access.
+     */
+    readonly preview: (
+        input: StatusPagePreviewInput
+    ) => Effect.Effect<
+        StatusPagePreview,
+        unknown,
+        | ProjectReadsPort
+        | StatusPageChecksPort
+        | StatusPageClientsPort
+        | IncidentService
+        | IncidentRepository
+        | AttentionClientsPort
+        | DatabasePort
+    >
+    /** Validate and reserve an address before the tree save. */
+    readonly validate: (
+        input: StatusPageValidateInput
+    ) => Effect.Effect<
+        { readonly ok: true },
+        unknown,
+        StatusPageProjectPort | DatabasePort
+    >
+    /** Clear the public cache for the saved/unpublished address and record the audit. */
+    readonly invalidate: (
+        input: StatusPageInvalidateInput,
+        actor: { readonly userId: string; readonly label: string }
+    ) => Effect.Effect<
+        {
+            readonly invalidated: true
+            readonly action: 'status-page.publish' | 'status-page.unpublish'
+        },
+        unknown,
+        | ProjectReadsPort
+        | PlatformAuditService
+        | PlatformAuditRepository
         | DatabasePort
     >
     /** The operator view, forwarded from fleet. Hosts and errors are allowed here. */
@@ -167,9 +266,9 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
      * The composed public answer, uncached.
      *
      * The project read is the only authenticated-shaped read left: the BFF resolves the
-     * published root itself because `group.tree` needs a session. It is now a bounded,
-     * owner-scoped read through `StorageFailure`, and the two independent public sources
-     * are read in parallel instead of serially.
+     * published root itself because `group.tree` needs a session. It is a bounded,
+     * organization-scoped read through `StorageFailure`, and the two independent public
+     * sources are read in parallel instead of serially.
      */
     private compose(slug: string) {
         return Effect.gen(function* () {
@@ -214,52 +313,214 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 { concurrency: 2 }
             )
 
-            const openIncidents = open?.items ?? []
-            const serviceNames = new Map(
-                project.services.map((service) => [service.id, service.name])
-            )
-            const checkById = new Map(
-                (checkView?.services ?? []).map((check) => [
-                    check.serviceId,
-                    check,
-                ])
-            )
-            const checked = [...checkById.values()]
-            const checkedServices = checked.filter(
-                (check) =>
-                    check.state === 'operational' || check.state === 'degraded'
-            ).length
-            const degradedChecks = checked.filter(
-                (check) => check.state === 'degraded'
-            ).length
-
-            return {
+            return composeStatusPageView({
                 title: project.settings.title,
                 message: project.settings.message,
-                generatedAt: generatedAtOf({
-                    settingsUpdatedAt: project.settingsUpdatedAt,
-                    incidents: openIncidents,
-                    checks: checkView,
-                }),
-                overall: deriveOverallState({
-                    services: project.services,
-                    incidents: openIncidents,
-                    openTotal: open?.meta.total ?? null,
-                    checksUnread: checkView === null,
-                    checkedServices,
-                    degradedChecks,
-                }),
-                services: project.services.map((service) =>
-                    toPublicService(service, checkById.get(service.id))
-                ),
-                incidents: openIncidents.map((incident) =>
-                    toPublicIncident(incident, serviceNames)
-                ),
+                settingsUpdatedAt: project.settingsUpdatedAt,
+                services: project.services,
+                incidents: open?.items ?? [],
+                openTotal: open?.meta.total ?? null,
+                checks: checkView?.services ?? [],
+                checksGeneratedAt: checkView?.generatedAt ?? null,
+                checksUnread: checkView === null,
                 notChecked: failedSources(sections, [
                     'incidents',
                     'checks',
                 ] as const),
+            })
+        })
+    }
+
+    preview(
+        input: StatusPagePreviewInput
+    ): ReturnType<StatusPageServiceShape['preview']> {
+        return Effect.gen(function* () {
+            const projectReads = yield* ProjectReadsPort
+            const tree = yield* projectReads.effect.group.tree({})
+            const root = rootOf(tree.groups, input.rootId)
+            if (root === undefined) {
+                return yield* new StatusPageRootNotFoundError({
+                    rootId: input.rootId ?? null,
+                })
             }
+
+            const stored = storedSettingsOf(tree, root.id)
+            const excluded = reservedSubtree(tree.groups)
+            const services: StatusPageComponentView[] = tree.services
+                .filter(
+                    (service) =>
+                        service.groupId !== null &&
+                        !excluded.has(service.groupId)
+                )
+                .map((service) => ({
+                    id: service.id,
+                    name: service.name,
+                    // The lifecycle flag is joined from the checks read below; a
+                    // missing row leaves the component `not-checked`, never paused.
+                    active: true,
+                }))
+            const serviceIds = services.map((service) => service.id)
+
+            const incidents = yield* IncidentService
+            const checksPort = yield* StatusPageChecksPort
+            const sections: Section[] = []
+            const [open, checkView] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'incidents',
+                        incidents.list({
+                            state: 'open',
+                            since: '1970-01-01T00:00:00.000Z',
+                            serviceIds,
+                            limit: OPEN_INCIDENT_LIMIT,
+                            offset: 0,
+                        })
+                    ),
+                    // An unpublished tree can still be empty. Forwarding `{}` would ask
+                    // fleet for EVERY enabled check on the platform, so an empty page
+                    // answers "no check" without a fan-out.
+                    serviceIds.length === 0
+                        ? Effect.succeed(null)
+                        : optional(
+                              sections,
+                              'checks',
+                              checksPort.list(serviceIds)
+                          ),
+                ] as const,
+                { concurrency: 2 }
+            )
+
+            const activeById = new Map(
+                (checkView?.services ?? []).map((check) => [
+                    check.serviceId,
+                    check.serviceActive,
+                ])
+            )
+            const withLifecycle = services.map((service) => ({
+                ...service,
+                active: activeById.get(service.id) ?? true,
+            }))
+
+            const draft = input.draft
+            const storedTitle = stored.title === '' ? '' : stored.title
+            const title =
+                draft === undefined
+                    ? storedTitle === ''
+                        ? root.name || 'Status'
+                        : storedTitle
+                    : draft.title.trim() === ''
+                      ? root.name || 'Status'
+                      : draft.title.trim()
+            const message =
+                draft === undefined ? stored.message : draft.message.trim()
+            const enabled = draft === undefined ? stored.enabled : draft.enabled
+            const slug = draft === undefined ? stored.slug : draft.slug.trim()
+            const dirty =
+                draft !== undefined &&
+                (draft.enabled !== stored.enabled ||
+                    draft.slug.trim() !== stored.slug ||
+                    (draft.title.trim() === '' ? '' : draft.title.trim()) !==
+                        storedTitle ||
+                    draft.message.trim() !== stored.message)
+
+            return {
+                enabled,
+                slug,
+                dirty,
+                view: composeStatusPageView({
+                    title,
+                    message,
+                    settingsUpdatedAt: null,
+                    services: withLifecycle,
+                    incidents: open?.items ?? [],
+                    openTotal: open?.meta.total ?? null,
+                    checks: checkView?.services ?? [],
+                    checksGeneratedAt: checkView?.generatedAt ?? null,
+                    checksUnread: serviceIds.length > 0 && checkView === null,
+                    notChecked: failedSources(sections, [
+                        'incidents',
+                        'checks',
+                    ] as const),
+                }),
+            }
+        })
+    }
+
+    validate(
+        input: StatusPageValidateInput
+    ): ReturnType<StatusPageServiceShape['validate']> {
+        return Effect.gen(function* () {
+            // An unpublished draft reserves nothing: the address only matters when a
+            // visitor could reach it. The format is still checked so a bad value cannot
+            // be stored for a later publish to trip over.
+            const problem = statusPageSlugProblem(input.slug)
+            if (problem !== null) {
+                return yield* new StatusPageSlugInvalidError({
+                    reason: problem,
+                })
+            }
+            if (!input.enabled) return { ok: true as const }
+
+            const project = yield* StatusPageProjectPort
+            const taken = yield* project.slugTaken(
+                input.slug.trim(),
+                input.rootId
+            )
+            if (taken) {
+                return yield* new StatusPageSlugTakenError({
+                    slug: input.slug.trim(),
+                })
+            }
+            return { ok: true as const }
+        })
+    }
+
+    invalidate(
+        input: StatusPageInvalidateInput,
+        actor: { readonly userId: string; readonly label: string }
+    ): ReturnType<StatusPageServiceShape['invalidate']> {
+        return Effect.gen({ self: this }, function* () {
+            const projectReads = yield* ProjectReadsPort
+            const tree = yield* projectReads.effect.group.tree({})
+            const root = tree.groups.find(
+                (group) => group.id === input.rootId && group.parentId === null
+            )
+            if (root === undefined) {
+                return yield* new StatusPageRootNotFoundError({
+                    rootId: input.rootId,
+                })
+            }
+
+            this.forget(input.slug)
+            if (input.previousSlug !== undefined) {
+                this.forget(input.previousSlug)
+            }
+
+            const action = input.enabled
+                ? ('status-page.publish' as const)
+                : ('status-page.unpublish' as const)
+            const audit = yield* PlatformAuditService
+            // A failed audit must never fail a publish that the tree write already
+            // committed: `recordQuietly` writes a log line instead of throwing.
+            yield* audit.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action,
+                resourceType: 'status_page',
+                resourceId: input.rootId,
+                summary:
+                    action === 'status-page.publish'
+                        ? `Published the status page at /status/${input.slug.trim()}`
+                        : 'Unpublished the status page',
+                metadata: {
+                    method: 'POST',
+                    path: '/status-page/invalidate',
+                    status: 200,
+                },
+            })
+
+            return { invalidated: true as const, action }
         })
     }
 
@@ -291,6 +552,12 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             const checks = yield* StatusPageChecksPort
             return yield* checks.setEnabled(serviceId, enabled)
         })
+    }
+
+    /** Drop one address's cached answer so a publish/unpublish is visible immediately. */
+    private forget(slug: string): void {
+        const key = slug.trim()
+        if (key !== '') this.cache.delete(key)
     }
 }
 

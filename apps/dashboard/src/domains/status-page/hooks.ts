@@ -1,6 +1,8 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useMutation } from '@tanstack/react-query'
+
+import type { StatusPageDraft } from '@deployer/bff-contracts'
 
 import { useTree } from '@/domains/tree/store'
 import type { TreeState } from '@/domains/tree/types'
@@ -116,5 +118,65 @@ export function useSetStatusCheck() {
                 body: { enabled: input.enabled },
             }),
         invalidate: [orpc.statusPage.key()],
+    })
+}
+
+/**
+ * The visitor projection, composed by the BFF from the stored tree and the unsaved
+ * draft.
+ *
+ * This is the SAME projection `/status/<slug>` serves. The panel must not derive a
+ * second preview from the tree: the checks, the incident scope and the overall word
+ * are decided once, server-side, so the preview cannot promise a page the public
+ * procedure would answer differently.
+ */
+export function useStatusPagePreview(input: {
+    rootId: string | undefined
+    draft: StatusPageDraft | undefined
+    enabled: boolean
+}) {
+    return useQuery({
+        ...orpc.statusPage.preview.queryOptions({
+            input: {
+                ...(input.rootId === undefined ? {} : { rootId: input.rootId }),
+                ...(input.draft === undefined ? {} : { draft: input.draft }),
+            },
+        }),
+        enabled: input.enabled,
+        placeholderData: keepPreviousData,
+        // The preview is a read of the stored tree; it changes when the tree store
+        // saves or the operator edits the draft, not on a timer.
+        staleTime: 5_000,
+    })
+}
+
+/** The publish-time reservation: the grammar, the length and the slug's uniqueness. */
+export function useValidateStatusPageSlug() {
+    // No success toast: this runs as the first half of the publish the panel is
+    // already reporting, and a second "available" toast would land above it.
+    return useMutation({
+        mutationFn: (input: {
+            rootId: string
+            slug: string
+            enabled: boolean
+        }) => orpcClient.statusPage.validate(input),
+    })
+}
+
+/**
+ * Clear the public cache and write the named publish audit after the tree save.
+ *
+ * The save is the source of truth; this call is the visibility step. A failure is
+ * not a failed publish, so the panel does not turn it into one: the 5 s cache
+ * expires on its own, and the tree is already stored.
+ */
+export function useStatusPageSaved() {
+    return useMutation({
+        mutationFn: (input: {
+            rootId: string
+            slug: string
+            previousSlug?: string
+            enabled: boolean
+        }) => orpcClient.statusPage.invalidate(input),
     })
 }

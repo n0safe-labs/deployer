@@ -6,6 +6,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import {
+    composeStatusPageView,
     deriveOverallState,
     publicIncidentTitle,
     toPublicService,
@@ -200,5 +201,74 @@ describe('incident redaction', () => {
         )
         expect(title).toContain('Web')
         expect(title).not.toContain('11111111')
+    })
+})
+
+describe('the one status-page projection', () => {
+    const base = {
+        title: 'Acme status',
+        message: '',
+        settingsUpdatedAt: new Date('2026-12-08T11:55:00.000Z'),
+        services: [service],
+        incidents: [],
+        openTotal: 0,
+        checks: [check()],
+        checksGeneratedAt: '2026-12-08T12:00:00.000Z',
+        checksUnread: false,
+        notChecked: [],
+    }
+
+    it('derives the verdict and every component from the checks, like the public page', () => {
+        const view = composeStatusPageView({
+            ...base,
+            checks: [check({ state: 'degraded' })],
+        })
+        expect(view.overall).toBe('degraded')
+        expect(view.services[0]?.state).toBe('degraded')
+        expect(view.generatedAt).toBe('2026-12-08T12:00:00.000Z')
+        expect(view.notChecked).toEqual([])
+    })
+
+    it('keeps the answer honest when the check read failed', () => {
+        const view = composeStatusPageView({
+            ...base,
+            checks: [],
+            checksGeneratedAt: null,
+            checksUnread: true,
+            notChecked: ['checks'],
+        })
+        expect(view.overall).toBe('not-checked')
+        expect(view.services[0]?.state).toBe('not-checked')
+        expect(view.notChecked).toEqual(['checks'])
+    })
+
+    it('counts only the published services the ledger scoped to this page', () => {
+        const sibling = incident({
+            id: 'incident-2',
+            key: 'service:22222222-2222-4222-8222-222222222222',
+            resourceId: '22222222-2222-4222-8222-222222222222',
+            serviceId: '22222222-2222-4222-8222-222222222222',
+        })
+        const view = composeStatusPageView({
+            ...base,
+            incidents: [incident(), sibling],
+            openTotal: 2,
+            checks: [check({ state: 'operational' })],
+        })
+        // The caller supplied the page-scoped page; the projection never widens it.
+        expect(view.incidents).toHaveLength(2)
+        expect(view.overall).toBe('degraded')
+    })
+
+    it('never carries a service id, host, issuer or error to the visitor', () => {
+        const payload = JSON.stringify(composeStatusPageView(base))
+        for (const secret of [
+            '11111111-1111-4111-8111-111111111111',
+            'internal.example.com',
+            'Example CA',
+            'The TLS certificate expires within 14 days.',
+        ]) {
+            expect(payload).not.toContain(secret)
+        }
     })
 })
