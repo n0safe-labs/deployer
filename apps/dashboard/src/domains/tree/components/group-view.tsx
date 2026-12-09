@@ -50,14 +50,17 @@ import {
     internalName,
     pathOfGroup,
     pathOfService,
+    slugOf,
 } from '../path'
 import { resolvePreviewDefaults } from '../previews'
+import { markGroupRename } from '../rename-intent'
 import {
     countsOf,
     deleteGroup,
     deleteGroupProblem,
     describeGroup,
     renameGroup,
+    renameGroupProblem,
 } from '../state'
 import { useTree } from '../store'
 
@@ -345,6 +348,7 @@ export function GroupView({ groupId }: { groupId: string }) {
     const deleteProblem = deleteGroupProblem(state, group.id)
     const nameChanged = name.trim() !== group.name
     const renameBlocked = readOnly || isRoot || group.projectId !== null
+    const renameProblem = renameGroupProblem(state, group.id, name)
 
     const groups = childGroups(state, group.id)
     const services = childServices(state, group.id)
@@ -776,7 +780,27 @@ export function GroupView({ groupId }: { groupId: string }) {
                                         description === group.description
                                     )
                                         return
-                                    if (nameChanged && !renameBlocked)
+                                    if (
+                                        nameChanged &&
+                                        !renameBlocked &&
+                                        renameProblem === null
+                                    ) {
+                                        const parent = groupById(
+                                            state,
+                                            group.parentId
+                                        )
+                                        const parentPath =
+                                            parent === undefined
+                                                ? ''
+                                                : pathOfGroup(state, parent.id)
+                                        const nextPath =
+                                            parentPath === ''
+                                                ? slugOf(name)
+                                                : `${parentPath}/${slugOf(name)}`
+                                        // The store changes the slug first, so the route
+                                        // follows immediately; otherwise the old address
+                                        // renders as "Nothing at this address".
+                                        markGroupRename(path, nextPath)
                                         apply(
                                             (current) =>
                                                 renameGroup(
@@ -786,6 +810,8 @@ export function GroupView({ groupId }: { groupId: string }) {
                                                 ),
                                             `Renamed group to ${name.trim()}`
                                         )
+                                        router.replace(groupHref(nextPath))
+                                    }
                                     if (
                                         description !== group.description &&
                                         !readOnly
@@ -817,6 +843,13 @@ export function GroupView({ groupId }: { groupId: string }) {
                                         }}
                                     />
                                 </Field>
+                                {nameChanged &&
+                                !renameBlocked &&
+                                renameProblem !== null ? (
+                                    <InlineAlert tone="warn">
+                                        {renameProblem}
+                                    </InlineAlert>
+                                ) : null}
                                 <Field label="Description" optional>
                                     <Textarea
                                         value={description}

@@ -2,7 +2,7 @@
 
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect } from 'react'
 
 import type { GroupApplyView, GroupTreeView } from '@deployer/bff-contracts'
 import { notify, toast } from '@deployer/ui/dashboard'
@@ -386,7 +386,9 @@ export function useTree() {
         [tree, save, undo]
     )
 
-    const ready = useMemo(() => state.groups.length > 0, [state.groups.length])
+    // Ready means the first read was adopted, not just resolved: `fromView` always returns a
+    // fresh object (even for an empty tree), while the pre-adoption value is EMPTY_TREE.
+    const ready = query.data !== undefined && state !== EMPTY_TREE
     return {
         state,
         ready,

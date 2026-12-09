@@ -25,6 +25,7 @@ import {
 } from '@/domains/tree/components/path-crumbs'
 import { visibleEnvironments } from '@/domains/tree/environments'
 import { internalName, nodeAtPath, pathOfService } from '@/domains/tree/path'
+import { clearGroupRename, isRenamingFrom } from '@/domains/tree/rename-intent'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
 
@@ -49,12 +50,22 @@ export default function GroupPathPage() {
         if (target !== null) router.replace(target)
     }, [target, router])
 
+    // The destination resolving proves the rename finished. Clear the intent so a later
+    // genuine miss at the old address gets the real empty state, not "moving".
+    const resolved = node !== undefined
+    useEffect(() => {
+        if (resolved) clearGroupRename(path)
+    }, [resolved, path])
+
     if (!ready) {
         if (isError) return <TreeReadError onRetry={() => void refetch()} />
         return <GroupViewSkeleton />
     }
 
     if (node === undefined) {
+        // A rename changes the slug before the router lands on the new address; the old
+        // path is a miss for one transition, not a deleted group.
+        if (isRenamingFrom(path)) return <GroupViewSkeleton />
         return (
             <PageFrame>
                 <Panel>
