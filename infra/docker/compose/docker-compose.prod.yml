@@ -238,6 +238,11 @@ services:
       NODE_ENV: production
       LOG_LEVEL: info
       APP_PORT: "3100"
+      # The installer-issued claim the setup app forwards. Accepting it here is
+      # what lets a real compose install trigger setup; without it the setup
+      # container holds a random token while this process expects the HMAC of
+      # AUTH_SECRET, and every trigger answers 403.
+      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-}
       # A handover lands at `ready` only after the tier is converged; in swarm
       # mode the ingress and the tier are this process's own work.
       ORCHESTRATOR_MODE: swarm

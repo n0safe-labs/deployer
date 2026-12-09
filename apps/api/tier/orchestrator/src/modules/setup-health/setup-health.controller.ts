@@ -17,9 +17,11 @@ import type { Response } from 'express'
  *  - `GET /setup/health` — the COMPOSE GATE. Binary, real status codes. 200 only
  *    once the handover is complete, so `bff`/`web-dev` gate on it and the
  *    dashboard can never start on a half-built platform.
- *  - `GET /setup/state` — the WIZARD's view. Always 200, carries the phase,
+ *  - `GET /setup/phase` — the orchestration view. Always 200, carries the phase,
  *    whether the API is up/ready, and the detail string. Kept out of the health
- *    endpoint so the gate never has to interpret nuance.
+ *    endpoint so the gate never has to interpret nuance. It is deliberately NOT
+ *    `/setup/state`: the wizard's `getState` owns that path, and registering both
+ *    made a fresh node look configured.
  *
  * Neither is authenticated: the setup app is pre-auth by definition (there is no
  * user database yet). Neither exposes secrets — only phase names and booleans.
@@ -70,7 +72,7 @@ export class SetupHealthController {
      * The wizard's read model. Always 200 — "not ready yet" is data here, not an
      * error, which keeps the browser console clean while setup runs.
      */
-    @Get('state')
+    @Get('phase')
     @HttpCode(200)
     state() {
         return this.phases.current()

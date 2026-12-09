@@ -50,6 +50,23 @@ export function deriveSetupClaimToken(
         .slice(0, CLAIM_LENGTH)
 }
 
+/**
+ * The token this deployment expects.
+ *
+ * The installer issues ONE value and the setup app forwards it, so an explicit
+ * `SETUP_CLAIM_TOKEN` wins. A bare `docker compose up` (or an older install)
+ * has no such value; fall back to the HMAC derived from `AUTH_SECRET` so the
+ * historical behaviour keeps working. `null` means claims are off entirely.
+ */
+export function resolveSetupClaimToken(
+    configured: string | undefined,
+    authSecret: string | undefined
+): string | null {
+    const supplied = configured?.trim() ?? ''
+    if (supplied.length > 0) return supplied
+    return deriveSetupClaimToken(authSecret)
+}
+
 /** How a supplied token compares to the deployment's. */
 export type SetupClaimVerdict = 'not-configured' | 'ok' | 'refused'
 

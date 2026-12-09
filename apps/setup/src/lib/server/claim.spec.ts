@@ -74,6 +74,10 @@ describe('decideClaim: what needs the claim', () => {
         '/setup/mesh/join',
         '/setup/mesh/token',
         '/setup/mesh/status',
+        '/setup/session',
+        '/setup/session/apply',
+        '/setup/session/update',
+        '/setup/handover/retry',
         '/setup/post-setup/hints/dismiss',
     ]
 

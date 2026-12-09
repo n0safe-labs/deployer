@@ -50,6 +50,8 @@ const CLAIMED_PATHS: readonly RegExp[] = [
     /^\/setup\/trigger\/?$/,
     /^\/setup\/probe(?:\/|$)/,
     /^\/setup\/mesh(?:\/|$)/,
+    /^\/setup\/session(?:\/|$)/,
+    /^\/setup\/handover(?:\/|$)/,
     /^\/setup\/post-setup\/hints\/dismiss\/?$/,
 ]
 

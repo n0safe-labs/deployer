@@ -264,6 +264,10 @@ export const apiEnvSchema = zod.object({
     // Authentication. The platform secret is generated on a node's first boot and shared through the join
     // (SEC-100); `AUTH_SECRET` remains only for the legacy column reader and the one-time import of an old root.
     AUTH_SECRET: zod.string().optional(),
+    // The installer-issued setup claim. The setup app forwards it as
+    // `x-setup-claim`; the orchestrator accepts it when present and falls back
+    // to the HMAC of AUTH_SECRET for a bare compose install.
+    SETUP_CLAIM_TOKEN: zod.string().optional(),
     AUTH_BASE_DOMAIN: zod.string().optional(),
     // WebAuthn relying-party coordinates. The RP ID must be the PARENT domain (the page runs on the web origin,
     // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.

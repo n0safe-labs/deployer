@@ -35,8 +35,10 @@ services:
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
       # The full API behind `/api/auth/*`. In the v2-only stack that is bff.
       SETUP_API_URL: http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-3007}
-      # The one-time operator claim. Empty means "mint one at boot and log the claim URL".
-      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-}
+      # The one-time operator claim. The dev default is shared with
+      # svc-orchestrator so the setup proxy and the claim verifier agree; an
+      # empty value makes the setup app mint a token the orchestrator cannot know.
+      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
       WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
       CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}

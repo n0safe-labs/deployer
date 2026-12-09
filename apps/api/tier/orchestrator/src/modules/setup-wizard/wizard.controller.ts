@@ -11,7 +11,7 @@ import type {
 import { procedure } from '@deployer/nest-effect'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 import {
-    deriveSetupClaimToken,
+    resolveSetupClaimToken,
     setupClaimFromRequest,
     verifySetupClaim,
 } from '@deployer/shared/core/modules/setup/setup-claim'
@@ -328,9 +328,16 @@ export class WizardController {
      */
     /** The claim half, shared by the mutating procedures and the preflight read. */
     private assertClaim(request: unknown): void {
+        // The installer issues ONE claim token and the setup app forwards it.
+        // Accept that value when the operator supplied it; otherwise fall back to
+        // the historical HMAC derivation for a bare `docker compose up`.
+        const expected = resolveSetupClaimToken(
+            this.env.get('SETUP_CLAIM_TOKEN'),
+            this.env.get('AUTH_SECRET')
+        )
         const verdict = verifySetupClaim(
             setupClaimFromRequest(request),
-            deriveSetupClaimToken(this.env.get('AUTH_SECRET'))
+            expected
         )
         if (verdict === 'refused') {
             throw new ORPCError('FORBIDDEN', {
