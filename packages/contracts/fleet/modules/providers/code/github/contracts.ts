@@ -86,6 +86,11 @@ const manifestInitOutputSchema = z.object({
     reachable: z.boolean(),
     publicUrl: z.string().nullable(),
     appName: z.string(),
+    /**
+     * Short-lived token embedded in the manifest's `setup_url`; the install
+     * callback must echo it so a crafted `installation_id` cannot be attached.
+     */
+    installState: z.string(),
 })
 
 const manifestCallbackInputSchema = z.object({
@@ -120,12 +125,15 @@ const oauthCallbackOutputSchema = z.object({
  * Installation callback — after the user installs the GitHub App (choosing
  * all repos or a subset), GitHub redirects to the manifest's `setup_url`
  * with an `installation_id` query param. The web install-callback page
- * POSTs it here (with the appName embedded in the setup URL) so the app
- * row's installation id is persisted, making repos immediately listable.
+ * POSTs it here (with the appName and single-use state embedded in the setup
+ * URL) so the app row's installation id is persisted, making repos immediately
+ * listable. The state is consumed before anything is written.
  */
 const installCallbackInputSchema = z.object({
     appName: z.string().min(1, 'GitHub App name is required'),
     installationId: z.string().min(1, 'Installation id is required'),
+    /** The short-lived token minted at manifest start; single use per user. */
+    state: z.string().min(1, 'Installation state is required'),
 })
 
 const installCallbackOutputSchema = z.object({
