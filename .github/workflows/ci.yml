@@ -66,19 +66,33 @@ jobs:
 
     build:
         needs: checks
-        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-        with:
+        # A local job rather than `bun-ci.yml`: fumadocs-mdx 16 loads its MDX
+        # loader through `module.registerHooks`, which needs Node >= 22.15. The
+        # runner's default Node is older; setup-node pins the build to 24 while
+        # every other job keeps the shared workflow.
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 45
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '24'
+            - uses: n0safe-labs/.github/actions/setup-bun@main
+              with:
+                  bun-version: canary
+                  working-directory: .
+                  frozen-lockfile: true
+                  node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
             # `test:build` runs the build with mock environment variables (see packages/config/env)
             # and `NODE_ENV=production`. Without an explicit production value, Next's parallel
             # prerender workers can resolve React's dev and prod entries inconsistently and crash
             # with a null dispatcher (`useMemo`/`useContext`) on a different page each run.
-            scripts: |
-                test:build
-            timeout-minutes: 45
-        secrets:
-            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            - run: bun run test:build
+              env:
+                  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+                  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
     tests:
         needs: checks
