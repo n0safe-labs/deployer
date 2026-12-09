@@ -269,32 +269,32 @@ export class OnCallService extends Context.Service<
                     overridesBySchedule.set(override.scheduleId, list)
                 }
 
-                const current: OnCallCurrent[] = schedules
-                    .filter((view) => view.schedule.enabled)
-                    .map((view) => {
-                        const resolved = resolveOnCall(
-                            definitionOf(view),
-                            membersOf(view),
-                            overridesBySchedule.get(view.schedule.id) ?? [],
-                            now
-                        )
-                        const user =
-                            resolved === null
-                                ? null
-                                : userMap.get(resolved.userId)
-                        return {
-                            scheduleId: view.schedule.id,
-                            scheduleName: view.schedule.name,
-                            timezone: view.schedule.timezone,
-                            userId: resolved?.userId ?? null,
-                            userName: user?.name ?? null,
-                            email: user?.email ?? null,
-                            source: resolved?.source ?? null,
-                            since: iso(resolved?.since),
-                            until: iso(resolved?.until),
-                            overrideReason: resolved?.overrideReason ?? null,
-                        } satisfies OnCallCurrent
-                    })
+                const current: OnCallCurrent[] = schedules.map((view) => {
+                    // Disabled schedules stay in the list so the screen can say why a
+                    // rotation covers nobody; they resolve nobody regardless of members.
+                    const resolved = view.schedule.enabled
+                        ? resolveOnCall(
+                              definitionOf(view),
+                              membersOf(view),
+                              overridesBySchedule.get(view.schedule.id) ?? [],
+                              now
+                          )
+                        : null
+                    const user =
+                        resolved === null ? null : userMap.get(resolved.userId)
+                    return {
+                        scheduleId: view.schedule.id,
+                        scheduleName: view.schedule.name,
+                        timezone: view.schedule.timezone,
+                        userId: resolved?.userId ?? null,
+                        userName: user?.name ?? null,
+                        email: user?.email ?? null,
+                        source: resolved?.source ?? null,
+                        since: iso(resolved?.since),
+                        until: iso(resolved?.until),
+                        overrideReason: resolved?.overrideReason ?? null,
+                    } satisfies OnCallCurrent
+                })
 
                 return {
                     schedules: scheduleViews,

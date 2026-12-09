@@ -68,13 +68,29 @@ export default function OnCallPage() {
     // server refuse; hiding them would be UX, not the authorization boundary.
     const [sheet, setSheet] = useState<Sheet | null>(null)
     const [doomed, setDoomed] = useState<Doomed | null>(null)
+    const [refreshing, setRefreshing] = useState(false)
     const deleteSchedule = useDeleteSchedule()
     const deletePolicy = useDeletePolicy()
     const deleteOverride = useDeleteOverride()
     const data = query.data
+    // `current` has no `enabled` field (the contract edge); the schedule rows carry it,
+    // so the "On call now" table joins on id to say when a row covers nobody by design.
+    const scheduleById = new Map(
+        (data?.schedules ?? []).map((schedule) => [schedule.id, schedule])
+    )
 
     const close = () => {
         setSheet(null)
+    }
+
+    // The overview polls in the background; only an explicit Refresh should show progress.
+    const refresh = async () => {
+        setRefreshing(true)
+        try {
+            await query.refetch()
+        } finally {
+            setRefreshing(false)
+        }
     }
 
     return (
@@ -86,8 +102,8 @@ export default function OnCallPage() {
                     <>
                         <Button
                             variant="secondary"
-                            loading={query.isFetching}
-                            onClick={() => void query.refetch()}
+                            loading={refreshing}
+                            onClick={() => void refresh()}
                         >
                             <RefreshCw aria-hidden />
                             Refresh
@@ -149,7 +165,12 @@ export default function OnCallPage() {
                 <>
                     <Panel
                         title="On call now"
-                        description="The rotation answer the pager uses. Overrides win while active; a disabled schedule resolves nobody."
+                        description="The rotation answer the pager uses. Overrides win while active; disabled schedules are listed but resolve nobody."
+                        meta={
+                            <>
+                                Updated <Time value={data.generatedAt} />
+                            </>
+                        }
                     >
                         <DataTable
                             caption="Current on-call person by schedule"
@@ -160,16 +181,28 @@ export default function OnCallPage() {
                                     id: 'schedule',
                                     header: 'Schedule',
                                     primary: true,
-                                    cell: (row) => (
-                                        <span className="flex flex-col">
-                                            <span className="font-medium">
-                                                {row.scheduleName}
+                                    cell: (row) => {
+                                        const schedule = scheduleById.get(
+                                            row.scheduleId
+                                        )
+                                        return (
+                                            <span className="flex flex-col gap-1">
+                                                <span className="font-medium">
+                                                    {row.scheduleName}
+                                                </span>
+                                                <span className="text-muted-foreground font-mono text-xs">
+                                                    {row.timezone}
+                                                </span>
+                                                {schedule !== undefined &&
+                                                !schedule.enabled ? (
+                                                    <StatusMark
+                                                        tone="idle"
+                                                        word="Disabled"
+                                                    />
+                                                ) : null}
                                             </span>
-                                            <span className="text-muted-foreground font-mono text-xs">
-                                                {row.timezone}
-                                            </span>
-                                        </span>
-                                    ),
+                                        )
+                                    },
                                 },
                                 {
                                     id: 'person',
@@ -227,7 +260,7 @@ export default function OnCallPage() {
                             ]}
                             empty={
                                 <EmptyState
-                                    title="No enabled schedule"
+                                    title="No schedules"
                                     hint="Add a schedule and at least one member so the escalation worker has somebody to page."
                                     action={
                                         <Button

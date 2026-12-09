@@ -21,6 +21,12 @@ import { useQuery } from '@/lib/query'
 const SCOPE = [orpc.onCall.key()] as const
 
 /**
+ * The page reads worker state ("who is on call now", what the escalator last tried);
+ * a minute-scale refresh keeps that answer close without opening a second data path.
+ */
+const ON_CALL_REFRESH_MS = 30_000
+
+/**
  * Settings → On-call.
  *
  * The whole page is one server read: schedules, overrides, policies, who is on
@@ -31,6 +37,7 @@ export function useOnCallOverview() {
     return useQuery({
         ...orpc.onCall.overview.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+        refetchInterval: ON_CALL_REFRESH_MS,
     })
 }
 
