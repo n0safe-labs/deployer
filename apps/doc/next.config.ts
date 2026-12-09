@@ -45,7 +45,10 @@ function commonAncestor(a: string, b: string): string {
 const config: NextConfig = {
     reactStrictMode: true,
     experimental: {
-        turbopackRustReactCompiler: true,
+        // The webpack build used by CI cannot load this Turbopack-only option.
+        ...(process.env.DOC_WEBPACK === '1'
+            ? {}
+            : { turbopackRustReactCompiler: true }),
         // Turbopack filesystem cache — persists compilation work under `.next`
         // between runs (dev: `.next/dev`, build: `.next/cache`).
         //
@@ -61,8 +64,9 @@ const config: NextConfig = {
         // half-written CSS graph into the next prerender.
         turbopackFileSystemCacheForBuild: false,
     },
-    // React Compiler: automatic memoization.
-    reactCompiler: true,
+    // React Compiler: automatic memoization. The webpack build skips it because
+    // the Babel plugin is not installed; dev/Turbopack uses the Rust compiler.
+    reactCompiler: process.env.DOC_WEBPACK !== '1',
     // NOTE: `cacheComponents` and `partialPrefetching` are deliberately absent.
     // This app is a static export (`output: 'export'`): there is no server to
     // render a dynamic hole or stream a partial shell into, so Cache Components

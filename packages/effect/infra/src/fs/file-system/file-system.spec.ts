@@ -76,7 +76,8 @@ describe.each(scenarios)('FileSystem %s', (name, makeLayer) => {
                 return yield* fs.readdir(`${dir}/x`)
             })
         )
-        expect([...names]).toEqual(['f', 'y'])
+        // readdir order is filesystem-defined; compare the set deterministically.
+        expect([...names].sort()).toEqual(['f', 'y'])
     })
 
     it('enforces maxBytes on read', async () => {
