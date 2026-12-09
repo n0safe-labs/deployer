@@ -1,23 +1,24 @@
 import { oc } from '@orpc/contract'
 
 import { accessContract } from './modules/access'
+import { alertsContract } from './modules/alerts'
 import { authContract } from './modules/auth'
 import { backupsContract } from './modules/backups'
 import { billingContract } from './modules/billing'
-import { cdnContract } from './modules/cdn'
-import { edgeContract } from './modules/edge'
-import { flagsContract } from './modules/flags'
-import { i18nContract } from './modules/i18n'
 import { boardContract } from './modules/board'
 import { buildServersContract } from './modules/build-servers'
+import { cdnContract } from './modules/cdn'
 import { configContract } from './modules/config'
 import { containersContract } from './modules/containers'
 import { databasesContract } from './modules/databases'
 import { dockerCleanupBffContract } from './modules/docker-cleanup'
+import { edgeContract } from './modules/edge'
 import { emailContract } from './modules/email'
+import { flagsContract } from './modules/flags'
 import { fleetContract } from './modules/fleet'
 import { groupAccessContract } from './modules/group-access'
 import { groupsContract } from './modules/groups'
+import { i18nContract } from './modules/i18n'
 import { identitySsoContract } from './modules/identity-sso'
 import { inboxContract } from './modules/inbox'
 import { bffIngressContract } from './modules/ingress'
@@ -27,34 +28,33 @@ import { logDrainsContract } from './modules/log-drains'
 import { bffLogsContract } from './modules/logs'
 import { bffMeshContract } from './modules/mesh'
 import { bffMeteringContract } from './modules/metering'
-import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
 import { notificationsContract } from './modules/notifications'
-import { organizationsContract } from './modules/organizations'
-import { alertsContract } from './modules/alerts'
 import { onCallContract } from './modules/on-call'
+import { organizationsContract } from './modules/organizations'
 import { platformAuditContract } from './modules/platform-audit'
 import { bffPlatformContract } from './modules/platform-health'
+import { metricsContract } from './modules/platform-metrics'
 import { projectsContract } from './modules/projects'
 import { provisioningContract } from './modules/provisioning'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
 import { bffRequestsContract } from './modules/requests'
-import { webhooksContract } from './modules/webhooks'
 import { secretsProvidersContract } from './modules/secrets-providers'
 import { serviceBuildContract } from './modules/service-build'
 import { serviceHealthContract } from './modules/service-health'
 import { serviceObservabilityContract } from './modules/service-observability'
 import { serviceRuntimeContract } from './modules/service-runtime'
 import { servicesContract } from './modules/services'
+import { servicesStorageContract } from './modules/services-storage'
 import { settingsContract } from './modules/settings'
 import { statusPageContract } from './modules/status-page'
-import { servicesStorageContract } from './modules/services-storage'
 import { systemContract } from './modules/system'
 import { bffTemplateContract } from './modules/template'
 import { upgradeContract } from './modules/upgrade'
 import { uploadsContract } from './modules/uploads'
 import { usageContract } from './modules/usage'
+import { webhooksContract } from './modules/webhooks'
 
 /**
  * The API the new dashboard calls — served by `bff`.
@@ -98,6 +98,10 @@ type BffContractShape = {
     audit: typeof platformAuditContract
     backups: typeof backupsContract
     billing: typeof billingContract
+    flags: typeof flagsContract
+    edge: typeof edgeContract
+    cdn: typeof cdnContract
+    i18n: typeof i18nContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
     organizations: typeof organizationsContract
@@ -152,6 +156,10 @@ export const bffContract: BffContractShape = oc.router({
     audit: platformAuditContract,
     backups: backupsContract,
     billing: billingContract,
+    flags: flagsContract,
+    edge: edgeContract,
+    cdn: cdnContract,
+    i18n: i18nContract,
     settings: settingsContract,
     inbox: inboxContract,
     organizations: organizationsContract,
