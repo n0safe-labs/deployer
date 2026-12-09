@@ -35,7 +35,9 @@ import {
     actionLabel,
     completedSteps,
     confirmationFor,
+    isUpgradeForbidden,
     isUpgradeOperator,
+    plannedRunHasNoPlan,
     statusVersionLabel,
     stepProgress,
     updateSourceLabel,
@@ -63,8 +65,12 @@ import { useSession } from '@/lib/auth'
 export default function UpgradePage() {
     const { data: session } = useSession()
     const operator = isUpgradeOperator(session?.user.role)
-    const statusQuery = useUpgradeStatus(operator)
-    const updatesQuery = useUpgradeUpdates(operator)
+    // A non-operator may ask the server once; the answer is then shown as a real denial
+    // instead of refetching a disabled query that never leaves the client.
+    const [permissionChecked, setPermissionChecked] = useState(false)
+    const canRead = operator || permissionChecked
+    const statusQuery = useUpgradeStatus(canRead)
+    const updatesQuery = useUpgradeUpdates(canRead)
     const status = statusQuery.data ?? null
     const updates = updatesQuery.data ?? null
     const [plan, setPlan] = useState<UpgradePlan | null>(null)
@@ -83,6 +89,10 @@ export default function UpgradePage() {
         applyMutation.pending ||
         rollbackMutation.pending
 
+    const statusDenied =
+        statusQuery.isError && isUpgradeForbidden(statusQuery.error)
+    const updatesDenied =
+        updatesQuery.isError && isUpgradeForbidden(updatesQuery.error)
     const actions = operator ? upgradeActions(plan, status) : []
     const confirmation = pending === null ? null : confirmationFor(pending)
     const progress = status === null ? null : stepProgress(status.steps)
@@ -138,28 +148,41 @@ export default function UpgradePage() {
                 }
             />
 
-            {!operator ? (
+            {!operator && !statusDenied && !updatesDenied ? (
                 <InlineAlert
                     tone="warn"
                     title="Platform administration only"
                     action={
                         <Button
                             variant="secondary"
+                            loading={statusQuery.isFetching}
                             onClick={() => {
-                                void statusQuery.refetch()
+                                setPermissionChecked(true)
                             }}
                         >
-                            Check again
+                            Check with the server
                         </Button>
                     }
                 >
                     The upgrade surface requires a platform admin or operator
-                    role. The BFF refuses this read and every mutation for any
-                    other role.
+                    role. This account’s role says otherwise; checking with the
+                    server shows its answer rather than assuming one.
                 </InlineAlert>
             ) : null}
 
-            {operator && statusQuery.isError && status === null ? (
+            {statusDenied || updatesDenied ? (
+                <InlineAlert tone="danger" title="The server refused this read">
+                    The upgrade journal requires platform administration. The
+                    server answered 403 for this account, so no status or update
+                    data is shown and every mutation would be refused too. Ask
+                    an administrator for the role if you need this page.
+                </InlineAlert>
+            ) : null}
+
+            {canRead &&
+            !statusDenied &&
+            statusQuery.isError &&
+            status === null ? (
                 <ReadError
                     what="the platform upgrade status"
                     onRetry={() => {
@@ -168,7 +191,7 @@ export default function UpgradePage() {
                 />
             ) : null}
 
-            {operator && status === null && statusQuery.isPending ? (
+            {canRead && status === null && statusQuery.isPending ? (
                 <Panel title="Current run" padded>
                     <p className="text-muted-foreground text-sm">
                         Reading the orchestrator’s upgrade journal…
@@ -178,6 +201,17 @@ export default function UpgradePage() {
 
             {status !== null && mark !== null ? (
                 <>
+                    {plannedRunHasNoPlan(status) && plan === null ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="A planned run has no plan id"
+                        >
+                            The status names a planned run but exposes no plan
+                            id, so this console cannot begin it. Run{' '}
+                            <code>deployer upgrade</code> from the CLI, or plan
+                            again to record a new plan this session can begin.
+                        </InlineAlert>
+                    ) : null}
                     <Panel
                         title="Current run"
                         meta={<StatusMark tone={mark.tone} word={mark.word} />}
@@ -450,7 +484,10 @@ export default function UpgradePage() {
                     </p>
                 ) : null}
 
-                {operator && updatesQuery.isError && updates === null ? (
+                {canRead &&
+                !updatesDenied &&
+                updatesQuery.isError &&
+                updates === null ? (
                     <ReadError
                         what="the release channels"
                         onRetry={() => {
@@ -459,7 +496,7 @@ export default function UpgradePage() {
                     />
                 ) : null}
 
-                {operator && updates === null && updatesQuery.isPending ? (
+                {canRead && updates === null && updatesQuery.isPending ? (
                     <p className="text-muted-foreground text-sm">
                         Reading the release channel documents…
                     </p>
@@ -524,9 +561,9 @@ export default function UpgradePage() {
                                 {
                                     label: 'Source',
                                     value:
-                                        updates.sourceUrls.length === 0
-                                            ? updateSourceLabel(updates.source)
-                                            : `${updateSourceLabel(updates.source)} · ${updates.sourceUrls.join(', ')}`,
+                                        updates.sourceUrls.length > 1
+                                            ? `${updateSourceLabel(updates.source)} (${String(updates.sourceUrls.length)} documents)`
+                                            : updateSourceLabel(updates.source),
                                 },
                             ]}
                         />

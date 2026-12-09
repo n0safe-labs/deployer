@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import SignInPage from '@/app/signin/page'
+import { SignInForm } from '@/app/signin/_components/signin-form'
 
 /**
  * The start of the critical flow: sign-in is the only way into the console, and it must
@@ -32,6 +32,7 @@ vi.mock('@/lib/auth', () => ({
             passkey: vi.fn(),
         },
     },
+    useSession: () => ({ data: undefined }),
 }))
 
 vi.mock('@/domains/identity-sso/hooks', () => ({
@@ -47,7 +48,7 @@ describe('sign-in', () => {
     it('signs in and continues to the requested page', async () => {
         mocks.signIn.mockResolvedValue({ data: {}, error: null })
         const user = userEvent.setup()
-        render(<SignInPage />)
+        render(<SignInForm next="/services" />)
 
         await user.type(screen.getByLabelText(/Email/), 'ops@example.test')
         await user.type(
@@ -68,10 +69,10 @@ describe('sign-in', () => {
     it('keeps the person on the form when the password is refused', async () => {
         mocks.signIn.mockResolvedValue({
             data: {},
-            error: { message: 'Invalid credentials' },
+            error: { status: 401, message: 'Invalid credentials' },
         })
         const user = userEvent.setup()
-        render(<SignInPage />)
+        render(<SignInForm next="/services" />)
 
         await user.type(screen.getByLabelText(/Email/), 'ops@example.test')
         await user.type(screen.getByLabelText(/Password/), 'wrong')

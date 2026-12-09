@@ -21,6 +21,35 @@ export function isUpgradeOperator(role: string | null | undefined): boolean {
     )
 }
 
+/**
+ * A refusal, not a transient read failure.
+ *
+ * oRPC carries the HTTP status either at the top level or under `data`; the
+ * screen must not draw a retry for a decision the server already made.
+ */
+export function isUpgradeForbidden(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as {
+        status?: unknown
+        data?: { status?: unknown }
+        code?: unknown
+    }
+    return (
+        candidate.status === 403 ||
+        candidate.data?.status === 403 ||
+        candidate.code === 'FORBIDDEN'
+    )
+}
+
+/** A planned run with no operation or plan id cannot be begun from this console. */
+export function plannedRunHasNoPlan(status: UpgradeStatus | null): boolean {
+    return (
+        status !== null &&
+        status.status === 'planned' &&
+        status.operationId === null
+    )
+}
+
 export interface UpgradeStatusMark {
     tone: 'idle' | 'motion' | 'live' | 'fault'
     word: string

@@ -18,6 +18,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { PasswordInput } from '@/components/password-input'
+import { useSession } from '@/lib/auth'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
 import { useQuery } from '@/lib/query'
@@ -76,6 +77,27 @@ const LAPSED = {
     },
 } as const
 
+/** The server's refusal, with the two known races named instead of a generic failure. */
+function acceptProblem(error: unknown): string {
+    const message = errorMessage(error)
+    const lower = message.toLowerCase()
+    if (
+        lower.includes('invalid, expired or already used') ||
+        lower.includes('expired')
+    ) {
+        return 'This invitation expired before the account was created. Ask whoever invited you for a new one.'
+    }
+    if (
+        lower.includes('duplicate key') ||
+        lower.includes('unique constraint') ||
+        (lower.includes('email') &&
+            (lower.includes('taken') || lower.includes('exists')))
+    ) {
+        return 'An account already uses this email address. Sign in with it instead, or ask whoever invited you for a new invitation for a different address.'
+    }
+    return message
+}
+
 function AcceptForm({
     token,
     email,
@@ -98,6 +120,10 @@ function AcceptForm({
                     PASSWORD_MIN,
                     `Use at least ${String(PASSWORD_MIN)} characters`
                 ),
+                rules.maxLength(
+                    PASSWORD_MAX,
+                    `Use ${String(PASSWORD_MAX)} characters or fewer`
+                ),
             ],
         },
         validate: (values) =>
@@ -113,7 +139,7 @@ function AcceptForm({
             onDone(done.redirectTo)
         },
         onError: (error) => {
-            setProblem(errorMessage(error))
+            setProblem(acceptProblem(error))
         },
     })
 
@@ -154,6 +180,7 @@ function AcceptForm({
                 <PasswordInput
                     {...form.bind('password')}
                     autoComplete="new-password"
+                    maxLength={PASSWORD_MAX}
                     strength
                 />
             </Field>
@@ -189,6 +216,7 @@ export default function InvitePage() {
     const router = useRouter()
     const params = useParams<{ token: string }>()
     const token = params.token
+    const { data: session } = useSession()
     const [created, setCreated] = useState(false)
 
     const preview = useQuery({
@@ -279,6 +307,14 @@ export default function InvitePage() {
                 This link works until{' '}
                 {new Date(invitation.expiresAt).toLocaleString()}.
             </Heading>
+            {session ? (
+                <InlineAlert tone="info" title="You are already signed in">
+                    You are signed in as{' '}
+                    {session.user.name || session.user.email}. Accepting this
+                    invitation creates a separate account for {invitation.email}
+                    ; it does not add the role to your current account.
+                </InlineAlert>
+            ) : null}
             <AcceptForm
                 token={token}
                 email={invitation.email}

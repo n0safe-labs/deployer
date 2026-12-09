@@ -8,6 +8,7 @@ import {
     Button,
     Field,
     InlineAlert,
+    KeyValueList,
     Logo,
     TextInput,
 } from '@deployer/ui/dashboard'
@@ -15,19 +16,62 @@ import {
 import { authClient } from '@/lib/auth'
 
 type Status =
-    'checking' | 'check-failed' | 'signed-out' | 'ready' | 'approved' | 'denied'
+    | 'checking'
+    | 'check-failed'
+    | 'signed-out'
+    | 'ready'
+    | 'review'
+    | 'approved'
+    | 'denied'
+
+interface ClaimedDevice {
+    readonly userCode: string
+    readonly clientId: string | null
+    readonly scope: string | null
+}
+
+interface DeviceFailure {
+    readonly message?: string | undefined
+}
+
+/** Name the failures the device flow actually returns instead of echoing a generic one. */
+function deviceProblem(error: DeviceFailure | undefined): string {
+    const message = error?.message ?? ''
+    const lower = message.toLowerCase()
+    if (lower.includes('expired')) {
+        return 'That code expired. Run deployer login again to get a new one.'
+    }
+    if (lower.includes('not claimed')) {
+        return 'The code was not claimed by this account. Enter it again and continue before approving.'
+    }
+    if (lower.includes('already') || lower.includes('processed')) {
+        return 'That code was already approved or denied. Run deployer login again if you need a new one.'
+    }
+    if (
+        lower.includes('invalid') ||
+        lower.includes('not found') ||
+        lower.includes('user code')
+    ) {
+        return 'That code was not recognised. Check the code the CLI printed and try again.'
+    }
+    return message === '' ? 'The device code was not accepted.' : message
+}
 
 /**
  * The browser half of the CLI device flow (RFC 8628).
  *
  * `deployer login` prints a short user code. The operator signs in here and
  * approves it; the CLI polls `/api/auth/device/token` and stores the bearer
- * credential. Without this page the device grant can start but never finish.
+ * credential. Better Auth stamps the code with the signed-in user only on
+ * `GET /device?user_code=`, and both approve and deny reject an unclaimed code:
+ * this page therefore looks the code up and shows the requesting client before
+ * it offers the decision.
  */
 export default function DevicePage() {
     const [code, setCode] = useState('')
     const [status, setStatus] = useState<Status>('checking')
     const [attempt, setAttempt] = useState(0)
+    const [claimed, setClaimed] = useState<ClaimedDevice | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
 
@@ -50,7 +94,7 @@ export default function DevicePage() {
         }
     }, [attempt])
 
-    async function submit(decision: 'approve' | 'deny', event: SyntheticEvent) {
+    async function claim(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         const userCode = code.trim()
         if (userCode.length === 0) {
@@ -60,32 +104,52 @@ export default function DevicePage() {
         setBusy(true)
         setError(null)
         try {
-            // RFC 8628: the approval binds the code to the signed-in user.
-            // Better Auth's GET /device is what writes that claim, and both
-            // POST /device/approve and /device/deny reject a code nobody has
-            // claimed (DEVICE_CODE_NOT_CLAIMED). Verify first, then decide.
-            const claim = await authClient.$fetch(
+            const result = await authClient.$fetch(
                 `/device?user_code=${encodeURIComponent(userCode)}`,
                 { method: 'GET' }
             )
-            if (claim.error) {
-                setError(claim.error.message ?? 'The code was not accepted.')
+            if (result.error) {
+                setError(deviceProblem(result.error))
                 return
             }
-            const claimedStatus = (
-                claim.data as { status?: string } | null | undefined
-            )?.status
-            if (claimedStatus === 'approved' || claimedStatus === 'denied') {
-                setStatus(claimedStatus)
+            const payload = result.data as {
+                status?: string
+                client_id?: string | null
+                scope?: string | null
+            } | null
+            if (
+                payload?.status === 'approved' ||
+                payload?.status === 'denied'
+            ) {
+                setStatus(payload.status)
                 return
             }
+            setClaimed({
+                userCode,
+                clientId: payload?.client_id ?? null,
+                scope: payload?.scope ?? null,
+            })
+            setStatus('review')
+        } catch {
+            setError(
+                'Could not reach the server. Check your connection and try again.'
+            )
+        } finally {
+            setBusy(false)
+        }
+    }
 
+    async function decide(decision: 'approve' | 'deny') {
+        if (claimed === null) return
+        setBusy(true)
+        setError(null)
+        try {
             const response = await authClient.$fetch(`/device/${decision}`, {
                 method: 'POST',
-                body: { userCode },
+                body: { userCode: claimed.userCode },
             })
             if (response.error) {
-                setError(response.error.message ?? 'The code was not accepted.')
+                setError(deviceProblem(response.error))
                 return
             }
             setStatus(decision === 'approve' ? 'approved' : 'denied')
@@ -153,7 +217,7 @@ export default function DevicePage() {
                 {status === 'ready' ? (
                     <form
                         className="mt-6 space-y-5"
-                        onSubmit={(event) => void submit('approve', event)}
+                        onSubmit={(event) => void claim(event)}
                     >
                         <div>
                             <div className="bg-muted mb-4 flex size-10 items-center justify-center rounded-full">
@@ -167,8 +231,10 @@ export default function DevicePage() {
                                 <code className="bg-muted rounded px-1 py-0.5 text-xs">
                                     deployer login
                                 </code>
-                                . Approving gives that CLI a session for your
-                                account until it expires.
+                                . Continuing claims the code for your account
+                                and shows what is asking; approving then gives
+                                that CLI a session for your account until it
+                                expires.
                             </p>
                         </div>
 
@@ -189,24 +255,81 @@ export default function DevicePage() {
                             <InlineAlert tone="danger">{error}</InlineAlert>
                         ) : null}
 
+                        <Button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full"
+                        >
+                            {busy ? 'Checking…' : 'Continue'}
+                        </Button>
+                    </form>
+                ) : null}
+
+                {status === 'review' && claimed !== null ? (
+                    <div className="mt-6 space-y-5">
+                        <div>
+                            <h1 className="text-xl font-semibold">
+                                Approve this CLI login?
+                            </h1>
+                            <p className="text-muted-foreground mt-2 text-sm">
+                                The code is now claimed by your account. Check
+                                the requesting client and scope before deciding.
+                            </p>
+                        </div>
+
+                        <KeyValueList
+                            items={[
+                                {
+                                    label: 'Code',
+                                    value: claimed.userCode,
+                                    mono: true,
+                                },
+                                {
+                                    label: 'Client',
+                                    value: claimed.clientId ?? 'Not reported',
+                                    mono: claimed.clientId !== null,
+                                },
+                                {
+                                    label: 'Scope',
+                                    value: claimed.scope ?? 'Not reported',
+                                    mono: claimed.scope !== null,
+                                },
+                            ]}
+                        />
+
+                        {error !== null ? (
+                            <InlineAlert tone="danger">{error}</InlineAlert>
+                        ) : null}
+
                         <div className="flex gap-3">
                             <Button
-                                type="submit"
                                 disabled={busy}
                                 className="flex-1"
+                                onClick={() => void decide('approve')}
                             >
                                 {busy ? 'Approving…' : 'Approve'}
                             </Button>
                             <Button
-                                type="button"
                                 variant="secondary"
                                 disabled={busy}
-                                onClick={(event) => void submit('deny', event)}
+                                onClick={() => void decide('deny')}
                             >
                                 Deny
                             </Button>
                         </div>
-                    </form>
+                        <Button
+                            variant="quiet"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => {
+                                setClaimed(null)
+                                setError(null)
+                                setStatus('ready')
+                            }}
+                        >
+                            Use a different code
+                        </Button>
+                    </div>
                 ) : null}
 
                 {status === 'approved' ? (

@@ -9,9 +9,11 @@ import {
     completedSteps,
     confirmationFor,
     isTerminalStatus,
+    isUpgradeForbidden,
     isUpgradeOperator,
     mutationBody,
     planBody,
+    plannedRunHasNoPlan,
     rollbackBody,
     statusVersionLabel,
     stepProgress,
@@ -58,6 +60,23 @@ describe('upgrade access vocabulary', () => {
         expect(updateSourceLabel('unconfigured')).toBe('Not configured')
         expect(updateSourceLabel('unreachable')).toBe('Unreachable')
         expect(updateSourceLabel('invalid')).toBe('Unreadable')
+    })
+
+    it('separates a server refusal from a transient read failure', () => {
+        expect(isUpgradeForbidden({ status: 403 })).toBe(true)
+        expect(isUpgradeForbidden({ code: 'FORBIDDEN' })).toBe(true)
+        expect(isUpgradeForbidden({ data: { status: 403 } })).toBe(true)
+        expect(isUpgradeForbidden({ status: 500 })).toBe(false)
+        expect(isUpgradeForbidden(null)).toBe(false)
+    })
+
+    it('flags a planned run this console cannot begin', () => {
+        expect(plannedRunHasNoPlan(status())).toBe(true)
+        expect(
+            plannedRunHasNoPlan(status({ operationId: 'upgrade-op-1' }))
+        ).toBe(false)
+        expect(plannedRunHasNoPlan(status({ status: 'idle' }))).toBe(false)
+        expect(plannedRunHasNoPlan(null)).toBe(false)
     })
 
     it('says each coordinator state once', () => {

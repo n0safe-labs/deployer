@@ -21,6 +21,11 @@ export type Section = {
     latencyMs?: number
     /** True when the read was cut off by its budget, not answered by the source. */
     timedOut?: boolean
+    /**
+     * True when the source answered with a 401/403 (the caller may not read it).
+     * Additive: a denial is NOT "not checked", so the screen can say which.
+     */
+    denied?: boolean
 }
 
 /**
@@ -90,6 +95,33 @@ function isTransportFailure(error: unknown): boolean {
     }
     const label = typeof tagged._tag === 'string' ? tagged._tag : tagged.name
     return typeof label === 'string' && /timeout|unreachable/i.test(label)
+}
+
+/**
+ * A refusal proves the source is alive and the caller is not allowed in — a
+ * different fact from "did not answer", and one the screen must name as such.
+ */
+function isAccessDenied(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const tagged = error as {
+        readonly code?: unknown
+        readonly status?: unknown
+        readonly data?: {
+            readonly code?: unknown
+            readonly status?: unknown
+        } | null
+    }
+    const denied = (value: unknown): boolean =>
+        value === 401 ||
+        value === 403 ||
+        value === 'UNAUTHORIZED' ||
+        value === 'FORBIDDEN'
+    return (
+        denied(tagged.code) ||
+        denied(tagged.status) ||
+        denied(tagged.data?.code) ||
+        denied(tagged.data?.status)
+    )
 }
 
 /**
@@ -187,7 +219,13 @@ export function optional<A, E, R>(
 
                     const reason =
                         error instanceof Error ? error.message : String(error)
-                    sections.push({ name, ok: false, reason, latencyMs })
+                    sections.push({
+                        name,
+                        ok: false,
+                        reason,
+                        latencyMs,
+                        ...(isAccessDenied(error) ? { denied: true } : {}),
+                    })
                     return Effect.as(
                         Effect.logWarning(
                             `Source "${name}" not read: ${reason}`
