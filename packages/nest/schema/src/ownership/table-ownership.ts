@@ -336,6 +336,18 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         reason: 'Every tier that scopes a query by the caller’s organization must read the membership row to prove the caller belongs to it; identity is the only writer.',
     },
     {
+        table: 'environment_templates',
+        writer: 'project',
+        readers: ['identity'],
+        reason: 'Account deletion must detect the environment templates an account created before cascading or refusing; identity reads, project remains the only writer.',
+    },
+    {
+        table: 'variable_templates',
+        writer: 'project',
+        readers: ['identity'],
+        reason: 'Account deletion must detect the variable templates an account created before cascading or refusing; identity reads, project remains the only writer.',
+    },
+    {
         table: 'service_compose_reviews',
         writer: 'project',
         readers: ['runtime'],
@@ -433,7 +445,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environment_variables',
         writer: 'project',
-        readers: ['runtime'],
+        readers: ['runtime', 'identity'],
         reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
     },
     {
@@ -451,7 +463,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'groups',
         writer: 'project',
-        readers: ['runtime'],
+        readers: ['runtime', 'identity'],
         reason: 'runtime resolves which project and group a service belongs to when it accepts a deployment. The group tree is part of the project aggregate; only project mutates it.',
     },
     {
@@ -505,7 +517,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environments',
         writer: 'project',
-        readers: ['runtime'],
+        readers: ['runtime', 'identity'],
         reason: 'a deployment targets an environment, so runtime cannot describe a deployment without resolving which environment it ran against. Same shape as the `services` entry: project owns the record, runtime only reads it to label the deployment.',
     },
     {
