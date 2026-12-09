@@ -75,7 +75,7 @@
         "zod": "catalog:utils"
     },
     "devDependencies": {
-        "@asteasolutions/zod-to-openapi": "^8.0.0",
+        "@asteasolutions/zod-to-openapi": "^9.1.0",
         "@eslint/eslintrc": "^3",
         "@repo/eslint-config": "*",
         "@repo/prettier-config": "*",
