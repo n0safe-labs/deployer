@@ -11,6 +11,7 @@ import { projectContract } from '@deployer/project-contracts'
 import {
     requireAuth,
     requirePlatformRole,
+    requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
@@ -480,6 +481,31 @@ export class ProjectController {
                     actorFromContext(context).userId,
                     input.params.variableId,
                     input.body
+                )
+            })
+    }
+
+    /**
+     * The system-actor door (`B09`): the runtime's rotation scheduler calls it
+     * with a signed `aud: project` claim. The project generates and stores the
+     * value; the answer is the key and the instant, never the secret.
+     */
+    @Implement(projectContract.rotateEnvironmentVariableScheduled)
+    rotateEnvironmentVariableScheduled() {
+        return procedure(projectContract.rotateEnvironmentVariableScheduled)
+            .use(requireSystemActor('project'))
+            .use(
+                accessDelegated(
+                    'the runtime signs the system-actor claim that authenticates this call; the project keeps the existence, secret-type and generation checks'
+                )
+            )
+            .effect(function* ({ input }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.rotateScheduled(
+                    input.params.id,
+                    input.params.environmentId,
+                    input.params.variableId,
+                    input.body ?? {}
                 )
             })
     }

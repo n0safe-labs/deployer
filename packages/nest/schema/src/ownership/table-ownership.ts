@@ -236,6 +236,21 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // Scheduled one-shot workloads of a service: configuration + the run ledger.
     service_schedules: 'runtime',
     service_schedule_runs: 'runtime',
+    // B09: executable runbooks. The runtime is the process that executes the
+    // actions, so it owns the book, its ordered actions, the runs, the per-action
+    // outcomes, the approval gate and the append-only audit trail.
+    runbooks: 'runtime',
+    runbook_actions: 'runtime',
+    runbook_runs: 'runtime',
+    runbook_action_runs: 'runtime',
+    runbook_approvals: 'runtime',
+    runbook_events: 'runtime',
+    // B09: scheduled secret rotation — policies, the credential leases they
+    // issue, the run ledger, and the single scheduler-state row.
+    secret_rotation_policies: 'runtime',
+    secret_leases: 'runtime',
+    secret_rotation_runs: 'runtime',
+    secret_rotation_state: 'runtime',
     // Resource metering: the runtime samples its engine and rolls the samples up.
     // Read-only projections (the BFF's metering screen) go through runtime's contract.
     metering_samples: 'runtime',
@@ -325,6 +340,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     access_review_campaign: 'bff',
     access_review_item: 'bff',
     access_review_event: 'bff',
+    // B09: incident postmortems (the RCA document + its follow-ups) and the
+    // generated SLO/incident reports. The BFF is the editor and renderer; the
+    // incident ledger and the SLO evidence stay with their owners.
+    incident_postmortems: 'bff',
+    incident_postmortem_actions: 'bff',
+    operational_reports: 'bff',
 
     // ── runtime-local bookkeeping (SQLite side of the runtime) ──────────────
     local_runtime_processes: 'runtime',

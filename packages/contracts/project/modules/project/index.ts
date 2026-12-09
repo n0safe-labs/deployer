@@ -31,6 +31,7 @@ import {
     projectResolveEnvironmentVariablesContract,
     projectResolveServiceEnvironmentVariablesContract,
     projectRotateEnvironmentVariableContract,
+    projectRotateEnvironmentVariableScheduledContract,
     projectUpdateEnvironmentVariableContract,
     projectUpdateEnvironmentVariablesContract,
 } from './environment-variables'
@@ -112,6 +113,10 @@ export const projectContract = oc
         createEnvironmentVariable: projectCreateEnvironmentVariableContract,
         updateEnvironmentVariable: projectUpdateEnvironmentVariableContract,
         rotateEnvironmentVariable: projectRotateEnvironmentVariableContract,
+        // The system-actor door: the value is generated server-side and never
+        // crosses the wire back to the scheduler.
+        rotateEnvironmentVariableScheduled:
+            projectRotateEnvironmentVariableScheduledContract,
         deleteEnvironmentVariable: projectDeleteEnvironmentVariableContract,
         updateEnvironmentVariables: projectUpdateEnvironmentVariablesContract,
         resolveEnvironmentVariables: projectResolveEnvironmentVariablesContract,

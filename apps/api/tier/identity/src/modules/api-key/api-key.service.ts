@@ -101,6 +101,22 @@ export type ApiKeyServiceShape = {
         ApiKeyFailure,
         Ambient | DatabasePort | ApiKeyRepository | AuditService | StepUpService
     >
+    /**
+     * The SYSTEM-ACTOR rotation: no session, so no step-up. The revoked/expired
+     * checks and the role-ceiling validation stay; the answer carries the new
+     * material once, for the runtime to seal into a lease.
+     */
+    readonly rotateScheduled: (
+        id: string
+    ) => Effect.Effect<
+        IssuedApiKey & { readonly rotated: ApiKeyRow },
+        ApiKeyFailure,
+        | Ambient
+        | DatabasePort
+        | ApiKeyRepository
+        | AuditService
+        | AuthCoreService
+    >
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -562,6 +578,131 @@ export class ApiKeyService extends Context.Service<
                         rotatedToId: issued.apiKey.id,
                         rotationEndsAt,
                         // The old key's own expiry is what Better Auth checks.
+                        expiresAt: rotationEndsAt,
+                    },
+                }
+            })
+        }
+
+        rotateScheduled(
+            id: string
+        ): ReturnType<ApiKeyServiceShape['rotateScheduled']> {
+            const repository = this.repository
+            return Effect.gen({ self: this }, function* () {
+                // No `CurrentActor` and no step-up: the caller is a peer service
+                // authenticated by its signed claim, not a person with a session.
+                const target = yield* repository.findForRotation(id)
+                if (target === null) {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+                const current = target.row
+                if (!current.enabled || current.revokedAt !== null) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'a revoked key cannot be rotated',
+                    })
+                }
+                if (
+                    current.expiresAt !== null &&
+                    current.expiresAt <= new Date()
+                ) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'an expired key cannot be rotated',
+                    })
+                }
+                if (current.role === 'legacy') {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'this key predates role ceilings; create a replacement instead',
+                    })
+                }
+
+                // The ceiling check a system caller CAN make: the key's role must
+                // still exist and every permission it grants must be known. There
+                // is no caller role to rank against — the key's own role is the
+                // ceiling, and rotation preserves it.
+                const role = yield* repository.findPlatformRole(current.role)
+                if (role === null) {
+                    return yield* new ApiKeyInvalid({
+                        reason: `the key's role "${current.role}" no longer exists`,
+                    })
+                }
+                const unknown = role.permissions.find(
+                    (permission) => !isPermission(permission)
+                )
+                if (unknown !== undefined) {
+                    return yield* new ApiKeyInvalid({
+                        reason: `the key's role grants unknown permission "${unknown}"`,
+                    })
+                }
+
+                const now = Date.now()
+                const overlapHours = 24
+                const proposedOverlapEnd = now + overlapHours * HOUR_MS
+                const rotationEndsAt = new Date(
+                    current.expiresAt === null
+                        ? proposedOverlapEnd
+                        : Math.min(
+                              proposedOverlapEnd,
+                              current.expiresAt.getTime()
+                          )
+                )
+                const remainingDays =
+                    current.expiresAt === null
+                        ? DEFAULT_ROTATION_DAYS
+                        : Math.max(
+                              1,
+                              Math.ceil(
+                                  (current.expiresAt.getTime() - now) / DAY_MS
+                              )
+                          )
+                const expiresAt = new Date(
+                    Math.max(
+                        now + Math.min(365, remainingDays) * DAY_MS,
+                        rotationEndsAt.getTime() + 60_000
+                    )
+                )
+
+                const issued = yield* this.mint(
+                    {
+                        name: current.name,
+                        role: current.role,
+                        scope: toScopeInput(current.scope),
+                        expiresAt,
+                        rotatedFromId: current.id,
+                    },
+                    target.ownerId
+                )
+
+                const updated = yield* repository.updateCredentialsForRotation(
+                    current.id,
+                    {
+                        rotatedToId: issued.apiKey.id,
+                        rotationEndsAt,
+                        expiresAt: rotationEndsAt,
+                    }
+                )
+                if (updated === 'missing') {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'api-key-rotated',
+                    actorId: 'system:secret-rotation',
+                    targetId: current.id,
+                    detail: {
+                        replacementId: issued.apiKey.id,
+                        overlapHours,
+                        rotationEndsAt: rotationEndsAt.toISOString(),
+                        trigger: 'scheduled',
+                    },
+                })
+
+                return {
+                    ...issued,
+                    rotated: {
+                        ...current,
+                        rotatedToId: issued.apiKey.id,
+                        rotationEndsAt,
                         expiresAt: rotationEndsAt,
                     },
                 }

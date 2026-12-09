@@ -11,6 +11,13 @@ import { UsageService } from '../services/usage.service'
 const DELEGATED =
     'identity decides what this caller may read or change in analytics; the BFF forwards the credentials'
 
+/** The roles that may read the platform-wide SLO and incident evidence. */
+const OPERATIONS_ROLES = ['superAdmin', 'admin', 'operator'] as const
+
+const isOperator = (role: string | undefined): boolean =>
+    role !== undefined &&
+    OPERATIONS_ROLES.some((candidate) => candidate === role)
+
 /**
  * Usage: consumption, the by-group breakdown, stored reports and their schedules.
  *
@@ -24,9 +31,10 @@ export class UsageController {
         return procedure(bffContract.usage.get)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const usage = yield* UsageService
-                return yield* usage.screen(input.query.range)
+                const role = context.auth.requireAuth().user.role
+                return yield* usage.screen(input.query.range, isOperator(role))
             })
     }
 
@@ -35,9 +43,14 @@ export class UsageController {
         return procedure(bffContract.usage.reportGenerate)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const usage = yield* UsageService
-                return yield* usage.generateReport(input)
+                const auth = context.auth.requireAuth()
+                return yield* usage.generateReport(
+                    auth.user.id,
+                    input,
+                    isOperator(auth.user.role)
+                )
             })
     }
 
@@ -46,9 +59,13 @@ export class UsageController {
         return procedure(bffContract.usage.reportDelete)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const usage = yield* UsageService
-                return yield* usage.deleteReport(input.reportId)
+                const role = context.auth.requireAuth().user.role
+                return yield* usage.deleteReport(
+                    input.reportId,
+                    isOperator(role)
+                )
             })
     }
 
@@ -57,9 +74,10 @@ export class UsageController {
         return procedure(bffContract.usage.reportFile)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const usage = yield* UsageService
-                return yield* usage.reportFile(input.reportId)
+                const role = context.auth.requireAuth().user.role
+                return yield* usage.reportFile(input.reportId, isOperator(role))
             })
     }
 

@@ -338,6 +338,190 @@ export type InboxIncidentVerification = z.output<
     typeof inboxIncidentVerificationSchema
 >
 
+// ── Postmortems ─────────────────────────────────────────────────────────────
+
+/**
+ * The postmortem lifecycle. The server enforces the order; the screen only offers
+ * the transition the stored status allows.
+ *
+ * draft → in_review → approved → published. An update may move draft ↔ in_review
+ * (writing and sending back for changes); approval requires a summary and a root
+ * cause, and publishing is the last write.
+ */
+export const inboxPostmortemStatusSchema = z.enum([
+    'draft',
+    'in_review',
+    'approved',
+    'published',
+])
+export type InboxPostmortemStatus = z.output<typeof inboxPostmortemStatusSchema>
+
+export const inboxPostmortemActionPrioritySchema = z.enum([
+    'low',
+    'medium',
+    'high',
+    'urgent',
+])
+export type InboxPostmortemActionPriority = z.output<
+    typeof inboxPostmortemActionPrioritySchema
+>
+
+export const inboxPostmortemActionStatusSchema = z.enum([
+    'open',
+    'in_progress',
+    'done',
+    'cancelled',
+])
+export type InboxPostmortemActionStatus = z.output<
+    typeof inboxPostmortemActionStatusSchema
+>
+
+/** One pinned fact in the document's own timeline (the live timeline stays on the incident). */
+export const inboxPostmortemTimelineEntrySchema = z.object({
+    at: z.iso.datetime(),
+    label: z.string().trim().min(1).max(500),
+})
+export type InboxPostmortemTimelineEntry = z.output<
+    typeof inboxPostmortemTimelineEntrySchema
+>
+
+/** One follow-up the postmortem commits to. */
+export const inboxPostmortemActionSchema = z.object({
+    id: z.uuid(),
+    position: z.number().int(),
+    title: z.string(),
+    description: z.string().nullable(),
+    /** A Better Auth user id, when the owner is an account. */
+    ownerUserId: z.string().nullable(),
+    /** The display owner when it is not an account (team, external contact). */
+    ownerLabel: z.string().nullable(),
+    priority: inboxPostmortemActionPrioritySchema,
+    status: inboxPostmortemActionStatusSchema,
+    dueAt: z.string().nullable(),
+    /** Set when `status` is `done`; cleared when it is reopened. */
+    completedAt: z.string().nullable(),
+    createdBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type InboxPostmortemAction = z.output<typeof inboxPostmortemActionSchema>
+
+/**
+ * The link the incident detail carries, so the page can show whether a document
+ * exists without a second round trip. The document itself is one `get` away.
+ */
+export const inboxIncidentPostmortemSummarySchema = z.object({
+    status: inboxPostmortemStatusSchema,
+    title: z.string(),
+    actionCount: z.number().int().nonnegative(),
+    openActionCount: z.number().int().nonnegative(),
+    approvedAt: z.string().nullable(),
+    publishedAt: z.string().nullable(),
+    updatedAt: z.string(),
+})
+export type InboxIncidentPostmortemSummary = z.output<
+    typeof inboxIncidentPostmortemSummarySchema
+>
+
+/** The document. `summary`/`rootCause` are empty strings until written, never invented text. */
+export const inboxPostmortemSchema = z.object({
+    id: z.uuid(),
+    /** The public incident id this document belongs to. */
+    incidentId: z.string(),
+    resourceKey: z.string(),
+    status: inboxPostmortemStatusSchema,
+    title: z.string(),
+    summary: z.string(),
+    rootCause: z.string(),
+    impact: z.string(),
+    detection: z.string(),
+    contributingFactors: z.array(z.string()),
+    lessons: z.array(z.string()),
+    timeline: z.array(inboxPostmortemTimelineEntrySchema),
+    createdBy: z.string().nullable(),
+    updatedBy: z.string().nullable(),
+    approvedBy: z.string().nullable(),
+    approvedAt: z.string().nullable(),
+    publishedAt: z.string().nullable(),
+    /** The version a write must name; a stale write is refused. */
+    rowVersion: z.number().int().positive(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    actions: z.array(inboxPostmortemActionSchema),
+})
+export type InboxPostmortem = z.output<typeof inboxPostmortemSchema>
+
+export const inboxPostmortemCreateInputSchema = z.object({
+    /** Defaults to the incident's title when omitted. */
+    title: z.string().trim().min(1).max(200).optional(),
+    summary: z.string().max(20_000).optional(),
+    rootCause: z.string().max(20_000).optional(),
+    impact: z.string().max(10_000).optional(),
+    detection: z.string().max(10_000).optional(),
+    contributingFactors: z
+        .array(z.string().trim().min(1).max(500))
+        .max(50)
+        .optional(),
+    lessons: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+    timeline: z.array(inboxPostmortemTimelineEntrySchema).max(200).optional(),
+})
+export type InboxPostmortemCreateInput = z.output<
+    typeof inboxPostmortemCreateInputSchema
+>
+
+/**
+ * A partial document write. `status` only moves within draft/in_review: approval and
+ * publication are their own procedures, so no client can skip the approval gate.
+ */
+export const inboxPostmortemUpdateInputSchema = z.object({
+    title: z.string().trim().min(1).max(200).optional(),
+    summary: z.string().max(20_000).optional(),
+    rootCause: z.string().max(20_000).optional(),
+    impact: z.string().max(10_000).optional(),
+    detection: z.string().max(10_000).optional(),
+    contributingFactors: z
+        .array(z.string().trim().min(1).max(500))
+        .max(50)
+        .optional(),
+    lessons: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+    timeline: z.array(inboxPostmortemTimelineEntrySchema).max(200).optional(),
+    status: z.enum(['draft', 'in_review']).optional(),
+    /** The version the caller read; omitting it means "overwrite whatever is stored". */
+    expectedRowVersion: z.number().int().positive().optional(),
+})
+export type InboxPostmortemUpdateInput = z.output<
+    typeof inboxPostmortemUpdateInputSchema
+>
+
+export const inboxPostmortemActionCreateInputSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(4000).optional(),
+    ownerUserId: z.string().min(1).max(200).nullable().optional(),
+    ownerLabel: z.string().trim().min(1).max(200).nullable().optional(),
+    priority: inboxPostmortemActionPrioritySchema.optional(),
+    dueAt: z.iso.datetime().nullable().optional(),
+    position: z.number().int().min(0).max(10_000).optional(),
+})
+export type InboxPostmortemActionCreateInput = z.output<
+    typeof inboxPostmortemActionCreateInputSchema
+>
+
+export const inboxPostmortemActionUpdateInputSchema = z.object({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().max(4000).optional(),
+    ownerUserId: z.string().min(1).max(200).nullable().optional(),
+    ownerLabel: z.string().trim().min(1).max(200).nullable().optional(),
+    priority: inboxPostmortemActionPrioritySchema.optional(),
+    status: inboxPostmortemActionStatusSchema.optional(),
+    dueAt: z.iso.datetime().nullable().optional(),
+    position: z.number().int().min(0).max(10_000).optional(),
+})
+export type InboxPostmortemActionUpdateInput = z.output<
+    typeof inboxPostmortemActionUpdateInputSchema
+>
+
+export const inboxPostmortemDeletedSchema = z.object({ deleted: z.boolean() })
+
 export const inboxIncidentDetailSourceSchema = z.enum([
     'resource',
     'deployments',
@@ -345,6 +529,7 @@ export const inboxIncidentDetailSourceSchema = z.enum([
     'rollbacks',
     'deliveries',
     'replicas',
+    'postmortem',
 ])
 export type InboxIncidentDetailSource = z.output<
     typeof inboxIncidentDetailSourceSchema
@@ -356,6 +541,8 @@ export const inboxIncidentDetailSchema = z.object({
     deliveries: z.array(inboxIncidentDeliverySchema),
     /** The LAST recorded probe; null when none was recorded. Read-only: a read never sends traffic. */
     verification: inboxIncidentVerificationSchema.nullable(),
+    /** Whether a postmortem exists and its state; null when none was created. */
+    postmortem: inboxIncidentPostmortemSummarySchema.nullable(),
     notChecked: z.array(inboxIncidentDetailSourceSchema),
     generatedAt: z.string(),
 })
@@ -470,6 +657,161 @@ export const inboxIncidentVerifyContract = inboxIncidentVerifyOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Postmortem procedures ───────────────────────────────────────────────────
+
+const inboxPostmortemOps = standard.zod(
+    inboxPostmortemSchema,
+    'inboxPostmortem'
+)
+const inboxPostmortemCreateOps = standard.zod(
+    inboxPostmortemSchema,
+    'inboxPostmortemCreate'
+)
+const inboxPostmortemUpdateOps = standard.zod(
+    inboxPostmortemSchema,
+    'inboxPostmortemUpdate'
+)
+const inboxPostmortemActionOps = standard.zod(
+    inboxPostmortemActionSchema,
+    'inboxPostmortemAction'
+)
+const inboxPostmortemActionCreateOps = standard.zod(
+    inboxPostmortemActionSchema,
+    'inboxPostmortemActionCreate'
+)
+const inboxPostmortemActionUpdateOps = standard.zod(
+    inboxPostmortemActionSchema,
+    'inboxPostmortemActionUpdate'
+)
+const inboxPostmortemActionDeleteOps = standard.zod(
+    inboxPostmortemDeletedSchema,
+    'inboxPostmortemActionDelete'
+)
+
+/**
+ * The incident's postmortem, or `null` when none exists.
+ *
+ * A missing document is a fact the page acts on ("Create postmortem"), so it is not
+ * a 404; an incident id the ledger does not back is still refused.
+ */
+export const inboxPostmortemGetContract = inboxPostmortemOps
+    .read({ idFieldName: 'incidentId', idSchema: z.string().min(1) })
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem`
+        )
+    )
+    .output(inboxPostmortemSchema.nullable())
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Open a draft. The incident must exist; its resource key is stored with the document. */
+export const inboxPostmortemCreateContract = inboxPostmortemCreateOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem`
+            )
+            .body(inboxPostmortemCreateInputSchema)
+    )
+    .output(inboxPostmortemSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Edit the document. Refused once it is approved; approve/publish are their own calls. */
+export const inboxPostmortemUpdateContract = inboxPostmortemUpdateOps
+    .patch({ idFieldName: 'incidentId' })
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem`
+            )
+            .body(inboxPostmortemUpdateInputSchema)
+    )
+    .output(inboxPostmortemSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Approve from `in_review`, only with a summary and a root cause. */
+export const inboxPostmortemApproveContract = inboxPostmortemOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem/approve`
+            )
+            .body(z.object({}).optional())
+    )
+    .output(inboxPostmortemSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Publish from `approved`. Publishing is the last write to the document. */
+export const inboxPostmortemPublishContract = inboxPostmortemOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem/publish`
+            )
+            .body(z.object({}).optional())
+    )
+    .output(inboxPostmortemSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Add a follow-up. Editable until the document is published. */
+export const inboxPostmortemActionCreateContract =
+    inboxPostmortemActionCreateOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem/actions`
+                )
+                .body(inboxPostmortemActionCreateInputSchema)
+        )
+        .output(inboxPostmortemActionSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+/** Edit one follow-up; completing sets `completedAt`, reopening clears it. */
+export const inboxPostmortemActionUpdateContract =
+    inboxPostmortemActionUpdateOps
+        .patch({ idFieldName: 'actionId' })
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem/actions/${p('actionId', z.uuid())}`
+                )
+                .body(inboxPostmortemActionUpdateInputSchema)
+        )
+        .output(inboxPostmortemActionSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+/** Remove one follow-up. Refused once the document is published. */
+export const inboxPostmortemActionDeleteContract =
+    inboxPostmortemActionDeleteOps
+        .delete({ idFieldName: 'actionId' })
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/postmortem/actions/${p('actionId', z.uuid())}`
+            )
+        )
+        .output(inboxPostmortemDeletedSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 export const inboxContract = oc.router({
     list: inboxListContract,
     markSeen: inboxMarkSeenContract,
@@ -483,4 +825,12 @@ export const inboxContract = oc.router({
     incidentNote: inboxIncidentNoteContract,
     incidentClose: inboxIncidentCloseContract,
     incidentVerify: inboxIncidentVerifyContract,
+    incidentPostmortemGet: inboxPostmortemGetContract,
+    incidentPostmortemCreate: inboxPostmortemCreateContract,
+    incidentPostmortemUpdate: inboxPostmortemUpdateContract,
+    incidentPostmortemApprove: inboxPostmortemApproveContract,
+    incidentPostmortemPublish: inboxPostmortemPublishContract,
+    incidentPostmortemActionCreate: inboxPostmortemActionCreateContract,
+    incidentPostmortemActionUpdate: inboxPostmortemActionUpdateContract,
+    incidentPostmortemActionDelete: inboxPostmortemActionDeleteContract,
 })

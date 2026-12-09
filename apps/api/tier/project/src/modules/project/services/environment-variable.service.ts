@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+
 import { Context, Effect } from 'effect'
 
 import {
@@ -1298,6 +1300,93 @@ export class EnvironmentVariableServiceImpl {
                 resolvedRows.find((row) => row.id === updated.id) ?? updated,
                 secretByVariableId
             )
+        })
+    }
+
+    /**
+     * The scheduled/system path: rotate a fixed secret WITHOUT a user value.
+     *
+     * The scheduler has no person to generate a credential for it, so the
+     * project generates one server-side. The same generation path is used as the
+     * user-facing rotation (previous generation kept until the scope redeploys),
+     * the same scan findings are recorded, and the caller gets only the key and
+     * the instant — never the value.
+     *
+     * `assertProjectAccess` is deliberately absent: the caller is the platform's
+     * signed system actor, not a project member. The existence, secret-type and
+     * immutability checks stay, because those are facts about the row, not about
+     * the caller.
+     */
+    rotateScheduled(
+        projectId: string,
+        environmentId: string,
+        variableId: string,
+        input: { retirePrevious?: boolean } = {}
+    ) {
+        return Effect.gen(function* () {
+            yield* requireEnvironment(projectId, environmentId)
+            const store = yield* EnvironmentVariableStore
+
+            const current = yield* refuse(
+                store.findById(environmentId, variableId)
+            )
+            if (!current) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            if (!current.isSecret || current.isDynamic) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `'${current.key}' is not a fixed secret, so it has no credential generation to rotate`,
+                    })
+                )
+            }
+
+            // 32 random bytes as base64url: 43 characters, no padding, safe in
+            // JSON and in a POSIX environment value.
+            const value = randomBytes(32).toString('base64url')
+            const rotatedAt = new Date()
+            const findings = scanSecrets(value)
+            const updated = yield* refuse(
+                store.rotate(environmentId, variableId, {
+                    value,
+                    keepPrevious: input.retirePrevious !== true,
+                    rotatedAt,
+                })
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            if (findings.length > 0) {
+                yield* refuse(
+                    store.recordScanFindings(
+                        environmentId,
+                        {
+                            id: updated.id,
+                            key: updated.key,
+                            serviceId: updated.serviceId,
+                        },
+                        findings,
+                        'recorded',
+                        'env-rotate'
+                    )
+                )
+            }
+
+            return {
+                variableId: updated.id,
+                rotatedAt: rotatedAt.toISOString(),
+                key: updated.key,
+            }
         })
     }
 

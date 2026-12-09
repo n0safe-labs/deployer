@@ -7,9 +7,13 @@ import {
     apiKeyRenameContract,
     apiKeyRevokeContract,
     apiKeyRotateContract,
+    apiKeyRotateScheduledContract,
 } from '@deployer/identity-contracts'
-import { accessSelf, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
+import {
+    requireAuth,
+    requireSystemActor,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { ApiKeyService } from './api-key.service'
 
@@ -67,6 +71,27 @@ export class ApiKeyController {
             .effect(function* ({ input }) {
                 const keys = yield* ApiKeyService
                 return yield* keys.rotate(input.params.id, input.body ?? {})
+            })
+    }
+
+    /**
+     * The PEER door (`B09`): a scheduled rotation from the runtime. There is no
+     * session, so `requireSystemActor('identity')` is the authentication and the
+     * service skips step-up. The response is the replacement key exactly once;
+     * the runtime seals it and must never log it.
+     */
+    @Implement(apiKeyRotateScheduledContract)
+    rotateScheduled() {
+        return procedure(apiKeyRotateScheduledContract)
+            .use(requireSystemActor('identity'))
+            .use(
+                accessDelegated(
+                    'the runtime signs the system-actor claim that authenticates this call; identity keeps the revoked, expired and role-ceiling checks'
+                )
+            )
+            .effect(function* ({ input }) {
+                const keys = yield* ApiKeyService
+                return yield* keys.rotateScheduled(input.params.id)
             })
     }
 

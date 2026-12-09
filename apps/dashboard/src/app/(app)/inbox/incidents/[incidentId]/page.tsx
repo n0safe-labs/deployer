@@ -46,6 +46,8 @@ import {
     incidentSourceWords,
     incidentStateMark,
 } from '../../_components/inbox-model'
+import { IncidentReportButton } from '../../_components/incident-report-button'
+import { PostmortemPanel } from '../../_components/postmortem-panel'
 
 const NOTE_MAX = 4000
 const REASON_MAX = 500
@@ -225,6 +227,7 @@ export default function IncidentPage() {
                         >
                             Verify recovery
                         </Button>
+                        <IncidentReportButton />
                         {open ? (
                             <Button
                                 variant="danger"
@@ -443,6 +446,12 @@ export default function IncidentPage() {
                             ]}
                         />
                     </Panel>
+
+                    <PostmortemPanel
+                        incidentId={incidentId}
+                        summary={data.postmortem}
+                        notChecked={data.notChecked.includes('postmortem')}
+                    />
 
                     <Panel
                         title="Recovery"

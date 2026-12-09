@@ -25,6 +25,7 @@ const DETAIL_SOURCE_WORDS: Record<string, string> = {
     rollbacks: 'rollbacks',
     deliveries: 'notification deliveries',
     replicas: 'running replicas',
+    postmortem: 'the postmortem',
 }
 
 /** Detail and list sources of an incident, in the operator's words. Unknown names pass through. */

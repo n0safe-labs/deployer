@@ -1,6 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { OperationalReportRepository } from '../repositories/operational-report.repository'
 import { UsageClientsPort } from '../usage.ports'
 
 import { UsageService } from './usage.service'
@@ -85,9 +88,25 @@ function makeService(sampleCount: number) {
                   : project,
     }
     const service = new UsageService.live()
-    const run = <A, E>(effect: Effect.Effect<A, E, UsageClientsPort>) =>
+    const operational = {
+        list: vi.fn(() => Effect.succeed([])),
+    }
+    const run = <A, E>(
+        effect: Effect.Effect<
+            A,
+            E,
+            UsageClientsPort | OperationalReportRepository | DatabasePort
+        >
+    ) =>
         Effect.runPromise(
-            effect.pipe(Effect.provideService(UsageClientsPort, port as never))
+            effect.pipe(
+                Effect.provideService(UsageClientsPort, port as never),
+                Effect.provideService(
+                    OperationalReportRepository,
+                    operational as never
+                ),
+                Effect.provideService(DatabasePort, { db: {} } as never)
+            )
         )
     return { service, run }
 }
@@ -96,7 +115,7 @@ describe('UsageService metering integration', () => {
     it('fills CPU, memory, egress and storage from metering when samples exist', async () => {
         const { service, run } = makeService(60)
 
-        const screen = await run(service.screen('30d'))
+        const screen = await run(service.screen('30d', false))
 
         expect(screen.figures).toMatchObject({
             cpuHours: 2,
@@ -118,7 +137,7 @@ describe('UsageService metering integration', () => {
     it('keeps the measured figures null when no sample answered', async () => {
         const { service, run } = makeService(0)
 
-        const screen = await run(service.screen('30d'))
+        const screen = await run(service.screen('30d', false))
 
         expect(screen.figures.cpuHours).toBeNull()
         expect(screen.figures.memoryGibHours).toBeNull()

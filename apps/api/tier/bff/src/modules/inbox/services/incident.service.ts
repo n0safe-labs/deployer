@@ -18,6 +18,7 @@ import {
 } from '../../shared/services/screen-read.service'
 import { failedSources } from '../inbox-items'
 import { IncidentNotFoundError } from '../inbox.errors'
+import { toPostmortemSummary } from '../incident-postmortem.model'
 import {
     buildTimeline,
     findGeneration,
@@ -32,6 +33,7 @@ import {
     type TimelineDeployment,
     type TimelineRollback,
 } from '../incident-read-model'
+import { IncidentPostmortemRepository } from '../repositories/incident-postmortem.repository'
 import {
     INCIDENT_ACK_ACTION,
     INCIDENT_CLOSE_ACTION,
@@ -57,6 +59,7 @@ const DETAIL_SOURCES = [
     'rollbacks',
     'deliveries',
     'replicas',
+    'postmortem',
 ] as const satisfies readonly InboxIncidentDetailSource[]
 
 export type IncidentFilter = {
@@ -69,7 +72,11 @@ export type IncidentFilter = {
      * therefore no incident.
      */
     readonly serviceIds?: readonly string[]
-    readonly since?: string
+    /**
+     * `null` reads the whole ledger, which the incident report needs to see an outage
+     * that opened before its period and is still open; the screens leave it undefined.
+     */
+    readonly since?: string | null
     readonly limit: number
     readonly offset: number
 }
@@ -81,9 +88,20 @@ export type IncidentServiceShape = {
     readonly list: (
         filter: IncidentFilter
     ) => Effect.Effect<InboxIncidentList, unknown, Reads>
+    readonly head: (
+        incidentId: string
+    ) => Effect.Effect<
+        { incidentId: string; resourceKey: string; title: string },
+        unknown,
+        IncidentRepository | DatabasePort
+    >
     readonly get: (
         incidentId: string
-    ) => Effect.Effect<InboxIncidentDetail, unknown, Reads>
+    ) => Effect.Effect<
+        InboxIncidentDetail,
+        unknown,
+        Reads | IncidentPostmortemRepository
+    >
     readonly ack: (
         userId: string,
         incidentId: string
@@ -354,8 +372,9 @@ class IncidentServiceImpl implements IncidentServiceShape {
             const repository = yield* IncidentRepository
             const sections: Section[] = []
             const since =
-                filter.since ??
-                new Date(Date.now() - DEFAULT_WINDOW_MS).toISOString()
+                filter.since === undefined
+                    ? new Date(Date.now() - DEFAULT_WINDOW_MS).toISOString()
+                    : filter.since
 
             // The ledger itself: if this read fails the whole call fails (a read error, not a
             // partial one), because there is nothing honest to show without the rows.
@@ -449,6 +468,25 @@ class IncidentServiceImpl implements IncidentServiceShape {
         })
     }
 
+    head(incidentId: string): ReturnType<IncidentServiceShape['head']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const resource = parseResourceKey(generation.resourceKey)
+            const incident = toIncident(generation, {
+                label: resource.id?.slice(0, 8) ?? generation.resourceKey,
+                serviceId: resource.type === 'service' ? resource.id : null,
+                acknowledgedAt: null,
+                acknowledgedBy: null,
+                noteCount: null,
+            })
+            return {
+                incidentId,
+                resourceKey: generation.resourceKey,
+                title: incident.title,
+            }
+        })
+    }
+
     get(incidentId: string): ReturnType<IncidentServiceShape['get']> {
         return Effect.gen({ self: this }, function* () {
             const generation = yield* this.load(incidentId)
@@ -486,6 +524,18 @@ class IncidentServiceImpl implements IncidentServiceShape {
                     )
                 ),
             ] as const)
+
+            const postmortems = yield* IncidentPostmortemRepository
+            const postmortem = yield* optional(
+                sections,
+                'postmortem',
+                Effect.gen(function* () {
+                    const row = yield* postmortems.findByIncidentId(incidentId)
+                    if (row === null) return null
+                    const actions = yield* postmortems.listActions(row.id)
+                    return toPostmortemSummary(row, actions)
+                })
+            )
 
             const windowDeployments = deployments ?? []
             const [rollbacks, replicas] = yield* Effect.all([
@@ -560,6 +610,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                 }),
                 deliveries: deliveries ?? [],
                 verification,
+                postmortem: postmortem ?? null,
                 notChecked: failedSources(sections, DETAIL_SOURCES),
                 generatedAt: new Date().toISOString(),
             }

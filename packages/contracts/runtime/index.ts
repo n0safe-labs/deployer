@@ -21,6 +21,8 @@ export * from './modules/requests'
 export * from './modules/webhooks'
 export * from './modules/secrets-providers'
 export * from './modules/kubernetes-clusters'
+export * from './modules/automation'
+export * from './modules/secret-rotation'
 
 import { oc } from '@orpc/contract'
 
@@ -33,6 +35,8 @@ import {
 } from './modules/deployment'
 import { dockerContract } from './modules/docker'
 import { kubernetesClusterContract } from './modules/kubernetes-clusters'
+import { runbookContract } from './modules/automation'
+import { secretRotationContract } from './modules/secret-rotation'
 import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
 import { logsContract } from './modules/logs'
@@ -74,6 +78,8 @@ export const runtimeContract: {
     schedules: typeof scheduleContract
     registry: typeof embeddedRegistryContract
     kubernetesClusters: typeof kubernetesClusterContract
+    runbooks: typeof runbookContract
+    secretRotation: typeof secretRotationContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -90,6 +96,8 @@ export const runtimeContract: {
     schedules: scheduleContract,
     registry: embeddedRegistryContract,
     kubernetesClusters: kubernetesClusterContract,
+    runbooks: runbookContract,
+    secretRotation: secretRotationContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

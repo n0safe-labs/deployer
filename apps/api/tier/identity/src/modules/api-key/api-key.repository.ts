@@ -92,6 +92,28 @@ export type ApiKeyRepositoryShape = {
         ApiKeyRepositoryFailure,
         DatabasePort
     >
+    /**
+     * The scheduled-rotation read: one key in the ACTIVE TENANT, without asking
+     * for its owner. System rotation has no user id; the tenant header is what
+     * keeps the lookup scoped, and the row's own `referenceId` supplies the owner
+     * the replacement must be minted for.
+     */
+    readonly findForRotation: (
+        id: string
+    ) => Effect.Effect<
+        { readonly row: ApiKeyRow; readonly ownerId: string } | null,
+        ApiKeyRepositoryFailure,
+        DatabasePort
+    >
+    /** The scheduled-rotation write: same tenant scope, no owner parameter. */
+    readonly updateCredentialsForRotation: (
+        id: string,
+        patch: ApiKeyCredentialPatch
+    ) => Effect.Effect<
+        'updated' | 'missing',
+        ApiKeyRepositoryFailure,
+        DatabasePort
+    >
 }
 
 function metadataOf(raw: string | null): unknown {
@@ -331,6 +353,75 @@ export class ApiKeyRepository extends Context.Service<
                               rank: row.rank,
                               permissions: [...row.permissions],
                           }
+                })
+            })
+        }
+
+        findForRotation(
+            id: string
+        ): ReturnType<ApiKeyRepositoryShape['findForRotation']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select()
+                        .from(apikey)
+                        .where(
+                            and(
+                                eq(apikey.id, id),
+                                eq(
+                                    apikey.organizationId,
+                                    currentOrganizationId()
+                                )
+                            )
+                        )
+                        .limit(1)
+                    const row = rows[0]
+                    if (row === undefined || row.referenceId === null) {
+                        return null
+                    }
+                    return { row: toRow(row), ownerId: row.referenceId }
+                })
+            })
+        }
+
+        updateCredentialsForRotation(
+            id: string,
+            patch: ApiKeyCredentialPatch
+        ): ReturnType<ApiKeyRepositoryShape['updateCredentialsForRotation']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const updated = await db
+                        .update(apikey)
+                        .set({
+                            ...(patch.rotatedFromId === undefined
+                                ? {}
+                                : { rotatedFromId: patch.rotatedFromId }),
+                            ...(patch.rotatedToId === undefined
+                                ? {}
+                                : { rotatedToId: patch.rotatedToId }),
+                            ...(patch.rotationEndsAt === undefined
+                                ? {}
+                                : { rotationEndsAt: patch.rotationEndsAt }),
+                            ...(patch.expiresAt === undefined
+                                ? {}
+                                : { expiresAt: patch.expiresAt }),
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(apikey.id, id),
+                                eq(
+                                    apikey.organizationId,
+                                    currentOrganizationId()
+                                )
+                            )
+                        )
+                        .returning({ id: apikey.id })
+                    return updated.length > 0
+                        ? ('updated' as const)
+                        : ('missing' as const)
                 })
             })
         }

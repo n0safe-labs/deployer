@@ -8,9 +8,12 @@ import { AttentionStateService } from '../attention/services/attention-state.ser
 import { AttentionService } from '../attention/services/attention.service'
 
 import { InboxController } from './controllers/inbox.controller'
+import { IncidentPostmortemController } from './controllers/incident-postmortem.controller'
 import { IncidentController } from './controllers/incident.controller'
+import { IncidentPostmortemRepository } from './repositories/incident-postmortem.repository'
 import { IncidentRepository } from './repositories/incident.repository'
 import { InboxService } from './services/inbox.service'
+import { IncidentPostmortemService } from './services/incident-postmortem.service'
 import { IncidentService } from './services/incident.service'
 
 /**
@@ -28,7 +31,11 @@ import { IncidentService } from './services/incident.service'
  */
 export class InboxModule extends createModuleContext(
     {
-        controllers: [InboxController, IncidentController],
+        controllers: [
+            InboxController,
+            IncidentController,
+            IncidentPostmortemController,
+        ],
         providers: [
             {
                 provide: AttentionClientsPort,
@@ -42,8 +49,22 @@ export class InboxModule extends createModuleContext(
             { provide: InboxService, useClass: InboxService.live },
             { provide: IncidentRepository, useClass: IncidentRepository.live },
             { provide: IncidentService, useClass: IncidentService.live },
+            {
+                provide: IncidentPostmortemRepository,
+                useClass: IncidentPostmortemRepository.live,
+            },
+            {
+                provide: IncidentPostmortemService,
+                useClass: IncidentPostmortemService.live,
+            },
         ],
-        exports: [IncidentService, IncidentRepository, AttentionClientsPort],
+        exports: [
+            IncidentService,
+            IncidentRepository,
+            AttentionClientsPort,
+            IncidentPostmortemRepository,
+            IncidentPostmortemService,
+        ],
     },
     DatabasePort
 ) {}

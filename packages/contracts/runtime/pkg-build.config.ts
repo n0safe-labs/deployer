@@ -10,6 +10,8 @@ export default build({
         'modules/webhooks.ts',
         'modules/secrets-providers.ts',
         'modules/kubernetes-clusters.ts',
+        'modules/automation.ts',
+        'modules/secret-rotation.ts',
         'modules/storage-buckets.ts',
     ],
     formats: ['esm'],

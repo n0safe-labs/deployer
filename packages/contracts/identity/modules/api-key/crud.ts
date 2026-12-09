@@ -146,3 +146,35 @@ export const apiKeyRevokeContract = apiKeyOps
     .tags('API keys')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+/**
+ * The SYSTEM-ACTOR rotation (`B09`): a scheduled policy rotates a key that has
+ * no user present. It bypasses step-up — there is no session to step up — but
+ * keeps the revoked/expired checks and re-validates the key's role ceiling, and
+ * it answers with the replacement material exactly once so the runtime can seal
+ * it into a lease.
+ *
+ * No browser session may reach it: the handler is guarded by
+ * `requireSystemActor('identity')`, and the claim's `aud` is what prevents a
+ * token minted for another service from replaying here.
+ */
+export const apiKeyRotateScheduledContract = apiKeyOps
+    .create()
+    .path('/api-keys/{id}/rotate-scheduled')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(z.object({}).strict().optional())
+    )
+    .output(
+        z.object({
+            apiKey: apiKeySchema,
+            /** The replacement's raw key, shown once to the runtime and sealed into its lease. */
+            key: z.string(),
+            /** The old key, as it now reads (its expiry capped to the overlap end). */
+            rotated: apiKeySchema,
+        })
+    )
+    .tags('API keys')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
