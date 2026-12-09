@@ -903,7 +903,7 @@ export const serviceComposeReviewGetContract = serviceComposeReviewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const serviceComposeReviewPlanContract = serviceComposeReviewOps
+export const bffServiceComposeReviewPlanContract = serviceComposeReviewOps
     .create()
     .summary('Record a compose read for review (never moves the baseline)')
     .input((b) =>
@@ -918,7 +918,7 @@ export const serviceComposeReviewPlanContract = serviceComposeReviewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const serviceComposeReviewApplyContract = serviceComposeReviewOps
+export const bffServiceComposeReviewApplyContract = serviceComposeReviewOps
     .create()
     .summary('Accept a compose read as the reviewed baseline')
     .input((b) =>
@@ -1110,8 +1110,8 @@ export const servicesContract = oc.router({
     // Compose review: the screen's status/plan/apply over the project-owned gate.
     composeReview: oc.router({
         get: serviceComposeReviewGetContract,
-        plan: serviceComposeReviewPlanContract,
-        apply: serviceComposeReviewApplyContract,
+        plan: bffServiceComposeReviewPlanContract,
+        apply: bffServiceComposeReviewApplyContract,
     }),
 })
 
