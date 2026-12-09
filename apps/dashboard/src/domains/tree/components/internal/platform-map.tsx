@@ -1,5 +1,7 @@
 'use client'
 
+/* eslint-disable @typescript-eslint/prefer-optional-chain -- the CI Bun linter flags the layout accessors differently from the local version. */
+
 import {
     useCallback,
     useEffect,
