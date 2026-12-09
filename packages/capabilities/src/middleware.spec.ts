@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import { compileIngress } from './ingress'
+import { isMiddlewareKind } from './middleware-preview'
 import {
     MIDDLEWARE_KINDS,
+    isServiceMiddleware,
     listMiddlewareKinds,
     mergeMiddlewareConfig,
+    middlewarePlacement,
     renderMiddleware,
+    renderServiceTransport,
+    serviceTransportName,
     validateMiddleware,
 } from './middleware'
 
@@ -303,5 +308,152 @@ describe('middleware kinds', () => {
                 },
             },
         })
+    })
+})
+
+describe('circuit breaker and service-level timeouts', () => {
+    it('accepts Traefik circuit breaker expressions and renders them exactly', () => {
+        expect(
+            validateMiddleware('circuitBreaker', {
+                expression: 'NetworkErrorRatio() > 0.30',
+            })
+        ).toEqual([])
+        expect(
+            validateMiddleware('circuitBreaker', {
+                expression:
+                    '(RequestCount() > 100 && ResponseCodeRatio(500, 600, 0, 600) > 0.25) || LatencyAtQuantileMS(50.0) > 100',
+            })
+        ).toEqual([])
+        expect(
+            renderMiddleware('circuitBreaker', {
+                expression: 'NetworkErrorRatio() > 0.30',
+                checkPeriod: '10s',
+                fallbackDuration: '30s',
+                recoveryDuration: '1m',
+                responseCode: 503,
+            })
+        ).toEqual({
+            circuitBreaker: {
+                expression: 'NetworkErrorRatio() > 0.30',
+                checkPeriod: '10s',
+                fallbackDuration: '30s',
+                recoveryDuration: '1m',
+                responseCode: 503,
+            },
+        })
+    })
+
+    it('refuses malformed circuit breaker expressions, arities and status codes', () => {
+        for (const expression of [
+            '',
+            'RequestCount(',
+            'RequestCount() >',
+            'Bogus() > 1',
+            'RequestCount(1) > 2',
+            'NetworkErrorRatio() > 0.5 &&',
+            '(RequestCount() > 5',
+            'RequestCount() > 5)',
+            'NetworkErrorRatio()',
+            'RequestCount() > 5 & 6',
+        ]) {
+            expect(
+                validateMiddleware('circuitBreaker', { expression })
+            ).not.toEqual([])
+        }
+        expect(
+            validateMiddleware('circuitBreaker', {
+                expression: 'RequestCount() > 5',
+                responseCode: 99,
+            })
+        ).not.toEqual([])
+        expect(
+            validateMiddleware('circuitBreaker', {
+                expression: 'RequestCount() > 5',
+                responseCode: 600,
+            })
+        ).not.toEqual([])
+        expect(
+            validateMiddleware('circuitBreaker', {
+                expression: 'RequestCount() > 5',
+                checkPeriod: 'ten seconds',
+            })
+        ).not.toEqual([])
+    })
+
+    it('validates the service timeout durations and requires the response header timeout', () => {
+        expect(
+            validateMiddleware('timeout', {
+                responseHeaderTimeout: '30s',
+                dialTimeout: '5s',
+                idleConnTimeout: '90s',
+            })
+        ).toEqual([])
+        expect(
+            validateMiddleware('timeout', {
+                responseHeaderTimeout: 'thirty seconds',
+            })
+        ).not.toEqual([])
+        expect(validateMiddleware('timeout', {})).not.toEqual([])
+    })
+
+    it('marks placements and never renders a service policy as a middleware', () => {
+        expect(middlewarePlacement('timeout')).toBe('service')
+        expect(middlewarePlacement('rateLimit')).toBe('middleware')
+        expect(isServiceMiddleware('timeout')).toBe(true)
+        expect(isServiceMiddleware('circuitBreaker')).toBe(false)
+        // Valid config, still refused: this belongs in serversTransport.
+        expect(
+            renderMiddleware('timeout', { responseHeaderTimeout: '30s' })
+        ).toBeNull()
+    })
+
+    it('renders the service transport for the timeout policy only', () => {
+        expect(serviceTransportName('web')).toBe('tr-web')
+        expect(
+            renderServiceTransport('timeout', {
+                responseHeaderTimeout: '30s',
+                dialTimeout: '5s',
+            })
+        ).toEqual({
+            forwardingTimeouts: {
+                responseHeaderTimeout: '30s',
+                dialTimeout: '5s',
+            },
+        })
+        expect(
+            renderServiceTransport('timeout', { responseHeaderTimeout: 'soon' })
+        ).toBeNull()
+        expect(renderServiceTransport('rateLimit', { average: 10 })).toBeNull()
+    })
+
+    it('includes the new kinds in the catalogue with the right schemas', () => {
+        const kinds = listMiddlewareKinds()
+        const circuitBreaker = kinds.find(
+            (kind) => kind.id === 'circuitBreaker'
+        )
+        expect(circuitBreaker).toMatchObject({
+            traefikKey: 'circuitBreaker',
+            phase: 'request',
+            requirements: { traefikMin: '3.3' },
+        })
+        expect(circuitBreaker?.configSchema).toMatchObject({
+            type: 'object',
+            properties: { expression: { type: 'string' } },
+            required: expect.arrayContaining(['expression']),
+        })
+
+        const timeout = kinds.find((kind) => kind.id === 'timeout')
+        expect(timeout).toMatchObject({
+            traefikKey: 'serversTransport',
+            phase: 'request',
+        })
+        expect(timeout?.configSchema).toMatchObject({
+            type: 'object',
+            properties: { responseHeaderTimeout: { type: 'string' } },
+            required: expect.arrayContaining(['responseHeaderTimeout']),
+        })
+
+        expect(isMiddlewareKind('circuitBreaker')).toBe(true)
+        expect(isMiddlewareKind('timeout')).toBe(true)
     })
 })

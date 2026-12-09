@@ -109,7 +109,8 @@
         "systeminformation": "^5.33.32",
         "tar-stream": "^3.3.0",
         "yaml": "catalog:utils",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "@deployer/node-agent-contracts": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

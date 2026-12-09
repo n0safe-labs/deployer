@@ -59,3 +59,33 @@ export const splitIsValid = (backends: readonly SplitBackend[]): boolean =>
 
 export const routeNameIsValid = (name: string): boolean =>
     /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= 63
+
+/** The router names the active published document contains (`<route>-<lane>`). */
+export function publishedRouterNames(
+    content: Record<string, unknown> | null | undefined
+): ReadonlySet<string> {
+    if (content === null || content === undefined) return new Set()
+    const http = content.http
+    if (typeof http !== 'object' || http === null) return new Set()
+    const routers = (http as Record<string, unknown>).routers
+    if (typeof routers !== 'object' || routers === null) return new Set()
+    return new Set(Object.keys(routers))
+}
+
+export type RoutePublicationState = 'live' | 'draft' | 'not-published'
+
+/**
+ * A route is LIVE when the active document has any of its lane routers, DRAFT when a document
+ * exists but this route is not in it (enabled for the next publish, or still awaiting one), and
+ * NOT PUBLISHED when nothing has ever been published for the environment.
+ */
+export function routePublicationState(
+    name: string,
+    published: ReadonlySet<string> | null
+): RoutePublicationState {
+    if (published === null) return 'not-published'
+    const lanes = ['local', 'private', 'public'] as const
+    return lanes.some((lane) => published.has(`${name}-${lane}`))
+        ? 'live'
+        : 'draft'
+}

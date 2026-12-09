@@ -7,15 +7,20 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     canonicalJson,
     compileIngress,
+    INGRESS_LANE_ENTRYPOINTS,
+    INGRESS_PUBLISH_LANES,
     isHttpUrl,
     isMiddlewareKind,
     listMiddlewareKinds,
     mergeMiddlewareConfig,
     previewMiddleware,
+    publishLanesForVisibility,
     renderMiddleware,
     resolveMiddlewareValue,
     validateMiddleware,
     type ChainView,
+    type IngressDocument,
+    type IngressPublishLane,
     type MiddlewareDefinitionView as EngineDefinitionView,
     type RouteView,
     type MiddlewareIssue,
@@ -41,10 +46,18 @@ import type {
     UpsertMiddlewareValueInput,
 } from '@deployer/fleet-contracts'
 
+import {
+    assertTrafficPolicyClaimable,
+    planWorkloadTrafficPolicy,
+    type RuntimeKind,
+} from '@deployer/shared/core/modules/platform-ingress/services/workload-traffic-policy'
+import { toTrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
+
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
 import {
     IngressStore,
+    type BoundaryGroupPolicy,
     type IngressStoreShape,
     type MiddlewareScope,
 } from '../repositories/ingress.repository'
@@ -55,6 +68,20 @@ const SCOPE_RANK: Record<MiddlewareScope['scopeKind'], number> = {
     global: 0,
     group: 1,
     service: 2,
+}
+
+/**
+ * The runtime the ingress host enforces on: Swarm unless the operator explicitly
+ * turned the swarm agent off (`NODE_AGENT_SWARM_MODE=false`, the compose/Docker shape).
+ *
+ * This is a deployment fact, not a build input. Kubernetes/Nomad routes still traverse the
+ * same Traefik dataplane, so workload identity on those runtimes is reported as unsupported
+ * until a certificate-injection plane exists rather than guessed from the target URL.
+ */
+const ingressRuntimeKind = (): RuntimeKind => {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- deployment fact, not a build input
+    const swarmMode = process.env.NODE_AGENT_SWARM_MODE?.trim().toLowerCase()
+    return swarmMode === 'false' ? 'docker' : 'swarm'
 }
 
 function issuesReason(issues: readonly MiddlewareIssue[]): string {
@@ -465,6 +492,17 @@ function toSnapshotView(row: {
 function hashDocument(envKind: string, document: unknown): string {
     return createHash('sha256')
         .update(`${envKind}:${canonicalJson(document)}`)
+        .digest('hex')
+}
+
+/** A lane document's hash includes the lane: two lanes never share one by construction. */
+function hashLaneDocument(
+    envKind: string,
+    lane: string,
+    document: unknown
+): string {
+    return createHash('sha256')
+        .update(`${envKind}:${lane}:${canonicalJson(document)}`)
         .digest('hex')
 }
 
@@ -1394,6 +1432,9 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['publish']> {
             return Effect.gen(function* () {
                 const store = yield* IngressStore
+                // `input.lane` is accepted for wire compatibility only: a publish compiles every
+                // lane the routes' visibility allows, so a stale optional field cannot publish
+                // half the plane.
                 const routeRows = (yield* store.listRoutes()).filter(
                     (row) => row.route.enabled
                 )
@@ -1403,6 +1444,70 @@ export class IngressService extends Context.Service<
                             reason: `There is no enabled route to publish for '${input.envKind}'.`,
                         })
                     )
+                }
+
+                // ── THE BOUNDARY SETTINGS ARE ENFORCED HERE, NOT STORED DECORATION ──────
+                // `network.stance` and `network.mutualTls` are group values. Resolve them for
+                // every published route's group and write the honest per-runtime report. If a
+                // group requires mutual TLS this dataplane cannot deliver, the publish is
+                // REFUSED: admitting traffic that was asked to be authenticated is the one
+                // outcome the setting exists to prevent.
+                const groupPolicies = yield* store.groupPoliciesForServices(
+                    [
+                        ...new Set(
+                            routeRows.map((row) => row.route.serviceId)
+                        ),
+                    ],
+                    input.envKind
+                )
+                if (groupPolicies.size > 0) {
+                    const runtimeKind = ingressRuntimeKind()
+                    // Several services can share a boundary group; the report is per group.
+                    const byGroup = new Map<string, BoundaryGroupPolicy>()
+                    for (const policy of groupPolicies.values()) {
+                        byGroup.set(policy.groupId, policy)
+                    }
+                    const evaluated = [...byGroup.values()].map(
+                        (policy) => ({
+                            policy,
+                            plan: planWorkloadTrafficPolicy({
+                                runtimeKind,
+                                stance: policy.stance,
+                                mutualTls: policy.mutualTls,
+                                // The provisioning plane here mounts no client CA into
+                                // Traefik and injects no workload certificate. Those are
+                                // facts, not guesses; a future sidecar/cert plane flips
+                                // them and the same plan starts emitting fragments.
+                                material: {
+                                    edgeCaFile: false,
+                                    workloadCert: false,
+                                },
+                            }),
+                        })
+                    )
+                    yield* store.recordTrafficPolicyReports(
+                        evaluated.map(({ policy, plan }) =>
+                            toTrafficPolicyReportView(plan, {
+                                envKind: input.envKind,
+                                scopeKind: 'group',
+                                groupId: policy.groupId,
+                            })
+                        )
+                    )
+                    const refusal = evaluated
+                        .map(({ plan }) =>
+                            assertTrafficPolicyClaimable(plan)
+                        )
+                        .find(
+                            (reason): reason is string => reason !== null
+                        )
+                    if (refusal !== undefined) {
+                        return yield* Effect.fail(
+                            new FleetInvalid({
+                                reason: `Refused to publish: ${refusal}`,
+                            })
+                        )
+                    }
                 }
 
                 const definitions = yield* store.listDefinitions()
@@ -1457,10 +1562,14 @@ export class IngressService extends Context.Service<
                 })
                 const splitNames = yield* store.serviceNames(splitIds)
 
-                const routes: RouteView[] = routeRows.map((row) => {
+                const routeEntries = routeRows.map((row) => {
                     const matcher = matcherOf(row.route.matcher)
                     const split = row.route.split as StoredSplit | null
-                    return {
+                    const visibility: 'private' | 'public' =
+                        row.route.visibility === 'public'
+                            ? 'public'
+                            : 'private'
+                    const view: RouteView = {
                         name: row.route.name,
                         ...(row.route.externalUrl !== null
                             ? { external: { url: row.route.externalUrl } }
@@ -1491,30 +1600,131 @@ export class IngressService extends Context.Service<
                                   })),
                               }),
                     }
+                    return { visibility, view }
                 })
 
-                const result = compileIngress({
-                    lane: input.lane ?? input.envKind,
-                    routes,
-                    chains,
-                    definitions: resolved,
-                })
-                if (result.errors.length > 0) {
-                    return yield* Effect.fail(
-                        new FleetInvalid({
-                            reason: `Refused to publish: ${result.errors
-                                .map(
-                                    (error) =>
-                                        `${error.route}: ${error.message}${error.issues === undefined ? '' : ` (${issuesReason(error.issues)})`}`
-                                )
-                                .join('; ')}`,
-                        })
-                    )
+                // One document per lane. A private route is compiled into local+private only; a
+                // public route into all three. Compiling per lane (rather than once and copying)
+                // keeps lane-suffixed router/service/middleware names and lane entrypoints correct.
+                const laneDocuments: {
+                    lane: IngressPublishLane
+                    hash: string
+                    document: IngressDocument
+                }[] = []
+                for (const lane of INGRESS_PUBLISH_LANES) {
+                    const laneRoutes = routeEntries
+                        .filter((entry) =>
+                            publishLanesForVisibility(entry.visibility).includes(
+                                lane
+                            )
+                        )
+                        .map((entry) => entry.view)
+                    const result = compileIngress({
+                        lane,
+                        routes: laneRoutes,
+                        chains,
+                        definitions: resolved,
+                        // The merge owns the ACME/public-TLS remap; the fleet tier only names the
+                        // platform entrypoint that belongs to this lane.
+                        edgeEntrypoints: {
+                            web: INGRESS_LANE_ENTRYPOINTS[lane],
+                            websecure: INGRESS_LANE_ENTRYPOINTS[lane],
+                        },
+                    })
+                    if (result.errors.length > 0) {
+                        return yield* Effect.fail(
+                            new FleetInvalid({
+                                reason: `Refused to publish lane '${lane}': ${result.errors
+                                    .map(
+                                        (error) =>
+                                            `${error.route}: ${error.message}${error.issues === undefined ? '' : ` (${issuesReason(error.issues)})`}`
+                                    )
+                                    .join('; ')}`,
+                            })
+                        )
+                    }
+                    laneDocuments.push({
+                        lane,
+                        hash: hashLaneDocument(
+                            input.envKind,
+                            lane,
+                            result.document
+                        ),
+                        document: result.document,
+                    })
                 }
 
-                const hash = hashDocument(input.envKind, result.document)
+                // The snapshot is the audit trail. It carries the union of the lane documents (so
+                // `compiled` answers "which routers exist") plus each lane's document and hash (so
+                // a future rollback has the exact data it made live).
+                const snapshotContent: Record<string, unknown> = {
+                    http: {
+                        routers: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) => lane.document.http.routers
+                            )
+                        ),
+                        services: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) => lane.document.http.services
+                            )
+                        ),
+                        middlewares: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) => lane.document.http.middlewares
+                            )
+                        ),
+                        serversTransports: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) =>
+                                    lane.document.http.serversTransports
+                            )
+                        ),
+                    },
+                    udp: {
+                        routers: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) => lane.document.udp.routers
+                            )
+                        ),
+                        services: Object.assign(
+                            {},
+                            ...laneDocuments.map(
+                                (lane) => lane.document.udp.services
+                            )
+                        ),
+                    },
+                    lanes: Object.fromEntries(
+                        laneDocuments.map((lane) => [
+                            lane.lane,
+                            {
+                                hash: lane.hash,
+                                document: lane.document,
+                            },
+                        ])
+                    ),
+                }
+                const hash = hashDocument(input.envKind, snapshotContent)
+
+                const activeLanes = (
+                    yield* store.listActiveLanePublications()
+                ).filter((row) => row.envKind === input.envKind)
+                const activeByLane = new Map(
+                    activeLanes.map((row) => [row.lane, row])
+                )
+                const lanesNoop =
+                    activeLanes.length === laneDocuments.length &&
+                    laneDocuments.every(
+                        (lane) =>
+                            activeByLane.get(lane.lane)?.hash === lane.hash
+                    )
                 const active = yield* store.findActiveSnapshot(input.envKind)
-                if (active !== null && active.hash === hash) {
+                if (lanesNoop && active !== null && active.hash === hash) {
                     return {
                         snapshotId: active.id,
                         hash,
@@ -1524,12 +1734,20 @@ export class IngressService extends Context.Service<
                     }
                 }
 
-                const row = yield* store.publishSnapshot({
+                const row = yield* store.publishLanePublications({
                     envKind: input.envKind,
                     hash,
-                    content: result.document,
+                    content: snapshotContent,
                     reason: input.reason,
                     actor: input.actor ?? null,
+                    lanes: laneDocuments.map((lane) => ({
+                        lane: lane.lane,
+                        hash: lane.hash,
+                        document: lane.document as unknown as Record<
+                            string,
+                            unknown
+                        >,
+                    })),
                 })
                 return {
                     snapshotId: row.id,

@@ -75,6 +75,9 @@ const engine = (options: {
     execInContainer: () =>
         Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
     swarmNodeId: () => Effect.succeed(null),
+    listNetworks: () => Effect.succeed([]),
+    listServices: () => Effect.succeed([]),
+    listTasks: () => Effect.succeed([]),
     createContainer: () => Effect.succeed(''),
     startContainer: () => Effect.void,
     removeContainer: () => Effect.void,

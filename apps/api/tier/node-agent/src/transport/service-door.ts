@@ -38,4 +38,7 @@ export const SERVICE_DOOR_PROCEDURES: NonNullable<
     'node.settings',
     'node.state',
     'node.status',
+    // C10/B03: the local host executor. The runtime asks its agent to install and verify a
+    // workload's egress chain; the nested router is allowlisted as one id.
+    'node.egress',
 ]

@@ -1,6 +1,8 @@
 import {
     MIDDLEWARE_KINDS,
+    isServiceMiddleware,
     renderMiddleware,
+    renderServiceTransport,
     validateMiddleware,
     type MiddlewareIssue,
     type MiddlewareKindId,
@@ -150,7 +152,12 @@ export function previewMiddleware(
             rendered:
                 itemIssues.length > 0
                     ? null
-                    : renderMiddleware(definition.kind, resolved.config),
+                    : isServiceMiddleware(definition.kind)
+                      ? renderServiceTransport(
+                            definition.kind,
+                            resolved.config
+                        )
+                      : renderMiddleware(definition.kind, resolved.config),
             issues: itemIssues,
         })
     }

@@ -10,8 +10,9 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { WorkloadEgress } from '../egress/workload-egress.service'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
@@ -126,6 +127,10 @@ describe('SwarmRuntimeRunner', () => {
     let clusterService: {
         assertClusterReady: ReturnType<typeof vi.fn>
     }
+    let egress: {
+        plan: ReturnType<typeof vi.fn>
+        enforce: ReturnType<typeof vi.fn>
+    }
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof SwarmRuntimeRunner.live>>
     >
@@ -187,6 +192,47 @@ describe('SwarmRuntimeRunner', () => {
         clusterService = {
             assertClusterReady: vi.fn(() => Effect.void),
         }
+        egress = {
+            plan: vi.fn(() =>
+                Effect.succeed({
+                    plan: { chain: 'DEPLOYER-EG-1234abcd' },
+                    policy: {
+                        version: 1,
+                        mode: 'platform',
+                        chain: 'DEPLOYER-EG-1234abcd',
+                        chainKey: 'project-1:deployer-service-1-default',
+                        serviceName: 'deployer-service-1-default',
+                        boundaryId: 'project-1',
+                        networkName: 'deployer-project-1',
+                        boundaryNetworkName: 'deployer-project-1',
+                        platformNetworkName: 'deployer-platform-overlay',
+                        interfaceName: 'eth0',
+                        boundarySubnet: null,
+                        platformSubnet: '10.10.0.0/24',
+                        staticDestinations: [],
+                        dnsResolvers: ['1.1.1.1/32'],
+                    },
+                    labels: {
+                        'deployer.egress.chain': 'DEPLOYER-EG-1234abcd',
+                    },
+                })
+            ),
+            enforce: vi.fn(() =>
+                Effect.succeed({
+                    chain: 'DEPLOYER-EG-1234abcd',
+                    mode: 'platform',
+                    state: 'enforced',
+                    scope: 'boundary',
+                    serviceName: 'deployer-service-1-default',
+                    nodeId: 'node-1',
+                    detail: 'verified',
+                    selectors: [],
+                    boundarySubnet: null,
+                    platformSubnet: '10.10.0.0/24',
+                    checkedAt: 1,
+                })
+            ),
+        }
         service = provideTo(new SwarmRuntimeRunner.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(DockerEngine, {
@@ -212,7 +258,8 @@ describe('SwarmRuntimeRunner', () => {
                 } as never),
                 // The credential service yields these when it runs; this fake does not read them.
                 Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(WorkloadEgress, egress as never)
             )
         )
     })
@@ -1060,6 +1107,79 @@ describe('SwarmRuntimeRunner', () => {
                 'deployment-1',
                 'canary'
             )
+        })
+    })
+
+    describe('workload egress', () => {
+        const noneInput: RuntimeExecutionInput = {
+            ...baseInput,
+            deployment: {
+                ...baseInput.deployment,
+                network: {
+                    egress: {
+                        mode: 'none',
+                        interfaceName: 'eth0',
+                        subnet: null,
+                        staticDestinations: [],
+                        dnsResolvers: [],
+                    },
+                    range: null,
+                    dnsSuffix: null,
+                },
+            },
+        }
+
+        it('does not attach a `none` workload to the shared platform overlay', async () => {
+            await run(service.executeRuntime(noneInput))
+
+            const spec = swarmServices.create.mock.calls[0]?.[0] as {
+                TaskTemplate: { Networks: { Target: string }[] }
+            }
+            const targets = spec.TaskTemplate.Networks.map(
+                (attachment) => attachment.Target
+            )
+            expect(targets).toContain('deployer-project-1')
+            expect(targets).not.toContain('deployer-platform-overlay')
+            expect(egress.enforce).toHaveBeenCalledWith(
+                expect.objectContaining({ mode: 'none' })
+            )
+        })
+
+        it('fails the deployment when the agent cannot enforce the policy', async () => {
+            egress.enforce.mockReturnValue(
+                Effect.fail(
+                    new RuntimeInvalid({
+                        reason:
+                            'Workload egress has no node agent link; refusing to deploy with egress allowed',
+                    })
+                )
+            )
+
+            await expect(
+                run(service.executeRuntime(noneInput))
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeInvalid',
+                reason: expect.stringContaining('node agent link'),
+            })
+        })
+
+        it('labels the service and its containers with the resolved policy', async () => {
+            await run(service.executeRuntime(noneInput))
+
+            const spec = swarmServices.create.mock.calls[0]?.[0] as {
+                Labels: Record<string, string>
+                TaskTemplate: {
+                    ContainerSpec: { Labels: Record<string, string> }
+                }
+            }
+            expect(spec.Labels['deployer.egress.chain']).toBe(
+                'DEPLOYER-EG-1234abcd'
+            )
+            expect(
+                spec.TaskTemplate.ContainerSpec.Labels[
+                    'deployer.egress.chain'
+                ]
+            ).toBe('DEPLOYER-EG-1234abcd')
         })
     })
 })

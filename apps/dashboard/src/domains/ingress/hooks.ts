@@ -4,16 +4,18 @@ import { useMutation, keepPreviousData } from '@tanstack/react-query'
 
 import type {
     IngressChainPreview,
+    IngressCompiled,
     IngressCreateChain,
     IngressCreateMiddleware,
     IngressCreateRoute,
+    IngressPublishResult,
     IngressUpdateChain,
     IngressUpdateMiddleware,
     IngressUpdateRoute,
     IngressUpsertValue,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { isNotFound, orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
@@ -231,5 +233,76 @@ export function useDeleteIngressRoute(options: { onDone?: () => void } = {}) {
             orpcClient.ingress.routes.remove({ params: { id } }),
         invalidate: ALL,
         onSuccess: () => options.onDone?.(),
+    })
+}
+
+// ─── the live lane documents ────────────────────────────────────────────────
+
+/**
+ * The document a lane currently serves for an environment (`ingress.compiled`).
+ *
+ * "Nothing published yet" is a normal state, not an error: the API answers 404/NOT_FOUND and
+ * this hook turns that into `null`, so a screen can say "Not published" instead of showing an
+ * outage. A real outage still rejects and follows the query's retry policy.
+ */
+export function useIngressCompiled(envKind: string) {
+    // `key` rather than `queryOptions`: the input is the contract's query shape, while the
+    // generated options type still carries a stale `params` field until the contracts package is
+    // rebuilt. The key stays under the same `ingress` namespace, so `orpc.ingress.key()`
+    // invalidates it after a publish.
+    const queryKey = orpc.ingress.compiled.key({
+        input: { query: { envKind } },
+    })
+    return useQuery<
+        IngressCompiled | null,
+        unknown,
+        IngressCompiled | null
+    >({
+        queryKey,
+        queryFn: async () => {
+            // The contract accepts the environment as a query parameter; `Parameters` keeps the
+            // call aligned with the generated client even while a contract rebuild is in flight.
+            const input = { query: { envKind } } as unknown as Parameters<
+                typeof orpcClient.ingress.compiled
+            >[0]
+            try {
+                return await orpcClient.ingress.compiled(input)
+            } catch (error) {
+                if (isNotFound(error)) return null
+                throw error
+            }
+        },
+        retry: (failureCount, error) =>
+            !isNotFound(error) && failureCount < 2,
+    })
+}
+
+/** The recent snapshots of an environment; the active one carries the live hash and time. */
+export function useIngressSnapshots(envKind: string) {
+    return useQuery({
+        ...orpc.ingress.snapshots.queryOptions({
+            input: { query: { envKind, limit: 20 } },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * Compile every enabled route into the lane documents the edge serves.
+ *
+ * Publishing is the action; the route's `enabled` switch only decides what the NEXT publish
+ * includes. A no-op publish (identical hashes) succeeds without writing a new snapshot.
+ */
+export function usePublishIngress(
+    options: { onDone?: (result: IngressPublishResult) => void } = {}
+) {
+    return useMutationToast({
+        label: 'Publish routes',
+        success: (result) =>
+            result.noop ? 'No lane document changed' : 'Routes published',
+        mutationFn: (input: { envKind: string; reason: string }) =>
+            orpcClient.ingress.publish(input),
+        invalidate: ALL,
+        onSuccess: (result) => options.onDone?.(result),
     })
 }

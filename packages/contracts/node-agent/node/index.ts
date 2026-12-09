@@ -5,6 +5,7 @@ import { meshImagesPullContract, meshImagesPutContract } from '../mesh/images'
 
 import { meshNodeRetryAdmissionContract } from './admission'
 import { meshNodeConfigureContract } from './configure'
+import { meshNodeEgressContract } from './egress'
 import { meshNodeLabelsContract } from './labels'
 import {
     meshNodeRevokeSealedSecretContract,
@@ -30,6 +31,7 @@ export const meshNodeContract = oc
     .meta(openapi({ tags: ['Mesh node'], prefix: '/node' }))
     .router({
         configure: meshNodeConfigureContract,
+        egress: meshNodeEgressContract,
         labels: meshNodeLabelsContract,
         retirePlatformSecret: meshNodeRetirePlatformSecretContract,
         rotatePlatformSecret: meshNodeRotatePlatformSecretContract,
@@ -48,6 +50,8 @@ export type MeshNodeContract = typeof meshNodeContract
 
 export * from './admission'
 export * from './configure'
+export * from './egress'
+export * from './egress-rules'
 export * from './labels'
 export * from './platform-secret-ring'
 export * from './sealed-secret'

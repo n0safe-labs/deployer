@@ -29,7 +29,10 @@ import {
     useCreateIngressRoute,
     useDeleteIngressRoute,
     useIngressChains,
+    useIngressCompiled,
     useIngressRoutes,
+    useIngressSnapshots,
+    usePublishIngress,
     useUpdateIngressRoute,
 } from '@/domains/ingress/hooks'
 import {
@@ -37,8 +40,10 @@ import {
     hostsText,
     parseHeaders,
     parseHosts,
+    publishedRouterNames,
     ROUTE_METHODS,
     routeNameIsValid,
+    routePublicationState,
     splitIsValid,
     splitTotal,
     type RouteMethod,
@@ -66,6 +71,13 @@ const VISIBILITY = [
     { value: 'private', label: 'Private' },
 ]
 
+const PUBLISH_ENVIRONMENTS = [
+    { value: 'production', label: 'Production' },
+    { value: 'staging', label: 'Staging' },
+    { value: 'development', label: 'Development' },
+    { value: 'custom', label: 'Custom' },
+]
+
 const LIST = { sel: param.string() }
 
 const EMPTY_SPLIT: SplitBackend[] = [
@@ -84,6 +96,28 @@ export default function RoutesPage() {
     const chains = useIngressChains()
     const { state: view, set: setView } = useUrlState(LIST)
 
+    const [publishOpen, setPublishOpen] = useState(false)
+    const [envKind, setEnvKind] = useState('production')
+    const [reason, setReason] = useState('Publish from the routes page')
+    const compiled = useIngressCompiled(envKind)
+    const snapshots = useIngressSnapshots(envKind)
+    const publish = usePublishIngress()
+
+    // `undefined` means "still loading"; `null` means nothing has been published yet.
+    const published =
+        compiled.data === null || compiled.data === undefined
+            ? compiled.isLoading
+                ? undefined
+                : null
+            : publishedRouterNames(compiled.data.content)
+    const activeSnapshot = snapshots.data?.items.find((item) => item.active)
+    const liveSummary =
+        compiled.data === null
+            ? 'not published'
+            : compiled.data === undefined
+              ? null
+              : `live ${compiled.data.hash.slice(0, 10)}${activeSnapshot === undefined ? '' : ` · ${new Date(activeSnapshot.createdAt).toLocaleString()}`}`
+
     // Selection lives in the URL so a reload, a Back, or a pasted link keeps the open editor.
     const creating = view.sel === 'new'
     const selectedId = view.sel === '' || creating ? null : view.sel
@@ -95,7 +129,7 @@ export default function RoutesPage() {
         <PageFrame>
             <PageHeader
                 title="Routes"
-                description="Hosts and paths into a service, a weighted split of services, or both behind a chain."
+                description="Hosts and paths into a service, a weighted split of services, or both behind a chain. Editing is a draft until you publish."
                 actions={
                     <Button
                         variant="primary"
@@ -116,7 +150,35 @@ export default function RoutesPage() {
             ) : (
                 <Panel
                     title="Routes"
-                    meta={routes.data?.items.length ?? undefined}
+                    meta={
+                        <>
+                            {routes.data?.items.length ?? undefined}
+                            {liveSummary === null ? null : (
+                                <>
+                                    {' · '}
+                                    <span
+                                        className={
+                                            compiled.data === null
+                                                ? 'text-muted-foreground'
+                                                : undefined
+                                        }
+                                    >
+                                        {liveSummary}
+                                    </span>
+                                </>
+                            )}
+                        </>
+                    }
+                    actions={
+                        <Button
+                            variant="quiet"
+                            onClick={() => {
+                                setPublishOpen(true)
+                            }}
+                        >
+                            Publish
+                        </Button>
+                    }
                     padded
                 >
                     {routes.isLoading ? (
@@ -177,8 +239,23 @@ export default function RoutesPage() {
                                                 ? ''
                                                 : 's'}
                                         </Badge>
+                                        {published === undefined ? null : (
+                                            <Badge>
+                                                {routePublicationState(
+                                                    route.name,
+                                                    published
+                                                ) === 'live'
+                                                    ? 'Live'
+                                                    : routePublicationState(
+                                                          route.name,
+                                                          published
+                                                      ) === 'draft'
+                                                      ? 'Draft'
+                                                      : 'Not published'}
+                                            </Badge>
+                                        )}
                                         {route.enabled ? null : (
-                                            <Badge>Off</Badge>
+                                            <Badge>Excluded</Badge>
                                         )}
                                     </span>
                                 </button>
@@ -201,6 +278,45 @@ export default function RoutesPage() {
                     }}
                 />
             ) : null}
+
+            <ConfirmDialog
+                open={publishOpen}
+                onOpenChange={setPublishOpen}
+                title={`Publish routes to ${envKind}?`}
+                consequence="Every enabled route is compiled into the local, private and public lane documents the edge serves. The enabled switch alone changes nothing until this publish."
+                confirmLabel="Publish routes"
+                destructive={false}
+                pending={publish.pending}
+                onConfirm={() =>
+                    publish.mutateAsync({ envKind, reason: reason.trim() })
+                }
+            >
+                <div className="grid gap-3">
+                    <Field
+                        label="Environment"
+                        hint="The active document for this environment is what the edge serves."
+                    >
+                        <Select
+                            value={envKind}
+                            onValueChange={setEnvKind}
+                            options={PUBLISH_ENVIRONMENTS}
+                        />
+                    </Field>
+                    <Field
+                        label="Reason"
+                        hint="Written to the publish history."
+                        required
+                    >
+                        <TextInput
+                            value={reason}
+                            onChange={(event) => {
+                                setReason(event.target.value)
+                            }}
+                            placeholder="Why this publish?"
+                        />
+                    </Field>
+                </div>
+            </ConfirmDialog>
         </PageFrame>
     )
 }
@@ -611,11 +727,15 @@ function RouteEditor({
                     </>
                 )}
 
-                <Field label="Enabled" group>
+                <Field
+                    label="Include in next publish"
+                    hint="This switch only changes what the next Publish compiles. Live traffic changes when you publish, not when you save."
+                    group
+                >
                     <Switch
                         checked={enabled}
                         onCheckedChange={setEnabled}
-                        label="Publish this route"
+                        label="Include in next publish"
                     />
                 </Field>
 

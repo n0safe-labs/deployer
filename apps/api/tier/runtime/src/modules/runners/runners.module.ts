@@ -15,6 +15,7 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { WorkloadEgressEnforcementRepository } from '@deployer/shared/core/modules/egress/workload-egress-enforcement.repository'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 
@@ -22,9 +23,16 @@ import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
+import { DockerContainersModule } from '../docker/domains/containers/docker-containers.module'
+import {
+    NODE_AGENT,
+    type NodeAgent,
+} from '../docker/domains/containers/mesh/docker-node-mesh'
 
 import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
+import { NodeAgentLink } from './egress/node-agent-link'
+import { WorkloadEgress } from './egress/workload-egress.service'
 import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
 import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
 import { RegistryCredentials } from './registry-credentials.service'
@@ -46,6 +54,10 @@ export class RunnersDomainModule extends createModuleContext({
         ConfigurationCoreModule,
         SwarmCoreModule,
         EnvModule,
+        // `NODE_AGENT` and the container services are exported by the containers module; the
+        // runners resolve this node's agent link through the holder so the egress executor can
+        // be asked to install/verify a workload chain.
+        DockerContainersModule,
         // `RegistryCredentials` yields the runtime's Db handle when a method runs.
         RuntimeDatabaseModule,
         DatabaseModule,
@@ -67,6 +79,20 @@ export class RunnersDomainModule extends createModuleContext({
             provide: DeploymentRepositoryPort,
             useExisting: DeploymentRepository,
         },
+        // The runtime's node agent link is a holder `joinRuntimeMesh` fills after boot; the tag is
+        // the Effect-facing seam. A runtime without an agent refuses egress enforcement.
+        {
+            provide: NodeAgentLink,
+            inject: [NODE_AGENT],
+            useFactory: (holder: NodeAgent) => new NodeAgentLink.live(holder),
+        },
+        {
+            provide: WorkloadEgressEnforcementRepository,
+            inject: [GlobalDatabaseService],
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new WorkloadEgressEnforcementRepository.live(database),
+        },
+        { provide: WorkloadEgress, useClass: WorkloadEgress.live },
         { provide: DockerRuntimeRunner, useClass: DockerRuntimeRunner.live },
         { provide: SwarmRuntimeRunner, useClass: SwarmRuntimeRunner.live },
         // The cluster-API runners publish a URL route target; they never create a

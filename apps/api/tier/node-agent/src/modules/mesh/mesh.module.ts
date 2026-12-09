@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config'
 
 import { openWebSocketConnection } from '@deployer/mesh-client'
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 
 import {
     type NodeAgentEnv,
@@ -31,6 +31,7 @@ import {
     DoorsTick,
 } from '../../network/doors/doors-tick.service'
 import { DoorImage } from '../../network/doors/doors.setting'
+import { EgressExecutor } from '../../network/egress/egress-executor.service'
 import { HostCommands } from '../../network/host-commands.port'
 import { RelayForwarder } from '../../network/relay-forwarder'
 import { WireguardPaths } from '../../network/wireguard-paths.port'
@@ -51,6 +52,7 @@ import { SealedSecrets } from '../node/services/sealed-secrets.service'
 
 import { AccessController } from './controllers/access.controller'
 import { DirectoryController } from './controllers/directory.controller'
+import { EgressController } from './controllers/egress.controller'
 import { ImagesController } from './controllers/images.controller'
 import { LogsController } from './controllers/logs.controller'
 import { RelayController } from './controllers/relay.controller'
@@ -111,6 +113,7 @@ export class MeshDomainModule extends createModuleContext({
         NodeMetricsController,
         AccessController,
         DirectoryController,
+        EgressController,
         ImagesController,
         LogsController,
         RelayController,
@@ -209,6 +212,10 @@ export class MeshDomainModule extends createModuleContext({
         { provide: DoorsTick, useClass: DoorsTick.live },
         // The kernel side of the mesh: the WireGuard driver and the port it runs host commands through.
         { provide: HostCommands, useClass: HostCommands.live },
+        // C10/B03: the host firewall executor. It owns the reconcile loop, so the module binds its
+        // lifecycle next to the tag; the loop reads the labelled workloads from Docker and converges.
+        { provide: EgressExecutor, useClass: EgressExecutor.live },
+        serviceLifecycle(EgressExecutor),
         { provide: WireguardPaths, useClass: WireguardPaths.live },
         { provide: WireguardDriver, useValue: WireguardDriver.kernel },
         {

@@ -9,10 +9,6 @@ import {
     imageDigestOf,
     platformOverlayForPrefix,
 } from '@deployer/docker'
-import {
-    renderWorkloadEgressRules,
-    resolveWorkloadEgress,
-} from '@deployer/shared/core/modules/egress/workload-egress'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
@@ -35,6 +31,11 @@ import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
 } from '../base/service-healthcheck'
+import {
+    WorkloadEgress,
+    type WorkloadEgressRequest,
+    type WorkloadEgressServices,
+} from '../egress/workload-egress.service'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
@@ -313,6 +314,8 @@ export type DockerRuntimeRunnerRequirements =
     | RegistryCredentials
     | RegistryCredentialsRequirements
     | RequirementsOf<TraefikServiceShape>
+    | WorkloadEgress
+    | WorkloadEgressServices
 
 /**
  * Runs a deployment as a plain container: replaces the deployment's previous containers, starts
@@ -874,41 +877,20 @@ export class DockerRuntimeRunner extends Context.Service<
                 }
                 // ── C10: the workload's egress boundary ─────────────────────────
                 // `platform` keeps the platform network and its NAT. `static`/`none`
-                // create a per-service bridge the platform owns, apply its chain, and
-                // make it the container's primary network; the platform network stays
-                // attached for ingress. A worker and the web container share it.
+                // create a per-service bridge the platform owns and make it the
+                // container's primary network. `none` does NOT also join the platform
+                // network: that network is shared and non-internal, so a second attachment
+                // would restore exactly the egress the internal bridge removed.
                 const egressMode = deployment.network?.egress.mode ?? 'platform'
                 const egressBridgeName = `dkre-${egressMode.slice(0, 2)}${deployment.serviceId
                     .replace(/-/g, '')
                     .slice(0, 8)}`
+                const egressNetworkName = `deployer-egress-${egressMode}-${deployment.serviceId.slice(0, 8)}`
+                const egressSubnet =
+                    deployment.network?.range ??
+                    deployment.network?.egress.subnet ??
+                    null
                 if (egressMode === 'static' || egressMode === 'none') {
-                    const egressNetworkName = `deployer-egress-${egressMode}-${deployment.serviceId.slice(0, 8)}`
-                    const egressSubnet =
-                        deployment.network?.range ??
-                        deployment.network?.egress.subnet ??
-                        null
-                    const egressPlan = resolveWorkloadEgress({
-                        mode: egressMode,
-                        networkName: egressNetworkName,
-                        interfaceName:
-                            deployment.network?.egress.interfaceName ?? null,
-                        subnet: egressSubnet,
-                        staticDestinations:
-                            deployment.network?.egress.staticDestinations ?? [],
-                        dnsResolvers:
-                            deployment.network?.egress.dnsResolvers ?? [],
-                        selector: {
-                            kind: 'interface',
-                            value: egressBridgeName,
-                        },
-                    })
-                    if (!egressPlan.enforceable) {
-                        return yield* Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Workload egress '${egressMode}' cannot be enforced for service ${deployment.serviceId}: ${egressPlan.unenforceableReason ?? 'no network range'}. Set network.range on the boundary or choose platform/none.`,
-                            })
-                        )
-                    }
                     yield* docker.networks.ensureBridge({
                         name: egressNetworkName,
                         labels: {
@@ -923,26 +905,41 @@ export class DockerRuntimeRunner extends Context.Service<
                             'com.docker.network.bridge.name': egressBridgeName,
                         },
                     })
-                    yield* docker.networks
-                        .applyEgressRules(
-                            egressPlan.chain,
-                            renderWorkloadEgressRules(egressPlan).enable
-                        )
-                        .pipe(
-                            Effect.catchTag('DockerUnavailable', (error) =>
-                                egressMode === 'static'
-                                    ? Effect.fail(
-                                          new RuntimeInvalid({
-                                              reason: `Static egress could not be enforced for service ${deployment.serviceId}: ${error.reason}`,
-                                          })
-                                      )
-                                    : Effect.logWarning(
-                                          `Workload egress '${egressMode}' rules were not installed for ${egressNetworkName}: ${error.reason}`
-                                      )
-                            )
-                        )
                     workloadNetworkMode = egressNetworkName
                 }
+                // The rules are NOT installed here: this process has no iptables and no
+                // NET_ADMIN. The plan only resolves the policy and its labels; the node
+                // agent installs and verifies the chain, and reconciles every labelled
+                // container on this node from them.
+                const workloadEgress = yield* WorkloadEgress
+                const egressRequest: WorkloadEgressRequest = {
+                    mode: egressMode,
+                    serviceName: containerName,
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    projectId: deployment.projectId ?? null,
+                    boundaryId: deployment.projectId ?? deployment.serviceId,
+                    networkName:
+                        egressMode === 'platform'
+                            ? networkMode
+                            : egressNetworkName,
+                    boundaryNetworkName:
+                        egressMode === 'platform' ? null : egressNetworkName,
+                    platformNetworkName:
+                        networkMode === 'host' || networkMode === 'none'
+                            ? null
+                            : networkMode,
+                    boundarySubnet:
+                        egressMode === 'platform' ? null : egressSubnet,
+                    interfaceName:
+                        deployment.network?.egress.interfaceName ?? null,
+                    staticDestinations:
+                        deployment.network?.egress.staticDestinations ?? [],
+                    dnsResolvers:
+                        deployment.network?.egress.dnsResolvers ?? [],
+                }
+                const egressPlan = yield* workloadEgress.plan(egressRequest)
+                Object.assign(managedLabels, egressPlan.labels)
                 const storageMaterialization: ReturnType<
                     typeof materializeStorageBinding
                 > = yield* Effect.try({
@@ -1193,6 +1190,7 @@ export class DockerRuntimeRunner extends Context.Service<
                                 // container.
                                 ...(workloadNetworkMode !== 'host' &&
                                 workloadNetworkMode !== 'none' &&
+                                egressMode !== 'none' &&
                                 (plan.sharesServiceAlias ||
                                     workloadNetworkMode !== networkMode)
                                     ? {
@@ -1276,6 +1274,13 @@ export class DockerRuntimeRunner extends Context.Service<
                             })
                         )
                     }
+                    // C10/B03: the container is up but must not pass the readiness gate
+                    // until the node agent confirmed its egress chain. A runtime without an
+                    // agent link fails here instead of running the workload unfiltered.
+                    const egress = yield* workloadEgress.enforce(egressRequest)
+                    yield* Effect.logInfo(
+                        `Container ${containerName} egress ${egress.state} (chain=${egress.chain}, scope=${egress.scope})`
+                    )
                     // DEPLOY-005: the image is present on this engine now (the pull just happened), so
                     // the engine can name the exact bytes that started — a prebuilt `repo:tag` has no
                     // digest until it is pulled. A failed inspect must not fail a healthy deploy.

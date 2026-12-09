@@ -182,11 +182,16 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     template_catalogue_state: 'project',
     template_installations: 'project',
 
+    // ── fleet: the node's network and ingress reality ──────────────────────
+    ingress_lane_publications: 'fleet',
+    traffic_policy_reports: 'fleet',
+
     // ── runtime: what is running, and where it came from ────────────────────
     deployments: 'runtime',
     deployment_logs: 'runtime',
     deployment_trigger_events: 'runtime',
     deployment_schedule_states: 'runtime',
+    workload_egress_enforcements: 'runtime',
     // The promotion ledger is written by the runtime when it accepts a promotion
     // (it owns the deployment that results); the project schema keeps the table
     // beside environments because its FKs are environment/service ids.

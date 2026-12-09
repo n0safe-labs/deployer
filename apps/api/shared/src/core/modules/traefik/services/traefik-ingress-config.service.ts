@@ -24,13 +24,18 @@ import { readFile } from 'node:fs/promises'
 
 import { Context, Effect } from 'effect'
 
-import type { RouteVisibility } from '@deployer/contracts-entities/entities/ingress/index'
+import {
+    enabledLanes,
+    type RouteVisibility,
+} from '@deployer/contracts-entities/entities/ingress/index'
 import { DockerEngine } from '@deployer/docker'
 
+import { DatabasePort } from '../../database/storage'
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes.service'
 import {
     buildLaneTraefikConfig,
+    LANE_ENTRYPOINTS,
     TRAEFIK_ACME_RESOLVER,
     type LaneRoute,
     type LaneService,
@@ -46,7 +51,14 @@ import {
     isReservedLabel,
     reservedHosts,
 } from '../../platform-ingress/services/reserved-hosts'
+
 import { TraefikRepository } from '../repositories/traefik.repository'
+import {
+    mergePublishedIngress,
+    selectLiveIngressDocuments,
+    type PublishedLaneDocument,
+} from './published-ingress'
+import { PublishedIngressStore } from './published-ingress-store.service'
 
 import type { EnvService } from '../../../../config/env/env.module'
 import type { HostnameService } from '../../platform-ingress/services/hostname.service'
@@ -315,6 +327,30 @@ class TraefikIngressConfigServiceImpl {
         return this.setupTarget(apiBackend)
     }
 
+    /**
+     * The active published lane documents, or none when the store is unavailable.
+     *
+     * A missing table (migration not applied yet) or a database outage must not blank the ingress:
+     * the platform's own routes are still served. That is availability, not policy — the published
+     * routes are simply absent until the store answers again.
+     */
+    private publishedLaneDocuments(): Effect.Effect<
+        readonly PublishedLaneDocument[],
+        never,
+        PublishedIngressStore | DatabasePort
+    > {
+        return Effect.gen(function* () {
+            const store = yield* PublishedIngressStore
+            return yield* store.listActive().pipe(
+                Effect.catch((error) =>
+                    Effect.logWarning(
+                        `Published ingress documents unavailable; serving static platform routes only (${error.message})`
+                    ).pipe(Effect.as([] as readonly PublishedLaneDocument[]))
+                )
+            )
+        })
+    }
+
     /** The ONE dynamic configuration every ingress task polls. */
     buildDynamicConfig() {
         return Effect.gen({ self: this }, function* () {
@@ -324,6 +360,7 @@ class TraefikIngressConfigServiceImpl {
 
             // The lanes are the one thing without a safe default here: no lanes, no configuration to serve.
             const current = yield* lanes.getLanes()
+            const publicAcme = edges.ingressPlan(current).tls === 'acme'
             const reserved = reservedHosts([
                 this.hostnames.localDomain(),
                 current.private.domain,
@@ -513,7 +550,7 @@ class TraefikIngressConfigServiceImpl {
                 routes.push(kept)
             }
 
-            return buildLaneTraefikConfig({
+            const staticConfig = buildLaneTraefikConfig({
                 lanes: current,
                 domains: {
                     local: this.hostnames.localDomain(),
@@ -524,8 +561,37 @@ class TraefikIngressConfigServiceImpl {
                 services,
                 middlewares,
                 tlsResolver: TRAEFIK_ACME_RESOLVER,
-                publicAcme: edges.ingressPlan(current).tls === 'acme',
+                publicAcme,
             })
+
+            // Only the entrypoints the lane state actually serves: a disabled/private-only or
+            // paused public lane drops its published routers instead of inventing a listener.
+            const entrypoints = new Set<string>()
+            for (const lane of enabledLanes(current)) {
+                entrypoints.add(
+                    lane === 'public'
+                        ? publicAcme
+                            ? LANE_ENTRYPOINTS.publicTls.name
+                            : LANE_ENTRYPOINTS.public.name
+                        : LANE_ENTRYPOINTS[lane].name
+                )
+            }
+
+            const published = yield* this.publishedLaneDocuments()
+            const merged = mergePublishedIngress({
+                base: staticConfig,
+                documents: selectLiveIngressDocuments(published),
+                entrypoints,
+                publicAcme,
+                tlsResolver: TRAEFIK_ACME_RESOLVER,
+                reservedHosts: reserved,
+            })
+            yield* Effect.forEach(
+                merged.warnings,
+                (warning) => Effect.logWarning(warning),
+                { discard: true }
+            )
+            return merged.config
         })
     }
 }

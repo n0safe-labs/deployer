@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { compileIngress, routerRule } from './ingress'
+import {
+    compileIngress,
+    INGRESS_LANE_ENTRYPOINTS,
+    publishLanesForVisibility,
+    routerRule,
+} from './ingress'
 
 import type { ChainView, MiddlewareDefinitionView, RouteView } from './ingress'
 
@@ -67,6 +72,101 @@ describe('compileIngress', () => {
             result.document.http.middlewares['security-headers-public']
         ).toEqual({
             headers: { customResponseHeaders: { 'X-Frame-Options': 'DENY' } },
+        })
+    })
+
+    it('renders a timeout chain entry as a serversTransport, never a middleware', () => {
+        const result = compile({
+            routes: [route({ chains: ['chain-timeout'] })],
+            definitions: [
+                definition({
+                    id: 'def-timeout',
+                    name: 'edge-timeout',
+                    kind: 'timeout',
+                    config: { responseHeaderTimeout: '30s' },
+                }),
+            ],
+            chains: [
+                chain({
+                    id: 'chain-timeout',
+                    entries: [
+                        {
+                            definitionId: 'def-timeout',
+                            position: 0,
+                            enabled: true,
+                        },
+                    ],
+                }),
+            ],
+        })
+
+        expect(result.errors).toEqual([])
+        expect(result.document.http.middlewares).toEqual({})
+        expect(result.document.http.serversTransports).toEqual({
+            'tr-api': {
+                forwardingTimeouts: { responseHeaderTimeout: '30s' },
+            },
+        })
+        expect(result.document.http.services['api-public']).toEqual({
+            loadBalancer: {
+                servers: [{ url: 'http://api:3000' }],
+                serversTransport: 'tr-api',
+            },
+        })
+        expect(result.document.http.routers['api-public']).not.toHaveProperty(
+            'middlewares'
+        )
+    })
+
+    it('attaches a timeout to every backend of a weighted route', () => {
+        const split = [
+            { serviceName: 'api-a', port: 3000, weight: 90 },
+            { serviceName: 'api-b', port: 3000, weight: 10 },
+        ]
+        const result = compile({
+            routes: [route({ split, chains: ['chain-timeout'] })],
+            definitions: [
+                definition({
+                    id: 'def-timeout',
+                    name: 'edge-timeout',
+                    kind: 'timeout',
+                    config: { responseHeaderTimeout: '5s' },
+                }),
+            ],
+            chains: [
+                chain({
+                    id: 'chain-timeout',
+                    entries: [
+                        {
+                            definitionId: 'def-timeout',
+                            position: 0,
+                            enabled: true,
+                        },
+                    ],
+                }),
+            ],
+        })
+
+        expect(result.errors).toEqual([])
+        expect(result.document.http.services['api-public']).toEqual({
+            weighted: {
+                services: [
+                    { name: 'api-public-0', weight: 90 },
+                    { name: 'api-public-1', weight: 10 },
+                ],
+            },
+        })
+        expect(
+            result.document.http.services['api-public-0']?.loadBalancer
+        ).toMatchObject({
+            servers: [{ url: 'http://api-a:3000' }],
+            serversTransport: 'tr-api',
+        })
+        expect(
+            result.document.http.services['api-public-1']?.loadBalancer
+        ).toMatchObject({
+            servers: [{ url: 'http://api-b:3000' }],
+            serversTransport: 'tr-api',
         })
     })
 
@@ -322,5 +422,42 @@ describe('compileIngress', () => {
         })
 
         expect(result.errors[0]?.code).toBe('udp-unsupported-matcher')
+    })
+})
+
+describe('publication lanes', () => {
+    it('keeps a private route off the public lane', () => {
+        expect(publishLanesForVisibility('private')).toEqual([
+            'local',
+            'private',
+        ])
+    })
+
+    it('publishes a public route on every lane', () => {
+        expect(publishLanesForVisibility('public')).toEqual([
+            'local',
+            'private',
+            'public',
+        ])
+    })
+
+    it('names the platform entrypoint for each lane', () => {
+        expect(INGRESS_LANE_ENTRYPOINTS).toEqual({
+            // The local lane keeps Traefik's traditional listener name.
+            local: 'web',
+            private: 'private',
+            public: 'public',
+        })
+    })
+
+    it('binds the compiled router to the lane entrypoint when asked', () => {
+        const result = compile({
+            lane: 'private',
+            edgeEntrypoints: { web: 'private', websecure: 'private' },
+        })
+
+        expect(result.document.http.routers['api-private']).toMatchObject({
+            entryPoints: ['private'],
+        })
     })
 })

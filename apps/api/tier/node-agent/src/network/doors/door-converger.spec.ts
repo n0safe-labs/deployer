@@ -57,6 +57,9 @@ function memoryEngine() {
         execInContainer: () =>
             Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
         swarmNodeId: () => Effect.succeed(null),
+        listNetworks: () => Effect.succeed([]),
+        listServices: () => Effect.succeed([]),
+        listTasks: () => Effect.succeed([]),
         createContainer: (name, spec) =>
             Effect.sync(() => {
                 counts.created += 1
@@ -70,6 +73,7 @@ function memoryEngine() {
                                 .NetworkMode
                         ),
                     ],
+                    networkAddresses: {},
                     publishedPorts: ['80/tcp'],
                     health: 'none',
                     healthcheckCommand: null,
@@ -219,6 +223,7 @@ describe('DoorConverger', () => {
             running: true,
             labels: {},
             networks: [],
+            networkAddresses: {},
             publishedPorts: [],
             health: 'none',
             healthcheckCommand: null,

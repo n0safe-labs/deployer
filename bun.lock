@@ -57,6 +57,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/nest-schema": "*",
         "@deployer/node-agent-container": "*",
+        "@deployer/node-agent-contracts": "*",
         "@deployer/node-state": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/platform-supervisors": "*",

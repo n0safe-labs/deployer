@@ -5,7 +5,9 @@ import {
     hostsText,
     parseHeaders,
     parseHosts,
+    publishedRouterNames,
     routeNameIsValid,
+    routePublicationState,
     splitIsValid,
     splitTotal,
 } from './routes-model'
@@ -77,5 +79,34 @@ describe('route name', () => {
         expect(routeNameIsValid('-leading')).toBe(false)
         expect(routeNameIsValid('Upper')).toBe(false)
         expect(routeNameIsValid('')).toBe(false)
+    })
+})
+
+describe('publication state', () => {
+    const content = {
+        http: {
+            routers: {
+                'api-local': {},
+                'api-private': {},
+                'shop-public': {},
+            },
+        },
+    }
+
+    it('reads the router names out of the compiled document', () => {
+        expect([...publishedRouterNames(content)]).toEqual([
+            'api-local',
+            'api-private',
+            'shop-public',
+        ])
+        expect(publishedRouterNames(null)).toEqual(new Set())
+    })
+
+    it('derives live, draft and not-published from the active document', () => {
+        const published = publishedRouterNames(content)
+        expect(routePublicationState('api', published)).toBe('live')
+        expect(routePublicationState('shop', published)).toBe('live')
+        expect(routePublicationState('new-route', published)).toBe('draft')
+        expect(routePublicationState('api', null)).toBe('not-published')
     })
 })

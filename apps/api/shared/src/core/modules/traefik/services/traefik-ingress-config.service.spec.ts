@@ -25,12 +25,15 @@ import { PlatformRoutesSource } from '../../platform-ingress/services/platform-r
 import { PlatformWebTargetService } from '../../platform-ingress/services/platform-web-target.service'
 import { TraefikRepository } from '../repositories/traefik.repository'
 
+import { PublishedIngressStore } from './published-ingress-store.service'
 import { TraefikIngressConfigService } from './traefik-ingress-config.service'
 
 import type { EnvService } from '../../../../config/env/env.module'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
 import type { SupervisedRoute } from '../../platform-ingress/services/platform-routes-source.service'
 import type { TraefikRepositoryShape } from '../repositories/traefik.repository'
+import type { PublishedLaneDocument } from './published-ingress'
+import type { PublishedIngressStoreShape } from './published-ingress-store.service'
 
 async function makeService(
     options: {
@@ -38,6 +41,8 @@ async function makeService(
         routes?: SupervisedRoute[]
         setupFile?: string
         webTarget?: string | null
+        published?: readonly PublishedLaneDocument[]
+        publishedFailure?: Error
     } = {}
 ) {
     const dir = await mkdtemp(
@@ -88,6 +93,12 @@ async function makeService(
                     getManagedWebOrigin: () => Effect.succeed(null),
                     getManagedWebTunnel: () => Effect.succeed(null),
                 } as unknown as PlatformConfigServiceShape),
+                Effect.provideService(PublishedIngressStore, {
+                    listActive: () =>
+                        options.publishedFailure === undefined
+                            ? Effect.succeed(options.published ?? [])
+                            : Effect.fail(options.publishedFailure),
+                } as unknown as PublishedIngressStoreShape),
                 Effect.provideService(
                     EdgeProviderRegistry,
                     testEdgeRegistry().registry
@@ -379,6 +390,77 @@ describe('TraefikIngressConfigService', () => {
             'Host(`api.deployer.localhost`)'
         )
         expect(http.routers['platform-web-console-local']?.priority).toBe(2000)
+    })
+
+    describe('published lane documents', () => {
+        const publishedLocal = (
+            overrides: Partial<PublishedLaneDocument> = {}
+        ): PublishedLaneDocument => ({
+            envKind: 'production',
+            lane: 'local',
+            hash: 'lane-hash',
+            publishedAt: new Date('2026-12-10T09:00:00.000Z'),
+            document: {
+                http: {
+                    routers: {
+                        'shop-local': {
+                            rule: 'Host(`shop.example.com`)',
+                            service: 'shop-local',
+                            entryPoints: ['web'],
+                            priority: 5000,
+                        },
+                    },
+                    services: {
+                        'shop-local': {
+                            loadBalancer: {
+                                servers: [
+                                    { url: 'http://shop-web:3000' },
+                                ],
+                            },
+                        },
+                    },
+                    middlewares: {},
+                },
+                udp: { routers: {}, services: {} },
+            },
+            ...overrides,
+        })
+
+        it('merges a published router behind the static platform routes', async () => {
+            const { http } = await (
+                await makeService({ published: [publishedLocal()] })
+            ).buildDynamicConfig()
+
+            expect(http.routers['pub-shop-local']).toEqual({
+                rule: 'Host(`shop.example.com`)',
+                service: 'pub-shop-local',
+                entryPoints: ['web'],
+                // Clamped below the static platform floor.
+                priority: 999,
+            })
+            expect(http.services['pub-shop-local']).toEqual({
+                loadBalancer: {
+                    servers: [{ url: 'http://shop-web:3000' }],
+                },
+            })
+            // The static platform router is still there.
+            expect(http.routers['platform-api-local']).toBeDefined()
+        })
+
+        it('serves the static configuration when the publication store is unavailable', async () => {
+            const { http } = await (
+                await makeService({
+                    publishedFailure: new Error('relation does not exist'),
+                })
+            ).buildDynamicConfig()
+
+            expect(http.routers['platform-api-local']).toBeDefined()
+            expect(
+                Object.keys(http.routers).some((name) =>
+                    name.startsWith('pub-')
+                )
+            ).toBe(false)
+        })
     })
 
     describe('the setup hostname', () => {

@@ -1,6 +1,9 @@
 import {
+    isServiceMiddleware,
     mergeMiddlewareConfig,
     renderMiddleware,
+    renderServiceTransport,
+    serviceTransportName,
     validateMiddleware,
 } from './middleware'
 
@@ -102,6 +105,12 @@ export type IngressDocument = {
         readonly routers: Record<string, Record<string, unknown>>
         readonly services: Record<string, Record<string, unknown>>
         readonly middlewares: Record<string, Record<string, unknown>>
+        /**
+         * Service-level policies (`timeout`), keyed by `serviceTransportName(route)`.
+         * Traefik has no timeout middleware: the object lives under
+         * `http.serversTransport` and the route's load balancer references it.
+         */
+        readonly serversTransports: Record<string, Record<string, unknown>>
     }
     /** UDP routers and services; always present, empty when no UDP route is enabled. */
     readonly udp: {
@@ -113,6 +122,43 @@ export type IngressDocument = {
 export type CompileResult = {
     readonly document: IngressDocument
     readonly errors: readonly CompileError[]
+}
+
+/**
+ * The lanes a published document can be compiled for, least exposed first.
+ *
+ * This is deliberately a fixed list rather than the live lane settings: the fleet tier compiles
+ * into all three documents and the edge decides which ones it serves (a paused or disabled lane
+ * simply drops its document at merge time). That keeps the compiler pure and the fleet tier free
+ * of ACME/edge state.
+ */
+export const INGRESS_PUBLISH_LANES = ['local', 'private', 'public'] as const
+export type IngressPublishLane = (typeof INGRESS_PUBLISH_LANES)[number]
+
+/**
+ * The platform entrypoint that serves each lane. `local` keeps Traefik's traditional `web` name
+ * because the setup handover and docker-label routers were written against it; the lane is still
+ * `local`, only the listener is named for the convention.
+ */
+export const INGRESS_LANE_ENTRYPOINTS: Readonly<
+    Record<IngressPublishLane, string>
+> = {
+    local: 'web',
+    private: 'private',
+    public: 'public',
+}
+
+/**
+ * The lanes a route of `visibility` is published on: `private` stays off the public lane,
+ * `public` is visible everywhere. The edge's lane state can remove a lane afterwards; it can
+ * never add one the visibility does not allow.
+ */
+export function publishLanesForVisibility(
+    visibility: 'private' | 'public'
+): readonly IngressPublishLane[] {
+    return visibility === 'public'
+        ? INGRESS_PUBLISH_LANES
+        : (['local', 'private'] as const)
 }
 
 const nameFor = (name: string, lane: string) => `${name}-${lane}`
@@ -265,6 +311,7 @@ export function compileIngress(input: CompileInput): CompileResult {
     const routers: Record<string, Record<string, unknown>> = {}
     const services: Record<string, Record<string, unknown>> = {}
     const middlewares: Record<string, Record<string, unknown>> = {}
+    const serversTransports: Record<string, Record<string, unknown>> = {}
     const udpRouters: Record<string, Record<string, unknown>> = {}
     const udpServices: Record<string, Record<string, unknown>> = {}
     const errors: CompileError[] = []
@@ -325,15 +372,50 @@ export function compileIngress(input: CompileInput): CompileResult {
         const { chain, problems } = middlewareChain(route, input, errors)
         if (problems) continue
 
-        const middlewareNames = chain.map(({ definition, entry }) => {
-            const name = nameFor(definition.name, input.lane)
-            const rendered = renderMiddleware(
-                definition.kind,
-                mergeMiddlewareConfig(definition.config, entry.overrides ?? {})
+        // A chain can carry both `http.middlewares` and service-level policies. The timeout
+        // kind is a `http.serversTransport` object: rendering it as a middleware would publish
+        // a reference to something Traefik never receives. Keep them apart here.
+        const chainMiddlewares = chain.filter(
+            ({ definition }) => !isServiceMiddleware(definition.kind)
+        )
+        const chainServicePolicies = chain.filter(({ definition }) =>
+            isServiceMiddleware(definition.kind)
+        )
+        const middlewareNames = chainMiddlewares.map(
+            ({ definition, entry }) => {
+                const name = nameFor(definition.name, input.lane)
+                const rendered = renderMiddleware(
+                    definition.kind,
+                    mergeMiddlewareConfig(
+                        definition.config,
+                        entry.overrides ?? {}
+                    )
+                )
+                if (rendered !== null) middlewares[name] = rendered
+                return name
+            }
+        )
+
+        // One service policy wins (first by chain position): merging two timeout configs
+        // would invent semantics the operator never wrote.
+        const transport = chainServicePolicies
+            .map(({ definition, entry }) =>
+                renderServiceTransport(
+                    definition.kind,
+                    mergeMiddlewareConfig(
+                        definition.config,
+                        entry.overrides ?? {}
+                    )
+                )
             )
-            if (rendered !== null) middlewares[name] = rendered
-            return name
-        })
+            .find((rendered) => rendered !== null)
+        const transportName =
+            transport === undefined || transport === null
+                ? null
+                : serviceTransportName(route.name)
+        if (transportName !== null && transport !== undefined && transport !== null) {
+            serversTransports[transportName] = transport
+        }
 
         const serviceName = nameFor(route.name, input.lane)
         const hasTargets = (route.split?.length ?? 0) > 0
@@ -380,14 +462,42 @@ export function compileIngress(input: CompileInput): CompileResult {
                 })
                 continue
             }
-            services[serviceName] = {
-                weighted: {
-                    services: (route.split ?? []).map((backend) => ({
-                        name: backend.serviceName,
-                        port: backend.port,
-                        weight: backend.weight,
-                    })),
-                },
+            if (transportName === null) {
+                // Keep the historical inline shape when no service policy is attached.
+                services[serviceName] = {
+                    weighted: {
+                        services: (route.split ?? []).map((backend) => ({
+                            name: backend.serviceName,
+                            port: backend.port,
+                            weight: backend.weight,
+                        })),
+                    },
+                }
+            } else {
+                // A weighted service cannot carry a serversTransport. Give each backend a real
+                // load-balancer service so the transport is attached to the hop that uses it.
+                services[serviceName] = {
+                    weighted: {
+                        services: (route.split ?? []).map(
+                            (backend, index) => ({
+                                name: `${serviceName}-${String(index)}`,
+                                weight: backend.weight,
+                            })
+                        ),
+                    },
+                }
+                for (const [index, backend] of (route.split ?? []).entries()) {
+                    services[`${serviceName}-${String(index)}`] = {
+                        loadBalancer: {
+                            servers: [
+                                {
+                                    url: `http://${backend.serviceName}:${String(backend.port)}`,
+                                },
+                            ],
+                            serversTransport: transportName,
+                        },
+                    }
+                }
             }
         } else {
             if (route.serviceName === undefined || route.port === undefined) {
@@ -406,7 +516,23 @@ export function compileIngress(input: CompileInput): CompileResult {
                             url: `http://${route.serviceName}:${String(route.port)}`,
                         },
                     ],
+                    ...(transportName === null
+                        ? {}
+                        : { serversTransport: transportName }),
                 },
+            }
+        }
+
+        // External origins and single backends: attach the service policy to the load balancer.
+        if (
+            transportName !== null &&
+            route.external !== undefined
+        ) {
+            const service = services[serviceName] as
+                | { loadBalancer?: Record<string, unknown> }
+                | undefined
+            if (service?.loadBalancer !== undefined) {
+                service.loadBalancer.serversTransport = transportName
             }
         }
 
@@ -427,7 +553,7 @@ export function compileIngress(input: CompileInput): CompileResult {
 
     return {
         document: {
-            http: { routers, services, middlewares },
+            http: { routers, services, middlewares, serversTransports },
             udp: { routers: udpRouters, services: udpServices },
         },
         errors,

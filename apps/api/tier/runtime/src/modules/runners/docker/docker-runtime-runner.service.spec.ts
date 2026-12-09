@@ -12,12 +12,16 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { WorkloadEgress } from '../egress/workload-egress.service'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
 
 import { DockerRuntimeRunner } from './docker-runtime-runner.service'
+
+import type { RuntimeExecutionInput } from '../runtime-runner.interface'
 
 describe('DockerRuntimeRunner', () => {
     let containers: {
@@ -51,8 +55,53 @@ describe('DockerRuntimeRunner', () => {
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof DockerRuntimeRunner.live>>
     >
+    let egress: {
+        plan: ReturnType<typeof vi.fn>
+        enforce: ReturnType<typeof vi.fn>
+    }
 
     beforeEach(() => {
+        egress = {
+            plan: vi.fn(() =>
+                Effect.succeed({
+                    plan: { chain: 'DEPLOYER-EG-1234abcd' },
+                    policy: {
+                        version: 1,
+                        mode: 'platform',
+                        chain: 'DEPLOYER-EG-1234abcd',
+                        chainKey: 'project-1:service-1',
+                        serviceName: 'service-1',
+                        boundaryId: 'project-1',
+                        networkName: 'deployer-platform-overlay',
+                        boundaryNetworkName: null,
+                        platformNetworkName: 'deployer-platform-overlay',
+                        interfaceName: 'eth0',
+                        boundarySubnet: null,
+                        platformSubnet: '10.10.0.0/24',
+                        staticDestinations: [],
+                        dnsResolvers: ['1.1.1.1/32'],
+                    },
+                    labels: {
+                        'deployer.egress.chain': 'DEPLOYER-EG-1234abcd',
+                    },
+                })
+            ),
+            enforce: vi.fn(() =>
+                Effect.succeed({
+                    chain: 'DEPLOYER-EG-1234abcd',
+                    mode: 'platform',
+                    state: 'enforced',
+                    scope: 'boundary',
+                    serviceName: 'service-1',
+                    nodeId: 'node-1',
+                    detail: 'verified',
+                    selectors: [],
+                    boundarySubnet: null,
+                    platformSubnet: '10.10.0.0/24',
+                    checkedAt: 1,
+                })
+            ),
+        }
         images = {
             inspect: vi.fn(() =>
                 Effect.succeed({
@@ -115,6 +164,9 @@ describe('DockerRuntimeRunner', () => {
                 Effect.provideService(DockerEngine, {
                     containers,
                     images,
+                    networks: {
+                        ensureBridge: vi.fn(() => Effect.void),
+                    },
                 } as never),
                 Effect.provideService(
                     DeploymentRepositoryPort,
@@ -133,7 +185,8 @@ describe('DockerRuntimeRunner', () => {
                 } as never),
                 // The credential service yields these when it runs; this fake does not read them.
                 Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(WorkloadEgress, egress as never)
             )
         )
     })
@@ -1072,6 +1125,72 @@ describe('DockerRuntimeRunner', () => {
                 'deployment-1',
                 'canary'
             )
+        })
+    })
+
+    describe('workload egress', () => {
+        const egressDeployment = (
+            mode: 'platform' | 'static' | 'none'
+        ): RuntimeExecutionInput => ({
+            deployment: {
+                deploymentId: 'deployment-1',
+                serviceId: 'service-1',
+                projectId: 'project-1',
+                deploymentContainerName: null,
+                deploymentContainerImage: null,
+                healthCheckUrl: null,
+                network: {
+                    egress: {
+                        mode,
+                        interfaceName: 'eth0',
+                        subnet: '10.20.0.0/16',
+                        staticDestinations: ['203.0.113.0/24'],
+                        dnsResolvers: ['10.20.0.53'],
+                    },
+                    range: '10.20.0.0/16',
+                    dnsSuffix: null,
+                },
+            },
+            artifact: {
+                containerImage: 'nginx:alpine',
+                containerName: 'service-1',
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            },
+            healthGateConfig: { maxRetries: 1, retryIntervalMs: 10 },
+        })
+
+        it('does not attach a `none` container to the platform network', async () => {
+            await run(service.executeRuntime(egressDeployment('none')))
+
+            const spec = containers.create.mock.calls[0]?.[0] as {
+                HostConfig: { NetworkMode: string }
+                NetworkingConfig?: unknown
+            }
+            expect(spec.HostConfig.NetworkMode).toContain('deployer-egress-none')
+            expect(spec.NetworkingConfig).toBeUndefined()
+            expect(egress.enforce).toHaveBeenCalledWith(
+                expect.objectContaining({ mode: 'none' })
+            )
+        })
+
+        it('fails a static deployment when the agent link is missing', async () => {
+            egress.enforce.mockReturnValue(
+                Effect.fail(
+                    new RuntimeInvalid({
+                        reason:
+                            'Workload egress static cannot be enforced: this runtime has no node agent link',
+                    })
+                )
+            )
+
+            await expect(
+                run(service.executeRuntime(egressDeployment('static')))
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeInvalid',
+                reason: expect.stringContaining('node agent link'),
+            })
         })
     })
 })

@@ -3,6 +3,14 @@ import { Context, Effect } from 'effect'
 
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import {
+    groupSettings,
+    groups,
+} from '@deployer/nest-schema/global/project/group'
+import {
+    trafficPolicyReports,
+    type TrafficPolicyReportInsert,
+} from '@deployer/nest-schema/global/fleet/index'
+import {
     ingressConfigSnapshots,
     ingressRoutes,
     middlewareChainEntries,
@@ -15,12 +23,26 @@ import {
     type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
 } from '@deployer/nest-schema/global/traefik/ingress'
+import {
+    ingressLanePublications,
+    type IngressLanePublicationRow,
+} from '@deployer/nest-schema/global/traefik/index'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
+import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 export type RouteRow = typeof ingressRoutes.$inferSelect
+
+/** The boundary policy of the group that owns a route's service. */
+export type BoundaryGroupPolicy = {
+    readonly groupId: string
+    readonly stance: 'allow-inside' | 'deny-all'
+    readonly mutualTls: boolean
+}
+
+const POLICY_KEYS = ['network.stance', 'network.mutualTls'] as const
 
 export type MiddlewareScope = {
     readonly scopeKind: 'global' | 'group' | 'service'
@@ -808,6 +830,341 @@ class IngressStoreImpl {
                         .limit(1)
                     return rows[0] ?? null
                 }
+            )
+        })
+    }
+
+    /**
+     * Every active lane document across environments, oldest first.
+     *
+     * The live-config reader selects the environment (production, else the most recent) and the
+     * publish path filters the environment it is replacing; both work from this one read.
+     */
+    listActiveLanePublications() {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<IngressLanePublicationRow[]> =>
+                    db
+                        .select()
+                        .from(ingressLanePublications)
+                        .where(eq(ingressLanePublications.active, true))
+                        .orderBy(ingressLanePublications.publishedAt)
+            )
+        })
+    }
+
+    /**
+     * The boundary policy (`network.stance`, `network.mutualTls`) of each route's service group.
+     *
+     * The settings are group values, resolved up the lineage exactly as the runtime resolves
+     * them: an enforced row wins, an env-scoped row beats an unscoped one at the same level, and
+     * the nearest group wins over an ancestor. A service with no group has no boundary policy
+     * (`network.boundary` is group-scoped), so it is absent from the map.
+     */
+    groupPoliciesForServices(
+        serviceIds: readonly string[],
+        envKind: string
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<Map<string, BoundaryGroupPolicy>> => {
+                    const result = new Map<string, BoundaryGroupPolicy>()
+                    if (serviceIds.length === 0) return result
+                    const serviceRows = await db
+                        .select({
+                            serviceId: services.id,
+                            groupId: services.groupId,
+                        })
+                        .from(services)
+                        .where(inArray(services.id, [...serviceIds]))
+                    const groupIds = [
+                        ...new Set(
+                            serviceRows
+                                .map((row) => row.groupId)
+                                .filter(
+                                    (id): id is string => id !== null
+                                )
+                        ),
+                    ]
+                    if (groupIds.length === 0) return result
+
+                    const groupRows = await db
+                        .select({
+                            id: groups.id,
+                            parentId: groups.parentId,
+                        })
+                        .from(groups)
+                    const parentOf = new Map(
+                        groupRows.map((group) => [
+                            group.id,
+                            group.parentId,
+                        ])
+                    )
+                    const settingRows = await db
+                        .select({
+                            groupId: groupSettings.groupId,
+                            key: groupSettings.key,
+                            value: groupSettings.value,
+                            enforced: groupSettings.enforced,
+                            envKind: groupSettings.envKind,
+                        })
+                        .from(groupSettings)
+                        .where(
+                            inArray(groupSettings.key, [...POLICY_KEYS])
+                        )
+                    const byGroup = new Map<
+                        string,
+                        typeof settingRows
+                    >()
+                    for (const row of settingRows) {
+                        const list = byGroup.get(row.groupId) ?? []
+                        list.push(row)
+                        byGroup.set(row.groupId, list)
+                    }
+
+                    /** Nearest group wins; at one group, the env row beats the null row. */
+                    const valueOf = (
+                        lineage: readonly string[],
+                        key: (typeof POLICY_KEYS)[number]
+                    ): unknown => {
+                        const rows = lineage.flatMap(
+                            (groupId) =>
+                                (byGroup.get(groupId) ?? []).filter(
+                                    (row) => row.key === key
+                                )
+                        )
+                        const enforced = rows.filter(
+                            (row) => row.enforced
+                        )
+                        const pool =
+                            enforced.length > 0 ? enforced : rows
+                        for (const groupId of lineage) {
+                            const atGroup = pool.filter(
+                                (row) => row.groupId === groupId
+                            )
+                            const chosen =
+                                atGroup.find(
+                                    (row) => row.envKind === envKind
+                                ) ??
+                                atGroup.find(
+                                    (row) => row.envKind === null
+                                )
+                            if (chosen !== undefined) return chosen.value
+                        }
+                        return undefined
+                    }
+
+                    for (const row of serviceRows) {
+                        if (row.groupId === null) continue
+                        const lineage: string[] = []
+                        const seen = new Set<string>()
+                        let current: string | null = row.groupId
+                        while (
+                            current !== null &&
+                            !seen.has(current) &&
+                            lineage.length < 32
+                        ) {
+                            seen.add(current)
+                            lineage.push(current)
+                            current = parentOf.get(current) ?? null
+                        }
+                        const stanceValue = valueOf(
+                            lineage,
+                            'network.stance'
+                        )
+                        const mutualTlsValue = valueOf(
+                            lineage,
+                            'network.mutualTls'
+                        )
+                        result.set(row.serviceId, {
+                            groupId: row.groupId,
+                            stance:
+                                stanceValue === 'deny-all'
+                                    ? 'deny-all'
+                                    : 'allow-inside',
+                            mutualTls: mutualTlsValue === true,
+                        })
+                    }
+                    return result
+                }
+            )
+        })
+    }
+
+    /**
+     * Replace this environment's policy report rows for the given scopes.
+     *
+     * A report is keyed by `(env, scope, runtime)`. Deleting then inserting in one
+     * transaction means republishing updates `updated_at` rather than duplicating rows, and the
+     * partial unique indexes stay a backstop.
+     */
+    recordTrafficPolicyReports(
+        reports: readonly TrafficPolicyReportView[]
+    ) {
+        return Effect.gen(function* () {
+            if (reports.length === 0) return
+            const database = yield* FleetDb
+            yield* database.transaction(
+                Effect.gen(function* () {
+                    const db = yield* FleetDb
+                    yield* db.use(async (tx) => {
+                        for (const report of reports) {
+                            await tx
+                                .delete(trafficPolicyReports)
+                                .where(
+                                    and(
+                                        eq(
+                                            trafficPolicyReports.envKind,
+                                            report.envKind
+                                        ),
+                                        eq(
+                                            trafficPolicyReports.scopeKind,
+                                            report.scopeKind
+                                        ),
+                                        eq(
+                                            trafficPolicyReports.runtimeKind,
+                                            report.runtimeKind
+                                        ),
+                                        report.groupId === null
+                                            ? isNull(
+                                                  trafficPolicyReports.groupId
+                                              )
+                                            : eq(
+                                                  trafficPolicyReports.groupId,
+                                                  report.groupId
+                                              ),
+                                        report.serviceId === null
+                                            ? isNull(
+                                                  trafficPolicyReports.serviceId
+                                              )
+                                            : eq(
+                                                  trafficPolicyReports.serviceId,
+                                                  report.serviceId
+                                              )
+                                    )
+                                )
+                        }
+                        await tx.insert(trafficPolicyReports).values(
+                            reports.map(
+                                (report): TrafficPolicyReportInsert => ({
+                                    envKind: report.envKind,
+                                    scopeKind: report.scopeKind,
+                                    groupId: report.groupId,
+                                    serviceId: report.serviceId,
+                                    runtimeKind: report.runtimeKind,
+                                    stance: report.stance,
+                                    mutualTls: report.mutualTls,
+                                    ingressEnforced: report.ingressEnforced,
+                                    workloadIdentity:
+                                        report.workloadIdentity,
+                                    enforcementState:
+                                        report.enforcementState,
+                                    reason: report.reason,
+                                })
+                            )
+                        )
+                    })
+                })
+            )
+        })
+    }
+
+    /**
+     * Replace an environment's active lane documents AND record the audit snapshot in one
+     * transaction: either the edge serves the new documents and the audit exists, or neither
+     * changed. The partial unique index is the backstop if two publishes race.
+     */
+    publishLanePublications(input: {
+        envKind: string
+        hash: string
+        content: Record<string, unknown>
+        reason: string
+        actor: string | null
+        lanes: readonly {
+            lane: string
+            hash: string
+            document: Record<string, unknown>
+        }[]
+    }) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.transaction(
+                Effect.gen(function* () {
+                    const db = yield* FleetDb
+                    return yield* db.use(
+                        async (tx): Promise<IngressConfigSnapshotRow> => {
+                            for (const lane of input.lanes) {
+                                await tx
+                                    .update(ingressLanePublications)
+                                    .set({ active: false })
+                                    .where(
+                                        and(
+                                            eq(
+                                                ingressLanePublications.envKind,
+                                                input.envKind
+                                            ),
+                                            eq(
+                                                ingressLanePublications.lane,
+                                                lane.lane
+                                            ),
+                                            eq(
+                                                ingressLanePublications.active,
+                                                true
+                                            )
+                                        )
+                                    )
+                                await tx
+                                    .insert(ingressLanePublications)
+                                    .values({
+                                        envKind: input.envKind,
+                                        lane: lane.lane,
+                                        hash: lane.hash,
+                                        document: lane.document,
+                                        reason: input.reason,
+                                        actor: input.actor,
+                                        active: true,
+                                    })
+                            }
+
+                            await tx
+                                .update(ingressConfigSnapshots)
+                                .set({ active: false })
+                                .where(
+                                    and(
+                                        eq(
+                                            ingressConfigSnapshots.envKind,
+                                            input.envKind
+                                        ),
+                                        eq(
+                                            ingressConfigSnapshots.active,
+                                            true
+                                        )
+                                    )
+                                )
+                            const rows = await tx
+                                .insert(ingressConfigSnapshots)
+                                .values({
+                                    envKind: input.envKind,
+                                    hash: input.hash,
+                                    content: input.content,
+                                    reason: input.reason,
+                                    actor: input.actor,
+                                    source: 'publish',
+                                    active: true,
+                                })
+                                .returning()
+                            const row = rows[0]
+                            if (row === undefined) {
+                                throw new Error(
+                                    'ingress_config_snapshots insert returned no row'
+                                )
+                            }
+                            return row
+                        }
+                    )
+                })
             )
         })
     }

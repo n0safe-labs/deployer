@@ -129,6 +129,12 @@ export type LaneTraefikConfig = {
         routers: Record<string, TraefikRouter>
         services: Record<string, LaneTraefikService>
         middlewares?: Record<string, unknown>
+        /**
+         * Traefik's dynamic `http.serversTransport` map (singular key, as Traefik
+         * names it). Built only when a published chain carries a service policy
+         * (`timeout`); static platform routes have none.
+         */
+        serversTransport?: Record<string, Record<string, unknown>>
     }
 }
 

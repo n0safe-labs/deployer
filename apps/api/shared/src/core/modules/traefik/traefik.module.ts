@@ -35,6 +35,7 @@ import {
     ManagedIngressConfigPublisher,
     NoopIngressConfigPublisher,
 } from './services/managed-ingress-config-publisher.service'
+import { PublishedIngressStore } from './services/published-ingress-store.service'
 import { TraefikConfigRefresher } from './services/traefik-config-refresher.service'
 import { TraefikFileSystemService } from './services/traefik-file-system.service'
 import { TraefikIngressConfigService } from './services/traefik-ingress-config.service'
@@ -129,6 +130,11 @@ export class TraefikCoreModule extends createModuleContext({
             useFactory: (pool?: CoreEventStreamPoolServiceShape) =>
                 new TraefikEventService(pool),
             inject: [{ token: CoreEventStreamPoolService, optional: true }],
+        },
+        // The active lane documents a publish stores; queried by the live config builder.
+        {
+            provide: PublishedIngressStore,
+            useClass: PublishedIngressStore.live,
         },
         // Live-ingress config (served to Traefik's HTTP provider).
         {

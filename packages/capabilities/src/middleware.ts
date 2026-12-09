@@ -30,6 +30,15 @@ export type MiddlewareKindId =
     | 'replacePathRegex'
     | 'addPrefix'
     | 'buffering'
+    | 'circuitBreaker'
+    | 'timeout'
+
+/**
+ * Where a kind's rendered object lives. Most kinds are `http.middlewares`
+ * objects; a service-level policy (the forwarding timeout) renders into
+ * `http.serversTransport` and must never be emitted as a middleware.
+ */
+export type MiddlewarePlacement = 'middleware' | 'service'
 
 export type MiddlewareIssue = {
     readonly path: string
@@ -42,6 +51,8 @@ export type MiddlewareKind = {
     readonly traefikKey: string
     readonly label: string
     readonly phase: 'request' | 'response' | 'auth' | 'routing'
+    /** Defaults to `middleware`; `service` renders outside `http.middlewares`. */
+    readonly placement?: MiddlewarePlacement
     /** True when the config carries a credential (never echoed by a read model). */
     readonly secret?: boolean
     readonly schema: z.ZodType
@@ -130,6 +141,221 @@ function replacementIssue(
         }
     }
     return null
+}
+
+/**
+ * The functions Traefik accepts in a circuit-breaker expression, with their
+ * arities. Anything else is a config error at publish time, so it is refused
+ * here with the name that was wrong.
+ */
+const CIRCUIT_BREAKER_FUNCTIONS: Readonly<Record<string, readonly number[]>> = {
+    RequestCount: [0],
+    NetworkErrorRatio: [0],
+    ResponseCodeRatio: [4],
+    LatencyAtQuantileMS: [1],
+}
+
+type CircuitBreakerToken =
+    | { readonly type: 'number'; readonly value: string }
+    | { readonly type: 'name'; readonly value: string }
+    | { readonly type: 'symbol'; readonly value: string }
+
+/**
+ * Tokenise Traefik's expression language. The error is a string so the caller
+ * can turn it into a `MiddlewareIssue` without an exception path.
+ */
+function circuitBreakerTokens(
+    expression: string
+): readonly CircuitBreakerToken[] | string {
+    const tokens: CircuitBreakerToken[] = []
+    let index = 0
+    while (index < expression.length) {
+        const rest = expression.slice(index)
+        const space = /^\s+/.exec(rest)
+        if (space !== null) {
+            index += space[0].length
+            continue
+        }
+        const number = /^\d+(?:\.\d+)?/.exec(rest)
+        if (number !== null) {
+            tokens.push({ type: 'number', value: number[0] })
+            index += number[0].length
+            continue
+        }
+        const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest)
+        if (name !== null) {
+            tokens.push({ type: 'name', value: name[0] })
+            index += name[0].length
+            continue
+        }
+        const symbol = /^(?:>=|<=|==|!=|&&|\|\||[><+\-*/()!,])/.exec(rest)
+        if (symbol !== null) {
+            tokens.push({ type: 'symbol', value: symbol[0] })
+            index += symbol[0].length
+            continue
+        }
+        return `Unexpected character '${rest[0] ?? ''}' in the expression.`
+    }
+    return tokens
+}
+
+/**
+ * Parse the expression as a small recursive-descent grammar:
+ * or → and → comparison → additive → multiplicative → unary → primary.
+ * A valid expression must also contain a comparison or boolean operator:
+ * a bare metric call evaluates to a number, which Traefik refuses as a
+ * circuit-breaker condition.
+ */
+function circuitBreakerExpressionIssue(expression: unknown): string | null {
+    if (typeof expression !== 'string' || expression.trim() === '') {
+        return 'A circuit breaker expression is required.'
+    }
+    const tokens = circuitBreakerTokens(expression)
+    if (typeof tokens === 'string') return tokens
+
+    let position = 0
+    let failure: string | null = null
+
+    const fail = (message: string): false => {
+        failure ??= message
+        return false
+    }
+    const peek = (): CircuitBreakerToken | undefined => tokens[position]
+    const isSymbol = (value: string): boolean => {
+        const token = peek()
+        return token?.type === 'symbol' && token.value === value
+    }
+    const take = (value: string): boolean => {
+        if (!isSymbol(value)) return false
+        position += 1
+        return true
+    }
+
+    function parseOr(): boolean {
+        if (!parseAnd()) return false
+        while (take('||')) {
+            if (!parseAnd()) return false
+        }
+        return true
+    }
+
+    function parseAnd(): boolean {
+        if (!parseComparison()) return false
+        while (take('&&')) {
+            if (!parseComparison()) return false
+        }
+        return true
+    }
+
+    function parseComparison(): boolean {
+        if (!parseAdditive()) return false
+        const token = peek()
+        if (
+            token?.type === 'symbol' &&
+            ['>', '<', '>=', '<=', '==', '!='].includes(token.value)
+        ) {
+            position += 1
+            return parseAdditive()
+        }
+        return true
+    }
+
+    function parseAdditive(): boolean {
+        if (!parseMultiplicative()) return false
+        for (;;) {
+            const token = peek()
+            if (token?.type !== 'symbol') return true
+            if (token.value !== '+' && token.value !== '-') return true
+            position += 1
+            if (!parseMultiplicative()) return false
+        }
+    }
+
+    function parseMultiplicative(): boolean {
+        if (!parseUnary()) return false
+        for (;;) {
+            const token = peek()
+            if (token?.type !== 'symbol') return true
+            if (token.value !== '*' && token.value !== '/') return true
+            position += 1
+            if (!parseUnary()) return false
+        }
+    }
+
+    function parseUnary(): boolean {
+        const token = peek()
+        if (
+            token?.type === 'symbol' &&
+            (token.value === '-' || token.value === '+' || token.value === '!')
+        ) {
+            position += 1
+            return parseUnary()
+        }
+        return parsePrimary()
+    }
+
+    function parsePrimary(): boolean {
+        const token = peek()
+        if (token === undefined) {
+            return fail('The expression ends where a value is expected.')
+        }
+        if (token.type === 'number') {
+            position += 1
+            return true
+        }
+        if (token.type === 'name') {
+            const arities = CIRCUIT_BREAKER_FUNCTIONS[token.value]
+            if (arities === undefined) {
+                return fail(
+                    `Unknown circuit breaker function '${token.value}'.`
+                )
+            }
+            position += 1
+            if (!take('(')) {
+                return fail(`'${token.value}' must be called with parentheses.`)
+            }
+            let argumentsCount = 0
+            if (!take(')')) {
+                argumentsCount = 1
+                if (!parseExpression()) return false
+                while (take(',')) {
+                    argumentsCount += 1
+                    if (!parseExpression()) return false
+                }
+                if (!take(')')) {
+                    return fail(`'${token.value}' has an unclosed parenthesis.`)
+                }
+            }
+            return arities.includes(argumentsCount)
+                ? true
+                : fail(
+                      `'${token.value}' takes ${arities.join(' or ')} argument(s), not ${String(argumentsCount)}.`
+                  )
+        }
+        if (take('(')) {
+            if (!parseExpression()) return false
+            return take(')') ? true : fail('A parenthesis is not closed.')
+        }
+        return fail(`Unexpected '${token.value}' where a value is expected.`)
+    }
+
+    function parseExpression(): boolean {
+        return parseOr()
+    }
+
+    if (!parseExpression() || failure !== null) return failure
+    if (position !== tokens.length) {
+        const token = tokens[position]
+        return `Unexpected '${token?.value ?? ''}' after the expression.`
+    }
+    const hasCondition = tokens.some(
+        (token) =>
+            token.type === 'symbol' &&
+            ['>', '<', '>=', '<=', '==', '!=', '&&', '||'].includes(token.value)
+    )
+    return hasCondition
+        ? null
+        : "The expression must compare a metric, for example 'NetworkErrorRatio() > 0.3'."
 }
 
 export const MIDDLEWARE_KINDS: Readonly<
@@ -576,6 +802,113 @@ export const MIDDLEWARE_KINDS: Readonly<
             },
         }),
     },
+
+    circuitBreaker: {
+        id: 'circuitBreaker',
+        traefikKey: 'circuitBreaker',
+        label: 'Circuit breaker',
+        phase: 'request',
+        requirements: { traefikMin: '3.3' },
+        schema: z.object({
+            expression: z.string().min(1),
+            checkPeriod: durationString.optional(),
+            fallbackDuration: durationString.optional(),
+            recoveryDuration: durationString.optional(),
+            responseCode: z.number().int().min(100).max(599).optional(),
+        }),
+        validate: (config) => {
+            const issue = circuitBreakerExpressionIssue(config.expression)
+            return issue === null
+                ? []
+                : [{ path: 'expression', message: issue }]
+        },
+        render: (config) => ({
+            circuitBreaker: {
+                expression: config.expression,
+                ...(config.checkPeriod === undefined
+                    ? {}
+                    : { checkPeriod: config.checkPeriod }),
+                ...(config.fallbackDuration === undefined
+                    ? {}
+                    : { fallbackDuration: config.fallbackDuration }),
+                ...(config.recoveryDuration === undefined
+                    ? {}
+                    : { recoveryDuration: config.recoveryDuration }),
+                ...(config.responseCode === undefined
+                    ? {}
+                    : { responseCode: config.responseCode }),
+            },
+        }),
+    },
+
+    /**
+     * Traefik has no timeout middleware. The forwarding timeout is a
+     * `serversTransport` policy attached to a service, so this kind has
+     * `placement: 'service'`: `renderMiddleware` refuses it and
+     * `renderServiceTransport` produces the object under
+     * `http.serversTransport.<serviceTransportName(route)>`.
+     */
+    timeout: {
+        id: 'timeout',
+        traefikKey: 'serversTransport',
+        label: 'Service timeouts',
+        phase: 'request',
+        placement: 'service',
+        schema: z.object({
+            responseHeaderTimeout: durationString,
+            dialTimeout: durationString.optional(),
+            idleConnTimeout: durationString.optional(),
+        }),
+        render: (config) => ({
+            forwardingTimeouts: {
+                responseHeaderTimeout: config.responseHeaderTimeout,
+                ...(config.dialTimeout === undefined
+                    ? {}
+                    : { dialTimeout: config.dialTimeout }),
+                ...(config.idleConnTimeout === undefined
+                    ? {}
+                    : { idleConnTimeout: config.idleConnTimeout }),
+            },
+        }),
+    },
+}
+
+/** `middleware` means `http.middlewares.<name>`; `service` means a service-level policy. */
+export function middlewarePlacement(
+    kind: MiddlewareKindId
+): MiddlewarePlacement {
+    return MIDDLEWARE_KINDS[kind].placement ?? 'middleware'
+}
+
+/** True for kinds that must not be emitted under `http.middlewares`. */
+export function isServiceMiddleware(kind: MiddlewareKindId): boolean {
+    return middlewarePlacement(kind) === 'service'
+}
+
+/**
+ * The deterministic `http.serversTransport` key for a route (`tr-<route>`).
+ * The same route always resolves to the same transport, so republishing is a
+ * no-op instead of accumulating transports.
+ */
+export function serviceTransportName(routeName: string): string {
+    return `tr-${routeName}`
+}
+
+/**
+ * The object under `http.serversTransport.<serviceTransportName(route)>`, or
+ * null when the kind is not a service policy or its config does not validate.
+ * Traefik's timeout is a service setting, not a middleware.
+ */
+export function renderServiceTransport(
+    kind: MiddlewareKindId,
+    config: unknown
+): Record<string, unknown> | null {
+    if (!isServiceMiddleware(kind)) return null
+    const issues = validateMiddleware(kind, config)
+    if (issues.length > 0) return null
+    const definition = MIDDLEWARE_KINDS[kind]
+    const parsed = definition.schema.parse(config) as Record<string, unknown>
+    return definition.render(parsed)
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -669,6 +1002,9 @@ export function renderMiddleware(
     kind: MiddlewareKindId,
     config: unknown
 ): Record<string, unknown> | null {
+    // A service policy has no `http.middlewares` representation. Refusing is
+    // the only honest answer; the caller must attach it to its service.
+    if (isServiceMiddleware(kind)) return null
     const issues = validateMiddleware(kind, config)
     if (issues.length > 0) return null
     const definition = MIDDLEWARE_KINDS[kind]

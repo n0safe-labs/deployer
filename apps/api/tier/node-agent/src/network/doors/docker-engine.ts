@@ -23,6 +23,8 @@ export type ContainerSummary = {
     readonly labels: Record<string, string>
     /** Networks the container is currently attached to. */
     readonly networks: string[]
+    /** IPv4 addresses the engine assigned on each network, already stripped of the prefix. */
+    readonly networkAddresses: Readonly<Record<string, readonly string[]>>
     /** Container ports (`80/tcp`) the engine currently publishes on the host. */
     readonly publishedPorts: string[]
     /** Docker's own healthcheck verdict; `none` when the container declares no healthcheck. */
@@ -38,6 +40,37 @@ export type ContainerSummary = {
         readonly end: string | null
         readonly exitCode: number | null
     } | null
+}
+
+/** One Swarm task on this node, reduced to the policy labels and the addresses a jump selects. */
+export type SwarmTaskSummary = {
+    readonly id: string
+    readonly serviceId: string
+    readonly nodeId: string | null
+    readonly desiredState: string | null
+    readonly state: string | null
+    /** Container-level labels (`ContainerSpec.Labels`), where the runtime writes the policy. */
+    readonly labels: Record<string, string>
+    /** IPv4 addresses per network attachment, stripped of the prefix. */
+    readonly networkAddresses: Readonly<Record<string, readonly string[]>>
+}
+
+/** One Swarm service, reduced to the labels that declare a workload policy. */
+export type SwarmServiceSummary = {
+    readonly id: string
+    readonly name: string
+    readonly labels: Record<string, string>
+    readonly containerLabels: Record<string, string>
+}
+
+/** One engine network, reduced to what the executor needs to resolve a boundary subnet. */
+export type DockerNetworkSummary = {
+    readonly id: string
+    readonly name: string
+    readonly driver: string
+    readonly internal: boolean
+    readonly labels: Record<string, string>
+    readonly subnets: readonly string[]
 }
 
 /** The fields a log selector needs from the engine's container list. */
@@ -100,6 +133,20 @@ export type DockerEngineShape = {
     ) => Effect.Effect<ContainerExecResult, DockerEngineError>
     /** The engine's own Swarm node id, or null when it is not a Swarm member. */
     readonly swarmNodeId: () => Effect.Effect<string | null, DockerEngineError>
+    /** Every network on this engine, reduced to names, labels and IPv4 subnets. */
+    readonly listNetworks: () => Effect.Effect<
+        DockerNetworkSummary[],
+        DockerEngineError
+    >
+    /** Every Swarm service, reduced to the labels that declare a workload policy. */
+    readonly listServices: () => Effect.Effect<
+        SwarmServiceSummary[],
+        DockerEngineError
+    >
+    /** Swarm tasks (optionally for one service), with the addresses a jump selects. */
+    readonly listTasks: (filter?: {
+        readonly service?: string
+    }) => Effect.Effect<SwarmTaskSummary[], DockerEngineError>
     readonly createContainer: (
         name: string,
         spec: Record<string, unknown>
@@ -203,6 +250,60 @@ function healthLogOf(value: unknown): ContainerSummary['healthLog'] {
     }
 }
 
+/** The IPv4 address without its prefix, or null for an IPv6/absent value. */
+function ipv4Of(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const [address] = value.split('/')
+    if (address === undefined || address === '' || address.includes(':'))
+        return null
+    return address
+}
+
+/** Container inspect's `NetworkSettings.Networks`: one IPv4 per attached network. */
+function containerAddressesOf(
+    value: unknown
+): Record<string, readonly string[]> {
+    if (typeof value !== 'object' || value === null) return {}
+    const addresses: Record<string, string[]> = {}
+    for (const [name, entry] of Object.entries(
+        value as Record<string, unknown>
+    )) {
+        const address =
+            typeof entry === 'object' && entry !== null
+                ? ipv4Of((entry as { IPAddress?: unknown }).IPAddress)
+                : null
+        if (address !== null) addresses[name] = [address]
+    }
+    return addresses
+}
+
+/** A task's `NetworksAttachments`: every IPv4 address, grouped by network. */
+function taskAddressesOf(
+    value: unknown
+): Record<string, readonly string[]> {
+    if (!Array.isArray(value)) return {}
+    const addresses: Record<string, string[]> = {}
+    for (const entry of value) {
+        if (typeof entry !== 'object' || entry === null) continue
+        const attachment = entry as {
+            readonly Network?: { readonly ID?: unknown; readonly Spec?: { readonly Name?: unknown } }
+            readonly Addresses?: unknown
+        }
+        const name =
+            typeof attachment.Network?.Spec?.Name === 'string'
+                ? attachment.Network.Spec.Name
+                : typeof attachment.Network?.ID === 'string'
+                  ? attachment.Network.ID
+                  : null
+        if (name === null || !Array.isArray(attachment.Addresses)) continue
+        const found = attachment.Addresses
+            .map((address) => ipv4Of(address))
+            .filter((address): address is string => address !== null)
+        if (found.length > 0) addresses[name] = found
+    }
+    return addresses
+}
+
 /** A call that may legitimately answer `not found` (the engine's 404) instead of failing. */
 const attempt = <A>(call: () => Promise<A>) =>
     Effect.tryPromise({ try: call, catch: toEngineError })
@@ -251,6 +352,9 @@ export const SocketDockerEngine = {
                                   labels: body.Config?.Labels ?? {},
                                   networks: Object.keys(
                                       body.NetworkSettings?.Networks ?? {}
+                                  ),
+                                  networkAddresses: containerAddressesOf(
+                                      body.NetworkSettings?.Networks
                                   ),
                                   publishedPorts: Object.entries(
                                       body.NetworkSettings?.Ports ?? {}
@@ -413,6 +517,87 @@ export const SocketDockerEngine = {
                             ? swarm.NodeID
                             : null
                     }
+                ),
+
+            listNetworks: () =>
+                Effect.map(
+                    attempt(() => client.listNetworks()),
+                    (networks): DockerNetworkSummary[] =>
+                        networks.map((network) => ({
+                            id: network.Id,
+                            name: network.Name,
+                            driver: network.Driver ?? '',
+                            internal: network.Internal === true,
+                            labels: network.Labels ?? {},
+                            subnets: (network.IPAM?.Config ?? [])
+                                .map((config) =>
+                                    typeof config.Subnet === 'string'
+                                        ? config.Subnet
+                                        : null
+                                )
+                                .filter(
+                                    (subnet): subnet is string =>
+                                        subnet !== null && !subnet.includes(':')
+                                ),
+                        }))
+                ),
+
+            listServices: () =>
+                Effect.map(
+                    attempt(() => client.listServices()),
+                    (services): SwarmServiceSummary[] =>
+                        services.map((service) => ({
+                            id: service.ID,
+                            name: service.Spec?.Name ?? '',
+                            labels: service.Spec?.Labels ?? {},
+                            containerLabels:
+                                (
+                                    service.Spec?.TaskTemplate as
+                                        | {
+                                              ContainerSpec?: {
+                                                  Labels?: Record<
+                                                      string,
+                                                      string
+                                                  >
+                                              }
+                                          }
+                                        | undefined
+                                )?.ContainerSpec?.Labels ?? {},
+                        }))
+                ),
+
+            listTasks: (filter = {}) =>
+                Effect.map(
+                    attempt(() =>
+                        client.listTasks(
+                            filter.service === undefined
+                                ? {}
+                                : { filters: { service: [filter.service] } }
+                        )
+                    ),
+                    (tasks): SwarmTaskSummary[] =>
+                        tasks.map((task) => ({
+                            id: task.ID,
+                            serviceId: task.ServiceID ?? '',
+                            nodeId:
+                                typeof task.NodeID === 'string' &&
+                                task.NodeID.length > 0
+                                    ? task.NodeID
+                                    : null,
+                            desiredState:
+                                typeof task.DesiredState === 'string'
+                                    ? task.DesiredState
+                                    : null,
+                            state:
+                                typeof task.Status?.State === 'string'
+                                    ? task.Status.State
+                                    : null,
+                            labels:
+                                task.Spec?.ContainerSpec?.Labels ?? {},
+                            networkAddresses: taskAddressesOf(
+                                task.NetworksAttachments
+                            ),
+                        }))
                 ),
 
             createContainer: (name, spec) =>

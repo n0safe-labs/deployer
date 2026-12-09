@@ -34,15 +34,11 @@ import {
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
-import {
-    renderWorkloadEgressRules,
-    resolveWorkloadEgress,
-} from '@deployer/shared/core/modules/egress/workload-egress'
 import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
-import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeConflict } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
@@ -58,6 +54,11 @@ import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
 } from '../base/service-healthcheck'
+import {
+    WorkloadEgress,
+    type WorkloadEgressRequest,
+    type WorkloadEgressServices,
+} from '../egress/workload-egress.service'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
@@ -98,6 +99,8 @@ export type SwarmRunnerServices =
     | RegistryCredentials
     | RegistryCredentialsRequirements
     | DeploymentRepositoryPort
+    | WorkloadEgress
+    | WorkloadEgressServices
 
 /** The swarm runner also manages the services it deployed (SW-027). */
 export type SwarmRuntimeRunnerShape =
@@ -756,15 +759,20 @@ export class SwarmRuntimeRunner extends Context.Service<
                         })
                     }
                 }
+                const networkSettings = deployment.network ?? null
+                const egressMode = networkSettings?.egress.mode ?? 'platform'
+                const projectOverlay =
+                    deployment.projectId === undefined ||
+                    deployment.projectId === null
+                        ? null
+                        : `deployer-${deployment.projectId}`
                 if (deployment.projectId) {
-                    const overlayName = `deployer-${deployment.projectId}`
+                    const overlayName =
+                        projectOverlay ?? `deployer-${deployment.projectId}`
                     const projectId = deployment.projectId
                     // C10: the boundary decides whether this network has an external route.
                     // `none` is enforced by the engine itself (`Internal: true`), so a second
                     // attachment cannot quietly restore egress.
-                    const networkSettings = deployment.network ?? null
-                    const egressMode =
-                        networkSettings?.egress.mode ?? 'platform'
                     const subnet =
                         networkSettings?.range ??
                         networkSettings?.egress.subnet ??
@@ -783,50 +791,6 @@ export class SwarmRuntimeRunner extends Context.Service<
                         ...(egressMode === 'none' ? { internal: true } : {}),
                         ...(subnet === null ? {} : { subnet }),
                     })
-                    if (egressMode !== 'none') {
-                        const egressPlan = resolveWorkloadEgress({
-                            mode: egressMode,
-                            networkName: overlayName,
-                            interfaceName:
-                                networkSettings?.egress.interfaceName ?? null,
-                            subnet,
-                            staticDestinations:
-                                networkSettings?.egress.staticDestinations ??
-                                [],
-                            dnsResolvers:
-                                networkSettings?.egress.dnsResolvers ?? [],
-                            selector:
-                                subnet === null
-                                    ? null
-                                    : { kind: 'source', value: subnet },
-                        })
-                        if (!egressPlan.enforceable) {
-                            return yield* Effect.fail(
-                                new RuntimeInvalid({
-                                    reason: `Workload egress '${egressMode}' cannot be enforced for project ${projectId}: ${egressPlan.unenforceableReason ?? 'the boundary has no network range'}. Set network.range on the boundary or choose platform/none.`,
-                                })
-                            )
-                        }
-                        const rules = renderWorkloadEgressRules(egressPlan)
-                        yield* docker.networks
-                            .applyEgressRules(egressPlan.chain, rules.enable)
-                            .pipe(
-                                // Platform is the existing NAT path: an absent iptables
-                                // binary must not break a deploy that worked before. Static
-                                // is a policy the operator chose, so its failure is a refusal.
-                                Effect.catchTag('DockerUnavailable', (error) =>
-                                    egressMode === 'static'
-                                        ? Effect.fail(
-                                              new RuntimeInvalid({
-                                                  reason: `Static egress could not be enforced for ${overlayName}: ${error.reason}`,
-                                              })
-                                          )
-                                        : Effect.logWarning(
-                                              `Workload egress '${egressMode}' rules were not installed for ${overlayName}: ${error.reason}`
-                                          )
-                                )
-                            )
-                    }
                     if (
                         !networks.some(
                             (attachment) => attachment.target === overlayName
@@ -851,6 +815,11 @@ export class SwarmRuntimeRunner extends Context.Service<
                 // So the service is attached to BOTH: its project overlay (sibling
                 // services reach it there) and the platform overlay (the ingress reaches
                 // it there). That is what makes a workload publishable at all.
+                //
+                // EGRESS `none` IS THE EXCEPTION: the platform overlay is a shared,
+                // NON-internal network, so joining it would restore the egress the
+                // internal project overlay just removed (and make every project
+                // reachable). A `none` workload stays on its own network.
                 const platformOverlay = platformOverlayForPrefix(
                     env.get('DEPLOYER_PREFIX')
                 )
@@ -866,6 +835,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                     enableIpv6: false,
                 })
                 if (
+                    egressMode !== 'none' &&
                     !networks.some(
                         (attachment) => attachment.target === platformOverlay
                     )
@@ -878,6 +848,37 @@ export class SwarmRuntimeRunner extends Context.Service<
                         aliases: [serviceName],
                     })
                 }
+
+                // ── WORKLOAD EGRESS: THE LABEL IS THE POLICY ─────────────────────
+                // The rules are NOT installed here: the runtime image has no iptables and
+                // no NET_ADMIN. The plan resolves the policy and the labels; the node
+                // agent, which runs in the host network namespace, installs and verifies
+                // it, and reconciles every labelled workload on every node from them.
+                const workloadEgress = yield* WorkloadEgress
+                const egressRequest: WorkloadEgressRequest = {
+                    mode: egressMode,
+                    serviceName,
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    projectId: deployment.projectId ?? null,
+                    boundaryId:
+                        deployment.projectId ?? deployment.serviceId,
+                    networkName: projectOverlay,
+                    boundaryNetworkName: projectOverlay,
+                    platformNetworkName: platformOverlay,
+                    boundarySubnet:
+                        networkSettings?.range ??
+                        networkSettings?.egress.subnet ??
+                        null,
+                    interfaceName:
+                        networkSettings?.egress.interfaceName ?? null,
+                    staticDestinations:
+                        networkSettings?.egress.staticDestinations ?? [],
+                    dnsResolvers:
+                        networkSettings?.egress.dnsResolvers ?? [],
+                }
+                const egressPlan = yield* workloadEgress.plan(egressRequest)
+                Object.assign(managedLabels, egressPlan.labels)
 
                 const placement = resolvePlacement(input)
                 // CLUSTER-039: a limit tells the engine how much a task MAY use; only a
@@ -951,7 +952,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                         ? ['sh', '-lc', executorOptions.startupCommand]
                         : [],
                     labels: managedLabels,
-                    containerLabels: {},
+                    containerLabels: egressPlan.labels,
                     mounts: [
                         ...(yield* Effect.try({
                             try: () => buildStorageMounts(input),
@@ -1137,6 +1138,9 @@ export class SwarmRuntimeRunner extends Context.Service<
                             )
                         )
                     }
+                    // Egress is part of the rollout gate: the candidate does not get a
+                    // convergence poll until the local agent confirms its chain. A
+                    // refusal stops the canary instead of serving it unfiltered.
                     const stopCandidate = Effect.gen(function* () {
                         yield* Effect.tryPromise(() =>
                             repository.removeMetadataKey(
@@ -1148,6 +1152,16 @@ export class SwarmRuntimeRunner extends Context.Service<
                             .remove(candidateName)
                             .pipe(Effect.ignore)
                     })
+                    const candidateEgress = yield* Effect.exit(
+                        workloadEgress.enforce(egressRequest)
+                    )
+                    if (Exit.isFailure(candidateEgress)) {
+                        yield* stopCandidate
+                        return yield* Effect.failCause(candidateEgress.cause)
+                    }
+                    yield* Effect.logInfo(
+                        `Swarm canary ${candidateName} egress ${candidateEgress.value.state} (chain=${candidateEgress.value.chain}, scope=${candidateEgress.value.scope})`
+                    )
                     const candidateConverged = yield* Effect.exit(
                         this.awaitTaskConvergence(
                             docker,
@@ -1199,6 +1213,21 @@ export class SwarmRuntimeRunner extends Context.Service<
                             )
                         )
                     }
+                    // The stable service is the one that survives the ramp; it must be
+                    // filtered before it starts serving.
+                    const stableEgress = yield* Effect.exit(
+                        workloadEgress.enforce(egressRequest)
+                    )
+                    if (Exit.isFailure(stableEgress)) {
+                        yield* docker.swarmServices
+                            .rollback(serviceName)
+                            .pipe(Effect.ignore)
+                        yield* stopCandidate
+                        return yield* Effect.failCause(stableEgress.cause)
+                    }
+                    yield* Effect.logInfo(
+                        `Swarm service ${serviceName} egress ${stableEgress.value.state} (chain=${stableEgress.value.chain}, scope=${stableEgress.value.scope})`
+                    )
                     const stableConverged = yield* Effect.exit(
                         this.awaitTaskConvergence(
                             docker,
@@ -1245,6 +1274,25 @@ export class SwarmRuntimeRunner extends Context.Service<
                             )
                         )
                     }
+
+                    // C10/B03: verify the host firewall before the service is declared
+                    // converged. The node agent owns the kernel; the runtime only records
+                    // the verified state (and fails the deploy when it cannot). A refusal
+                    // rolls back an update / removes a fresh service, so an unfiltered
+                    // workload is not left running behind a failed deployment.
+                    const egressResult = yield* Effect.exit(
+                        workloadEgress.enforce(egressRequest)
+                    )
+                    if (Exit.isFailure(egressResult)) {
+                        yield* (created
+                            ? docker.swarmServices.remove(serviceName)
+                            : docker.swarmServices.rollback(serviceName)
+                        ).pipe(Effect.ignore)
+                        return yield* Effect.failCause(egressResult.cause)
+                    }
+                    yield* Effect.logInfo(
+                        `Swarm service ${serviceName} egress ${egressResult.value.state} (chain=${egressResult.value.chain}, scope=${egressResult.value.scope})`
+                    )
 
                     // A failed UPDATE must not leave a half-rolled service: the engine's
                     // FailureAction is the first line, an explicit rollback is the second,
