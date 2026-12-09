@@ -54,6 +54,8 @@ export type WorkloadEgressRequest = {
     readonly platformNetworkName?: string | null
     readonly boundarySubnet?: string | null
     readonly platformSubnet?: string | null
+    /** Swarm defaults to required; the standalone Docker runner passes optional. */
+    readonly platformIsolation?: 'required' | 'optional'
     readonly interfaceName?: string | null
     readonly staticDestinations?: readonly string[]
     readonly dnsResolvers?: readonly string[]
@@ -95,11 +97,17 @@ export type WorkloadEgressShape = {
 }
 
 /** One network's IPv4 subnet, or null when the engine reports none. */
-const subnetOf = (network: DockerodeNetworkSummary): string | null =>
-    network.IPAM.Config.find(
-        (config) =>
-            typeof config.Subnet === 'string' && !config.Subnet.includes(':')
-    )?.Subnet ?? null
+const subnetOf = (network: DockerodeNetworkSummary): string | null => {
+    const ipam = network.IPAM
+    if (ipam === undefined) return null
+    return (
+        ipam.Config.find(
+            (config) =>
+                typeof config.Subnet === 'string' &&
+                !config.Subnet.includes(':')
+        )?.Subnet ?? null
+    )
+}
 
 const networkSubnet = (
     networks: readonly DockerodeNetworkSummary[],
@@ -113,15 +121,14 @@ const networkSubnet = (
 const platformSubnetOf = (
     networks: readonly DockerodeNetworkSummary[],
     name: string | null | undefined
-): string | null =>
-    networkSubnet(networks, name) ??
-    networks.find((network) => network.Labels['deployer.platform'] === 'true')
-        ?.IPAM.Config.find(
-            (config) =>
-                typeof config.Subnet === 'string' &&
-                !config.Subnet.includes(':')
-        )?.Subnet ??
-    null
+): string | null => {
+    const named = networkSubnet(networks, name)
+    if (named !== null) return named
+    const platform = networks.find(
+        (network) => network.Labels['deployer.platform'] === 'true'
+    )
+    return platform === undefined ? null : subnetOf(platform)
+}
 
 const failure = (reason: string): RuntimeInvalid =>
     new RuntimeInvalid({ reason })
@@ -194,6 +201,12 @@ export class WorkloadEgress extends Context.Service<
                                 networks,
                                 request.platformNetworkName
                             ),
+                        ...(request.platformIsolation === undefined
+                            ? {}
+                            : {
+                                  platformIsolation:
+                                      request.platformIsolation,
+                              }),
                         staticDestinations:
                             request.staticDestinations ?? [],
                         dnsResolvers: request.dnsResolvers ?? [],
@@ -280,15 +293,28 @@ export class WorkloadEgress extends Context.Service<
                               )
                     if (outcome.ok) {
                         last = outcome.status
-                        if (outcome.status.state === 'enforced') {
+                        const samePolicy =
+                            outcome.status.chain === chain &&
+                            outcome.status.mode === planned.policy.mode &&
+                            outcome.status.serviceName ===
+                                planned.policy.serviceName
+                        if (
+                            outcome.status.state === 'enforced' &&
+                            !samePolicy
+                        ) {
+                            lastReason = `the node agent answered for a different policy (chain ${outcome.status.chain}, mode ${outcome.status.mode}, service ${outcome.status.serviceName})`
+                        } else if (
+                            outcome.status.state === 'enforced'
+                        ) {
                             yield* record(
                                 repository,
                                 request,
                                 outcome.status
                             )
                             return outcome.status
+                        } else {
+                            lastReason = outcome.status.detail
                         }
-                        lastReason = outcome.status.detail
                     } else {
                         lastReason = outcome.reason
                     }

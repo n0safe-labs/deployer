@@ -330,6 +330,77 @@ export class GithubAppsStoreImpl {
             })
         })
     }
+
+    /**
+     * Persist a single-use GitHub App manifest state for the user who started
+     * the flow. The key is deleted by `consumeManifestState`, so a callback can
+     * be replayed neither by the browser nor by an attacker who guessed it.
+     */
+    putManifestState(
+        token: string,
+        value: { userId: string; expiresAt: string }
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            const key = `github.manifest.state.${token}`
+            const json = JSON.stringify(value)
+            yield* database.use((db) =>
+                db
+                    .insert(appConfig)
+                    .values({
+                        key,
+                        value: json,
+                        description:
+                            'Single-use GitHub App manifest state (expires)',
+                        updatedBy: value.userId,
+                    })
+                    .onConflictDoUpdate({
+                        target: appConfig.key,
+                        set: {
+                            value: json,
+                            updatedAt: new Date(),
+                            updatedBy: value.userId,
+                        },
+                    })
+            )
+        })
+    }
+
+    /**
+     * Consume a manifest state exactly once for the same user and before its
+     * expiry. The delete-and-return is atomic, so two callbacks cannot both
+     * succeed.
+     */
+    consumeManifestState(token: string, userId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            const key = `github.manifest.state.${token}`
+            const rows = yield* database.use((db) =>
+                db
+                    .delete(appConfig)
+                    .where(eq(appConfig.key, key))
+                    .returning({ value: appConfig.value })
+            )
+            const row = rows[0]
+            if (row === undefined) return false
+            let parsed: unknown
+            try {
+                parsed = JSON.parse(row.value)
+            } catch {
+                return false
+            }
+            if (typeof parsed !== 'object' || parsed === null) return false
+            const stored = parsed as {
+                userId?: unknown
+                expiresAt?: unknown
+            }
+            return (
+                stored.userId === userId &&
+                typeof stored.expiresAt === 'string' &&
+                Date.parse(stored.expiresAt) > Date.now()
+            )
+        })
+    }
 }
 
 /** The store's public surface is exactly the implementation's methods. */

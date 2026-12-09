@@ -1,5 +1,14 @@
 import { Context, Duration, Effect, Semaphore } from 'effect'
 
+import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type {
+    WorkloadEgressApplyInput,
+    WorkloadEgressEnforcement,
+    WorkloadEgressRemoveResult,
+    WorkloadEgressScope,
+    WorkloadEgressStatusInput,
+    WorkloadEgressStatusList,
+} from '@deployer/node-agent-contracts/node/egress'
 import {
     parseWorkloadEgressPolicy,
     renderWorkloadEgressJump,
@@ -9,19 +18,9 @@ import {
     WORKLOAD_EGRESS_POLICY_LABEL,
     WorkloadEgressRulesError,
     workloadEgressCidr,
-    workloadEgressPolicy,
     type WorkloadEgressPlan,
     type WorkloadEgressPolicy,
 } from '@deployer/node-agent-contracts/node/egress-rules'
-import type {
-    WorkloadEgressApplyInput,
-    WorkloadEgressEnforcement,
-    WorkloadEgressRemoveResult,
-    WorkloadEgressScope,
-    WorkloadEgressStatusInput,
-    WorkloadEgressStatusList,
-} from '@deployer/node-agent-contracts/node/egress'
-import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import {
     DockerEngine,
@@ -30,16 +29,16 @@ import {
 } from '../doors/docker-engine'
 import { HostCommands } from '../host-commands.port'
 
-import { EgressInvalid, EgressUnavailable } from './egress.errors'
 import {
     bareAddress,
-    missingRules,
-    parseChainRules,
+    ensureIptablesLockfile,
+    IPTABLES_WAIT_SECONDS,
     parseEgressJumps,
     probeEgressCapability,
     runIptables,
     type EgressIptables,
 } from './egress-iptables'
+import { EgressInvalid, EgressUnavailable } from './egress.errors'
 
 /** How often the reconciler re-reads the labelled workloads and converges the kernel. */
 export const EGRESS_RECONCILE_INTERVAL_MS = 15_000
@@ -173,9 +172,7 @@ const resolveSubnets = (
             (network) => network.labels['deployer.platform'] === 'true'
         )?.subnets[0] ?? null
     const platform =
-        policy.platformSubnet !== null
-            ? policy.platformSubnet
-            : (platformFromName ?? platformFromLabel)
+        policy.platformSubnet ?? platformFromName ?? platformFromLabel
     return { boundary, platform }
 }
 
@@ -197,6 +194,7 @@ const planFromPolicy = (
         interfaceName: policy.interfaceName,
         boundarySubnet: subnets.boundary,
         platformSubnet: subnets.platform,
+        platformIsolation: policy.platformIsolation,
         staticDestinations: policy.staticDestinations,
         dnsResolvers: policy.dnsResolvers,
     })
@@ -274,11 +272,17 @@ export class EgressExecutor extends Context.Service<
                         input.policy === undefined
                             ? null
                             : yield* this.policyFromPayload(input.policy)
+                    // The policy the runtime supplies for THIS request is authoritative. A
+                    // label left by an older task can still describe the previous mode; the
+                    // mode is part of the chain key, so the old label cannot match the new
+                    // chain, but never let it win when both are present.
                     const desired: DesiredEgress | null =
-                        fromLabel ??
-                        (supplied === null
-                            ? null
-                            : { policy: supplied, addresses: [] })
+                        supplied === null
+                            ? (fromLabel ?? null)
+                            : {
+                                  policy: supplied,
+                                  addresses: fromLabel?.addresses ?? [],
+                              }
                     if (desired === null) {
                         return yield* Effect.fail(
                             new EgressInvalid({
@@ -308,39 +312,35 @@ export class EgressExecutor extends Context.Service<
                     }
                     yield* probeEgressCapability(host)
                     const selectors = selectorsFor(desired.addresses)
-                    const scoped =
-                        selectors.length > 0
-                            ? selectors
-                            : plan.boundarySubnet === null
-                              ? []
-                              : [
-                                    {
-                                        kind: 'source' as const,
-                                        value: plan.boundarySubnet,
-                                    },
-                                ]
-                    if (scoped.length === 0) {
+                    if (selectors.length === 0) {
+                        // No task of this workload runs on this node. Never widen the
+                        // jump to the project subnet: that would apply one workload's
+                        // policy to every sibling on the node. The other nodes' agents
+                        // reconcile their own tasks; this node has nothing to filter.
+                        const labelled = inventory.byChain.has(input.chain)
                         return this.statusOf(
                             plan,
                             inventory.nodeId,
-                            'unavailable',
+                            labelled ? 'enforced' : 'pending',
                             'none',
                             [],
-                            'The workload has no task address and no boundary subnet to scope the chain; refusing to claim enforcement'
+                            labelled
+                                ? 'No task of this workload runs on this node; nothing to filter here.'
+                                : 'Waiting for the workload to appear on this node.'
                         )
                     }
                     yield* this.applyChain(host, plan)
-                    yield* this.applyJumps(host, plan, scoped)
+                    yield* this.applyJumps(host, plan, selectors)
                     const checked = yield* this.verify(
                         host,
                         plan,
-                        scoped
+                        selectors
                     )
                     return this.statusOf(
                         plan,
                         inventory.nodeId,
                         checked.state,
-                        selectors.length > 0 ? 'tasks' : 'boundary',
+                        'tasks',
                         checked.selectors,
                         checked.detail
                     )
@@ -361,13 +361,20 @@ export class EgressExecutor extends Context.Service<
                         input.policy === undefined
                             ? null
                             : yield* this.policyFromPayload(input.policy)
+                    const fromLabel =
+                        input.chain === undefined
+                            ? null
+                            : (inventory.byChain.get(input.chain) ?? null)
                     const requested =
                         input.chain === undefined
                             ? null
-                            : (inventory.byChain.get(input.chain) ??
-                              (supplied === null
-                                  ? null
-                                  : { policy: supplied, addresses: [] }))
+                            : supplied === null
+                              ? fromLabel
+                              : {
+                                    policy: supplied,
+                                    addresses:
+                                        fromLabel?.addresses ?? [],
+                                }
                     if (input.chain !== undefined && requested === null) {
                         return yield* Effect.fail(
                             new EgressInvalid({
@@ -388,17 +395,6 @@ export class EgressExecutor extends Context.Service<
                             catch: asEgressInvalid,
                         })
                         const selectors = selectorsFor(desired.addresses)
-                        const scoped =
-                            selectors.length > 0
-                                ? selectors
-                                : plan.boundarySubnet === null
-                                  ? []
-                                  : [
-                                        {
-                                            kind: 'source' as const,
-                                            value: plan.boundarySubnet,
-                                        },
-                                    ]
                         if (capabilityError !== null) {
                             statuses.push(
                                 this.statusOf(
@@ -426,15 +422,20 @@ export class EgressExecutor extends Context.Service<
                             )
                             continue
                         }
-                        if (scoped.length === 0) {
+                        if (selectors.length === 0) {
+                            const labelled = inventory.byChain.has(
+                                desired.policy.chain
+                            )
                             statuses.push(
                                 this.statusOf(
                                     plan,
                                     inventory.nodeId,
-                                    'unavailable',
+                                    labelled ? 'enforced' : 'pending',
                                     'none',
                                     [],
-                                    'The workload has no task address and no boundary subnet to scope the chain'
+                                    labelled
+                                        ? 'No task of this workload runs on this node; nothing to filter here.'
+                                        : 'Waiting for the workload to appear on this node.'
                                 )
                             )
                             continue
@@ -442,14 +443,14 @@ export class EgressExecutor extends Context.Service<
                         const checked = yield* this.verify(
                             host,
                             plan,
-                            scoped
+                            selectors
                         )
                         statuses.push(
                             this.statusOf(
                                 plan,
                                 inventory.nodeId,
                                 checked.state,
-                                selectors.length > 0 ? 'tasks' : 'boundary',
+                                'tasks',
                                 checked.selectors,
                                 checked.detail
                             )
@@ -545,20 +546,13 @@ export class EgressExecutor extends Context.Service<
                             continue
                         }
                         const selectors = selectorsFor(desired.addresses)
-                        const scoped =
-                            selectors.length > 0
-                                ? selectors
-                                : plan.boundarySubnet === null
-                                  ? []
-                                  : [
-                                        {
-                                            kind: 'source' as const,
-                                            value: plan.boundarySubnet,
-                                        },
-                                    ]
-                        if (scoped.length === 0) {
-                            yield* Effect.logWarning(
-                                `Egress chain ${desired.policy.chain} has no selector; leaving it uninstalled`
+                        if (selectors.length === 0) {
+                            // The workload has no task on this node (any more). Remove
+                            // this node's jumps and chain; widening to the boundary
+                            // subnet would filter every sibling instead.
+                            yield* this.clearLocalChain(
+                                host,
+                                desired.policy.chain
                             )
                             continue
                         }
@@ -572,7 +566,7 @@ export class EgressExecutor extends Context.Service<
                         yield* this.applyJumps(
                             host,
                             plan,
-                            scoped
+                            selectors
                         ).pipe(
                             Effect.catch((error) =>
                                 Effect.logWarning(
@@ -593,7 +587,7 @@ export class EgressExecutor extends Context.Service<
             NonNullable<EgressExecutorShape['run']>
         > {
             return Effect.gen({ self: this }, function* () {
-                while (true) {
+                for (;;) {
                     yield* this.reconcile().pipe(
                         // A defective pass must not kill the loop: the next tick retries, and
                         // the log names the failure. Refusals are handled inside `reconcile`.
@@ -665,9 +659,11 @@ export class EgressExecutor extends Context.Service<
                     services.ok || tasks.ok || containers.ok
                 if (!reachable) {
                     const message =
-                        [services, tasks, containers].flatMap((result) =>
-                            result.ok ? [] : [result.message]
-                        )[0] ?? 'no answer'
+                        [services, tasks, containers]
+                            .map((result) =>
+                                'message' in result ? result.message : null
+                            )
+                            .find((entry) => entry !== null) ?? 'no answer'
                     return yield* Effect.fail(
                         new EgressUnavailable({
                             reason: `The Docker engine cannot be read, so workload egress cannot be enforced: ${message}`,
@@ -741,13 +737,84 @@ export class EgressExecutor extends Context.Service<
             })
         }
 
+        /** Remove this node's jumps and chain; a missing object is success. */
+        private clearLocalChain(
+            host: EgressIptables,
+            chain: string
+        ): Effect.Effect<void> {
+            return Effect.gen(function* () {
+                const rules = yield* runIptables(host, [
+                    '-S',
+                    'DOCKER-USER',
+                ])
+                for (const jump of parseEgressJumps(
+                    rules.stdout.split('\n')
+                ).filter((entry) => entry.chain === chain)) {
+                    yield* runIptables(host, [
+                        '-D',
+                        'DOCKER-USER',
+                        '-s',
+                        jump.source,
+                        '-j',
+                        chain,
+                    ])
+                }
+                yield* runIptables(host, ['-F', chain])
+                yield* runIptables(host, ['-X', chain])
+            })
+        }
+
         private applyChain(
             host: EgressIptables,
             plan: WorkloadEgressPlan
         ): Effect.Effect<void, EgressUnavailable> {
             return Effect.gen(function* () {
                 const rules = renderWorkloadEgressRules(plan)
+                // Replacing a chain with `-F` then one `-A` per process leaves an
+                // EMPTY chain jumped from DOCKER-USER between the calls — every
+                // packet during that window falls through and is allowed. Feed the
+                // whole chain to `iptables-restore`, which commits it in ONE kernel
+                // transaction; the existing jump stays valid throughout.
+                const chainRules = rules.enable.filter(
+                    (command) =>
+                        command.argv[0] === '-A' &&
+                        command.argv[1] === plan.chain
+                )
+                const payload = [
+                    '*filter',
+                    `:${plan.chain} - [0:0]`,
+                    `-F ${plan.chain}`,
+                    ...chainRules.map((command) => command.argv.join(' ')),
+                    'COMMIT',
+                    '',
+                ].join('\n')
+                ensureIptablesLockfile()
+                const restored = yield* host.runWithInput(
+                    'iptables-restore',
+                    ['--noflush', '-w', IPTABLES_WAIT_SECONDS],
+                    payload
+                )
+                if (restored.code !== 0) {
+                    return yield* Effect.fail(
+                        new EgressUnavailable({
+                            reason: `iptables-restore failed for ${plan.chain}: ${
+                                restored.stderr.trim() ||
+                                `exit ${String(restored.code)}`
+                            }`,
+                        })
+                    )
+                }
+                // NAT rules touch Docker's POSTROUTING chain, which must not be
+                // flushed: apply only when the exact rule is absent.
                 for (const command of rules.enable) {
+                    if (command.argv[0] !== '-t') continue
+                    if (command.ifMissing !== undefined) {
+                        const present = yield* runIptables(
+                            host,
+                            command.ifMissing
+                        )
+                        if (present.code === 0) continue
+                    }
                     const result = yield* runIptables(host, command.argv)
                     if (result.code === 0) continue
                     if (command.ignoreFailure === true) continue
@@ -851,42 +918,45 @@ export class EgressExecutor extends Context.Service<
             EgressUnavailable
         > {
             return Effect.gen(function* () {
-                const chainRules = yield* runIptables(host, [
-                    '-S',
-                    plan.chain,
-                ])
-                if (chainRules.code !== 0) {
+                // `iptables -C` asks the kernel whether the exact rule exists, so the
+                // verification does not depend on how `iptables -S` canonicalises
+                // ordering or adds `-m udp`/`/32` on the way back.
+                const present = yield* runIptables(host, ['-S', plan.chain])
+                if (present.code !== 0) {
                     return {
                         state: 'failed' as const,
                         selectors: [],
                         detail: `The chain ${plan.chain} is not present after the apply`,
                     }
                 }
-                const expected = renderWorkloadEgressRules(plan)
-                    .enable.filter(
-                        (command) =>
-                            command.argv[0] === '-A' &&
-                            command.argv[1] === plan.chain
-                    )
-                    .map((command) => command.argv.join(' '))
-                const missing = missingRules(
-                    expected,
-                    parseChainRules(plan.chain, chainRules.stdout.split('\n'))
+                const expected = renderWorkloadEgressRules(plan).enable.filter(
+                    (command) =>
+                        command.argv[0] === '-A' &&
+                        command.argv[1] === plan.chain
                 )
-                const dockerUser = yield* runIptables(host, [
-                    '-S',
-                    'DOCKER-USER',
-                ])
-                const installed = parseEgressJumps(
-                    dockerUser.stdout.split('\n')
-                ).filter((jump) => jump.chain === plan.chain)
-                const installedSources = new Set(
-                    installed.map((jump) => bareAddress(jump.source))
-                )
-                const missingSelectors = selectors.filter(
-                    (selector) =>
-                        !installedSources.has(bareAddress(selector.value))
-                )
+                const missing: string[] = []
+                for (const command of expected) {
+                    const check = [...command.argv]
+                    check[0] = '-C'
+                    const result = yield* runIptables(host, check)
+                    if (result.code !== 0) {
+                        missing.push(command.argv.join(' '))
+                    }
+                }
+                const missingSelectors: string[] = []
+                for (const selector of selectors) {
+                    const result = yield* runIptables(host, [
+                        '-C',
+                        'DOCKER-USER',
+                        '-s',
+                        selector.value,
+                        '-j',
+                        plan.chain,
+                    ])
+                    if (result.code !== 0) {
+                        missingSelectors.push(selector.value)
+                    }
+                }
                 if (missing.length > 0 || missingSelectors.length > 0) {
                     return {
                         state: 'failed' as const,
@@ -896,7 +966,7 @@ export class EgressExecutor extends Context.Service<
                                 ? `missing rules: ${missing.join('; ')}`
                                 : null,
                             missingSelectors.length > 0
-                                ? `missing jumps: ${missingSelectors.map((s) => s.value).join(', ')}`
+                                ? `missing jumps: ${missingSelectors.join(', ')}`
                                 : null,
                         ]
                             .filter((part): part is string => part !== null)
@@ -906,11 +976,7 @@ export class EgressExecutor extends Context.Service<
                 return {
                     state: 'enforced' as const,
                     selectors: selectors.map((s) => s.value),
-                    detail:
-                        selectors[0]?.value === plan.boundarySubnet &&
-                        selectors.length === 1
-                            ? 'Chain verified; scoped by the boundary subnet'
-                            : `Chain verified; scoped by ${String(selectors.length)} task address(es)`,
+                    detail: `Chain verified; scoped by ${String(selectors.length)} task address(es)`,
                 }
             })
         }

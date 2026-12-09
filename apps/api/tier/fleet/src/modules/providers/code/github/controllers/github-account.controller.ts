@@ -319,8 +319,10 @@ export class GitHubAppsController {
             .use(requireAuth())
             .use(accessRequired(Registry.can('read')))
             .use(requirePlatformRole(CODE_READ_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const accessPoint = yield* PublicAccessPoint
+                const apps = yield* GithubAppsStore
+                const userId = context.auth.user.id
                 // The GitHub App manifest flow registers a callback URL on this
                 // node — requires a configured AND reachable public access point.
                 const state = yield* Effect.gen(function* () {
@@ -351,6 +353,14 @@ export class GitHubAppsController {
 
                 const stateToken = crypto.randomUUID()
                 const appName = `deployer-${Math.random().toString(36).slice(2, 10)}`
+
+                // GitHub echoes this in the callback. Persist it for this user
+                // and consume it exactly once, so a crafted callback cannot
+                // persist an app the caller did not start.
+                yield* apps.putManifestState(stateToken, {
+                    userId,
+                    expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+                })
 
                 // After the user INSTALLS the app (choosing all/subset repos),
                 // GitHub redirects to this setup URL with `installation_id`.
@@ -414,9 +424,18 @@ export class GitHubAppsController {
             .use(requireAuth())
             .use(accessRequired(Registry.can('write')))
             .use(requirePlatformRole(CODE_ADMIN_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const gitHub = yield* GitHub
                 const apps = yield* GithubAppsStore
+                const stateValid = yield* apps.consumeManifestState(
+                    input.state,
+                    context.auth.user.id
+                )
+                if (!stateValid) {
+                    return yield* new FleetInvalid({
+                        reason: 'The GitHub App manifest state is invalid, expired or was already used. Start the registration again.',
+                    })
+                }
                 const { result, row } = yield* Effect.gen(function* () {
                     const created = yield* gitHub.createFromManifestCode(
                         input.code

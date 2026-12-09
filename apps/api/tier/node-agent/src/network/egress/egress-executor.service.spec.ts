@@ -120,6 +120,12 @@ class FakeIptables {
                 ? base
                 : { ...base, code: 1, stderr: 'Bad rule' }
         }
+        if (verb === '-C' && first !== undefined) {
+            const rule = ['-A', first, ...rest].join(' ')
+            return this.chains.get(first)?.includes(rule) === true
+                ? base
+                : { ...base, code: 1, stderr: 'Bad rule' }
+        }
         if (verb === '-D' && first === 'DOCKER-USER') {
             const rule = ['-A', 'DOCKER-USER', ...rest].join(' ')
             const index = this.dockerUser.indexOf(rule)
@@ -131,13 +137,55 @@ class FakeIptables {
         }
         return { ...base, code: 1, stderr: 'unsupported fake command' }
     }
+
+    /** `iptables-restore --noflush`: replace the named user chains in one call. */
+    restore(
+        command: string,
+        argv: readonly string[],
+        input: string
+    ): CommandResult {
+        this.calls.push({ command, argv })
+        const base: CommandResult = { code: 0, stdout: '', stderr: '' }
+        if (command !== 'iptables-restore') {
+            return { ...base, code: 127, stderr: 'not found' }
+        }
+        for (const raw of input.split('\n')) {
+            const line = raw.trim()
+            if (line === '' || line.startsWith('*') || line === 'COMMIT') {
+                continue
+            }
+            if (line.startsWith(':')) {
+                const name = line.slice(1).split(' ')[0]
+                if (name !== undefined && !this.chains.has(name)) {
+                    this.chains.set(name, [])
+                }
+                continue
+            }
+            if (line.startsWith('-F ')) {
+                const name = line.slice(3).trim()
+                this.chains.set(name, [])
+                continue
+            }
+            if (line.startsWith('-A ')) {
+                const [, name, ...rest] = line.split(/\s+/)
+                if (name === undefined) continue
+                const rules = this.chains.get(name) ?? []
+                rules.push(['-A', name, ...rest].join(' '))
+                this.chains.set(name, rules)
+            }
+        }
+        return base
+    }
 }
 
 const fakeHost = (iptables: FakeIptables) => ({
     run: (command: string, argv: readonly string[]) =>
         Effect.succeed(iptables.run(command, argv)),
-    runWithInput: (command: string, argv: readonly string[]) =>
-        Effect.succeed(iptables.run(command, argv)),
+    runWithInput: (
+        command: string,
+        argv: readonly string[],
+        input: string
+    ) => Effect.succeed(iptables.restore(command, argv, input)),
 })
 
 type FakeWorld = {
@@ -256,7 +304,7 @@ const run = <A, E>(
                 HostCommands,
                 fakeHost(iptables) as HostCommands['Service']
             )
-        ) as Effect.Effect<A, E, never>
+        )
     )
 
 describe('EgressExecutor', () => {

@@ -526,8 +526,8 @@ export const SocketDockerEngine = {
                         networks.map((network) => ({
                             id: network.Id,
                             name: network.Name,
-                            driver: network.Driver ?? '',
-                            internal: network.Internal === true,
+                            driver: network.Driver,
+                            internal: network.Internal,
                             labels: network.Labels ?? {},
                             subnets: (network.IPAM?.Config ?? [])
                                 .map((config) =>
@@ -576,6 +576,7 @@ export const SocketDockerEngine = {
                         )
                     ),
                     (tasks): SwarmTaskSummary[] =>
+                        /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- dockerode's listTasks() is untyped in its public types. */
                         tasks.map((task) => ({
                             id: task.ID,
                             serviceId: task.ServiceID ?? '',

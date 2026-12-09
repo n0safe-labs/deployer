@@ -195,7 +195,8 @@
         "TRUSTED_ORIGINS",
         "TURBO_TEAM",
         "TURBO_TOKEN",
-        "WORKSPACE_DIR"
+        "WORKSPACE_DIR",
+        "XTABLES_LOCKFILE"
     ],
     "tasks": {
         "dev": {

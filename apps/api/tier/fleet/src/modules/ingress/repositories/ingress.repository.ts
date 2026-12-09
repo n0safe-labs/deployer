@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { services } from '@deployer/nest-schema/global/project/deployment'
@@ -912,7 +912,18 @@ class IngressStoreImpl {
                         })
                         .from(groupSettings)
                         .where(
-                            inArray(groupSettings.key, [...POLICY_KEYS])
+                            and(
+                                inArray(groupSettings.key, [
+                                    ...POLICY_KEYS,
+                                ]),
+                                // Filter the environment BEFORE enforcing, exactly as the
+                                // canonical resolver does: an enforced staging row must not
+                                // mask a production value.
+                                or(
+                                    isNull(groupSettings.envKind),
+                                    eq(groupSettings.envKind, envKind)
+                                )
+                            )
                         )
                     const byGroup = new Map<
                         string,

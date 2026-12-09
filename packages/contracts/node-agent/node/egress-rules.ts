@@ -89,6 +89,39 @@ export function workloadEgressCidr(value: string, field: string): string {
     return `${address}/${prefixText}`
 }
 
+/** A CIDR as an inclusive integer range, or null when it is not IPv4. */
+function cidrRange(value: string): { start: number; end: number } | null {
+    const [address, prefixText] = value.split('/')
+    if (address === undefined || prefixText === undefined) return null
+    const octets = address.split('.').map(Number)
+    if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) {
+        return null
+    }
+    const prefix = Number(prefixText)
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null
+    const base =
+        ((octets[0] ?? 0) * 2 ** 24 +
+            (octets[1] ?? 0) * 2 ** 16 +
+            (octets[2] ?? 0) * 2 ** 8 +
+            (octets[3] ?? 0)) >>>
+        0
+    const size = 2 ** (32 - prefix)
+    if (size >= 2 ** 32) return { start: 0, end: 0xffffffff }
+    const start = base - (base % size)
+    return { start, end: start + size - 1 }
+}
+
+/** True when two IPv4 CIDRs share at least one address. */
+export function workloadEgressCidrsOverlap(
+    left: string,
+    right: string
+): boolean {
+    const a = cidrRange(left)
+    const b = cidrRange(right)
+    if (a === null || b === null) return false
+    return a.start <= b.end && b.start <= a.end
+}
+
 export function workloadEgressInterfaceName(value: string): string {
     const trimmed = value.trim()
     if (
@@ -171,6 +204,12 @@ export type WorkloadEgressInput = {
     readonly boundarySubnet?: string | null
     /** The shared platform overlay CIDR, when one is configured/resolved. */
     readonly platformSubnet?: string | null
+    /**
+     * `required` (Swarm, the default) refuses `platform` when no platform subnet is
+     * resolvable, because the cross-project DROP cannot be installed. `optional` is the
+     * standalone Docker runner, which has no shared project overlay to isolate.
+     */
+    readonly platformIsolation?: 'required' | 'optional'
     /** Named static destinations; only `static` reads these. */
     readonly staticDestinations?: readonly string[]
     /** DNS resolvers reachable under `static` even when no destination names them. */
@@ -188,6 +227,7 @@ export type WorkloadEgressPlan = {
     readonly interfaceName: string
     readonly boundarySubnet: string | null
     readonly platformSubnet: string | null
+    readonly platformIsolation: 'required' | 'optional'
     readonly staticDestinations: readonly string[]
     readonly dnsResolvers: readonly string[]
     /** The dedicated iptables chain, deterministic for a workload key. */
@@ -248,7 +288,12 @@ export function resolveWorkloadEgress(
         input.chainKey.trim() === ''
             ? null
             : input.chainKey.trim()
-    const chainKey = explicitKey ?? `${boundaryId ?? 'standalone'}:${serviceName}`
+    // The mode is part of the chain key on purpose: changing `platform` → `static` must
+    // never reuse a chain an old task still points at. A new mode is a new chain, and the
+    // reconciler removes the orphaned one.
+    const chainKey =
+        explicitKey ??
+        `${boundaryId ?? 'standalone'}:${serviceName}:${input.mode}`
     const derivedChain = chainNameFor(chainKey)
     const chain =
         input.chain === undefined || input.chain === null || input.chain === ''
@@ -295,13 +340,21 @@ export function resolveWorkloadEgress(
     ].sort()
 
     const unenforceableReason =
-        input.mode === 'static' && staticDestinations.length === 0
-            ? 'Static egress has no allow-listed destinations'
-            : input.mode === 'static' && boundarySubnet === null
-              ? 'Static egress needs the boundary subnet so intra-boundary traffic keeps working'
-              : input.mode === 'platform' && platformSubnet === null
-                ? 'Platform egress needs the shared platform overlay subnet to enforce cross-project isolation'
-                : null
+        boundarySubnet === '0.0.0.0/0'
+            ? 'The boundary subnet cannot be 0.0.0.0/0: it would allow every destination'
+            : boundarySubnet !== null &&
+                platformSubnet !== null &&
+                workloadEgressCidrsOverlap(boundarySubnet, platformSubnet)
+              ? 'The boundary subnet overlaps the shared platform overlay; the cross-project drop would also drop the boundary'
+              : input.mode === 'static' && staticDestinations.length === 0
+                ? 'Static egress has no allow-listed destinations'
+                : input.mode === 'static' && boundarySubnet === null
+                  ? 'Static egress needs the boundary subnet so intra-boundary traffic keeps working'
+                  : input.mode === 'platform' &&
+                      platformSubnet === null &&
+                      (input.platformIsolation ?? 'required') === 'required'
+                    ? 'Platform egress needs the shared platform overlay subnet to enforce cross-project isolation'
+                    : null
 
     return {
         mode: input.mode,
@@ -314,6 +367,7 @@ export function resolveWorkloadEgress(
         interfaceName,
         boundarySubnet,
         platformSubnet,
+        platformIsolation: input.platformIsolation ?? 'required',
         staticDestinations,
         dnsResolvers,
         chain,
@@ -525,6 +579,7 @@ export type WorkloadEgressPolicy = {
     readonly interfaceName: string
     readonly boundarySubnet: string | null
     readonly platformSubnet: string | null
+    readonly platformIsolation: 'required' | 'optional'
     readonly staticDestinations: readonly string[]
     readonly dnsResolvers: readonly string[]
 }
@@ -545,6 +600,7 @@ export function workloadEgressPolicy(
         interfaceName: plan.interfaceName,
         boundarySubnet: plan.boundarySubnet,
         platformSubnet: plan.platformSubnet,
+        platformIsolation: plan.platformIsolation,
         staticDestinations: plan.staticDestinations,
         dnsResolvers: plan.dnsResolvers,
     }
@@ -638,6 +694,10 @@ export function parseWorkloadEgressPolicy(
             interfaceName: optionalString(record.interfaceName),
             boundarySubnet: optionalString(record.boundarySubnet),
             platformSubnet: optionalString(record.platformSubnet),
+            platformIsolation:
+                record.platformIsolation === 'optional'
+                    ? 'optional'
+                    : 'required',
             staticDestinations,
             dnsResolvers,
         })

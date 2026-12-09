@@ -96,6 +96,7 @@ export class SecretsProvidersController {
     status() {
         return procedure(secretsProviderContract.status)
             .use(requireAuth())
+            .use(requirePlatformRole([...SECRETS_PROVIDER_OPERATOR_ROLES]))
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {
                 const providers = yield* SecretsProviders
@@ -107,6 +108,7 @@ export class SecretsProvidersController {
     keys() {
         return procedure(secretsProviderContract.keys)
             .use(requireAuth())
+            .use(requirePlatformRole([...SECRETS_PROVIDER_OPERATOR_ROLES]))
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {
                 const providers = yield* SecretsProviders

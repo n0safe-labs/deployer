@@ -653,6 +653,13 @@ export type IngressServiceShape = {
     }) => Effect.Effect<IngressPublishResult, unknown, Requirements>
 }
 
+/** Merge per-lane router/service maps without leaking an `any` from Object.assign. */
+const mergeLane = <T>(parts: readonly Record<string, T>[]): Record<string, T> =>
+    parts.reduce<Record<string, T>>(
+        (merged, part) => ({ ...merged, ...part }),
+        {}
+    )
+
 export class IngressService extends Context.Service<
     IngressService,
     IngressServiceShape
@@ -1659,45 +1666,14 @@ export class IngressService extends Context.Service<
                 // a future rollback has the exact data it made live).
                 const snapshotContent: Record<string, unknown> = {
                     http: {
-                        routers: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) => lane.document.http.routers
-                            )
-                        ),
-                        services: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) => lane.document.http.services
-                            )
-                        ),
-                        middlewares: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) => lane.document.http.middlewares
-                            )
-                        ),
-                        serversTransports: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) =>
-                                    lane.document.http.serversTransports
-                            )
-                        ),
+                        routers: mergeLane(laneDocuments.map((lane) => lane.document.http.routers)),
+                        services: mergeLane(laneDocuments.map((lane) => lane.document.http.services)),
+                        middlewares: mergeLane(laneDocuments.map((lane) => lane.document.http.middlewares)),
+                        serversTransports: mergeLane(laneDocuments.map((lane) => lane.document.http.serversTransports)),
                     },
                     udp: {
-                        routers: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) => lane.document.udp.routers
-                            )
-                        ),
-                        services: Object.assign(
-                            {},
-                            ...laneDocuments.map(
-                                (lane) => lane.document.udp.services
-                            )
-                        ),
+                        routers: mergeLane(laneDocuments.map((lane) => lane.document.udp.routers)),
+                        services: mergeLane(laneDocuments.map((lane) => lane.document.udp.services)),
                     },
                     lanes: Object.fromEntries(
                         laneDocuments.map((lane) => [
@@ -1743,10 +1719,7 @@ export class IngressService extends Context.Service<
                     lanes: laneDocuments.map((lane) => ({
                         lane: lane.lane,
                         hash: lane.hash,
-                        document: lane.document as unknown as Record<
-                            string,
-                            unknown
-                        >,
+                        document: lane.document,
                     })),
                 })
                 return {

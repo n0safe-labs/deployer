@@ -359,6 +359,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         reason: 'the queue worker enforces the reviewed compose baseline before executing a deployment, so runtime reads the row project writes; the dashboard never owns the gate.',
     },
     {
+        table: 'ingress_lane_publications',
+        writer: 'fleet',
+        readers: ['runtime', 'bff'],
+        reason: 'fleet publishes the live lane document; runtime and the BFF read the active document through the shared Traefik config builder. The table lives under global/traefik with the ingress model, which is why it is recorded here.',
+    },
+    {
         table: 'ingress_routes',
         writer: 'fleet',
         readers: ['project'],
@@ -462,13 +468,13 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'group_settings',
         writer: 'project',
-        readers: ['runtime'],
+        readers: ['runtime', 'fleet'],
         reason: 'runtime resolves the effective group-level settings for a deployment. project owns the settings hierarchy; runtime reads the resolved values only.',
     },
     {
         table: 'groups',
         writer: 'project',
-        readers: ['runtime', 'identity'],
+        readers: ['runtime', 'identity', 'fleet'],
         reason: 'runtime resolves which project and group a service belongs to when it accepts a deployment. The group tree is part of the project aggregate; only project mutates it.',
     },
     {
