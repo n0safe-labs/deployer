@@ -10,6 +10,7 @@ import type {
 } from '@deployer/bff-contracts'
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import {
+    Badge,
     Bytes,
     Banner,
     Button,
@@ -45,6 +46,7 @@ import {
     branchCreateDisabledReason,
     branchDeleteDisabledReason,
     branchExpiry,
+    branchIsPreview,
     branchMode,
     branchSourceLabel,
     branchState,
@@ -62,7 +64,10 @@ const branchColumns: DataTableColumn<DatabaseBranch>[] = [
         primary: true,
         cell: (branch) => (
             <span className="flex flex-col gap-1">
-                <span className="font-medium">{branch.name}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{branch.name}</span>
+                    {branchIsPreview(branch) ? <Badge>Preview</Badge> : null}
+                </span>
                 <span className="text-muted-foreground font-mono text-xs">
                     {branch.databaseName}
                 </span>
@@ -282,9 +287,19 @@ export function DatabaseBranchPanel({
                         : `Delete ${deleteTarget.name}?`
                 }
                 consequence={
-                    deleteTarget === null
-                        ? ''
-                        : `The runtime drops the database ${deleteTarget.databaseName} on its source instance. Only this branch's own database is dropped; the source is not touched.`
+                    deleteTarget === null ? (
+                        ''
+                    ) : (
+                        <>
+                            The runtime drops the database{' '}
+                            {deleteTarget.databaseName} on its source instance.
+                            Only this branch&apos;s own database is dropped; the
+                            source is not touched.
+                            {branchIsPreview(deleteTarget)
+                                ? ' This branch belongs to a preview; deleting it can break that preview.'
+                                : null}
+                        </>
+                    )
                 }
                 confirmLabel="Delete branch"
                 confirmPhrase={deleteTarget?.name}
@@ -339,7 +354,9 @@ function DatabaseBranchCreateSheet({
 
     const succeeded = (backups.data?.data ?? []).filter(
         (execution: DatabaseBackupExecutionDetail) =>
-            execution.status === 'succeeded' && execution.storageKey !== null
+            execution.status === 'succeeded' &&
+            execution.storageKey !== null &&
+            execution.checksum !== null
     )
     const pitrEnabled = pitr.data?.enabled === true
     const pitrReason = branchCreateDisabledReason({
@@ -377,7 +394,7 @@ function DatabaseBranchCreateSheet({
                 if (!next) close()
             }}
             title="New database branch"
-            description={`The runtime creates a real database on ${database.name}'s instance. It is a full dump/restore, not a template or copy-on-write shortcut.`}
+            description={`The runtime creates a real database on ${database.name}'s instance. It is a full dump/restore, not a template or copy-on-write shortcut. If this screen reports a timeout, the runtime may still be working; refresh the branch list before retrying.`}
             submitLabel="Create branch"
             pending={create.pending}
             submitDisabled={blocked !== null || mode === 'pitr'}

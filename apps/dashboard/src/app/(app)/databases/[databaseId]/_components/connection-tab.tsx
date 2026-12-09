@@ -14,10 +14,12 @@ import {
     Panel,
 } from '@deployer/ui/dashboard'
 
+import { StepUpNotice } from '@/app/(app)/settings/_components/step-up-notice'
 import {
     useDatabaseConnectionHelper,
     useRevealConnectionString,
 } from '@/domains/databases/hooks'
+import { useStepUp } from '@/domains/settings/hooks'
 
 /** The exact fields the runtime's `connectionString` procedure returns. */
 interface RevealedConnection {
@@ -108,6 +110,7 @@ export function ConnectionTab({
     databaseName: string
 }) {
     const reveal = useRevealConnectionString()
+    const stepUp = useStepUp()
     const [connection, setConnection] = useState<RevealedConnection | null>(
         null
     )
@@ -137,6 +140,12 @@ export function ConnectionTab({
                     padded
                     description="The runtime keeps the password sealed. Revealing it is an explicit call; the result is shown here only and is not stored by this screen."
                 >
+                    {stepUp.isPending ? null : (
+                        <StepUpNotice
+                            stepUp={stepUp.data ?? null}
+                            action="revealing the connection string"
+                        />
+                    )}
                     {reveal.isError ? (
                         <InlineAlert
                             tone="danger"
@@ -152,6 +161,7 @@ export function ConnectionTab({
                             <Button
                                 variant="primary"
                                 loading={reveal.pending}
+                                disabled={stepUp.data?.critical === false}
                                 onClick={() => {
                                     reveal.mutate(databaseId, {
                                         onSuccess: (data) => {

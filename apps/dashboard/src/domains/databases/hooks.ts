@@ -118,7 +118,6 @@ export interface CreateManagedDatabaseInput {
     image?: string
     databaseName?: string
     username?: string
-    publicPortTimeoutSeconds?: number
 }
 
 /**
@@ -172,12 +171,6 @@ export function useCreateManagedDatabase(
                     ...(input.username === undefined
                         ? {}
                         : { username: input.username }),
-                    ...(input.publicPortTimeoutSeconds === undefined
-                        ? {}
-                        : {
-                              publicPortTimeoutSeconds:
-                                  input.publicPortTimeoutSeconds,
-                          }),
                 })) as unknown as ManagedDatabase | { body: ManagedDatabase }
                 return 'body' in response ? response.body : response
             },
@@ -292,6 +285,11 @@ export interface ImportDatabaseDumpInput {
     content: string
     replace: boolean
     confirm: boolean
+    /**
+     * Client-chosen retry key. A resend with the same key (and database) returns
+     * the first ledger row instead of starting a second Docker load.
+     */
+    idempotencyKey?: string
 }
 
 function messageOf(error: unknown): string {

@@ -36,7 +36,7 @@ export function databaseImportUnavailableReason(input: {
     readonly status: ManagedDatabaseStatus
 }): string | null {
     if (input.engine === 'redis') {
-        return 'Redis stores an RDB snapshot, not a SQL dump. Restore it from a platform backup instead; the runtime refuses a dump import for this engine.'
+        return 'Redis has no dump import path in this build; the runtime refuses a dump import for this engine.'
     }
     if (input.status !== 'running') {
         return `The database is ${input.status}. Start it before importing; the import runs against its live database.`

@@ -49,7 +49,6 @@ export function CreateDatabaseSheet({
             image: '',
             databaseName: '',
             username: '',
-            publicPortTimeoutSeconds: '',
         },
         rules: {
             projectId: [
@@ -62,13 +61,6 @@ export function CreateDatabaseSheet({
                 ),
             ],
             image: [rules.imageRef()],
-            publicPortTimeoutSeconds: [
-                rules.intBetween(
-                    60,
-                    86_400,
-                    'Use a whole number from 60 to 86400 seconds'
-                ),
-            ],
         },
     })
     const create = useCreateManagedDatabase((database) => {
@@ -109,7 +101,6 @@ export function CreateDatabaseSheet({
                 const image = values.image.trim()
                 const databaseName = values.databaseName.trim()
                 const username = values.username.trim()
-                const timeout = values.publicPortTimeoutSeconds.trim()
                 create.mutate({
                     projectId: values.projectId,
                     groupId,
@@ -118,9 +109,6 @@ export function CreateDatabaseSheet({
                     ...(image === '' ? {} : { image }),
                     ...(databaseName === '' ? {} : { databaseName }),
                     ...(username === '' ? {} : { username }),
-                    ...(timeout === ''
-                        ? {}
-                        : { publicPortTimeoutSeconds: Number(timeout) }),
                 })
             })}
         >
@@ -129,12 +117,29 @@ export function CreateDatabaseSheet({
                 title="This provisions real infrastructure"
             >
                 The runtime creates a one-replica Swarm service and a named
-                volume that holds the data. Deleting the database removes the
-                service but keeps the volume. The database is also listed as a
-                service in the chosen project. The connection string, including
-                the generated password, is returned only by the reveal on its
-                detail page; it is never stored on this sheet.
+                volume that holds the data. Deleting the database attempts to
+                remove the service but keeps the volume. The database is also
+                listed as a service in the chosen project. The connection
+                string, including the generated password, is returned only by
+                the reveal on its detail page; it is never stored on this sheet.
+                Creating a database needs the owner or maintainer role on the
+                project; the runtime refuses other roles.
             </InlineAlert>
+
+            {create.isError ? (
+                <InlineAlert
+                    tone="warn"
+                    title="A failed attempt can leave a row behind"
+                >
+                    Open{' '}
+                    <AppLink href="/databases" className="underline">
+                        Databases
+                    </AppLink>
+                    , delete the failed database row (and its service entry if
+                    needed), then retry. This sheet does not resume a failed
+                    provision.
+                </InlineAlert>
+            ) : null}
 
             {choices.failed ? (
                 <InlineAlert tone="danger" title="Could not read the projects">
@@ -255,22 +260,6 @@ export function CreateDatabaseSheet({
                     />
                 </Field>
             </div>
-
-            <Field
-                label="Public port timeout"
-                hint="Optional. The runtime accepts a publish window of 60–86400 seconds; this build does not publish the port yet, so the database stays internal. The password is still required for internal access."
-                error={form.error('publicPortTimeoutSeconds')}
-                optional
-            >
-                <TextInput
-                    {...form.bind('publicPortTimeoutSeconds')}
-                    type="number"
-                    inputMode="numeric"
-                    min={60}
-                    max={86_400}
-                    placeholder="Leave empty for internal only"
-                />
-            </Field>
 
             {selected !== undefined &&
             (selected.groupId === null || selected.archived) ? (

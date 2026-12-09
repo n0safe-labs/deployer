@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest'
 import type { DatabaseHaMember } from '@deployer/bff-contracts'
 
 import {
-    databaseAccess,
-    databaseHost,
     databaseListInput,
     databaseStatus,
     engineLabel,
@@ -70,7 +68,7 @@ describe('the managed database screen model', () => {
         })
         expect(databaseStatus('running')).toEqual({
             tone: 'live',
-            word: 'Running',
+            word: 'Provisioned',
         })
         expect(databaseStatus('stopped')).toEqual({
             tone: 'idle',
@@ -78,47 +76,6 @@ describe('the managed database screen model', () => {
         })
         expect(databaseStatus('failed').tone).toBe('fault')
         expect(databaseStatus('removing').tone).toBe('motion')
-    })
-
-    it('derives the same overlay host the runtime uses and caps it at 63 characters', () => {
-        expect(
-            databaseHost('1234abcd-0000-4000-8000-000000000000', 'Orders DB')
-        ).toBe('db-1234abcd-orders-db')
-        expect(
-            databaseHost(
-                '1234abcd-0000-4000-8000-000000000000',
-                'a'.repeat(100)
-            )
-        ).toHaveLength(63)
-    })
-
-    it('says internal when no port is published, and public while one is', () => {
-        expect(
-            databaseAccess({ publicPort: null, publicPortExpiresAt: null })
-        ).toEqual({ tone: 'idle', word: 'Internal', expiresAt: null })
-        const expiresAt = new Date('2026-01-01T01:00:00.000Z')
-        expect(
-            databaseAccess(
-                {
-                    publicPort: 15432,
-                    publicPortExpiresAt: expiresAt,
-                },
-                new Date('2026-01-01T00:30:00.000Z')
-            )
-        ).toEqual({
-            tone: 'live',
-            word: 'Public :15432',
-            expiresAt,
-        })
-        expect(
-            databaseAccess(
-                {
-                    publicPort: 15432,
-                    publicPortExpiresAt: expiresAt,
-                },
-                new Date('2026-01-01T02:00:00.000Z')
-            )
-        ).toEqual({ tone: 'idle', word: 'Internal', expiresAt: null })
     })
 
     it('maps the URL state to the runtime list grammar', () => {

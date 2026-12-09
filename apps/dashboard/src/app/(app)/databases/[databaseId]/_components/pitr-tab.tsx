@@ -261,6 +261,7 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
                                 variant="secondary"
                                 size="sm"
                                 loading={baseBackup.pending}
+                                disabled={database.status !== 'running'}
                                 onClick={() => {
                                     enable.reset()
                                     disable.reset()
@@ -381,6 +382,20 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
                         },
                     ]}
                 />
+                {enabled && database.status !== 'running' ? (
+                    <p className="text-muted-foreground mt-3 text-sm">
+                        Take base backup is disabled because the runtime reports
+                        the database as {database.status}; a base backup needs
+                        the running lifecycle state.
+                    </p>
+                ) : null}
+                {enabled ? (
+                    <p className="text-muted-foreground mt-3 text-sm">
+                        A base backup runs inside the request. If the screen
+                        reports a timeout, the runtime may still be working;
+                        refresh the status before retrying.
+                    </p>
+                ) : null}
                 {status?.lastArchiveFailure === null ||
                 status?.lastArchiveFailure === undefined ? null : (
                     <InlineAlert
@@ -395,7 +410,7 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
             <Panel
                 title="Recoverable window"
                 padded
-                description="Resolved from the archive's recorded base start and the newest archived WAL. A target outside this window is refused; a browser clock is never the authority."
+                description="Resolved from the archive's recorded base start and the newest archived WAL, not the last contiguous segment. A missing segment is a gap; a restore across it is refused. The window itself comes from the archive."
             >
                 <KeyValueList
                     items={[
@@ -592,12 +607,12 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
             <Panel
                 title="Restore to a point in time"
                 padded
-                description="Planning resolves a base and a contiguous WAL range without changing anything. The execution then recovers into a scratch volume, verifies it, and only then cuts the live service over."
+                description="Planning resolves a base and a contiguous WAL range without changing anything. The execution then recovers into a scratch volume, verifies it, and only then cuts the live service over. A restore runs inside the request; if the screen times out, refresh the status before retrying."
             >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
                     <Field
                         label="Restore to"
-                        hint="Local time. The runtime compares it with the archive's recorded times, not this browser's clock."
+                        hint="Local time in this browser's timezone. The runtime compares the resolved instant with the archive's recorded times; the recoverable window itself comes from the archive."
                         className="w-full sm:max-w-sm"
                     >
                         <TextInput
@@ -808,13 +823,13 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
                 title={`Restore ${database.name} to the planned point?`}
                 consequence={
                     planned === null
-                        ? 'The runtime restores into a scratch volume and then cuts the live service over.'
+                        ? 'The runtime restores into a scratch volume and then cuts the live service over. The previous data volume is kept, but this build has no rollback procedure and does not list restore history. A restore runs inside the request; if the screen times out, the runtime may still be working; refresh the status before retrying.'
                         : `The runtime restores base ${planned.baseBackupId.slice(
                               0,
                               8
                           )} and WAL ${planned.firstWalSegment} → ${
                               planned.lastWalSegment
-                          } into a scratch volume, verifies it, and cuts the live service over. The previous data volume is kept for rollback.`
+                          } into a scratch volume, verifies it, and cuts the live service over. The previous data volume is kept, but this build has no rollback procedure and does not list restore history. A restore runs inside the request; if the screen times out, the runtime may still be working; refresh the status before retrying.`
                 }
                 confirmLabel="Restore database"
                 confirmPhrase={database.name}

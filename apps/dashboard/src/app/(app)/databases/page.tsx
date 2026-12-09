@@ -10,6 +10,7 @@ import {
     clampOffset,
     DataTable,
     EmptyState,
+    InlineAlert,
     PageFrame,
     PageHeader,
     Pagination,
@@ -23,6 +24,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import {
     useDatabaseProjectChoices,
     useDatabases,
@@ -31,7 +33,6 @@ import {
     DATABASE_ENGINE_FILTERS,
     DATABASE_ENGINE_OPTIONS,
     DATABASE_STATUS_FILTERS,
-    databaseAccess,
     databaseListInput,
     databaseStatus,
     engineLabel,
@@ -58,7 +59,7 @@ const ALL = 'all'
 const STATUS_LABEL = new Map([
     ['all', 'All statuses'],
     ['provisioning', 'Provisioning'],
-    ['running', 'Running'],
+    ['running', 'Provisioned'],
     ['stopped', 'Stopped'],
     ['failed', 'Failed'],
     ['removing', 'Removing'],
@@ -165,24 +166,6 @@ export default function DatabasesPage() {
                     {projectLabel(projects, database.projectId)}
                 </span>
             ),
-        },
-        {
-            id: 'access',
-            header: 'Access',
-            hideBelow: 'sm',
-            cell: (database) => {
-                const access = databaseAccess(database)
-                return (
-                    <span className="flex flex-col gap-0.5">
-                        <StatusMark tone={access.tone} word={access.word} />
-                        {access.expiresAt === null ? null : (
-                            <span className="text-muted-foreground text-xs">
-                                until <Time value={access.expiresAt} />
-                            </span>
-                        )}
-                    </span>
-                )
-            },
         },
         {
             id: 'createdAt',
@@ -317,7 +300,7 @@ export default function DatabasesPage() {
         <PageFrame>
             <PageHeader
                 title="Databases"
-                description="Managed Postgres, MySQL, MariaDB, MongoDB and Redis. Each one is a real Swarm service with its own persistent volume and a one-shot connection reveal."
+                description="Managed Postgres, MySQL, MariaDB, MongoDB and Redis. Each one is a real Swarm service with its own persistent volume and a one-shot connection reveal. Status is the runtime's recorded lifecycle state, not a live Swarm task probe."
                 actions={
                     <Button
                         variant="primary"
@@ -341,13 +324,29 @@ export default function DatabasesPage() {
             ) : null}
 
             {query.isError && query.data === undefined ? (
-                <Panel title="Databases">
-                    <ReadError
-                        what="the managed databases"
-                        onRetry={() => {
-                            void query.refetch()
-                        }}
-                    />
+                <Panel title="Databases" padded>
+                    <div className="space-y-4">
+                        {isForbiddenError(query.error) ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="The global list is operator-only"
+                            >
+                                This account can read the databases of a project
+                                it belongs to. Choose a project in the filters
+                                below to load that project&apos;s databases; the
+                                unfiltered list is reserved for operators.
+                            </InlineAlert>
+                        ) : null}
+                        {toolbar}
+                        {isForbiddenError(query.error) ? null : (
+                            <ReadError
+                                what="the managed databases"
+                                onRetry={() => {
+                                    void query.refetch()
+                                }}
+                            />
+                        )}
+                    </div>
                 </Panel>
             ) : (
                 <DataTable

@@ -5,6 +5,7 @@ import {
     branchCreateDisabledReason,
     branchDeleteDisabledReason,
     branchExpiry,
+    branchIsPreview,
     branchMode,
     branchModeLabel,
     branchSourceLabel,
@@ -162,6 +163,22 @@ describe('mode wording', () => {
                 metadata: { cloneOfBranchId: 'parent-id' },
             })
         ).toBe('Clone of a branch')
+    })
+
+    it('recognises a preview-owned branch from either signal', () => {
+        expect(branchIsPreview({ createdBy: 'preview', metadata: null })).toBe(
+            true
+        )
+        expect(
+            branchIsPreview({ createdBy: 'user', metadata: { preview: true } })
+        ).toBe(true)
+        expect(
+            branchIsPreview({ createdBy: null, metadata: { owner: 'preview' } })
+        ).toBe(true)
+        expect(
+            branchIsPreview({ createdBy: 'user', metadata: { owner: 'user' } })
+        ).toBe(false)
+        expect(branchIsPreview({ createdBy: null, metadata: null })).toBe(false)
     })
 })
 

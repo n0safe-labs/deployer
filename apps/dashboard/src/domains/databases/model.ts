@@ -16,7 +16,6 @@ import {
 } from '@deployer/contracts-entities'
 import type {
     BackupExecutionStatus,
-    ManagedDatabase,
     ManagedDatabaseEngine,
     ManagedDatabaseStatus,
 } from '@deployer/contracts-entities'
@@ -97,49 +96,14 @@ export function databaseStatus(status: ManagedDatabaseStatus): StateMark {
         case 'provisioning':
             return { tone: 'motion', word: 'Provisioning' }
         case 'running':
-            return { tone: 'live', word: 'Running' }
+            // The runtime records this once at provision time; it is not a task probe.
+            return { tone: 'live', word: 'Provisioned' }
         case 'stopped':
             return { tone: 'idle', word: 'Stopped' }
         case 'failed':
             return { tone: 'fault', word: 'Failed' }
         case 'removing':
             return { tone: 'motion', word: 'Removing' }
-    }
-}
-
-/**
- * The host the runtime gives the database on its overlay: `db-<project>-<name>` after
- * the same lowercase and dash normalisation the runtime applies. The connection-string
- * procedure returns this value too; this is what the overview can show without a reveal.
- */
-export function databaseHost(projectId: string, name: string): string {
-    return `db-${projectId.slice(0, 8)}-${name}`
-        .toLowerCase()
-        .replace(/[^a-z0-9-]/g, '-')
-        .slice(0, 63)
-}
-
-/** Whether the database has a published port, and until when. */
-export function databaseAccess(
-    row: Pick<ManagedDatabase, 'publicPort' | 'publicPortExpiresAt'>,
-    now: Date = new Date()
-): { tone: Tone; word: string; expiresAt: Date | null } {
-    if (row.publicPort === null) {
-        return { tone: 'idle', word: 'Internal', expiresAt: null }
-    }
-    const expiresAt =
-        row.publicPortExpiresAt === null
-            ? null
-            : new Date(row.publicPortExpiresAt)
-    // The runtime treats a window that has elapsed as an unpublished port, even when the
-    // list read still carries the old column value.
-    if (expiresAt !== null && expiresAt.getTime() <= now.getTime()) {
-        return { tone: 'idle', word: 'Internal', expiresAt: null }
-    }
-    return {
-        tone: 'live',
-        word: `Public :${String(row.publicPort)}`,
-        expiresAt,
     }
 }
 

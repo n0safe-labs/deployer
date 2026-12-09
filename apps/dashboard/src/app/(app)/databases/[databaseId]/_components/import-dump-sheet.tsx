@@ -57,6 +57,9 @@ export function ImportDumpSheet({
     const [confirm, setConfirm] = useState(false)
     const [problem, setProblem] = useState<string | null>(null)
     const [executionId, setExecutionId] = useState<string | null>(null)
+    // A retry key for this chosen file: a resend after a network failure returns the
+    // first ledger row instead of starting a second Docker load.
+    const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null)
     // A running row from the ledger is followed too, so reopening the sheet
     // reattaches to an import this tab accepted earlier.
     const runningId =
@@ -75,6 +78,7 @@ export function ImportDumpSheet({
         setConfirm(false)
         setProblem(null)
         setExecutionId(null)
+        setIdempotencyKey(null)
         run.reset()
         onOpenChange(false)
     }
@@ -90,6 +94,7 @@ export function ImportDumpSheet({
             return
         }
         setFile(candidate)
+        setIdempotencyKey(crypto.randomUUID())
         setProblem(null)
     }
 
@@ -118,11 +123,13 @@ export function ImportDumpSheet({
                         content: base64FromBytes(new Uint8Array(buffer)),
                         replace,
                         confirm,
+                        ...(idempotencyKey === null ? {} : { idempotencyKey }),
                     },
                     {
                         onSuccess: (execution) => {
                             setExecutionId(execution.id)
                             setFile(null)
+                            setIdempotencyKey(null)
                             setReplace(false)
                             setConfirm(false)
                         },

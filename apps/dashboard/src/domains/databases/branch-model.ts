@@ -152,6 +152,20 @@ export function branchSourceLabel(
 }
 
 /**
+ * Whether the branch belongs to a preview. A preview teardown owns these rows, so
+ * deleting one by hand can break the preview it belongs to.
+ */
+export function branchIsPreview(
+    branch: Pick<DatabaseBranch, 'createdBy' | 'metadata'>
+): boolean {
+    if (branch.createdBy === 'preview') return true
+    return (
+        branch.metadata?.preview === true ||
+        branch.metadata?.owner === 'preview'
+    )
+}
+
+/**
  * Why the create dialog must keep a mode closed, or null when it may open.
  * These mirror the runtime's own refusals; the server still decides.
  */

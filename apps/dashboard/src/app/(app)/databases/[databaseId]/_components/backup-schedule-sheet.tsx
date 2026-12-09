@@ -68,7 +68,7 @@ export function BackupScheduleSheet({
                 if (!next) close()
             }}
             title="Add backup schedule"
-            description="The runtime runs the schedule on its own clock and keeps the newest backups by count and age. A manual Back up now uses the same engine without a schedule."
+            description="The runtime evaluates the cron in UTC and keeps the newest backups by count and age. A manual Back up now uses the same engine without a schedule."
             submitLabel="Add schedule"
             pending={create.pending}
             error={create.error ? errorMessage(create.error) : undefined}
@@ -88,7 +88,7 @@ export function BackupScheduleSheet({
         >
             <Field
                 label="Cron expression"
-                hint="Five fields: minute hour day-of-month month day-of-week. The runtime reads it as written."
+                hint="Five fields: minute hour day-of-month month day-of-week. The runtime evaluates it in UTC."
                 error={form.error('cron')}
                 required
             >

@@ -77,7 +77,7 @@ const COPY: Record<
     delete: {
         title: (name) => `Delete ${name}?`,
         consequence:
-            'The runtime removes the database Swarm service. The data volume is kept, so this is not a data-destruction step; remove the volume yourself when you are sure. The project service entry that lists the database is left in place.',
+            'The runtime attempts to remove the database Swarm service; Docker removal errors are swallowed, so the service may remain. The data volume is kept, so this is not a data-destruction step; remove the volume yourself when you are sure. The project service entry that lists the database is left in place.',
         confirm: 'Delete database',
     },
 }
@@ -261,7 +261,7 @@ export default function DatabasePage() {
                 options={[
                     { value: 'overview', label: 'Overview' },
                     { value: 'connection', label: 'Connection' },
-                    { value: 'backups', label: 'Backups' },
+                    { value: 'backups', label: 'Backup executions' },
                     { value: 'branches', label: 'Branches' },
                     { value: 'pitr', label: 'PITR' },
                     { value: 'ha', label: 'HA' },
@@ -278,7 +278,7 @@ export default function DatabasePage() {
                 />
             ) : null}
             {state.tab === 'backups' ? (
-                <BackupsTab databaseId={database.id} />
+                <BackupsTab database={database} />
             ) : null}
             {state.tab === 'branches' ? (
                 <DatabaseBranchPanel database={database} />

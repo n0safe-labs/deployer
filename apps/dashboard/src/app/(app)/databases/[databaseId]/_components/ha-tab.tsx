@@ -11,7 +11,6 @@ import {
     Bytes,
     ConfirmDialog,
     DataTable,
-    EmptyState,
     errorMessage,
     Field,
     InlineAlert,
@@ -163,13 +162,18 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
         data.primary === null ? data.standbys : [data.primary, ...data.standbys]
     const failoverReason = haFailoverUnavailableReason(data)
     const canFailover = failoverReason === null
-    const canEnable =
+    const enableOffered =
         data.engine === 'postgres' &&
         !data.enabled &&
         data.status !== 'single-node' &&
         data.status !== 'enabling'
+    const enableDisabledReason =
+        database.status === 'running'
+            ? null
+            : `Enable HA needs the database to be running; the runtime reports it as ${database.status}.`
     const singleNodeNotice =
         data.engine !== 'postgres' || data.status === 'single-node'
+    const showMembers = !singleNodeNotice && members.length > 0
     const lastError =
         (enable.error !== null ? errorMessage(enable.error) : null) ??
         (disable.error !== null ? errorMessage(disable.error) : null) ??
@@ -218,10 +222,11 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                 description="A primary plus streaming standbys. The stable endpoint follows the writable member; application connections use it instead of a member name."
                 actions={
                     <span className="flex flex-wrap gap-2">
-                        {canEnable ? (
+                        {enableOffered ? (
                             <Button
                                 variant="primary"
                                 size="sm"
+                                disabled={enableDisabledReason !== null}
                                 onClick={() => {
                                     setEnableOpen(true)
                                 }}
@@ -328,107 +333,114 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                         },
                     ]}
                 />
+                {!enableOffered || enableDisabledReason === null ? null : (
+                    <p className="text-muted-foreground mt-3 text-sm">
+                        {enableDisabledReason}
+                    </p>
+                )}
                 {failoverReason === null ? null : (
                     <p className="text-muted-foreground mt-3 text-sm">
                         Manual failover is closed: {failoverReason}
                     </p>
                 )}
+                <p className="text-muted-foreground mt-3 text-sm">
+                    To change the standby count, disable and re-enable HA; this
+                    build has no resize control.
+                </p>
             </Panel>
 
-            <Panel
-                title="Members"
-                meta={`${String(members.length)} ${
-                    members.length === 1 ? 'member' : 'members'
-                }`}
-                description="Each member has its own service and volume. A standby is healthy only when the runtime reports it streaming."
-            >
-                <DataTable
-                    caption="High-availability members"
-                    rows={members}
-                    getRowId={(member) => member.id}
-                    columns={memberColumns}
-                    maxHeight="none"
-                    empty={
-                        <EmptyState
-                            title="No members reported"
-                            hint="High availability is not enabled, or the reconciler has not created the members yet."
-                        />
-                    }
-                />
-            </Panel>
+            {showMembers ? (
+                <Panel
+                    title="Members"
+                    meta={`${String(members.length)} ${
+                        members.length === 1 ? 'member' : 'members'
+                    }`}
+                    description="Each member has its own service and volume. A standby is healthy only when the runtime reports it streaming."
+                >
+                    <DataTable
+                        caption="High-availability members"
+                        rows={members}
+                        getRowId={(member) => member.id}
+                        columns={memberColumns}
+                        maxHeight="none"
+                    />
+                </Panel>
+            ) : null}
 
-            <Panel
-                title="Lease and last event"
-                padded
-                description="A promotion must hold the writable-primary lease at the epoch it presents. The last event is the runtime's own audit sentence."
-            >
-                <KeyValueList
-                    items={[
-                        {
-                            label: 'Lease held',
-                            value: data.lease.held ? 'Yes' : 'No',
-                        },
-                        {
-                            label: 'Lease holder',
-                            value:
-                                data.lease.holderMemberId === null ? (
-                                    'None'
-                                ) : (
-                                    <MonoId
-                                        value={data.lease.holderMemberId}
-                                        label="lease holder member id"
-                                    />
-                                ),
-                        },
-                        {
-                            label: 'Lease epoch',
-                            value: String(data.lease.epoch),
-                        },
-                        {
-                            label: 'Lease expires',
-                            value:
-                                data.lease.expiresAt === null ? (
-                                    '—'
-                                ) : (
-                                    <Time
-                                        value={data.lease.expiresAt}
-                                        mode="absolute"
-                                    />
-                                ),
-                        },
-                        {
-                            label: 'Last event',
-                            value:
-                                data.lastEvent === null
-                                    ? 'No event recorded'
-                                    : `${data.lastEvent.kind} · ${data.lastEvent.outcome}`,
-                        },
-                        {
-                            label: 'Event message',
-                            value:
-                                data.lastEvent === null
-                                    ? null
-                                    : data.lastEvent.message,
-                        },
-                        {
-                            label: 'Event time',
-                            value:
-                                data.lastEvent === null ? null : (
-                                    <Time
-                                        value={data.lastEvent.createdAt}
-                                        mode="absolute"
-                                    />
-                                ),
-                        },
-                    ]}
-                />
-            </Panel>
+            {showMembers ? (
+                <Panel
+                    title="Lease and last event"
+                    padded
+                    description="A promotion must hold the writable-primary lease at the epoch it presents. The last event is the runtime's own audit sentence."
+                >
+                    <KeyValueList
+                        items={[
+                            {
+                                label: 'Lease held',
+                                value: data.lease.held ? 'Yes' : 'No',
+                            },
+                            {
+                                label: 'Lease holder',
+                                value:
+                                    data.lease.holderMemberId === null ? (
+                                        'None'
+                                    ) : (
+                                        <MonoId
+                                            value={data.lease.holderMemberId}
+                                            label="lease holder member id"
+                                        />
+                                    ),
+                            },
+                            {
+                                label: 'Lease epoch',
+                                value: String(data.lease.epoch),
+                            },
+                            {
+                                label: 'Lease expires',
+                                value:
+                                    data.lease.expiresAt === null ? (
+                                        '—'
+                                    ) : (
+                                        <Time
+                                            value={data.lease.expiresAt}
+                                            mode="absolute"
+                                        />
+                                    ),
+                            },
+                            {
+                                label: 'Last event',
+                                value:
+                                    data.lastEvent === null
+                                        ? 'No event recorded'
+                                        : `${data.lastEvent.kind} · ${data.lastEvent.outcome}`,
+                            },
+                            {
+                                label: 'Event message',
+                                value:
+                                    data.lastEvent === null
+                                        ? null
+                                        : data.lastEvent.message,
+                            },
+                            {
+                                label: 'Event time',
+                                value:
+                                    data.lastEvent === null ? null : (
+                                        <Time
+                                            value={data.lastEvent.createdAt}
+                                            mode="absolute"
+                                        />
+                                    ),
+                            },
+                        ]}
+                    />
+                </Panel>
+            ) : null}
 
             <ConfirmDialog
                 open={enableOpen}
                 onOpenChange={setEnableOpen}
                 title="Enable high availability?"
-                consequence="The runtime converges a primary plus standbys on separate Swarm nodes and clones the primary into each standby's own volume. Auto-failover stays off; only the server configuration changes it."
+                consequence="The runtime converges a primary plus standbys on separate Swarm nodes and clones the primary into each standby's own volume. Auto-failover stays off; only the server configuration changes it. If this screen reports a timeout, the runtime may still be working; refresh the status before retrying."
                 confirmLabel="Enable HA"
                 pending={enable.pending}
                 onConfirm={async () => {
@@ -442,7 +454,7 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
             >
                 <Field
                     label="Standbys"
-                    hint="1–3. Each standby needs a distinct eligible node."
+                    hint="1–3. Each standby needs a distinct eligible node. To change the standby count later, disable and re-enable HA; this build has no resize control."
                 >
                     <Select
                         value={standbyCount}
@@ -476,7 +488,21 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                 open={failoverOpen}
                 onOpenChange={setFailoverOpen}
                 title={`Fail over ${database.name}?`}
-                consequence="The runtime fences the old primary, promotes the most advanced healthy standby, and verifies the new primary accepts writes. Applications see a short interruption; the old data volume is kept."
+                consequence={
+                    <>
+                        The runtime fences the old primary, promotes the most
+                        advanced healthy standby, and verifies the new primary
+                        accepts writes. Applications see a short interruption;
+                        the old data volume is kept. Streaming replication is
+                        asynchronous: the promoted standby may be missing up to{' '}
+                        <Bytes value={data.maxLagBytes} /> (
+                        {String(data.maxLagSeconds)} seconds) of writes, and
+                        those writes are lost. The runtime reports the exact
+                        loss after promotion. If this screen reports a timeout,
+                        the runtime may still be working; refresh the status
+                        before retrying.
+                    </>
+                }
                 confirmLabel="Fail over"
                 confirmPhrase={database.name}
                 pending={failover.pending}

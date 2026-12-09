@@ -83,7 +83,7 @@ describe('the dump-import form model', () => {
                 engine: 'redis',
                 status: 'running',
             })
-        ).toMatch(/RDB snapshot/)
+        ).toMatch(/no dump import path/)
         expect(
             databaseImportUnavailableReason({
                 engine: 'postgres',

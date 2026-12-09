@@ -1,28 +1,23 @@
 'use client'
 
+import { ScrollText } from 'lucide-react'
+
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import {
-    Badge,
+    Button,
+    CopyButton,
     InlineAlert,
     KeyValueList,
-    MonoId,
     Panel,
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
 
-import {
-    databaseAccess,
-    databaseHost,
-    databaseStatus,
-    engineLabel,
-} from '@/domains/databases/model'
+import { databaseStatus, engineLabel } from '@/domains/databases/model'
+import { AppLink } from '@/lib/app-link'
 
 /** What the runtime reports about the database, without asking for the password. */
 export function OverviewTab({ database }: { database: ManagedDatabase }) {
-    const access = databaseAccess(database)
-    const host = databaseHost(database.projectId, database.name)
-
     return (
         <div className="space-y-6">
             {database.status === 'failed' ? (
@@ -30,17 +25,23 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                     tone="danger"
                     title="The runtime marked this database failed"
                 >
-                    The service did not finish provisioning or its running task
-                    went away. Start it again to retry; the named volume{' '}
-                    <span className="font-mono">{database.volumeName}</span> is
-                    kept.
+                    Start it if the Swarm service exists; otherwise delete it
+                    and create a new database (the volume is kept).
                 </InlineAlert>
             ) : null}
 
             <Panel
                 title="Overview"
                 padded
-                description="One replica, one named volume. The endpoint is the service name applications use on the managed-database overlay."
+                description="The runtime records the service and its named volume; HA state is on the HA tab. Status is the runtime's recorded lifecycle state, not a live Swarm task probe."
+                actions={
+                    <Button asChild variant="secondary" size="sm">
+                        <AppLink href={`/logs?service=${database.serviceId}`}>
+                            <ScrollText aria-hidden />
+                            Open logs
+                        </AppLink>
+                    </Button>
+                }
             >
                 <KeyValueList
                     items={[
@@ -54,12 +55,7 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                         },
                         {
                             label: 'Engine',
-                            value: (
-                                <span className="flex flex-wrap items-center gap-2">
-                                    {engineLabel(database.engine)}
-                                    <Badge>{database.engine}</Badge>
-                                </span>
-                            ),
+                            value: engineLabel(database.engine),
                         },
                         {
                             label: 'Image',
@@ -72,55 +68,36 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                         {
                             label: 'Service id',
                             value: (
-                                <MonoId
-                                    value={database.serviceId}
-                                    label="service id"
-                                />
+                                <span className="flex flex-wrap items-center gap-1">
+                                    <AppLink
+                                        href={`/services/${database.serviceId}`}
+                                        className="font-mono text-sm break-all hover:underline"
+                                    >
+                                        {database.serviceId}
+                                    </AppLink>
+                                    <CopyButton
+                                        value={database.serviceId}
+                                        label="service id"
+                                    />
+                                </span>
                             ),
                         },
                         {
                             label: 'Volume',
                             value: (
-                                <MonoId
-                                    value={database.volumeName}
-                                    label="volume name"
-                                />
-                            ),
-                        },
-                        {
-                            label: 'Endpoint',
-                            value: <MonoId value={host} label="endpoint" />,
-                        },
-                        {
-                            label: 'Container port',
-                            value: String(database.port),
-                        },
-                        {
-                            label: 'Access',
-                            value: (
-                                <span className="flex flex-wrap items-center gap-2">
-                                    <StatusMark
-                                        tone={access.tone}
-                                        word={access.word}
+                                <span className="flex flex-wrap items-center gap-1">
+                                    <AppLink
+                                        href="/fleet/volumes"
+                                        className="font-mono text-sm break-all hover:underline"
+                                    >
+                                        {database.volumeName}
+                                    </AppLink>
+                                    <CopyButton
+                                        value={database.volumeName}
+                                        label="volume name"
                                     />
-                                    {access.expiresAt === null ? null : (
-                                        <span className="text-muted-foreground text-xs">
-                                            until{' '}
-                                            <Time value={access.expiresAt} />
-                                        </span>
-                                    )}
                                 </span>
                             ),
-                        },
-                        {
-                            label: 'Database name',
-                            value: database.databaseName,
-                            mono: true,
-                        },
-                        {
-                            label: 'Username',
-                            value: database.username,
-                            mono: true,
                         },
                         {
                             label: 'Created',
@@ -132,20 +109,6 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                         },
                     ]}
                 />
-            </Panel>
-
-            <Panel
-                title="Lifecycle"
-                padded
-                description="Start, stop and restart are Swarm service scale operations. The volume is never removed by them."
-            >
-                <p className="text-muted-foreground text-sm">
-                    Use the actions beside the database name. Stopping scales
-                    the service to zero; the data volume stays. Restarting stops
-                    and starts the same service, so open connections drop for a
-                    few seconds. Deleting removes the service and keeps the
-                    volume.
-                </p>
             </Panel>
         </div>
     )

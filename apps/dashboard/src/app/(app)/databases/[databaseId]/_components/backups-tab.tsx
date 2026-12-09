@@ -4,8 +4,12 @@ import { CalendarPlus, DatabaseBackup, Play, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 
 import type { DatabaseBackupExecutionDetail } from '@deployer/bff-contracts'
-import type { DatabaseBackupSchedule } from '@deployer/contracts-entities'
+import type {
+    DatabaseBackupSchedule,
+    ManagedDatabase,
+} from '@deployer/contracts-entities'
 import {
+    Banner,
     Bytes,
     Button,
     ConfirmDialog,
@@ -32,6 +36,7 @@ import {
     backupScheduleEnabled,
     shortHash,
 } from '@/domains/databases/model'
+import { AppLink } from '@/lib/app-link'
 
 import { BackupScheduleSheet } from './backup-schedule-sheet'
 
@@ -178,8 +183,11 @@ const executionColumns: DataTableColumn<DatabaseBackupExecutionDetail>[] = [
  *
  * A schedule is a cron plus retention; the runtime's scheduler does the work. A manual
  * run is a POST and returns the execution the runtime recorded, success or failure.
+ * These artifacts are for verification and export: the runtime has no in-product
+ * restore from a managed-backup execution in this build.
  */
-export function BackupsTab({ databaseId }: { databaseId: string }) {
+export function BackupsTab({ database }: { database: ManagedDatabase }) {
+    const databaseId = database.id
     const schedules = useDatabaseBackupSchedules(databaseId)
     const executions = useDatabaseBackupExecutions(databaseId)
     const run = useRunDatabaseBackup()
@@ -194,18 +202,39 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
 
     return (
         <div className="space-y-6">
+            <Banner
+                tone="info"
+                action={
+                    <span className="flex flex-wrap items-center gap-2">
+                        <Button asChild variant="secondary" size="sm">
+                            <AppLink href="?tab=pitr">Use PITR</AppLink>
+                        </Button>
+                        <Button asChild variant="quiet" size="sm">
+                            <AppLink href="/backups">
+                                Platform control-plane backups
+                            </AppLink>
+                        </Button>
+                    </span>
+                }
+            >
+                These backups are artifacts for verification and export; this
+                screen cannot restore a managed database. Use PITR for Postgres;
+                there is no in-product restore for the other engines.
+            </Banner>
+
             <Panel
                 title="Backup schedules"
                 meta={`${String(scheduleRows.length)} ${
                     scheduleRows.length === 1 ? 'schedule' : 'schedules'
                 }`}
-                description="Cron schedules run on the runtime's clock. Retention keeps the newest backups by count and age; a storage cap of 0 means no cap."
+                description="Cron schedules are evaluated in UTC by the runtime's scheduler. Retention keeps the newest backups by count and age; a storage cap of 0 means no cap. A manual dump runs inside the request; if the screen times out, refresh the executions before retrying."
                 actions={
                     <>
                         <Button
                             variant="secondary"
                             size="sm"
                             loading={run.pending}
+                            disabled={database.status !== 'running'}
                             onClick={() => {
                                 run.mutate({ databaseId })
                             }}
@@ -226,6 +255,13 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
                     </>
                 }
             >
+                {database.status === 'running' ? null : (
+                    <p className="text-muted-foreground px-4 py-3 text-sm">
+                        Back up now is disabled because the runtime reports this
+                        database as {database.status}; a manual dump needs the
+                        running lifecycle state.
+                    </p>
+                )}
                 {schedules.isError && schedules.data === undefined ? (
                     <ReadError
                         what="the backup schedules"
@@ -244,14 +280,16 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
                         empty={
                             <EmptyState
                                 title="No backup schedule"
-                                hint="Add a cron schedule, or run a one-off backup with Back up now. The runtime writes the artifact to its archive volume."
+                                hint="Add a cron schedule, or run a one-off backup with Back up now. The runtime writes each artifact to its backup directory (DATABASE_BACKUP_DIR when the deployment sets one, otherwise storage/backups on the runtime host)."
                             />
                         }
                         rowActions={(schedule) => [
                             {
                                 label: 'Run with this schedule',
                                 icon: <Play aria-hidden />,
-                                disabled: run.pending,
+                                disabled:
+                                    run.pending ||
+                                    database.status !== 'running',
                                 onSelect: () => {
                                     run.mutate({
                                         databaseId,
@@ -278,7 +316,7 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
             <Panel
                 title="Backup executions"
                 meta={`${String(executionRows.length)} most recent`}
-                description="Newest first. A failed execution carries the runtime's own safe sentence; the password is never part of it."
+                description="Newest first. A failed execution carries the runtime's own safe sentence; the password is never part of it. Restore drills are not supported for Redis: the runtime refuses a Redis drill because an RDB snapshot has no logical scratch-database path."
             >
                 {executions.isError && executions.data === undefined ? (
                     <ReadError
@@ -307,6 +345,7 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
                                 icon: <ShieldCheck aria-hidden />,
                                 disabled:
                                     execution.status !== 'succeeded' ||
+                                    database.engine === 'redis' ||
                                     drill.pending,
                                 onSelect: () => {
                                     drill.mutate({
