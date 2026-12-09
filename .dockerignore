@@ -126,7 +126,6 @@ test-url.js
 # Project specific
 analyze/
 
-# Local-only published-package checkout; the image uses the lockfile/registry.
-# Only the pkg-build launcher is copied before install, so keep that one file.
-vendor/**
-!vendor/tooling/bin-pkg-build/bin
+# Local-only published-package checkout. The dev images build from this tree
+# when the registry token is unavailable; the workspace manifests resolve it.
+!vendor/**

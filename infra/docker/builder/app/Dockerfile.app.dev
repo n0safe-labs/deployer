@@ -147,7 +147,7 @@ COPY package.json bun.lock* turbo.json bunfig.toml .npmrc .gitignore ./
 COPY --parents **/package.json ./
 COPY scripts ./scripts
 COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
-COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+COPY vendor ./vendor
 COPY patches ./patches
 
 # One download cache for every dev image. `sharing=shared` keeps parallel

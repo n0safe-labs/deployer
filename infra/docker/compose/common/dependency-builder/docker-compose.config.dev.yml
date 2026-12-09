@@ -91,6 +91,10 @@ services:
       # and the package bake are stored once and shared by all of them.
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
       target: builder
+      # The same GitHub Packages token the application images use; without it
+      # `bun ci` cannot read the private @n0safe-labs packages.
+      secrets:
+        - node_auth_token
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev:latest"
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev
