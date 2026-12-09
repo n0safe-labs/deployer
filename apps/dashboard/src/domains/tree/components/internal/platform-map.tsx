@@ -74,13 +74,8 @@ function sameBoxes(a: Record<string, Box>, b: Record<string, Box>): boolean {
     return keys.every((key) => {
         const x = a[key]
         const y = b[key]
-        return (
-            x !== undefined &&
-            x.x === y?.x &&
-            x.y === y.y &&
-            x.w === y.w &&
-            x.h === y.h
-        )
+        if (x === undefined || y === undefined) return false
+        return x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h
     })
 }
 

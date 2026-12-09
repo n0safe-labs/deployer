@@ -1,8 +1,10 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-type-arguments -- Effect's type defaults differ between the local and CI Bun linter; the explicit arguments are the contract. */
 import { Context } from 'effect'
-import type { Effect } from 'effect'
+
 
 import type { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 import type { DeploymentServiceShape } from '../deployment/services/deployment.service'
+import type { Effect } from 'effect'
 
 /**
  * What the schedule executor needs from the deployment core.
