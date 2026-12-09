@@ -43,6 +43,7 @@ import { serviceRuntimeContract } from './modules/service-runtime'
 import { servicesContract } from './modules/services'
 import { settingsContract } from './modules/settings'
 import { statusPageContract } from './modules/status-page'
+import { servicesStorageContract } from './modules/services-storage'
 import { systemContract } from './modules/system'
 import { bffTemplateContract } from './modules/template'
 import { upgradeContract } from './modules/upgrade'
@@ -107,6 +108,7 @@ type BffContractShape = {
     registries: typeof registriesContract
     buildServers: typeof buildServersContract
     containers: typeof containersContract
+    storageBuckets: typeof servicesStorageContract
     databases: typeof databasesContract
     dockerCleanup: typeof dockerCleanupBffContract
     serviceBuild: typeof serviceBuildContract
@@ -158,6 +160,7 @@ export const bffContract: BffContractShape = oc.router({
     registries: registriesContract,
     buildServers: buildServersContract,
     containers: containersContract,
+    storageBuckets: servicesStorageContract,
     databases: databasesContract,
     dockerCleanup: dockerCleanupBffContract,
     serviceBuild: serviceBuildContract,
@@ -216,6 +219,7 @@ export * from './modules/usage'
 export * from './modules/metering'
 export * from './modules/containers'
 export * from './modules/databases'
+export * from './modules/services-storage'
 export * from './modules/docker-cleanup'
 export * from './modules/registries'
 export * from './modules/build-servers'

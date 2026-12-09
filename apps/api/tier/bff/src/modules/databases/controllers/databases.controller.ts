@@ -357,4 +357,84 @@ export class DatabasesController {
                 return yield* databases.haFailover(input)
             })
     }
+
+    // ROUTE ORDER: `/databases/branches/list` is a static sibling of
+    // `GET /databases/branches/:branchId`; declare the list before the get so
+    // Nest registers the literal route first.
+    @Implement(contract.branches.list)
+    branchList() {
+        return procedure(contract.branches.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchList(input)
+            })
+    }
+
+    @Implement(contract.branches.listForSource)
+    branchListForSource() {
+        return procedure(contract.branches.listForSource)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchListForSource(input)
+            })
+    }
+
+    @Implement(contract.branches.create)
+    branchCreate() {
+        return procedure(contract.branches.create)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchCreate(input)
+            })
+    }
+
+    @Implement(contract.branches.get)
+    branchGet() {
+        return procedure(contract.branches.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchGet(input)
+            })
+    }
+
+    @Implement(contract.branches.delete)
+    branchDelete() {
+        return procedure(contract.branches.delete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchDelete(input)
+            })
+    }
+
+    @Implement(contract.branches.clone)
+    branchClone() {
+        return procedure(contract.branches.clone)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchClone(input)
+            })
+    }
+
+    @Implement(contract.branches.expire)
+    branchExpire() {
+        return procedure(contract.branches.expire)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.branchExpire(input)
+            })
+    }
 }

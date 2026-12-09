@@ -44,6 +44,11 @@ import {
 } from './pitr'
 
 export * from './backups'
+// The branch router carries its own `/databases` prefix. It is exported as a
+// sibling contract (and composed by the BFF under `databases.branches`), not
+// nested inside `databaseContract`, which already owns the `/databases` prefix:
+// nesting the prefixed router would double it.
+export * from './branching'
 export * from './connection-helper'
 export * from './ha'
 export * from './import'

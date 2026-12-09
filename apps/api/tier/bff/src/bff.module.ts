@@ -72,6 +72,7 @@ import { ServicesModule } from './modules/services/services.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { SetupModule } from './modules/setup/setup.module'
 import { StatusPageModule } from './modules/status-page/status-page.module'
+import { StorageBucketsModule } from './modules/storage-buckets/storage-buckets.module'
 import { SystemModule } from './modules/system/system.module'
 import { TemplateModule } from './modules/template/template.module'
 import { UpgradeModule } from './modules/upgrade/upgrade.module'
@@ -223,6 +224,7 @@ export class BffModule extends createModuleContext({
         WebhooksModule,
         SecretsProvidersModule,
         ContainersModule,
+        StorageBucketsModule,
         DatabasesModule,
         DockerCleanupModule,
         TemplateModule,

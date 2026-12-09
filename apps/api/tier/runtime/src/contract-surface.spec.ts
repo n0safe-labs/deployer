@@ -22,8 +22,10 @@ import {
     scheduleContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
+import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { storageBucketContract } from '@deployer/runtime-contracts/modules/storage-buckets'
 import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import {
     collectControllerRoutes,
@@ -45,6 +47,7 @@ const contract = oc.router({
     logs: logsContract,
     docker: dockerContract,
     database: databaseContract,
+    databaseBranches: databaseBranchContract,
     observability: observabilityContract,
     schedules: scheduleContract,
     registry: embeddedRegistryContract,
@@ -57,6 +60,7 @@ const contract = oc.router({
     requests: requestsContract,
     webhooks: webhookContract,
     secretsProviders: secretsProviderContract,
+    storageBuckets: storageBucketContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

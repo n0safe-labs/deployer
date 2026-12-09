@@ -217,6 +217,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     deployment_run_resources: 'runtime',
     image_project_membership: 'runtime',
     managed_databases: 'runtime',
+    storage_buckets: 'runtime',
+    storage_bucket_usage_samples: 'runtime',
+    database_branches: 'runtime',
     database_backup_schedules: 'runtime',
     database_backup_executions: 'runtime',
     // PITR (design 44 phases 1–2): archive config, physical bases, WAL segments and

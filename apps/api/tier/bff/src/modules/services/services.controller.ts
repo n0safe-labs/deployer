@@ -18,6 +18,7 @@ import { ProjectsWriteService } from '../projects/services/projects-write.servic
 import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
+import { ServiceImportService } from './services/service-import.service'
 import { ServicePortsService } from './services/service-ports.service'
 
 const DELEGATED =
@@ -634,6 +635,39 @@ export class ServicesController {
             .effect(function* ({ input }) {
                 const review = yield* ServiceComposeReviewService
                 return yield* review.apply(input.params.serviceId, input.body)
+            })
+    }
+
+    @Implement(contract.importConfig.preview)
+    importPreview() {
+        return procedure(contract.importConfig.preview)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* ServiceImportService
+                return yield* service.preview(input)
+            })
+    }
+
+    @Implement(contract.importConfig.apply)
+    importApply() {
+        return procedure(contract.importConfig.apply)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* ServiceImportService
+                return yield* service.apply(input)
+            })
+    }
+
+    @Implement(contract.importConfig.live)
+    importLive() {
+        return procedure(contract.importConfig.live)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* ServiceImportService
+                return yield* service.live(input)
             })
     }
 }

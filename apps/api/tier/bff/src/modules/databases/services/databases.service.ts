@@ -1,8 +1,9 @@
 import { Context, Effect, Stream } from 'effect'
 
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { stepUpContract } from '@deployer/identity-contracts'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { databaseContract } from '@deployer/runtime-contracts'
+import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 
 import { DatabaseRevealStepUpRequired } from '../databases.errors'
 import { DatabasesClientsPort } from '../databases.ports'
@@ -18,6 +19,18 @@ function databaseClient() {
     return Effect.gen(function* () {
         const clients = yield* DatabasesClientsPort
         return clients.effectFor('runtime', databaseContract)
+    })
+}
+
+type DatabaseBranchClient = ContractRouterClient<typeof databaseBranchContract>
+type DatabaseBranchInput<K extends keyof DatabaseBranchClient> = Parameters<
+    DatabaseBranchClient[K]
+>[0]
+
+function databaseBranchClient() {
+    return Effect.gen(function* () {
+        const clients = yield* DatabasesClientsPort
+        return clients.effectFor('runtime', databaseBranchContract)
     })
 }
 
@@ -268,6 +281,55 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
             return yield* runtime.haFailover(input)
+        })
+    }
+
+    branchList(input: DatabaseBranchInput<'list'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.list(input)
+        })
+    }
+
+    branchListForSource(input: DatabaseBranchInput<'listForSource'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.listForSource(input)
+        })
+    }
+
+    branchCreate(input: DatabaseBranchInput<'create'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.create(input)
+        })
+    }
+
+    branchGet(input: DatabaseBranchInput<'get'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.get(input)
+        })
+    }
+
+    branchDelete(input: DatabaseBranchInput<'delete'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.delete(input)
+        })
+    }
+
+    branchClone(input: DatabaseBranchInput<'clone'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.clone(input)
+        })
+    }
+
+    branchExpire(input: DatabaseBranchInput<'expire'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseBranchClient()
+            return yield* runtime.expire(input)
         })
     }
 }

@@ -40,6 +40,10 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import {
+    storageBindingEnvironment,
+    storageBindingLabels,
+} from '../../deployment/storage/buckets/storage-binding-env'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
 import {
@@ -861,8 +865,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                     deploymentId: deployment.deploymentId,
                     serviceId: deployment.serviceId,
                     projectId: deployment.projectId ?? null,
-                    boundaryId:
-                        deployment.projectId ?? deployment.serviceId,
+                    boundaryId: deployment.projectId ?? deployment.serviceId,
                     networkName: projectOverlay,
                     boundaryNetworkName: projectOverlay,
                     platformNetworkName: platformOverlay,
@@ -874,8 +877,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                         networkSettings?.egress.interfaceName ?? null,
                     staticDestinations:
                         networkSettings?.egress.staticDestinations ?? [],
-                    dnsResolvers:
-                        networkSettings?.egress.dnsResolvers ?? [],
+                    dnsResolvers: networkSettings?.egress.dnsResolvers ?? [],
                 }
                 const egressPlan = yield* workloadEgress.plan(egressRequest)
                 Object.assign(managedLabels, egressPlan.labels)
@@ -936,6 +938,22 @@ export class SwarmRuntimeRunner extends Context.Service<
                     executorOptions?.configRefs ?? []
                 )
 
+                // An s3 binding is object-store delivery: the workload receives
+                // the bucket environment and labels, never a mount. The helper
+                // throws RuntimeInvalid when the binding lacks bucket metadata.
+                const objectStoreBinding =
+                    input.storageBinding?.storageType === 's3'
+                        ? input.storageBinding
+                        : null
+                const storageEnvironment =
+                    objectStoreBinding === null
+                        ? {}
+                        : storageBindingEnvironment(objectStoreBinding)
+                const storageLabels =
+                    objectStoreBinding === null
+                        ? {}
+                        : storageBindingLabels(objectStoreBinding)
+
                 const specInput: SwarmServiceSpecInput = {
                     name: serviceName,
                     image: containerImage,
@@ -944,14 +962,15 @@ export class SwarmRuntimeRunner extends Context.Service<
                     // converges the service back to what the config says; only the scale
                     // procedure changes it in between.
                     replicas: Math.max(0, Math.trunc(deployment.replicas ?? 1)),
-                    env: sanitizeEnvironmentVariables(
-                        executorOptions?.environmentVariables
-                    ),
+                    env: sanitizeEnvironmentVariables({
+                        ...executorOptions?.environmentVariables,
+                        ...storageEnvironment,
+                    }),
                     command: [],
                     args: executorOptions?.startupCommand
                         ? ['sh', '-lc', executorOptions.startupCommand]
                         : [],
-                    labels: managedLabels,
+                    labels: { ...managedLabels, ...storageLabels },
                     containerLabels: egressPlan.labels,
                     mounts: [
                         ...(yield* Effect.try({
@@ -1284,9 +1303,10 @@ export class SwarmRuntimeRunner extends Context.Service<
                         workloadEgress.enforce(egressRequest)
                     )
                     if (Exit.isFailure(egressResult)) {
-                        yield* (created
-                            ? docker.swarmServices.remove(serviceName)
-                            : docker.swarmServices.rollback(serviceName)
+                        yield* (
+                            created
+                                ? docker.swarmServices.remove(serviceName)
+                                : docker.swarmServices.rollback(serviceName)
                         ).pipe(Effect.ignore)
                         return yield* Effect.failCause(egressResult.cause)
                     }

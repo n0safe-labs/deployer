@@ -4,6 +4,10 @@ import * as path from 'node:path'
 import type { DeploymentStorageBinding } from '@/modules/deployment/storage/base/storage-provider.interface'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    storageBindingEnvironment,
+    storageBindingLabels,
+} from '../../deployment/storage/buckets/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'
@@ -126,12 +130,14 @@ export function materializeStorageBinding(
 ): {
     binds: string[]
     mounts: Docker.MountSettings[]
+    environment: Record<string, string>
     labels: Record<string, string>
 } {
     if (!storageBinding) {
         return {
             binds: [],
             mounts: [],
+            environment: {},
             labels: {},
         }
     }
@@ -144,9 +150,20 @@ export function materializeStorageBinding(
             storageBinding.autoRedeployOnUpdate
         ),
     }
+    const environment: Record<string, string> = {}
 
     const binds: string[] = []
     const mounts: Docker.MountSettings[] = []
+
+    if (storageBinding.storageType === 's3') {
+        // An s3 binding is object-store delivery, never a bind/mount. The helper
+        // throws RuntimeInvalid for a binding without bucket/delivery metadata,
+        // so an old name-only s3 binding fails instead of falling through to a
+        // local volume.
+        Object.assign(environment, storageBindingEnvironment(storageBinding))
+        Object.assign(labels, storageBindingLabels(storageBinding))
+        return { binds, mounts, environment, labels }
+    }
 
     if (storageBinding.storageType === 'local') {
         const rootPath = readMetadataString(storageBinding.metadata, 'rootPath')
@@ -202,6 +219,7 @@ export function materializeStorageBinding(
     return {
         binds,
         mounts,
+        environment,
         labels,
     }
 }

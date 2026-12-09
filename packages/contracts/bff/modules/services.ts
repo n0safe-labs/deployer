@@ -40,6 +40,7 @@ import {
     projectVariableUpdateInputSchema,
     projectVariablesViewSchema,
 } from './service-schemas'
+import { importConfigContract } from './services-import'
 
 /**
  * Services, addressed by their own id.
@@ -896,7 +897,8 @@ export const serviceComposeReviewGetContract = serviceComposeReviewOps
     .summary('Compose review of a service: status, baseline and pending diff')
     .input((b) =>
         b.params(
-            (p) => p`/services/${p('serviceId', serviceIdSchema)}/compose-review`
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/compose-review`
         )
     )
     .output(serviceComposeReviewViewSchema)
@@ -1071,6 +1073,7 @@ export const bffServiceDependencyRemoveContract = serviceDependencyRemoveOps
 export const servicesContract = oc.router({
     list: bffServiceListContract,
     catalog: bffServiceCatalogContract,
+    importConfig: importConfigContract,
     get: serviceGetContract,
     create: bffServiceCreateContract,
     update: bffServiceUpdateContract,
@@ -1116,3 +1119,5 @@ export const servicesContract = oc.router({
 })
 
 export type ServicesContract = typeof servicesContract
+
+export * from './services-import'

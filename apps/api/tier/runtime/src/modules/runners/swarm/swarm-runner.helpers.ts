@@ -5,6 +5,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { parsePlacementPolicyLabel, toSwarmPlacement } from '@deployer/swarm'
 
+import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buckets/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'
@@ -206,6 +207,14 @@ export function buildStorageMounts(
 ): SwarmServiceSpecInput['mounts'] {
     const binding = input.storageBinding
     if (!binding) {
+        return []
+    }
+
+    // Object storage is delivered as environment/labels, not a mount. Refuse a
+    // binding without the delivery/bucket metadata instead of silently mounting
+    // a local volume for an s3 binding.
+    if (binding.storageType === 's3') {
+        requireObjectStoreBindingMetadata(binding)
         return []
     }
     /**

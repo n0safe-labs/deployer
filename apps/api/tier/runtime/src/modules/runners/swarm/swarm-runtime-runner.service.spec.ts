@@ -751,10 +751,28 @@ describe('SwarmRuntimeRunner', () => {
         ).rejects.toBeInstanceOf(TimeoutError)
     })
 
-    it('mounts the service volume for a non-volume binding instead of failing', async () => {
-        // A swarm task can land on any node, so the scheduler cannot carry a host
-        // path. The deploy must still succeed and keep the service's data on the
-        // same service-keyed volume the volume binding uses.
+    it('fails an s3 binding without object-store metadata', async () => {
+        // The old behaviour mounted a service-keyed volume for every non-volume
+        // binding. That silently lost the object-store user's data; an unscoped
+        // s3 binding must refuse the deploy instead.
+        await expect(
+            run(
+                service.executeRuntime({
+                    ...baseInput,
+                    storageBinding: {
+                        storageType: 's3',
+                        autoRedeployOnUpdate: false,
+                        updateStrategy: 'manual_update_button',
+                        mountPath: '/workspace',
+                        metadata: {},
+                    },
+                })
+            )
+        ).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(swarmServices.create).not.toHaveBeenCalled()
+    })
+
+    it('delivers an object-store binding with no mount and the bucket env', async () => {
         await run(
             service.executeRuntime({
                 ...baseInput,
@@ -763,13 +781,27 @@ describe('SwarmRuntimeRunner', () => {
                     autoRedeployOnUpdate: false,
                     updateStrategy: 'manual_update_button',
                     mountPath: '/workspace',
-                    metadata: {},
+                    metadata: {
+                        delivery: 'object-store',
+                        bucketId: '11111111-1111-4111-8111-111111111111',
+                        bucketName: 'tenant-bucket',
+                        endpoint: 'https://objects.example.com',
+                        region: 'eu-west-1',
+                        prefix: 'app',
+                        forcePathStyle: true,
+                        credentialAccessKeyId: 'ACCESSKEY',
+                    },
                 },
             })
         )
         expect(swarmServices.create).toHaveBeenCalled()
         const spec = swarmServices.create.mock.calls.at(-1)?.[0]
-        expect(JSON.stringify(spec)).toContain('deployer-storage-')
+        const serialized = JSON.stringify(spec)
+        expect(serialized).not.toContain('deployer-storage-')
+        expect(serialized).toContain('DEPLOYER_STORAGE_BUCKET=tenant-bucket')
+        expect(serialized).toContain(
+            '"deployer.storage.delivery":"object-store"'
+        )
     })
 
     it('maps volume storage bindings to a named-volume mount', async () => {
@@ -1149,8 +1181,7 @@ describe('SwarmRuntimeRunner', () => {
             egress.enforce.mockReturnValue(
                 Effect.fail(
                     new RuntimeInvalid({
-                        reason:
-                            'Workload egress has no node agent link; refusing to deploy with egress allowed',
+                        reason: 'Workload egress has no node agent link; refusing to deploy with egress allowed',
                     })
                 )
             )
@@ -1176,9 +1207,7 @@ describe('SwarmRuntimeRunner', () => {
                 'DEPLOYER-EG-1234abcd'
             )
             expect(
-                spec.TaskTemplate.ContainerSpec.Labels[
-                    'deployer.egress.chain'
-                ]
+                spec.TaskTemplate.ContainerSpec.Labels['deployer.egress.chain']
             ).toBe('DEPLOYER-EG-1234abcd')
         })
     })

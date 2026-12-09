@@ -146,6 +146,7 @@
         "@deployer/bff-contracts": "*",
         "@deployer/configurator-protocol": "*",
         "@deployer/contracts-entities": "*",
+        "@deployer/deployer-config": "*",
         "@deployer/effect-orpc": "*",
         "@deployer/env": "*",
         "@deployer/fleet-contracts": "*",

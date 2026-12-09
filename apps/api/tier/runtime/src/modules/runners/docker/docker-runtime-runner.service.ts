@@ -946,8 +946,7 @@ export class DockerRuntimeRunner extends Context.Service<
                         deployment.network?.egress.interfaceName ?? null,
                     staticDestinations:
                         deployment.network?.egress.staticDestinations ?? [],
-                    dnsResolvers:
-                        deployment.network?.egress.dnsResolvers ?? [],
+                    dnsResolvers: deployment.network?.egress.dnsResolvers ?? [],
                 }
                 // Host networking has no workload boundary to label; platform is the only
                 // mode allowed there and it is the host's own NAT path.
@@ -1113,7 +1112,10 @@ export class DockerRuntimeRunner extends Context.Service<
                                     : processHealthcheckConfig(plan.healthCheck)
                             const planEnvironment = processEnvironment(
                                 sanitizedEnvironmentVariables,
-                                plan.environmentVariables
+                                {
+                                    ...storageMaterialization.environment,
+                                    ...plan.environmentVariables,
+                                }
                             )
                             const created = yield* docker.containers.create({
                                 Image: containerImage,

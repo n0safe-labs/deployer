@@ -19,6 +19,7 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
+import { DatabaseBranchPanel } from '@/domains/databases/components/database-branch-panel'
 import {
     useDatabase,
     useDeleteDatabase,
@@ -39,7 +40,14 @@ import { ImportDumpSheet } from './_components/import-dump-sheet'
 import { OverviewTab } from './_components/overview-tab'
 import { PitrTab } from './_components/pitr-tab'
 
-const TABS = ['overview', 'connection', 'backups', 'pitr', 'ha'] as const
+const TABS = [
+    'overview',
+    'connection',
+    'backups',
+    'branches',
+    'pitr',
+    'ha',
+] as const
 const VIEW = { tab: param.oneOf(TABS, 'overview') }
 
 type Action = 'start' | 'stop' | 'restart' | 'delete'
@@ -254,6 +262,7 @@ export default function DatabasePage() {
                     { value: 'overview', label: 'Overview' },
                     { value: 'connection', label: 'Connection' },
                     { value: 'backups', label: 'Backups' },
+                    { value: 'branches', label: 'Branches' },
                     { value: 'pitr', label: 'PITR' },
                     { value: 'ha', label: 'HA' },
                 ]}
@@ -270,6 +279,9 @@ export default function DatabasePage() {
             ) : null}
             {state.tab === 'backups' ? (
                 <BackupsTab databaseId={database.id} />
+            ) : null}
+            {state.tab === 'branches' ? (
+                <DatabaseBranchPanel database={database} />
             ) : null}
             {state.tab === 'pitr' ? <PitrTab database={database} /> : null}
             {state.tab === 'ha' ? <HaTab database={database} /> : null}

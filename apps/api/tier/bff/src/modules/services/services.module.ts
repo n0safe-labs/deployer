@@ -13,6 +13,7 @@ import { ServiceCatalogRepository } from './repositories/service-catalog.reposit
 import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
+import { ServiceImportService } from './services/service-import.service'
 import { ServicePortsService } from './services/service-ports.service'
 import { ServicesController } from './services.controller'
 
@@ -44,6 +45,10 @@ export class ServicesModule extends createModuleContext(
                 provide: ServiceComposeReviewService,
                 useClass: ServiceComposeReviewService.live,
             },
+            {
+                provide: ServiceImportService,
+                useClass: ServiceImportService.live,
+            },
         ],
     },
     ScreenReadService,
@@ -54,6 +59,7 @@ export class ServicesModule extends createModuleContext(
     ServiceCatalogService,
     ServiceCatalogRepository,
     ServicePortsService,
+    ServiceImportService,
     DatabasePort,
     PlatformAuditRepository,
     PlatformAuditService

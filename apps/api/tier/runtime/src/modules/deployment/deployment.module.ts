@@ -71,6 +71,7 @@ import { ProviderDomainsModule } from '../providers/providers.module'
 import { RunnersDomainModule } from '../runners/runners.module'
 import { RunnerEnvPort } from '../runners/runners.ports'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
+import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deployment-trigger.source'
 
 import {
     BUILDER_STRATEGIES,
@@ -95,6 +96,7 @@ import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
 import { VolumeBackupController } from './controllers/volume-backup.controller'
+import { DatabaseBranchModule } from './database/database-branch.module'
 import {
     DeploymentImageScanPort,
     DeploymentLogsPort,
@@ -159,7 +161,7 @@ import { ServiceTeardownService } from './services/service-teardown.service'
 import { VolumeBackupConfig } from './services/volume-backup.config'
 import { VolumeBackupConfigPort } from './services/volume-backup.ports'
 import { VolumeBackupService } from './services/volume-backup.service'
-import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deployment-trigger.source'
+import { StorageBucketsModule } from './storage/buckets/storage-buckets.module'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
@@ -169,7 +171,6 @@ import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
 import { DeployHookService } from './triggers/deploy-hook.service'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
-import { DeploymentTriggerEventStore } from './triggers/trigger-event.store'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
@@ -180,6 +181,7 @@ import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-t
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 import { ReleaseTriggerSource } from './triggers/release-trigger.source'
+import { DeploymentTriggerEventStore } from './triggers/trigger-event.store'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 
@@ -208,6 +210,13 @@ export class DeploymentDomainModule extends createModuleContext({
         RunnersDomainModule,
         EnvModule,
         DeploymentStorageProvidersModule,
+        // B06: managed object-storage buckets. The s3 storage provider resolves
+        // its binding through this module's lookup port; the runtime fails closed
+        // (no local-volume fallback) when a bucket is absent or not ready.
+        StorageBucketsModule,
+        // B06: managed-database branches. The service reuses the shipped
+        // backup/PITR primitives and is exported for the preview provisioner.
+        DatabaseBranchModule,
         BackupDestinationModule,
         BackupEncryptionModule,
         // Effect services are provided by the modules that own them; the runtime discovers them.

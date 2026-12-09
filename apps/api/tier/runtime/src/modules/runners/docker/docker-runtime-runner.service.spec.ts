@@ -1168,7 +1168,9 @@ describe('DockerRuntimeRunner', () => {
                 HostConfig: { NetworkMode: string }
                 NetworkingConfig?: unknown
             }
-            expect(spec.HostConfig.NetworkMode).toContain('deployer-egress-none')
+            expect(spec.HostConfig.NetworkMode).toContain(
+                'deployer-egress-none'
+            )
             expect(spec.NetworkingConfig).toBeUndefined()
             expect(egress.enforce).toHaveBeenCalledWith(
                 expect.objectContaining({ mode: 'none' })
@@ -1179,8 +1181,7 @@ describe('DockerRuntimeRunner', () => {
             egress.enforce.mockReturnValue(
                 Effect.fail(
                     new RuntimeInvalid({
-                        reason:
-                            'Workload egress static cannot be enforced: this runtime has no node agent link',
+                        reason: 'Workload egress static cannot be enforced: this runtime has no node agent link',
                     })
                 )
             )
