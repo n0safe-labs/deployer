@@ -270,10 +270,10 @@
         "@better-auth/passkey": "catalog:auth",
         "@n0safe-labs/type-guards": "^1.0.0",
         "@orpc/contract": "catalog:orpc",
-        "@simplewebauthn/server": "^13.3.3",
+        "@simplewebauthn/server": "^14.1.0",
         "better-auth": "catalog:auth",
         "better-call": "catalog:auth",
-        "cookie": "^1.1.1",
+        "cookie": "^2.0.2",
         "react": "catalog:react",
         "sonner": "catalog:ui",
         "zod": "catalog:utils"

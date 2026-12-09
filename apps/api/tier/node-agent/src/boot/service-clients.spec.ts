@@ -100,7 +100,10 @@ describe('service clients over the mesh', () => {
             loopbackOrigin: `http://127.0.0.1:${String(port)}`,
             agentSocketPath: agent.transport.localSocketPath,
             advertiseUrl: `ws://127.0.0.1:${String(port)}/mesh/ws`,
-            heartbeatMs: 50,
+            // The default TTL is 4× the beat. At 50ms that is 200ms — shorter than one stall on a loaded test host, and
+            // the replica then vanishes from the directory between two calls. Registration is immediate, so the
+            // production cadence costs this fixture nothing; lease timing has its own spec (`join-mesh.spec.ts`).
+            heartbeatMs: 5_000,
         })
 
         // The registry exactly as the BFF builds it when its node has an agent. The origin is never called: it points nowhere.

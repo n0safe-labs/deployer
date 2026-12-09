@@ -30,15 +30,13 @@ import type {
 // The transport is the one thing these specs must NOT exercise: every send is faked
 // so an assertion is about OUR decision (sent? pruned?), not about Google's uptime.
 vi.mock('web-push', () => ({
-    default: {
-        sendNotification: vi.fn(),
-        generateRequestDetails: vi.fn(() => ({
-            method: 'POST',
-            headers: {},
-            body: null,
-            endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
-        })),
-    },
+    sendNotification: vi.fn(),
+    generateRequestDetails: vi.fn(() => ({
+        method: 'POST',
+        headers: {},
+        body: null,
+        endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+    })),
     generateVAPIDKeys: vi.fn(() => ({
         publicKey: 'generated-public',
         privateKey: 'generated-private',

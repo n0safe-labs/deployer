@@ -43,7 +43,7 @@
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
         "@types/bun": "catalog:build",
-        "@types/dockerode": "*",
+        "@types/dockerode": "^4.0.2",
         "@types/node": "catalog:build",
         "@types/pg": "^8.23.1",
         "@n0safe-labs/config-eslint": "^0.1.0",

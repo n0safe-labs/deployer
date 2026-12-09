@@ -70,6 +70,13 @@ describe('OrchestratorServiceModule', () => {
                 ) {
                     return undefined
                 }
+                // Nest 12's `DiscoverableMetaHostCollection` resolves the
+                // metatype of `useValue` providers from `instance.constructor`
+                // (their wrapper has no metatype) to look up discoverable
+                // decorator metadata. That is a framework probe of the value's
+                // identity, not an engine call: answer it like a plain object
+                // and keep failing on every real method read.
+                if (property === 'constructor') return Object
                 const name = String(property)
                 called.push(name)
                 return () => {

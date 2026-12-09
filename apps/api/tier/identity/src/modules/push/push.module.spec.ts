@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Global, Module } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { Effect } from 'effect'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import {
     EffectHostModule,
@@ -14,7 +14,10 @@ import {
 } from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ChannelAdapterRegistry } from '@deployer/shared/core/modules/notifications/index'
+import {
+    ChannelAdapterRegistry,
+    type ChannelAdapter,
+} from '@deployer/shared/core/modules/notifications/index'
 
 import {
     DatabasePort,
@@ -41,9 +44,24 @@ import { PushService } from './services/push.service'
  * factory and the repository instance all agree.
  */
 
+/**
+ * Adapters the boot path actually registered, recorded in a plain array.
+ *
+ * ── WHY NOT `vi.fn().mock.calls` ────────────────────────────────────────────
+ * Vitest 5 turns `clearMocks` on by default: call history is cleared before every
+ * test. The adapter is registered while `beforeAll` compiles the module, so a mock
+ * would report zero calls in the test body even though registration happened. The
+ * array is written only by `register`, so an entry here proves the factory ran
+ * during boot — which is exactly the guarantee under test (before any outbox poll).
+ */
+const registeredAdapters: ChannelAdapter[] = []
+
 const stubRegistry = {
-    register: vi.fn(() => Effect.void),
-    get: vi.fn(() => null),
+    register: (adapter: ChannelAdapter) => {
+        registeredAdapters.push(adapter)
+        return Effect.void
+    },
+    get: () => null,
     kinds: [],
 }
 
@@ -107,7 +125,7 @@ describe('PushDomainModule wiring', () => {
     })
 
     it('registers the push adapter into the shared channel registry', () => {
-        expect(stubRegistry.register).toHaveBeenCalledWith(
+        expect(registeredAdapters).toContainEqual(
             expect.objectContaining({ kind: 'push' })
         )
     })

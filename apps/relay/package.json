@@ -36,7 +36,7 @@
         "rxjs": "catalog:api:nest",
         "ws": "^8.23.1",
         "zod": "catalog:utils",
-        "ioredis": "^5.11.1"
+        "ioredis": "^6.1.1"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
@@ -52,7 +52,7 @@
         "@types/ws": "^8.18.2",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
-        "unplugin-swc": "^1.6.0",
+        "unplugin-swc": "^2.0.0",
         "vitest": "catalog:testing"
     }
 }

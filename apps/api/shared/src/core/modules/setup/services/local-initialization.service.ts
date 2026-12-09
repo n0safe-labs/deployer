@@ -69,7 +69,6 @@ import {
     type EmitEvent,
 } from '../utils/setup-runner.utils'
 
-import type { PgClient } from '@effect/sql-pg/PgClient'
 import type { SQL } from 'drizzle-orm'
 import type { Logger as DrizzleLogger } from 'drizzle-orm/logger'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -204,6 +203,15 @@ const optionalEnv = (name: string) =>
     Config.option(Config.String(name)).pipe(Effect.map(Option.getOrUndefined))
 
 /**
+ * The session `PgClientTag` provides: `PgClient` AND the `SqlClient` facade over it.
+ *
+ * Read from the tag, never re-declared: `@effect/sql-pg` owns that pairing, so a local
+ * `PgClient`-only annotation would silently drop the `SqlClient` half and reject the session
+ * wherever it is handed back with `Layer.succeed(PgClientTag, …)`.
+ */
+type PgSession = Context.Service.Shape<typeof PgClientTag>
+
+/**
  * A database session whose lifetime is bound to `use`.
  *
  * The pool, the connection and the teardown belong to the Effect runtime: `pgClientLayer` opens it
@@ -211,7 +219,7 @@ const optionalEnv = (name: string) =>
  */
 const withPg = <A, E>(
     url: string,
-    use: (sqlClient: PgClient) => Effect.Effect<A, E>
+    use: (sqlClient: PgSession) => Effect.Effect<A, E>
 ): Effect.Effect<A, E | SqlError> =>
     Effect.scoped(
         Effect.gen(function* () {
@@ -220,8 +228,8 @@ const withPg = <A, E>(
         }).pipe(Effect.provide(pgClientLayer({ url: Redacted.make(url) })))
     )
 
-/** The Drizzle query builder bound to the caller's own `PgClient` — no second pool. */
-const effectDatabase = (sqlClient: PgClient) =>
+/** The Drizzle query builder bound to the caller's own pg session — no second pool. */
+const effectDatabase = (sqlClient: PgSession) =>
     PgDrizzle.makeWithDefaults({ relations: globalRelations }).pipe(
         Effect.provideService(PgClientTag, sqlClient)
     )

@@ -1,4 +1,9 @@
-import '@testing-library/jest-dom'
+// Use the Vitest entrypoint, not the package root: jest-dom 8's root types
+// only reference the Jest `Matchers` augmentation (`types/index.d.ts` ->
+// `types/jest.d.ts`). The Vitest entrypoint both registers the matchers at
+// runtime (`expect.extend`) and loads `types/vitest.d.ts`, which augments
+// Vitest's `Assertion` and `AsymmetricMatchersContaining` interfaces.
+import '@testing-library/jest-dom/vitest'
 import { beforeAll, vi } from 'vitest'
 
 // Mock Next.js router

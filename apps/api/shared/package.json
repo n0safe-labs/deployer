@@ -105,7 +105,7 @@
         "pg": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "simple-git": "^3.36.0",
+        "simple-git": "^4.2.0",
         "systeminformation": "^5.33.32",
         "tar-stream": "^3.3.0",
         "yaml": "catalog:utils",

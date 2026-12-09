@@ -195,6 +195,16 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
             credential: GitCredential | undefined
         ): SimpleGit {
             const session = simpleGit(repoPath, {
+                // The environment guard (simple-git >= 4.2) drops every `GIT_*` key unless it is
+                // named here. These are EXACTLY the keys `gitCredentialEnv` sets: the config pair
+                // that carries a token, and the command that selects a deploy key. Nothing else
+                // is forwarded, so the whitelist cannot widen what the child process sees.
+                allowEnvironment: [
+                    'GIT_CONFIG_COUNT',
+                    'GIT_CONFIG_KEY_0',
+                    'GIT_CONFIG_VALUE_0',
+                    'GIT_SSH_COMMAND',
+                ],
                 unsafe: {
                     allowUnsafePager: true,
                     allowUnsafeConfigEnvCount: true,
