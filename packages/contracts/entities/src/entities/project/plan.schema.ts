@@ -126,7 +126,10 @@ export const DEFAULT_PROJECT_PLAN_ID: ProjectPlanId = 'free'
 export function projectPlanById(
     planId: string | null | undefined
 ): ProjectPlan {
-    return PROJECT_PLAN_CATALOG.find((plan) => plan.id === planId) ?? defaultProjectPlan()
+    return (
+        PROJECT_PLAN_CATALOG.find((plan) => plan.id === planId) ??
+        defaultProjectPlan()
+    )
 }
 
 /** The catalogue is seeded and non-empty; make that invariant explicit. */
