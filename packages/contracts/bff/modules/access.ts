@@ -598,15 +598,29 @@ export const accessRolesCreateContract = rolesOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * The update body: every field optional and NO defaults.
+ *
+ * `.partial()` on the create body would keep its `.default()` wrappers, and Zod
+ * applies a default to an absent optional field. A label-only PATCH would then
+ * silently write `rank: 0`, `scope: 'global'` and `description: null`, demoting
+ * or un-scoping the role. Keep this schema explicit; the identity contract has
+ * the same shape for the same reason.
+ */
+export const accessRolePatchSchema = z.object({
+    label: z.string().min(2).max(64).optional(),
+    rank: z.coerce.number().int().min(-1).max(10).optional(),
+    description: z.string().max(280).nullable().optional(),
+    scope: accessRoleScopeSchema.optional(),
+    resourceId: z.string().min(1).nullable().optional(),
+    permissions: z.array(z.string().min(3)).max(200).optional(),
+})
+
 /** Edit a custom role. The name cannot change. A critical action. */
 export const accessRolesUpdateContract = rolesOps
     .patch()
     .path('/access/roles/{id}')
-    .input((b) =>
-        b
-            .params(idParams)
-            .body(accessRoleBodySchema.omit({ name: true }).partial())
-    )
+    .input((b) => b.params(idParams).body(accessRolePatchSchema))
     .output(accessRoleBaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

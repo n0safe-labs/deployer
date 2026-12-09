@@ -171,9 +171,10 @@ export default function PlatformAuditPage() {
                 >
                     {verify.data.ok ? (
                         <>
-                            Checked {verify.data.checked} event
-                            {verify.data.checked === 1 ? '' : 's'} in the
-                            selected window. No row was changed or removed.
+                            Checked the newest {verify.data.checked} event
+                            {verify.data.checked === 1 ? '' : 's'}. Older events
+                            and their checkpoints were not checked, and the list
+                            filters above do not narrow this check.
                         </>
                     ) : verify.data.broken === null ? (
                         <>
