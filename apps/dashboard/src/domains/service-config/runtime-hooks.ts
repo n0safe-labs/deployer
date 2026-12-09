@@ -317,18 +317,133 @@ export function useCheckImageUpdate(serviceId: string) {
 }
 
 /**
- * Scale the latest successful release to zero (preview lifecycle). The image and
- * manifest are kept; waking replays them without a build.
+ * The environment fields the sleep picker needs. Structural on purpose: the
+ * helper is unit-tested without the query layer and only reads the name and the
+ * kind the environment contract serves.
+ */
+export interface RuntimeEnvironmentChoice {
+    name: string
+    kind?: string
+}
+
+/** Production must be chosen explicitly; it is never the default target. */
+export function isProductionEnvironment(
+    environment: RuntimeEnvironmentChoice
+): boolean {
+    return (
+        environment.kind === 'production' ||
+        environment.name.trim().toLowerCase() === 'production'
+    )
+}
+
+function matchesEnvironment(
+    environment: RuntimeEnvironmentChoice,
+    value: string
+): boolean {
+    return (
+        environment.kind === value ||
+        environment.name.trim().toLowerCase() === value
+    )
+}
+
+/**
+ * The environment to preselect in the sleep picker.
+ *
+ * A production environment is never returned by default: sleeping stops a
+ * deployment, so production is only ever reached after the operator picks it and
+ * types its name. Prefer a preview, then staging, then development, then any
+ * other non-production environment.
+ */
+export function preferredSleepEnvironment(
+    environments: readonly RuntimeEnvironmentChoice[]
+): RuntimeEnvironmentChoice | null {
+    const eligible = environments.filter(
+        (environment) => !isProductionEnvironment(environment)
+    )
+    const preview = eligible.find(
+        (environment) =>
+            environment.kind === 'preview' ||
+            matchesEnvironment(environment, 'preview')
+    )
+    if (preview !== undefined) return preview
+    const staging = eligible.find((environment) =>
+        matchesEnvironment(environment, 'staging')
+    )
+    if (staging !== undefined) return staging
+    const development = eligible.find((environment) =>
+        matchesEnvironment(environment, 'development')
+    )
+    if (development !== undefined) return development
+    return eligible[0] ?? null
+}
+
+export interface SleepConfirmation {
+    tone: 'danger' | 'default'
+    title: string
+    consequence: string
+    /** Type-to-confirm text; production must be named explicitly. */
+    confirmPhrase?: string
+}
+
+/**
+ * The confirmation a sleep action must show. Production is the dangerous case:
+ * it stops the newest successful production deployment, so the dialog names it
+ * and makes the operator type the environment name.
+ */
+export function sleepConfirmation(
+    environment: RuntimeEnvironmentChoice | null | undefined
+): SleepConfirmation | null {
+    if (environment === null || environment === undefined) return null
+    const name = environment.name.trim()
+    if (name === '') return null
+    if (isProductionEnvironment(environment)) {
+        return {
+            tone: 'danger',
+            title: `Sleep ${name}?`,
+            consequence: `This stops the newest successful production deployment in ${name} and removes its running containers. Traffic to ${name} goes down until the next visit wakes it.`,
+            confirmPhrase: name,
+        }
+    }
+    return {
+        tone: 'default',
+        title: `Sleep ${name}?`,
+        consequence: `This stops the newest successful deployment in ${name} and removes its running containers. The image and sealed release are kept; the next visit wakes it.`,
+    }
+}
+
+/** Raised before any request when a caller tries to sleep with no target. */
+export class SleepTargetRequiredError extends Error {
+    constructor() {
+        super(
+            'Choose the environment to sleep. Sleep never falls back to another environment.'
+        )
+        this.name = 'SleepTargetRequiredError'
+    }
+}
+
+/** The sleep body, or a typed refusal when the target is blank. */
+export function sleepPreviewBody(environment: string): { environment: string } {
+    const target = environment.trim()
+    if (target === '') throw new SleepTargetRequiredError()
+    return { environment: target }
+}
+
+/**
+ * Scale one environment's newest successful release to zero (preview
+ * lifecycle). The image and manifest are kept; waking replays them without a
+ * build. The environment is required: the BFF otherwise picks the newest
+ * successful deployment of ANY environment, which can stop production.
  */
 export function useSleepPreview(serviceId: string) {
     const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Sleep preview',
-        success: () => 'Preview scaled to zero. The next visit wakes it.',
-        mutationFn: () =>
+        success: (_data, variables) =>
+            `The newest successful deployment in ${variables.environment.trim()} was scaled to zero. The next visit wakes it.`,
+        mutationFn: (input: { environment: string }) =>
             orpcClient.serviceRuntime.sleepPreview({
                 params: { serviceId },
-                body: {},
+                body: sleepPreviewBody(input.environment),
             }),
         invalidate: [
             orpc.serviceRuntime.key(),
@@ -682,10 +797,39 @@ export function validateRuntimeProcesses(
     return issues.length === 0 ? undefined : issues.join(' ')
 }
 
+/**
+ * Every environment the editor must render, in a stable order: the server's
+ * environment list first, then any stored override key it did not return. The
+ * union matters because a save replaces each whole map in `builderConfig`; a
+ * key that is not in the draft would be erased by a shallow merge.
+ */
+function draftEnvironmentNames(
+    environmentNames: readonly string[],
+    ...stored: readonly Record<string, unknown>[]
+): string[] {
+    const names: string[] = []
+    const seen = new Set<string>()
+    for (const name of [
+        ...environmentNames,
+        ...stored.flatMap((map) => Object.keys(map)),
+    ]) {
+        if (name.trim() === '' || seen.has(name)) continue
+        seen.add(name)
+        names.push(name)
+    }
+    return names
+}
+
 /** The stored config, with the two unset values filled by the runner's documented defaults. */
 export function draftFromOverview(
-    overview: ServiceRuntimeOverview
+    overview: ServiceRuntimeOverview,
+    environmentNames: readonly string[] = []
 ): RuntimeDraft {
+    const environments = draftEnvironmentNames(
+        environmentNames,
+        overview.deploymentStrategy.perEnvironment,
+        overview.autoSleep.perEnvironment
+    )
     return {
         replicas: overview.replicas,
         cpuLimit: overview.resources.cpuLimit,
@@ -721,13 +865,10 @@ export function draftFromOverview(
         maxUnavailable: overview.deploymentStrategy.options.maxUnavailable ?? 0,
         maxSurge: overview.deploymentStrategy.options.maxSurge ?? 1,
         environmentStrategies: Object.fromEntries(
-            ['production', 'staging', 'preview', 'development'].map(
-                (environment) => [
-                    environment,
-                    overview.deploymentStrategy.perEnvironment[environment] ??
-                        '',
-                ]
-            )
+            environments.map((environment) => [
+                environment,
+                overview.deploymentStrategy.perEnvironment[environment] ?? '',
+            ])
         ),
         autoSleepEnabled: overview.autoSleep.policy.enabled,
         autoSleepIdleSeconds: overview.autoSleep.policy.idleSeconds ?? 0,
@@ -743,32 +884,29 @@ export function draftFromOverview(
             1, 2, 3, 4, 5, 6, 7,
         ],
         environmentAutoSleep: Object.fromEntries(
-            ['production', 'staging', 'preview', 'development'].map(
-                (environment) => {
-                    const policy =
-                        overview.autoSleep.perEnvironment[environment]
-                    return [
-                        environment,
-                        {
-                            enabled: policy?.enabled ?? null,
-                            idleSeconds: policy?.idleSeconds ?? 0,
-                            applyTo: policy?.applyTo ?? null,
-                            schedule:
-                                policy?.schedule === undefined ||
-                                policy.schedule === null
-                                    ? null
-                                    : {
-                                          timezone: policy.schedule.timezone,
-                                          start: policy.schedule.start,
-                                          end: policy.schedule.end,
-                                          days: policy.schedule.days ?? [
-                                              1, 2, 3, 4, 5, 6, 7,
-                                          ],
-                                      },
-                        },
-                    ]
-                }
-            )
+            environments.map((environment) => {
+                const policy = overview.autoSleep.perEnvironment[environment]
+                return [
+                    environment,
+                    {
+                        enabled: policy?.enabled ?? null,
+                        idleSeconds: policy?.idleSeconds ?? 0,
+                        applyTo: policy?.applyTo ?? null,
+                        schedule:
+                            policy?.schedule === undefined ||
+                            policy.schedule === null
+                                ? null
+                                : {
+                                      timezone: policy.schedule.timezone,
+                                      start: policy.schedule.start,
+                                      end: policy.schedule.end,
+                                      days: policy.schedule.days ?? [
+                                          1, 2, 3, 4, 5, 6, 7,
+                                      ],
+                                  },
+                    },
+                ]
+            })
         ),
         autoscalingEnabled: overview.autoscaling.enabled,
         autoscalingMinReplicas: overview.autoscaling.minReplicas,

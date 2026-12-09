@@ -16,6 +16,10 @@ import {
     draftToBuilderConfigYaml,
     draftToSaveBody,
     parsePlacementConstraintText,
+    preferredSleepEnvironment,
+    sleepConfirmation,
+    sleepPreviewBody,
+    SleepTargetRequiredError,
     validateRuntimeDraft,
 } from './runtime-hooks'
 
@@ -119,6 +123,158 @@ function overview(): ServiceRuntimeOverview {
         generatedAt: '2026-01-05T00:00:00.000Z',
     }
 }
+
+describe('sleep target', () => {
+    const env = (name: string, kind?: string) => ({
+        name,
+        ...(kind === undefined ? {} : { kind }),
+    })
+
+    it('never preselects production and prefers a preview', () => {
+        expect(
+            preferredSleepEnvironment([
+                env('production', 'stable'),
+                env('staging', 'stable'),
+                env('pr-42', 'preview'),
+                env('qa', 'stable'),
+            ])
+        ).toEqual(env('pr-42', 'preview'))
+
+        expect(
+            preferredSleepEnvironment([
+                env('production', 'stable'),
+                env('staging', 'stable'),
+                env('qa', 'stable'),
+            ])
+        ).toEqual(env('staging', 'stable'))
+
+        expect(
+            preferredSleepEnvironment([
+                env('production', 'stable'),
+                env('development', 'stable'),
+                env('qa', 'stable'),
+            ])
+        ).toEqual(env('development', 'stable'))
+
+        expect(
+            preferredSleepEnvironment([
+                env('production', 'stable'),
+                env('qa', 'stable'),
+            ])
+        ).toEqual(env('qa', 'stable'))
+
+        expect(
+            preferredSleepEnvironment([env('production', 'stable')])
+        ).toBeNull()
+        expect(preferredSleepEnvironment([])).toBeNull()
+    })
+
+    it('requires production to be named and names any other environment', () => {
+        expect(sleepConfirmation(null)).toBeNull()
+
+        const production = sleepConfirmation(env('production', 'stable'))
+        expect(production?.tone).toBe('danger')
+        expect(production?.title).toContain('production')
+        expect(production?.consequence).toContain(
+            'newest successful production deployment'
+        )
+        expect(production?.consequence).toContain(
+            'Traffic to production goes down'
+        )
+        expect(production?.confirmPhrase).toBe('production')
+
+        const preview = sleepConfirmation(env('pr-42', 'preview'))
+        expect(preview?.tone).toBe('default')
+        expect(preview?.title).toContain('pr-42')
+        expect(preview?.consequence).toContain(
+            'newest successful deployment in pr-42'
+        )
+        expect(preview?.confirmPhrase).toBeUndefined()
+    })
+
+    it('refuses a blank target before any request', () => {
+        expect(() => sleepPreviewBody('   ')).toThrow(SleepTargetRequiredError)
+        expect(sleepPreviewBody('  pr-42 ')).toEqual({ environment: 'pr-42' })
+    })
+
+    it('cannot stop production from an unqualified sleep', () => {
+        // The UI can only preselect a non-production environment; when production is
+        // the only one, there is no default target at all.
+        expect(
+            preferredSleepEnvironment([env('production', 'stable')])
+        ).toBeNull()
+        // And the mutation refuses an empty target before sending a request, so
+        // `body: {}` (the old "newest of any environment" call) cannot be built.
+        expect(() => sleepPreviewBody('')).toThrow(SleepTargetRequiredError)
+        // Reaching production is possible, but only by naming it explicitly.
+        expect(
+            sleepConfirmation(env('production', 'stable'))?.confirmPhrase
+        ).toBe('production')
+    })
+})
+
+describe('environment override maps', () => {
+    it('keeps stored environments outside the legacy four', () => {
+        const saved = overview()
+        saved.deploymentStrategy.perEnvironment = { qa: 'canary' }
+        saved.autoSleep.perEnvironment = {
+            qa: {
+                enabled: true,
+                idleSeconds: 120,
+                applyTo: 'all',
+                schedule: null,
+            },
+        }
+
+        const draft = draftFromOverview(saved)
+
+        expect(draft.environmentStrategies.qa).toBe('canary')
+        expect(draft.environmentAutoSleep.qa).toMatchObject({
+            enabled: true,
+            idleSeconds: 120,
+            applyTo: 'all',
+        })
+
+        const body = draftToSaveBody(draft)
+        expect(body.builderConfig?.environmentStrategies).toEqual({
+            qa: 'canary',
+        })
+        expect(body.builderConfig?.environmentAutoSleep?.qa).toEqual({
+            enabled: true,
+            idleSeconds: 120,
+            applyTo: 'all',
+        })
+    })
+
+    it('seeds the server order first, then extra stored keys', () => {
+        const saved = overview()
+        saved.deploymentStrategy.perEnvironment = {
+            qa: 'rolling',
+            staging: 'canary',
+        }
+        saved.autoSleep.perEnvironment = {
+            qa: {
+                enabled: false,
+                idleSeconds: null,
+                applyTo: null,
+                schedule: null,
+            },
+        }
+
+        const draft = draftFromOverview(saved, ['production', 'staging'])
+
+        expect(Object.keys(draft.environmentStrategies)).toEqual([
+            'production',
+            'staging',
+            'qa',
+        ])
+        expect(Object.keys(draft.environmentAutoSleep)).toEqual([
+            'production',
+            'staging',
+            'qa',
+        ])
+    })
+})
 
 describe('auto-sleep schedule draft', () => {
     it('seeds the editor from a saved schedule and keeps a missing one off', () => {

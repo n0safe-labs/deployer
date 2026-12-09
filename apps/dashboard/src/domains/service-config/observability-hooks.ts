@@ -14,6 +14,8 @@ import type {
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
+import { canLoadOlder, MAX_LOG_LINES } from './observability-logs.model'
+
 /**
  * Hooks for the service log and metric tabs.
  *
@@ -26,7 +28,6 @@ import { useQuery } from '@/lib/query'
  * streams to one deployment's replicas, and `containers` to follow a subset of them.
  */
 
-const MAX_LOG_LINES = 2_000
 const MAX_METRIC_SAMPLES = 1_200
 /** Consecutive reconnects before the stream is declared lost and waits for a manual retry. */
 const RECONNECT_ATTEMPTS = 5
@@ -139,6 +140,10 @@ export interface ServiceLogWindow {
     loadingOlder: boolean
     /** True when the store has older lines behind the loaded page. */
     hasOlder: boolean
+    /** True when the window holds `maxLines`: older pages would be pruned on arrival. */
+    atCap: boolean
+    /** The newest lines the window keeps; older lines live in the Logs explorer. */
+    maxLines: number
     /** The oldest instant the runtime's store currently keeps. */
     retentionFrom: string | null
     historyError: string | null
@@ -329,6 +334,11 @@ export function useServiceLogStream(
     const [reconnectNonce, setReconnectNonce] = useState(0)
     const pausedRef = useRef(false)
     const bufferRef = useRef<ServiceObservabilityLogLine[]>([])
+    const linesRef = useRef<readonly ServiceObservabilityLogLine[]>([])
+
+    useEffect(() => {
+        linesRef.current = lines
+    }, [lines])
 
     const setPaused = useCallback((next: boolean) => {
         pausedRef.current = next
@@ -507,8 +517,14 @@ export function useServiceLogStream(
                     },
                 })
                 .then((page) => {
-                    setOlderCursor(page.nextCursor)
-                    setLines((current) => mergeLines(page.lines, current))
+                    const current = linesRef.current
+                    const merged = mergeLines(page.lines, current)
+                    // A page the cap prunes immediately, or one that adds nothing, cannot be
+                    // followed by another useful page: stop offering "Load older".
+                    setOlderCursor(
+                        merged.length > current.length ? page.nextCursor : null
+                    )
+                    setLines((latest) => mergeLines(page.lines, latest))
                 })
                 .catch((cause: unknown) => {
                     setHistoryError(messageOf(cause))
@@ -518,7 +534,9 @@ export function useServiceLogStream(
                 })
         },
         loadingOlder,
-        hasOlder: olderCursor !== null,
+        hasOlder: canLoadOlder(olderCursor, lines.length),
+        atCap: lines.length >= MAX_LOG_LINES,
+        maxLines: MAX_LOG_LINES,
         retentionFrom: history.data?.retentionFrom ?? null,
         historyError,
     }

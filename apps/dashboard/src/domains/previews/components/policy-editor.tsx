@@ -158,10 +158,13 @@ function NumberSetting({
 /**
  * The service's preview policy, read from the tree's `previews.*` settings.
  *
- * Every control shows the effective value and where it comes from: "Set here" when this group
+ * Every control shows the stored value and where it comes from: "Set here" when this group
  * wrote it, "Inherited from <group>" when it comes from above. A write goes through
  * `setSetting`/`validateWrite`; a locked ancestor or an out-of-catalogue value is surfaced in the
  * field instead of disappearing.
+ *
+ * The values are advisory: the preview engine does not enforce them yet, so the editor always
+ * carries a warning that they are not a security boundary.
  */
 export function PreviewPolicyEditor({
     state,
@@ -198,6 +201,14 @@ export function PreviewPolicyEditor({
 
     return (
         <div className="space-y-5">
+            <InlineAlert
+                tone="warn"
+                title="Stored, but not enforced by the preview engine"
+            >
+                These settings are stored for the preview policy, but the
+                preview engine does not enforce them yet. Do not rely on them as
+                a security boundary.
+            </InlineAlert>
             {problems.length > 0 ? (
                 <InlineAlert
                     tone="warn"

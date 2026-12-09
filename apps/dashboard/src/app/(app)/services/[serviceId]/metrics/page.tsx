@@ -10,6 +10,7 @@ import {
     Button,
     DataTable,
     EmptyState,
+    InlineAlert,
     KeyValueList,
     Panel,
     ReadError,
@@ -158,6 +159,13 @@ function MetricsView({ serviceId }: { serviceId: string }) {
 
     return (
         <>
+            <InlineAlert tone="info" title="A live sample, not a time range">
+                This view samples the live stream only while it is open: roughly
+                2–8 minutes depending on replica count, and nothing before it is
+                stored. No per-service metric history is kept yet, so this is a
+                live sample rather than a persisted range.
+            </InlineAlert>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-muted-foreground text-xs">
                     Live window since this view opened. Samples before that are
@@ -183,11 +191,11 @@ function MetricsView({ serviceId }: { serviceId: string }) {
             ) : null}
 
             <Panel
-                title="Now"
-                meta="Latest sample in the live window"
+                title="Latest sample"
+                meta="Snapshot, not a time range"
                 actions={
                     <span className="text-muted-foreground text-xs">
-                        Since this read
+                        One point in time
                     </span>
                 }
                 padded
@@ -209,18 +217,18 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                                     : `${pct(aggregate.memory)} average share of each container's limit`,
                         },
                         {
-                            label: 'Network',
+                            label: 'Network (cumulative)',
                             value:
                                 aggregate === null
                                     ? 'No sample yet'
-                                    : `${kib(aggregate.networkRxKb)} received, ${kib(aggregate.networkTxKb)} sent`,
+                                    : `${kib(aggregate.networkRxKb)} received and ${kib(aggregate.networkTxKb)} sent since container start`,
                         },
                         {
-                            label: 'Block IO',
+                            label: 'Block IO (cumulative)',
                             value:
                                 aggregate === null
                                     ? 'No sample yet'
-                                    : `${kib(aggregate.ioReadKb)} read, ${kib(aggregate.ioWriteKb)} written`,
+                                    : `${kib(aggregate.ioReadKb)} read and ${kib(aggregate.ioWriteKb)} written since container start`,
                         },
                     ]}
                 />
@@ -261,7 +269,7 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                 </Panel>
                 <Panel title="Network" padded>
                     <MetricChart
-                        title="Network since this view opened"
+                        title="Network received and sent since container start"
                         times={history.times}
                         series={[
                             {
@@ -283,7 +291,7 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                 </Panel>
                 <Panel title="Block IO" padded>
                     <MetricChart
-                        title="Block IO since this view opened"
+                        title="Block IO read and written since container start"
                         times={history.times}
                         series={[
                             {

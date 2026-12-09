@@ -132,14 +132,15 @@ class ServiceObservabilityServiceImpl {
             const notChecked: string[] = []
             const denied: string[] = []
 
-            const [service, page] = yield* Effect.all(
+            // The service lookup is the tenancy gate: a refused read (another
+            // organization's service, or no project role) FAILS the procedure.
+            // It must never be folded into `notChecked` and fall through to the
+            // containers, which would return runtime data for a service the
+            // caller may not see.
+            const service = yield* screenRead.findService(input.serviceId)
+
+            const [page] = yield* Effect.all(
                 [
-                    readBlock(
-                        notChecked,
-                        denied,
-                        'service',
-                        screenRead.findService(input.serviceId)
-                    ),
                     readBlock(
                         notChecked,
                         denied,
@@ -296,6 +297,10 @@ class ServiceObservabilityServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
+            const screenRead = yield* ScreenReadService
+            // Refuse a cross-organization service BEFORE opening any stream: a
+            // stream has no later checkpoint at which to deny.
+            yield* screenRead.findService(input.serviceId)
             const docker = clients.effectFor('runtime', dockerContract)
             const page = yield* docker.containers.list({
                 query: {
@@ -355,14 +360,15 @@ class ServiceObservabilityServiceImpl {
             const notChecked: string[] = []
             const denied: string[] = []
 
-            const [service, page] = yield* Effect.all(
+            // The service lookup is the tenancy gate: a refused read (another
+            // organization's service, or no project role) FAILS the procedure.
+            // It must never be folded into `notChecked` and fall through to the
+            // containers, which would return runtime data for a service the
+            // caller may not see.
+            const service = yield* screenRead.findService(input.serviceId)
+
+            const [page] = yield* Effect.all(
                 [
-                    readBlock(
-                        notChecked,
-                        denied,
-                        'service',
-                        screenRead.findService(input.serviceId)
-                    ),
                     readBlock(
                         notChecked,
                         denied,
@@ -453,6 +459,9 @@ class ServiceObservabilityServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
+            const screenRead = yield* ScreenReadService
+            // Same gate as `metrics`: refuse before subscribing to the feed.
+            yield* screenRead.findService(input.serviceId)
             const docker = clients.effectFor('runtime', dockerContract)
             const page = yield* docker.containers.list({
                 query: {

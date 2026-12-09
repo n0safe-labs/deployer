@@ -56,6 +56,8 @@ import {
     draftFromOverview,
     draftToBuilderConfigYaml,
     draftToSaveBody,
+    preferredSleepEnvironment,
+    sleepConfirmation,
     useCopyVolumeBackup,
     useCreateVolumeBackup,
     useDeleteVolumeBackup,
@@ -78,6 +80,7 @@ import {
     type RuntimeDraft,
     type RuntimeProcessDraft,
 } from '@/domains/service-config/runtime-hooks'
+import { useServiceEnvironments } from '@/domains/services/hooks'
 import { AppLink } from '@/lib/app-link'
 
 const STRATEGY_OPTIONS = [
@@ -295,6 +298,18 @@ const UPDATE_FAILURE_ACTION_OPTIONS = [
     },
 ]
 
+/**
+ * The environments the editor rendered before it read the service's real list.
+ * They are a loading fallback only: stored override keys are always added, and
+ * the real environment list wins as soon as it arrives.
+ */
+const LEGACY_ENVIRONMENT_NAMES = [
+    'production',
+    'staging',
+    'preview',
+    'development',
+] as const
+
 export function RuntimeView({ serviceId }: { serviceId: string }) {
     const overview = useRuntimeOverview(serviceId)
     const placement = useRuntimePlacement(serviceId)
@@ -332,12 +347,16 @@ function RuntimeEditor({
     saved: ServiceRuntimeOverview
     placement: ServiceRuntimePlacement
 }) {
+    const environments = useServiceEnvironments(serviceId)
+    const environmentNames = environments.data
+        ? environments.data.environments.map((environment) => environment.name)
+        : LEGACY_ENVIRONMENT_NAMES
     const {
         value: runtime,
         update,
         dirty,
         discard,
-    } = useDraft(draftFromOverview(saved))
+    } = useDraft(draftFromOverview(saved, environmentNames))
     const save = useSaveRuntime(serviceId)
     const scale = useScaleRuntime(serviceId)
     const router = useRouter()
@@ -354,6 +373,18 @@ function RuntimeEditor({
     })
     const [portOpen, setPortOpen] = useState(false)
     const [restartOpen, setRestartOpen] = useState(false)
+    const [sleepChoice, setSleepChoice] = useState<string | null>(null)
+    const [sleepOpen, setSleepOpen] = useState(false)
+
+    const sleepEnvironments = environments.data?.environments ?? []
+    const preferredSleep = preferredSleepEnvironment(sleepEnvironments)
+    const sleepEnvironment =
+        sleepEnvironments.find(
+            (environment) => environment.name === sleepChoice
+        ) ??
+        preferredSleep ??
+        null
+    const sleepTarget = sleepConfirmation(sleepEnvironment)
 
     const set = <K extends keyof RuntimeDraft>(
         key: K,
@@ -584,33 +615,106 @@ function RuntimeEditor({
                 description="Previews can scale to zero when idle and wake on the next visit."
                 padded
             >
-                <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                        variant="secondary"
-                        loading={sleepPreview.pending}
-                        disabled={wakePreview.pending}
-                        onClick={() => {
-                            sleepPreview.mutate()
-                        }}
+                <div className="space-y-4">
+                    <Field
+                        label="Environment to sleep"
+                        hint="Sleep acts on one environment's newest successful deployment. Production is never preselected: choose it explicitly, then type its name to confirm."
                     >
-                        Sleep now
-                    </Button>
-                    <Button
-                        loading={wakePreview.pending}
-                        disabled={sleepPreview.pending}
-                        onClick={() => {
-                            wakePreview.mutate()
-                        }}
-                    >
-                        Wake now
-                    </Button>
+                        <Select
+                            value={sleepEnvironment?.name ?? ''}
+                            onValueChange={setSleepChoice}
+                            options={sleepEnvironments.map((environment) => ({
+                                value: environment.name,
+                                label: environment.name,
+                            }))}
+                            placeholder={
+                                environments.isPending
+                                    ? 'Loading environments…'
+                                    : 'Choose an environment'
+                            }
+                            disabled={
+                                environments.isPending ||
+                                sleepEnvironments.length === 0
+                            }
+                        />
+                    </Field>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                            variant="secondary"
+                            loading={sleepPreview.pending}
+                            disabled={
+                                wakePreview.pending ||
+                                sleepEnvironment === null ||
+                                sleepTarget === null
+                            }
+                            onClick={() => {
+                                setSleepOpen(true)
+                            }}
+                        >
+                            Sleep now
+                        </Button>
+                        <Button
+                            loading={wakePreview.pending}
+                            disabled={sleepPreview.pending}
+                            onClick={() => {
+                                wakePreview.mutate()
+                            }}
+                        >
+                            Wake now
+                        </Button>
+                    </div>
+                    {environments.isError ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="The environments could not be read"
+                        >
+                            Sleep needs a target environment, and the list could
+                            not be loaded. Retry before sleeping a preview.
+                        </InlineAlert>
+                    ) : !environments.isPending &&
+                      sleepEnvironments.length === 0 ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="Sleep needs a target environment"
+                        >
+                            This service has no environment yet. Add an
+                            environment before sleeping a preview; sleep never
+                            falls back to another environment.
+                        </InlineAlert>
+                    ) : null}
                 </div>
                 <p className="text-muted-foreground mt-3 max-w-prose text-sm">
-                    Sleeping stops every container but keeps the image and
-                    sealed release. Waking replays them without a build, and the
-                    preview route points at a starting page until the new
-                    release is ready. Idle previews are slept automatically.
+                    Sleeping acts on one environment&apos;s newest successful
+                    deployment: it stops that release&apos;s containers but
+                    keeps the image and sealed release. Waking replays them
+                    without a build, and the preview route points at a starting
+                    page until the new release is ready. Idle previews are slept
+                    automatically.
                 </p>
+                <ConfirmDialog
+                    open={sleepOpen}
+                    onOpenChange={setSleepOpen}
+                    title={sleepTarget?.title ?? 'Sleep an environment'}
+                    consequence={
+                        sleepTarget?.consequence ??
+                        'Choose the environment to sleep first.'
+                    }
+                    confirmLabel={
+                        sleepEnvironment === null
+                            ? 'Sleep preview'
+                            : `Sleep ${sleepEnvironment.name}`
+                    }
+                    {...(sleepTarget?.confirmPhrase
+                        ? { confirmPhrase: sleepTarget.confirmPhrase }
+                        : {})}
+                    pending={sleepPreview.pending}
+                    onConfirm={async () => {
+                        if (sleepEnvironment === null) return
+                        await sleepPreview.mutateAsync({
+                            environment: sleepEnvironment.name,
+                        })
+                    }}
+                />
                 {errors.autoSleep ? (
                     <InlineAlert
                         tone="danger"
@@ -702,70 +806,93 @@ function RuntimeEditor({
                         default.
                     </p>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        {[
-                            'production',
-                            'staging',
-                            'preview',
-                            'development',
-                        ].map((environment) => {
-                            const policy =
-                                runtime.environmentAutoSleep[environment]
-                            const updatePolicy = (
-                                patch: Partial<RuntimeAutoSleepDraft>
-                            ) => {
-                                set('environmentAutoSleep', {
-                                    ...runtime.environmentAutoSleep,
-                                    [environment]: {
-                                        enabled: policy?.enabled ?? null,
-                                        idleSeconds: policy?.idleSeconds ?? 0,
-                                        schedule: policy?.schedule ?? null,
-                                        applyTo: policy?.applyTo ?? null,
-                                        ...patch,
-                                    },
-                                })
-                            }
-                            return (
-                                <div
-                                    key={environment}
-                                    className="space-y-4 rounded-lg border border-border p-4"
-                                >
-                                    <Field
-                                        label={
-                                            environment
-                                                .charAt(0)
-                                                .toUpperCase() +
-                                            environment.slice(1)
-                                        }
-                                        hint="0 inherits the service or platform idle timeout."
+                        {Object.keys(runtime.environmentAutoSleep).map(
+                            (environment) => {
+                                const policy =
+                                    runtime.environmentAutoSleep[environment]
+                                const updatePolicy = (
+                                    patch: Partial<RuntimeAutoSleepDraft>
+                                ) => {
+                                    set('environmentAutoSleep', {
+                                        ...runtime.environmentAutoSleep,
+                                        [environment]: {
+                                            enabled: policy?.enabled ?? null,
+                                            idleSeconds:
+                                                policy?.idleSeconds ?? 0,
+                                            schedule: policy?.schedule ?? null,
+                                            applyTo: policy?.applyTo ?? null,
+                                            ...patch,
+                                        },
+                                    })
+                                }
+                                return (
+                                    <div
+                                        key={environment}
+                                        className="space-y-4 rounded-lg border border-border p-4"
                                     >
-                                        <div className="flex gap-2">
+                                        <Field
+                                            label={
+                                                environment
+                                                    .charAt(0)
+                                                    .toUpperCase() +
+                                                environment.slice(1)
+                                            }
+                                            hint="0 inherits the service or platform idle timeout."
+                                        >
+                                            <div className="flex gap-2">
+                                                <Select
+                                                    value={
+                                                        policy?.enabled ===
+                                                            null ||
+                                                        policy?.enabled ===
+                                                            undefined
+                                                            ? ''
+                                                            : policy.enabled
+                                                              ? 'sleep'
+                                                              : 'never'
+                                                    }
+                                                    options={
+                                                        AUTO_SLEEP_OVERRIDE_OPTIONS
+                                                    }
+                                                    onValueChange={(next) => {
+                                                        updatePolicy({
+                                                            enabled:
+                                                                next === ''
+                                                                    ? null
+                                                                    : next ===
+                                                                      'sleep',
+                                                        })
+                                                    }}
+                                                />
+                                                <NumberField
+                                                    integer
+                                                    aria-label={`${environment} idle timeout`}
+                                                    value={
+                                                        policy?.idleSeconds ?? 0
+                                                    }
+                                                    disabled={
+                                                        policy?.enabled ===
+                                                            null ||
+                                                        policy?.enabled ===
+                                                            undefined
+                                                    }
+                                                    onValueChange={(next) => {
+                                                        updatePolicy({
+                                                            idleSeconds: next,
+                                                        })
+                                                    }}
+                                                />
+                                            </div>
+                                        </Field>
+                                        <Field
+                                            label="Applies to"
+                                            hint="Inherit the service scope, or override it for this environment."
+                                        >
                                             <Select
-                                                value={
-                                                    policy?.enabled === null ||
-                                                    policy?.enabled ===
-                                                        undefined
-                                                        ? ''
-                                                        : policy.enabled
-                                                          ? 'sleep'
-                                                          : 'never'
-                                                }
+                                                value={policy?.applyTo ?? ''}
                                                 options={
-                                                    AUTO_SLEEP_OVERRIDE_OPTIONS
+                                                    AUTO_SLEEP_SCOPE_OVERRIDE_OPTIONS
                                                 }
-                                                onValueChange={(next) => {
-                                                    updatePolicy({
-                                                        enabled:
-                                                            next === ''
-                                                                ? null
-                                                                : next ===
-                                                                  'sleep',
-                                                    })
-                                                }}
-                                            />
-                                            <NumberField
-                                                integer
-                                                aria-label={`${environment} idle timeout`}
-                                                value={policy?.idleSeconds ?? 0}
                                                 disabled={
                                                     policy?.enabled === null ||
                                                     policy?.enabled ===
@@ -773,74 +900,54 @@ function RuntimeEditor({
                                                 }
                                                 onValueChange={(next) => {
                                                     updatePolicy({
-                                                        idleSeconds: next,
+                                                        applyTo:
+                                                            next === ''
+                                                                ? null
+                                                                : next === 'all'
+                                                                  ? 'all'
+                                                                  : 'previews',
                                                     })
                                                 }}
                                             />
-                                        </div>
-                                    </Field>
-                                    <Field
-                                        label="Applies to"
-                                        hint="Inherit the service scope, or override it for this environment."
-                                    >
-                                        <Select
-                                            value={policy?.applyTo ?? ''}
-                                            options={
-                                                AUTO_SLEEP_SCOPE_OVERRIDE_OPTIONS
+                                        </Field>
+                                        <Checkbox
+                                            checked={
+                                                policy?.schedule !== null &&
+                                                policy?.schedule !== undefined
                                             }
-                                            disabled={
-                                                policy?.enabled === null ||
-                                                policy?.enabled === undefined
-                                            }
-                                            onValueChange={(next) => {
+                                            onCheckedChange={(checked) => {
                                                 updatePolicy({
-                                                    applyTo:
-                                                        next === ''
-                                                            ? null
-                                                            : next === 'all'
-                                                              ? 'all'
-                                                              : 'previews',
+                                                    schedule: checked
+                                                        ? {
+                                                              timezone:
+                                                                  runtime.autoSleepScheduleTimezone.trim() ===
+                                                                  ''
+                                                                      ? 'UTC'
+                                                                      : runtime.autoSleepScheduleTimezone,
+                                                              start: runtime.autoSleepScheduleStart,
+                                                              end: runtime.autoSleepScheduleEnd,
+                                                              days: [
+                                                                  ...runtime.autoSleepScheduleDays,
+                                                              ],
+                                                          }
+                                                        : null,
                                                 })
                                             }}
+                                            label="Custom sleep schedule"
+                                            description="Off inherits the service window."
                                         />
-                                    </Field>
-                                    <Checkbox
-                                        checked={
-                                            policy?.schedule !== null &&
-                                            policy?.schedule !== undefined
-                                        }
-                                        onCheckedChange={(checked) => {
-                                            updatePolicy({
-                                                schedule: checked
-                                                    ? {
-                                                          timezone:
-                                                              runtime.autoSleepScheduleTimezone.trim() ===
-                                                              ''
-                                                                  ? 'UTC'
-                                                                  : runtime.autoSleepScheduleTimezone,
-                                                          start: runtime.autoSleepScheduleStart,
-                                                          end: runtime.autoSleepScheduleEnd,
-                                                          days: [
-                                                              ...runtime.autoSleepScheduleDays,
-                                                          ],
-                                                      }
-                                                    : null,
-                                            })
-                                        }}
-                                        label="Custom sleep schedule"
-                                        description="Off inherits the service window."
-                                    />
-                                    {policy?.schedule ? (
-                                        <AutoSleepScheduleFields
-                                            schedule={policy.schedule}
-                                            onChange={(schedule) => {
-                                                updatePolicy({ schedule })
-                                            }}
-                                        />
-                                    ) : null}
-                                </div>
-                            )
-                        })}
+                                        {policy?.schedule ? (
+                                            <AutoSleepScheduleFields
+                                                schedule={policy.schedule}
+                                                onChange={(schedule) => {
+                                                    updatePolicy({ schedule })
+                                                }}
+                                            />
+                                        ) : null}
+                                    </div>
+                                )
+                            }
+                        )}
                     </div>
                 </div>
             </Panel>
@@ -1117,35 +1224,32 @@ function RuntimeEditor({
                         default.
                     </p>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        {[
-                            'production',
-                            'staging',
-                            'preview',
-                            'development',
-                        ].map((environment) => (
-                            <Field
-                                key={environment}
-                                label={
-                                    environment.charAt(0).toUpperCase() +
-                                    environment.slice(1)
-                                }
-                            >
-                                <Select
-                                    value={
-                                        runtime.environmentStrategies[
-                                            environment
-                                        ] ?? ''
+                        {Object.keys(runtime.environmentStrategies).map(
+                            (environment) => (
+                                <Field
+                                    key={environment}
+                                    label={
+                                        environment.charAt(0).toUpperCase() +
+                                        environment.slice(1)
                                     }
-                                    options={STRATEGY_OVERRIDE_OPTIONS}
-                                    onValueChange={(next) => {
-                                        set('environmentStrategies', {
-                                            ...runtime.environmentStrategies,
-                                            [environment]: next,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                        ))}
+                                >
+                                    <Select
+                                        value={
+                                            runtime.environmentStrategies[
+                                                environment
+                                            ] ?? ''
+                                        }
+                                        options={STRATEGY_OVERRIDE_OPTIONS}
+                                        onValueChange={(next) => {
+                                            set('environmentStrategies', {
+                                                ...runtime.environmentStrategies,
+                                                [environment]: next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                            )
+                        )}
                     </div>
                 </div>
             </Panel>

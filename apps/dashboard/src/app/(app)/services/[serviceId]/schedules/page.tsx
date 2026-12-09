@@ -9,6 +9,7 @@ import type {
 import {
     Badge,
     Button,
+    ConfirmDialog,
     DataTable,
     EmptyState,
     errorMessage,
@@ -86,6 +87,13 @@ function runTone(
         default:
             return 'idle'
     }
+}
+
+function overlapLabel(overlap: ServiceScheduleListRow['overlap']): string {
+    return (
+        OVERLAP_OPTIONS.find((option) => option.value === overlap)?.label ??
+        overlap
+    )
 }
 
 /** Scheduled jobs of one service: the list, the editor and the run history. */
@@ -194,13 +202,26 @@ function SchedulesView({ serviceId }: { serviceId: string }) {
                                     )}
                                 </span>
                                 <span className="flex shrink-0 flex-wrap items-center gap-2">
-                                    <Badge>{schedule.overlap}</Badge>
+                                    <Badge>
+                                        {overlapLabel(schedule.overlap)}
+                                    </Badge>
                                     <Badge>
                                         {stepCount(schedule)} step
                                         {stepCount(schedule) === 1 ? '' : 's'}
                                     </Badge>
                                     {schedule.enabled ? null : (
                                         <Badge>Off</Badge>
+                                    )}
+                                    {schedule.enabled &&
+                                    schedule.nextRunAt !== null ? (
+                                        <span className="text-muted-foreground flex items-center gap-1 text-xs">
+                                            Next{' '}
+                                            <Time value={schedule.nextRunAt} />
+                                        </span>
+                                    ) : (
+                                        <span className="text-muted-foreground text-xs">
+                                            No next run
+                                        </span>
                                     )}
                                     {schedule.lastRun === null ? (
                                         <span className="text-muted-foreground text-xs">
@@ -279,6 +300,7 @@ function ScheduleEditor({
     const [timeoutSeconds, setTimeoutSeconds] = useState(initial.timeoutSeconds)
     const [ttlSeconds, setTtlSeconds] = useState(initial.ttlSeconds)
     const [enabled, setEnabled] = useState(initial.enabled)
+    const [confirmingDelete, setConfirmingDelete] = useState(false)
 
     const create = useCreateServiceSchedule(serviceId, { onDone })
     const update = useUpdateServiceSchedule(serviceId, { onDone })
@@ -485,11 +507,21 @@ function ScheduleEditor({
                             variant="danger"
                             loading={remove.pending}
                             onClick={() => {
-                                remove.mutate(schedule.id)
+                                setConfirmingDelete(true)
                             }}
                         >
                             Delete schedule
                         </Button>
+                        <ConfirmDialog
+                            open={confirmingDelete}
+                            onOpenChange={setConfirmingDelete}
+                            title={`Delete ${schedule.name}?`}
+                            consequence="Its run history is deleted too. This cannot be undone."
+                            confirmLabel="Delete schedule"
+                            destructive
+                            pending={remove.pending}
+                            onConfirm={() => remove.mutateAsync(schedule.id)}
+                        />
                     </div>
                 )}
             </Stack>

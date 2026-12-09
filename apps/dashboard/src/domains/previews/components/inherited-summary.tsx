@@ -81,11 +81,12 @@ function Row({
 }
 
 /**
- * The effective preview policy of one service, read through `resolveSetting` from the tree.
+ * The stored preview policy of one service, read through `resolveSetting` from the tree.
  *
  * The settings are stored on groups, so a service inherits them. This is the read side that
  * makes the inheritance visible; the editable version is on the group's Previews tab, where the
- * rows live.
+ * rows live. The values are advisory: the preview engine does not enforce them yet, so nothing
+ * here is a guarantee about protection, approval or lifetime.
  */
 export function PreviewInheritedSummary({
     state,
@@ -111,6 +112,10 @@ export function PreviewInheritedSummary({
 
     return (
         <div className="space-y-4">
+            <p className="text-muted-foreground text-sm">
+                Advisory — not enforced by the preview engine. These are the
+                stored values, not guarantees.
+            </p>
             {triggers.error !== null || provides.error !== null ? (
                 <InlineAlert
                     tone="warn"

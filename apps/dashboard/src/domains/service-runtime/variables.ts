@@ -194,6 +194,31 @@ export function draftProblems(draft: VariableDraft): string[] {
     return problems
 }
 
+/**
+ * How the value column must render a row. The order is the decision order the
+ * cell obeys, and it is a pure function so the rule is testable without React:
+ *
+ * - `withheld` wins: the stored literal matched a credential shape and the read
+ *   model refuses to return it.
+ * - `dynamic` next: the resolved value never reaches the browser, so the row
+ *   shows the resolution outcome instead of a literal.
+ * - `secret` next: a secret's literal is write-only. The API returns it as
+ *   empty, so it must never be mistaken for an empty value or offered for copy.
+ * - `empty` and `literal` only ever describe a non-secret fixed value.
+ */
+export type VariableValueKind =
+    'withheld' | 'dynamic' | 'secret' | 'empty' | 'literal'
+
+export function variableValueKind(
+    row: Pick<ServiceVariable, 'valueRedacted' | 'dynamic' | 'secret' | 'value'>
+): VariableValueKind {
+    if (row.valueRedacted) return 'withheld'
+    if (row.dynamic) return 'dynamic'
+    if (row.secret) return 'secret'
+    if (row.value === '') return 'empty'
+    return 'literal'
+}
+
 const RESOLUTION_LABEL: Record<VariableResolutionStatus, string> = {
     pending: 'Pending',
     resolved: 'Resolved',

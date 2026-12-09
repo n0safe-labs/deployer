@@ -6,6 +6,8 @@ import {
     parseEnv,
     resolutionLabel,
     templateProblems,
+    variableValueKind,
+    type ServiceVariable,
     type VariableDraft,
     type VariableReference,
 } from './variables'
@@ -151,6 +153,55 @@ describe('resolutionLabel', () => {
         expect(resolutionLabel('resolved')).toBe('Resolved')
         expect(resolutionLabel('failed')).toBe('Unresolved')
         expect(resolutionLabel('pending')).toBe('Pending')
+    })
+})
+
+describe('variableValueKind', () => {
+    const row = (
+        overrides: Partial<
+            Pick<
+                ServiceVariable,
+                'valueRedacted' | 'dynamic' | 'secret' | 'value'
+            >
+        >
+    ) => ({
+        valueRedacted: false,
+        dynamic: false,
+        secret: false,
+        value: 'literal',
+        ...overrides,
+    })
+
+    it('never treats a secret as empty or literal', () => {
+        expect(variableValueKind(row({ secret: true, value: '' }))).toBe(
+            'secret'
+        )
+        expect(variableValueKind(row({ secret: true, value: 'stored' }))).toBe(
+            'secret'
+        )
+    })
+
+    it('calls a non-secret empty value empty', () => {
+        expect(variableValueKind(row({ value: '' }))).toBe('empty')
+    })
+
+    it('lets a redacted value win over every other shape', () => {
+        expect(
+            variableValueKind(
+                row({
+                    valueRedacted: true,
+                    dynamic: true,
+                    secret: true,
+                    value: 'stored',
+                })
+            )
+        ).toBe('withheld')
+    })
+
+    it('lets a dynamic row win over a secret literal', () => {
+        expect(
+            variableValueKind(row({ dynamic: true, secret: true, value: '' }))
+        ).toBe('dynamic')
     })
 })
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { ServiceSettingsImpactView } from '@deployer/bff-contracts'
 
@@ -10,8 +10,13 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import type { SettingsPatch } from './model'
 
-const settingsKey = (serviceId: string, environmentKind: string | null) =>
-    ['service-settings', serviceId, environmentKind ?? 'service'] as const
+/** The same input for the read and the write's cache update; the keys must match. */
+function settingsInput(serviceId: string, environmentKind: string | null) {
+    return {
+        params: { serviceId },
+        query: environmentKind === null ? {} : { environmentKind },
+    }
+}
 
 /** The registry read model: every declared key with provenance; one call, one etag. */
 export function useServiceSettings(
@@ -20,12 +25,7 @@ export function useServiceSettings(
 ) {
     return useQuery({
         ...orpc.services.settings.queryOptions({
-            input: {
-                params: { serviceId },
-                query: {
-                    ...(environmentKind === null ? {} : { environmentKind }),
-                },
-            },
+            input: settingsInput(serviceId, environmentKind),
         }),
         staleTime: 5_000,
     })
@@ -37,6 +37,7 @@ export function usePatchServiceSettings(
     environmentKind: string | null,
     expectedEtag: string | undefined
 ) {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Save settings',
         success: 'Settings saved',
@@ -50,7 +51,17 @@ export function usePatchServiceSettings(
                     ...(expectedEtag === undefined ? {} : { expectedEtag }),
                 },
             }),
-        invalidate: [settingsKey(serviceId, environmentKind)],
+        // The router key covers every environment's read; the write's own view lands in the
+        // cache immediately so the form re-renders with the new values and the new etag.
+        invalidate: [orpc.services.settings.key()],
+        onSuccess: (view) => {
+            queryClient.setQueryData(
+                orpc.services.settings.queryOptions({
+                    input: settingsInput(serviceId, environmentKind),
+                }).queryKey,
+                view
+            )
+        },
     })
 }
 

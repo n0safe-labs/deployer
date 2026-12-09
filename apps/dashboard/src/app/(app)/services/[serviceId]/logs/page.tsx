@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 
 import {
     Button,
+    InlineAlert,
     LogViewer,
     Panel,
     SearchInput,
@@ -17,6 +18,8 @@ import {
     useServiceLogStream,
     type ServiceLogWindow,
 } from '@/domains/service-config/observability-hooks'
+import { logStreamStatus } from '@/domains/service-config/observability-logs.model'
+import { AppLink } from '@/lib/app-link'
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
@@ -90,16 +93,18 @@ function LogsPanel({
 
     const filtering = level !== 'all' || source !== 'all' || query.trim() !== ''
     const unavailable = [...logs.notChecked, ...logs.denied]
+    const streamStatus = logStreamStatus({
+        paused: logs.paused,
+        streaming: logs.streaming,
+        retrying: logs.retrying,
+        error: logs.error,
+    })
 
     return (
         <Panel
             title="Live output"
             meta={
-                logs.paused ? (
-                    <StatusMark tone="idle" word="Paused" />
-                ) : (
-                    <StatusMark tone="live" word="Streaming" />
-                )
+                <StatusMark tone={streamStatus.tone} word={streamStatus.word} />
             }
             actions={
                 <div className="flex flex-wrap items-center gap-2">
@@ -190,8 +195,42 @@ function LogsPanel({
                 {logs.historyError !== null
                     ? ` History error: ${logs.historyError}`
                     : ''}
-                {logs.error !== null ? ` Stream error: ${logs.error}` : ''}
+                {logs.error !== null ? (
+                    <span role="alert">{` Stream error: ${logs.error}`}</span>
+                ) : null}
             </p>
+            {logs.atCap ? (
+                <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
+                    Showing the newest {logs.maxLines.toLocaleString('en-US')}{' '}
+                    lines. Older lines are in the{' '}
+                    <AppLink
+                        href={`/logs?service=${serviceId}`}
+                        className="underline underline-offset-2"
+                    >
+                        Logs explorer
+                    </AppLink>
+                    .
+                </p>
+            ) : null}
+            {logs.readError !== null ? (
+                <div className="border-border border-b px-4 py-3">
+                    <InlineAlert
+                        tone="danger"
+                        title="Could not read the recent output"
+                        action={
+                            <Button
+                                size="sm"
+                                variant="quiet"
+                                onClick={logs.refresh}
+                            >
+                                Retry
+                            </Button>
+                        }
+                    >
+                        {logs.readError}
+                    </InlineAlert>
+                </div>
+            ) : null}
             <LogViewer
                 label={`Logs of ${serviceName}`}
                 lines={lines}

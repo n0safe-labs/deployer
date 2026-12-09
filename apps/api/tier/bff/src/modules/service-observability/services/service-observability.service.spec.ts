@@ -163,14 +163,15 @@ function makeService(
         entries?: Readonly<Record<string, readonly DockerContainerLogEntry[]>>
         events?: readonly DockerRuntimeEvent[]
         list?: ReturnType<typeof vi.fn>
+        findService?: ReturnType<typeof vi.fn>
     } = {}
 ) {
     const fixtures = options.containers ?? CONTAINERS
     const entries = options.entries ?? {}
     const events = options.events ?? []
-    const findService = vi.fn(() =>
-        Effect.succeed({ id: SERVICE_ID, name: 'api' })
-    )
+    const findService: ReturnType<typeof vi.fn> =
+        options.findService ??
+        vi.fn(() => Effect.succeed({ id: SERVICE_ID, name: 'api' }))
 
     const list =
         options.list ??
@@ -242,12 +243,15 @@ function makeService(
                 notChecked: readonly string[]
                 denied: readonly string[]
             }>
+            // The service gate (`findService`) fails the effect before a stream
+            // exists, so the error channel is no longer `never`.
             logsStream: (input: {
                 serviceId: string
                 deploymentId?: string
                 containers?: readonly string[]
             }) => Effect.Effect<
-                Stream.Stream<{ containerId: string; id: string }>
+                Stream.Stream<{ containerId: string; id: string }>,
+                unknown
             >
             metrics: (input: {
                 serviceId: string
@@ -266,7 +270,10 @@ function makeService(
                 serviceId: string
                 deploymentId?: string
                 containers?: readonly string[]
-            }) => Effect.Effect<Stream.Stream<ServiceObservabilityMetricSample>>
+            }) => Effect.Effect<
+                Stream.Stream<ServiceObservabilityMetricSample>,
+                unknown
+            >
         },
         list,
         logsList,
@@ -404,6 +411,61 @@ describe('logs', () => {
     })
 })
 
+describe('tenant gate', () => {
+    it('fails the log read instead of falling through when findService is refused', async () => {
+        const { service, findService, list, logsList } = makeService()
+        findService.mockReturnValue(Effect.fail(new Error('Service not found')))
+
+        await expect(
+            Effect.runPromise(
+                service.logs({ serviceId: SERVICE_ID, limit: 100 })
+            )
+        ).rejects.toThrow('Service not found')
+
+        expect(findService).toHaveBeenCalledWith(SERVICE_ID)
+        // No runtime data may be read after the refusal: not the container
+        // inventory, and not one line.
+        expect(list).not.toHaveBeenCalled()
+        expect(logsList).not.toHaveBeenCalled()
+    })
+
+    it('refuses a log stream for a service findService rejects, before subscribing', async () => {
+        const { service, findService, list, logsStream } = makeService()
+        findService.mockReturnValue(Effect.fail(new Error('Service not found')))
+
+        await expect(
+            Effect.runPromise(service.logsStream({ serviceId: SERVICE_ID }))
+        ).rejects.toThrow('Service not found')
+
+        expect(list).not.toHaveBeenCalled()
+        expect(logsStream).not.toHaveBeenCalled()
+    })
+
+    it('refuses a metrics stream for a service findService rejects, before subscribing', async () => {
+        const { service, findService, list, runtimeStream } = makeService()
+        findService.mockReturnValue(Effect.fail(new Error('Service not found')))
+
+        await expect(
+            Effect.runPromise(service.metricsStream({ serviceId: SERVICE_ID }))
+        ).rejects.toThrow('Service not found')
+
+        expect(list).not.toHaveBeenCalled()
+        expect(runtimeStream).not.toHaveBeenCalled()
+    })
+
+    it('still serves a same-organization service', async () => {
+        const { service, findService, list } = makeService()
+
+        const result = await Effect.runPromise(
+            service.logs({ serviceId: SERVICE_ID, limit: 100 })
+        )
+
+        expect(findService).toHaveBeenCalledWith(SERVICE_ID)
+        expect(list).toHaveBeenCalledTimes(1)
+        expect(result.serviceName).toBe('api')
+    })
+})
+
 describe('logsStream', () => {
     it('subscribes only to the deployment replicas, then to the selected one', async () => {
         const { service, list, logsStream } = makeService({
@@ -449,6 +511,40 @@ describe('logsStream', () => {
         // The line id travels as the SSE event id, so a reconnect can resume with
         // `Last-Event-ID` instead of replaying the merged stream.
         expect(getEventMeta([...lines][0])).toEqual({ id: `${REPLICA_A}:1` })
+    })
+
+    it('refuses a service the caller cannot read', async () => {
+        const denied = new Error('not a member of this project')
+        const { service, list, findService } = makeService({
+            findService: vi.fn(() => Effect.fail(denied)),
+        })
+
+        await expect(
+            Effect.runPromise(service.logsStream({ serviceId: SERVICE_ID }))
+        ).rejects.toBe(denied)
+
+        expect(findService).toHaveBeenCalledWith(SERVICE_ID)
+        expect(list).not.toHaveBeenCalled()
+    })
+
+    it('checks access before listing containers', async () => {
+        const { service, list, findService } = makeService()
+
+        await Effect.runPromise(
+            Effect.flatMap(
+                service.logsStream({ serviceId: SERVICE_ID }),
+                (stream) => Stream.runDrain(stream)
+            )
+        )
+
+        expect(findService).toHaveBeenCalledWith(SERVICE_ID)
+        expect(list).toHaveBeenCalledTimes(1)
+        // `invocationCallOrder` is sparse-typed; the defaults keep the comparison
+        // honest without a non-null assertion (a missing call sorts as 0 / +∞).
+        const accessOrder = findService.mock.invocationCallOrder[0] ?? 0
+        const listOrder =
+            list.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+        expect(accessOrder).toBeLessThan(listOrder)
     })
 })
 
@@ -544,5 +640,20 @@ describe('metricsStream', () => {
             REPLICA_A,
             REPLICA_B,
         ])
+    })
+
+    it('refuses a service the caller cannot read', async () => {
+        const denied = new Error('not a member of this project')
+        const { service, list, findService, runtimeStream } = makeService({
+            findService: vi.fn(() => Effect.fail(denied)),
+        })
+
+        await expect(
+            Effect.runPromise(service.metricsStream({ serviceId: SERVICE_ID }))
+        ).rejects.toBe(denied)
+
+        expect(findService).toHaveBeenCalledWith(SERVICE_ID)
+        expect(list).not.toHaveBeenCalled()
+        expect(runtimeStream).not.toHaveBeenCalled()
     })
 })

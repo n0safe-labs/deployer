@@ -1,6 +1,5 @@
 'use client'
 
-import { Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
@@ -20,7 +19,6 @@ import {
     errorMessage,
     Field,
     FormSheet,
-    IconButton,
     InlineAlert,
     KeyValueList,
     Panel,
@@ -29,6 +27,7 @@ import {
     SearchInput,
     SegmentedControl,
     Select,
+    SkeletonCard,
     Switch,
     Textarea,
     Time,
@@ -55,17 +54,13 @@ import {
     parseEnv,
     resolutionLabel,
     SCOPE_LABEL,
+    variableValueKind,
     type EnvImportItem,
     type ServiceVariable,
     type VariableDraft,
     type VariableScope,
 } from '@/domains/service-runtime/variables'
 import { useService, useServiceEnvironments } from '@/domains/services/hooks'
-
-const FALLBACK_ENVIRONMENTS = [
-    { id: 'production', name: 'Production' },
-    { id: 'staging', name: 'Staging' },
-]
 
 const SCOPE_OPTIONS = (['runtime', 'build', 'both'] as const).map((value) => ({
     value,
@@ -397,8 +392,8 @@ function VariableSheet({
                     label="Keep it secret"
                     description={
                         secretChoice === null && secret
-                            ? 'Turned on because the name looks sensitive. The value is hidden in the list.'
-                            : 'The value is hidden in the list until someone reveals it.'
+                            ? 'Turned on because the name looks sensitive. The value is write-only: hidden in the list and never returned by the API after saving.'
+                            : 'The value is write-only: hidden in the list and never returned by the API after saving.'
                     }
                 />
             </div>
@@ -649,28 +644,25 @@ function RotateSecretSheet({
 
 export function VariablesView({ serviceId }: { serviceId: string }) {
     const project = useServiceEnvironments(serviceId)
-    const environments = useMemo(() => {
-        const real = project.data?.environments ?? []
-        return real.length > 0
-            ? real.map((env) => ({ id: env.id, name: env.name }))
-            : FALLBACK_ENVIRONMENTS
-    }, [project.data?.environments])
+    const environments = project.data?.environments ?? []
 
     const [chosen, setChosen] = useState<string | null>(null)
     const environment =
         environments.find((env) => env.id === chosen) ?? environments[0]
-    const environmentId = environment?.id ?? 'production'
-    const environmentName = environment?.name ?? 'Production'
+    const environmentId = environment?.id ?? ''
+    const environmentName = environment?.name ?? ''
 
     const query = useServiceVariables(serviceId, environmentId)
     const remove = useDeleteVariable(serviceId)
-    const drift = useDrift(serviceId, environmentId)
+    const drift = useDrift(
+        serviceId,
+        environmentId === '' ? undefined : environmentId
+    )
     const runtime = drift.data?.runtime
     const affectedKeys = runtimeEnvironmentKeys(runtime?.items ?? [])
     const apply = useApplyEnvironmentChanges(serviceId)
 
     const [filter, setFilter] = useState('')
-    const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set())
     const [sheet, setSheet] = useState<{
         target: ServiceVariable | null
         override?: boolean
@@ -692,13 +684,30 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             : rows.filter((row) => row.key.toLowerCase().includes(needle))
     }, [rows, filter])
 
-    const toggle = (id: string) => {
-        setRevealed((current) => {
-            const next = new Set(current)
-            if (next.has(id)) next.delete(id)
-            else next.add(id)
-            return next
-        })
+    // The route needs a real environment id. Firing a read with a placeholder
+    // name fails the contract's uuid check, so wait for the list instead.
+    if (project.isPending) {
+        return <SkeletonCard lines={6} />
+    }
+    if (project.isError) {
+        return (
+            <ReadError
+                what="the service's environments"
+                onRetry={() => {
+                    void project.refetch()
+                }}
+            />
+        )
+    }
+    if (environments.length === 0) {
+        return (
+            <Panel title="Variables" padded>
+                <EmptyState
+                    title="This service has no environment yet"
+                    hint="Variables are stored per environment. Add an environment to this service, then add or import its variables here."
+                />
+            </Panel>
+        )
     }
 
     const columns: DataTableColumn<ServiceVariable>[] = [
@@ -744,10 +753,11 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             id: 'value',
             header: 'Value',
             cell: (row) => {
+                const kind = variableValueKind(row)
                 // A legacy non-secret value that matched a provider credential
                 // shape is withheld by the read model; offering a reveal or copy
                 // here would just render the mask and pretend it was the value.
-                if (row.valueRedacted) {
+                if (kind === 'withheld') {
                     const label =
                         row.scanFindings[0]?.label ?? 'a provider credential'
                     return (
@@ -759,7 +769,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                         </span>
                     )
                 }
-                if (row.dynamic) {
+                if (kind === 'dynamic') {
                     // Nothing here can be revealed: the resolved value is server-side
                     // material, so the row shows the outcome instead of pretending to
                     // hold a literal. A failure is the actionable case, so it wins the
@@ -784,39 +794,35 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                         </span>
                     )
                 }
-                const visible = !row.secret || revealed.has(row.id)
+                if (kind === 'secret') {
+                    // There is no reveal contract: the API returns a secret's
+                    // value as empty, so a reveal or copy would fake the answer.
+                    const note =
+                        'Write-only secret — the value is never returned by the API after saving.'
+                    return (
+                        <span
+                            className="block max-w-[16rem] truncate font-mono text-sm sm:max-w-xs"
+                            title={note}
+                        >
+                            <span aria-hidden>{MASK}</span>
+                            <span className="sr-only">{note}</span>
+                        </span>
+                    )
+                }
                 return (
                     <span className="flex items-center gap-1">
                         <span
                             className="max-w-[16rem] truncate font-mono text-sm sm:max-w-xs"
-                            title={visible ? row.value : undefined}
+                            title={kind === 'literal' ? row.value : undefined}
                         >
-                            {visible
-                                ? row.value === ''
-                                    ? 'Empty'
-                                    : row.value
-                                : MASK}
+                            {kind === 'empty' ? 'Empty' : row.value}
                         </span>
-                        {row.secret ? (
-                            <IconButton
-                                size="sm"
-                                variant="quiet"
-                                aria-label={`${visible ? 'Hide' : 'Reveal'} value of ${row.key}`}
-                                onClick={() => {
-                                    toggle(row.id)
-                                }}
-                            >
-                                {visible ? (
-                                    <EyeOff aria-hidden />
-                                ) : (
-                                    <Eye aria-hidden />
-                                )}
-                            </IconButton>
+                        {kind === 'literal' ? (
+                            <CopyButton
+                                value={row.value}
+                                label={`value of ${row.key}`}
+                            />
                         ) : null}
-                        <CopyButton
-                            value={row.value}
-                            label={`value of ${row.key}`}
-                        />
                     </span>
                 )
             },

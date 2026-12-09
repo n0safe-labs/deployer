@@ -51,12 +51,13 @@ function stateOf(preview: ReleasePreview, now: number) {
 }
 
 /**
- * The previews the platform is running for one service, the effective preview policy it inherits
- * from its groups, and a dry-run simulator.
+ * The previews the platform is running for one service, the preview policy it inherits from its
+ * groups, and a dry-run simulator.
  *
  * The editable policy lives on the group Previews tab, where the `previews.*` rows are stored;
  * this tab resolves them through the tree (`resolveSetting`) and never writes a setting. The
- * simulator runs the recovered pure planner against the real service/port/binding graph.
+ * values are advisory: the preview engine does not enforce them yet. The simulator runs the
+ * recovered pure planner against the real service/port/binding graph.
  */
 export function ServicePreviewsTab({
     projectId,
@@ -279,16 +280,22 @@ function ServicePreviews({
 
     return (
         <div className="space-y-4">
-            <InlineAlert tone="info" title="Preview rules are group settings">
-                This service inherits the preview policy from its groups. Every
-                value below shows where it comes from; edit it on the group’s
-                Previews tab. The simulator runs the saved values against this
-                service and the rest of the tree, without creating anything.
+            <InlineAlert
+                tone="warn"
+                title="Preview rules are advisory — the engine does not enforce them"
+            >
+                This service inherits these preview rules from its groups, but
+                the preview engine does not apply them yet. Only the
+                project-level auto-cleanup and maximum-preview limits affect
+                real previews today. Do not treat the values below as a security
+                boundary. Edit the stored values on the group’s Previews tab;
+                the simulator shows what the stored policy would do once
+                enforced.
             </InlineAlert>
 
             <Panel
                 title="Inherited preview policy"
-                description={`The effective values for ${serviceName}. They are read from the tree’s previews.* settings and can be changed on the group’s Previews tab.`}
+                description={`The stored values for ${serviceName}. They are read from the tree’s previews.* settings and can be changed on the group’s Previews tab.`}
                 padded
             >
                 <PreviewInheritedSummary
@@ -299,7 +306,7 @@ function ServicePreviews({
 
             <Panel
                 title="Simulator"
-                description="Describe a change and see what the persisted policies would do. This is a dry run; it creates nothing."
+                description="Describe a change and see what the stored policy would do once enforced. This is a dry run; it creates nothing."
                 padded
             >
                 <PreviewSimulator
@@ -370,7 +377,7 @@ function ServicePreviews({
                         projectsUnread || previewsUnread ? undefined : (
                             <EmptyState
                                 title={`No previews of ${serviceName}`}
-                                hint="A preview appears when a change that matches the trigger rules above asks for one. Use the simulator to see what the saved policy would do."
+                                hint="A preview appears when a change that matches the trigger rules above asks for one. Use the simulator to see what the stored policy would do once enforced."
                                 action={
                                     <Button asChild variant="secondary">
                                         <AppLink href="/releases/previews">
