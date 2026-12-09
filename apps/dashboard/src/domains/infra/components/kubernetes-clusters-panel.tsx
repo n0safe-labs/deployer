@@ -84,7 +84,9 @@ export function KubernetesClustersPanel({
                                     <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
                                         <button
                                             type="button"
-                                            onClick={() => onSelect(cluster.id)}
+                                            onClick={() => {
+                                                onSelect(cluster.id)
+                                            }}
                                             className="min-w-0 text-left"
                                             aria-pressed={
                                                 selectedId === cluster.id
@@ -124,9 +126,9 @@ export function KubernetesClustersPanel({
                                                 variant="quiet"
                                                 size="sm"
                                                 disabled={busy}
-                                                onClick={() =>
+                                                onClick={() => {
                                                     onSelect(cluster.id)
-                                                }
+                                                }}
                                             >
                                                 Edit
                                             </Button>
@@ -134,9 +136,9 @@ export function KubernetesClustersPanel({
                                                 variant="quiet"
                                                 size="sm"
                                                 disabled={busy}
-                                                onClick={() =>
+                                                onClick={() => {
                                                     onProbe(cluster.id)
-                                                }
+                                                }}
                                             >
                                                 Probe
                                             </Button>
@@ -144,9 +146,9 @@ export function KubernetesClustersPanel({
                                                 variant="quiet"
                                                 size="sm"
                                                 disabled={busy}
-                                                onClick={() =>
+                                                onClick={() => {
                                                     onRemove(cluster.id)
-                                                }
+                                                }}
                                             >
                                                 Remove
                                             </Button>
@@ -167,9 +169,9 @@ export function KubernetesClustersPanel({
                     <Field label="Name" error={errors.name} required>
                         <TextInput
                             value={draft.name}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('name')(event.target.value)
-                            }
+                            }}
                             placeholder="production-eu"
                         />
                     </Field>
@@ -182,9 +184,9 @@ export function KubernetesClustersPanel({
                         <TextInput
                             mono
                             value={draft.apiUrl}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('apiUrl')(event.target.value)
-                            }
+                            }}
                             placeholder="https://k8s.example.com:6443"
                         />
                     </Field>
@@ -192,21 +194,21 @@ export function KubernetesClustersPanel({
                         <TextInput
                             mono
                             value={draft.namespace}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('namespace')(event.target.value)
-                            }
+                            }}
                         />
                     </Field>
                     <Field label="Authentication">
                         <Select
                             value={draft.authMode}
-                            onValueChange={(value) =>
+                            onValueChange={(value) => {
                                 set('authMode')(
                                     value === 'service-account'
                                         ? 'service-account'
                                         : 'token'
                                 )
-                            }
+                            }}
                             options={[
                                 {
                                     value: 'token',
@@ -240,9 +242,9 @@ export function KubernetesClustersPanel({
                             autoComplete="off"
                             disabled={draft.authMode === 'service-account'}
                             value={draft.token}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('token')(event.target.value)
-                            }
+                            }}
                             placeholder={
                                 editing
                                     ? 'Leave blank to keep the stored token'
@@ -258,9 +260,9 @@ export function KubernetesClustersPanel({
                         <Textarea
                             mono
                             value={draft.caCert}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('caCert')(event.target.value)
-                            }
+                            }}
                             rows={3}
                         />
                     </Field>
@@ -273,9 +275,9 @@ export function KubernetesClustersPanel({
                         <TextInput
                             mono
                             value={draft.routeBaseUrl}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 set('routeBaseUrl')(event.target.value)
-                            }
+                            }}
                             placeholder="https://apps.example.com"
                         />
                     </Field>
@@ -289,9 +291,9 @@ export function KubernetesClustersPanel({
                             <TextInput
                                 mono
                                 value={draft.ingressClass}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     set('ingressClass')(event.target.value)
-                                }
+                                }}
                                 placeholder="nginx"
                             />
                         </Field>
@@ -304,9 +306,9 @@ export function KubernetesClustersPanel({
                             <TextInput
                                 mono
                                 value={draft.storageClass}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     set('storageClass')(event.target.value)
-                                }
+                                }}
                                 placeholder="standard"
                             />
                         </Field>
@@ -319,9 +321,9 @@ export function KubernetesClustersPanel({
                             <TextInput
                                 mono
                                 value={draft.gatewayName}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     set('gatewayName')(event.target.value)
-                                }
+                                }}
                             />
                         </Field>
                         <Field
@@ -332,9 +334,9 @@ export function KubernetesClustersPanel({
                             <TextInput
                                 mono
                                 value={draft.gatewayNamespace}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     set('gatewayNamespace')(event.target.value)
-                                }
+                                }}
                             />
                         </Field>
                     </div>
@@ -359,7 +361,7 @@ export function KubernetesClustersPanel({
                             variant="primary"
                             disabled={busy}
                             onClick={() => {
-                                if (editing && draft.id !== null) {
+                                if (editing) {
                                     onUpdate(draft.id)
                                 } else {
                                     onCreate()
@@ -372,7 +374,9 @@ export function KubernetesClustersPanel({
                             <Button
                                 variant="quiet"
                                 disabled={busy}
-                                onClick={() => onSelect('')}
+                                onClick={() => {
+                                    onSelect('')
+                                }}
                             >
                                 Cancel
                             </Button>

@@ -26,11 +26,11 @@ import {
     type SecretRotationTargetKind,
 } from '@deployer/nest-schema/global/runtime/secret-rotation'
 
+import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { RuntimeDb } from '../../../../core/database/runtime-db'
 
 type PolicyRow = typeof secretRotationPolicies.$inferSelect
 type RunRow = typeof secretRotationRuns.$inferSelect
@@ -979,9 +979,8 @@ export class SecretRotationRepositoryImpl {
                             revealedAt: secretLeases.revealedAt,
                         })
                     if (
-                        claimed !== undefined &&
-                        claimed.credential !== null &&
-                        claimed.revealedAt !== null
+                        claimed?.credential != null &&
+                        claimed.revealedAt != null
                     ) {
                         return {
                             ok: true as const,

@@ -79,7 +79,8 @@ function nodeForServer(
         SERVER_ID_LABELS.some((label) => node.Spec.Labels[label] === server.id)
     )
     if (byServerId.length === 1) {
-        return { node: byServerId[0] as DockerodeNodeSummary }
+        const node = byServerId[0]
+        if (node !== undefined) return { node }
     }
     if (byServerId.length > 1) {
         return {
@@ -94,7 +95,8 @@ function nodeForServer(
             (node) => (node.Status.Addr ?? '').trim() === address
         )
         if (byAddress.length === 1) {
-            return { node: byAddress[0] as DockerodeNodeSummary }
+            const node = byAddress[0]
+            if (node !== undefined) return { node }
         }
         if (byAddress.length > 1) {
             return {
@@ -108,7 +110,8 @@ function nodeForServer(
     if (name !== '') {
         const byHostname = nodes.filter((node) => hostnameOf(node) === name)
         if (byHostname.length === 1) {
-            return { node: byHostname[0] as DockerodeNodeSummary }
+            const node = byHostname[0]
+            if (node !== undefined) return { node }
         }
         if (byHostname.length > 1) {
             return {

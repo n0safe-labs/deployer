@@ -11,11 +11,12 @@ import {
     RuntimeConflict,
     RuntimeForbidden,
 } from '../../../../core/runtime.errors'
-import { RunbookDispatchPort } from '../runbook.ports'
 import {
     RunbookRepository,
     type RunbookRepositoryShape,
 } from '../repositories/runbook.repository'
+import { RunbookDispatchPort } from '../runbook.ports'
+
 import { RunbookService } from './runbook.service'
 
 const ORG = '00000000-0000-0000-0000-000000000001'
@@ -134,10 +135,13 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
                     (approval) => approval.id === id
                 )
                 const current = approvals[index]
-                if (current === undefined || current.status !== 'pending') {
+                if (current?.status !== 'pending') {
                     return Effect.succeed(null)
                 }
-                const updated: RunbookApprovalRow = { ...current, ...patch }
+                const updated: RunbookApprovalRow = {
+                    ...current,
+                    ...patch,
+                }
                 approvals[index] = updated
                 return Effect.succeed(updated)
             }
@@ -145,8 +149,8 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
         cancelRun: vi.fn((id: string, finishedAt: Date) => {
             const index = runs.findIndex((run) => run.id === id)
             const current = runs[index]
+            if (current === undefined) return Effect.succeed(null)
             if (
-                current === undefined ||
                 !['pending_approval', 'queued', 'running'].includes(
                     current.status
                 )
@@ -157,6 +161,7 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
                 ...current,
                 status: 'cancelled',
                 finishedAt,
+                actor: current.actor ?? null,
             }
             runs[index] = updated
             return Effect.succeed(updated)
@@ -164,10 +169,7 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
         queueRun: vi.fn((id: string) => {
             const index = runs.findIndex((run) => run.id === id)
             const current = runs[index]
-            if (
-                current === undefined ||
-                current.status !== 'pending_approval'
-            ) {
+            if (current?.status !== 'pending_approval') {
                 return Effect.succeed(null)
             }
             const updated: RunbookRunRow = { ...current, status: 'queued' }
@@ -222,14 +224,14 @@ function withServices<A, E, R>(
 const run = <A, E, R>(
     h: ReturnType<typeof harness>,
     effect: Effect.Effect<A, E, R>
-) => Effect.runPromise(withServices(h, effect) as Effect.Effect<A, E, never>)
+) => Effect.runPromise(withServices(h, effect) as Effect.Effect<A, E>)
 
 const fail = <A, E, R>(
     h: ReturnType<typeof harness>,
     effect: Effect.Effect<A, E, R>
 ) =>
     Effect.runPromise(
-        Effect.flip(withServices(h, effect)) as Effect.Effect<E, A, never>
+        Effect.flip(withServices(h, effect)) as Effect.Effect<E, A>
     )
 
 describe('RunbookService approval gating', () => {
@@ -407,8 +409,8 @@ describe('RunbookService approval gating', () => {
         )
 
         expect(error).toBeInstanceOf(RuntimeConflict)
-        expect(h.state.approvals[0]?.status).toBe('expired')
-        expect(h.state.runs[0]?.status).toBe('cancelled')
+        expect(h.state.approvals[0]).toMatchObject({ status: 'expired' })
+        expect(h.state.runs[0]).toMatchObject({ status: 'cancelled' })
         expect(h.state.dispatched).toEqual([])
     })
 

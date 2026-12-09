@@ -153,10 +153,8 @@ export function makeGlobalDbSupervisor({
                 `Global-DB HA refused: ${reason} Keeping the single primary.`
             )
         }
-        const haReplicaCount =
-            haPlan !== undefined && haPlan.ok ? haPlan.replicaCount : 0
-        const haArchive =
-            haPlan !== undefined && haPlan.ok ? haPlan.archive : null
+        const haReplicaCount = haPlan?.ok === true ? haPlan.replicaCount : 0
+        const haArchive = haPlan?.ok === true ? haPlan.archive : null
 
         const swarm = Effect.gen(function* () {
             // Clean the container-era incarnation an older install left behind: swarm owns the database now.
@@ -264,10 +262,10 @@ export function makeGlobalDbSupervisor({
         let state: 'single' | 'replicas-converged' | 'refused' = 'single'
         let reason: string | null = null
         if (requested) {
-            if (plan !== undefined && !plan.ok) {
+            if (plan?.ok === false) {
                 state = 'refused'
                 reason = plan.reason
-            } else if (plan !== undefined && plan.ok && plan.replicaCount > 0) {
+            } else if (plan?.ok === true && plan.replicaCount > 0) {
                 for (let index = 1; index <= plan.replicaCount; index += 1) {
                     const name = managedPostgresReplicaServiceName(
                         config.prefix(),

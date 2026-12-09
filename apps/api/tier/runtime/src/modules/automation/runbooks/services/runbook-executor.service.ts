@@ -11,7 +11,11 @@ import type {
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { resolveSwarmServiceName } from '../../../deployment/services/deployment-scale.service'
-
+import {
+    RunbookRepository,
+    type RunbookDeploymentSummary,
+    type RunbookRepositoryRequirements,
+} from '../repositories/runbook.repository'
 import { RunbookDeploymentPort } from '../runbook.ports'
 import {
     aggregateRunStatus,
@@ -27,11 +31,6 @@ import {
     SKIPPED_AFTER_FAILURE,
     type RunbookActionStatus,
 } from '../runbook.rules'
-import {
-    RunbookRepository,
-    type RunbookDeploymentSummary,
-    type RunbookRepositoryRequirements,
-} from '../repositories/runbook.repository'
 
 /**
  * The runbook executor.
@@ -825,8 +824,8 @@ export class RunbookExecutor extends Context.Service<
                 default:
                     return Effect.succeed(
                         unsupported(
-                            `Action kind '${String(action.kind)}' is not supported`,
-                            `No adapter exists for action kind '${String(action.kind)}'`
+                            `Action kind '${action.kind}' is not supported`,
+                            `No adapter exists for action kind '${action.kind}'`
                         )
                     )
             }

@@ -28,9 +28,8 @@ export class ProviderCredentialRotationTarget extends Context.Service<
 >()('runtime/ProviderCredentialRotationTarget') {
     static readonly live = class ProviderCredentialRotationTargetImpl implements ProviderCredentialRotationTargetShape {
         rotate(
-            context: ProviderCredentialRotationContext
+            _context: ProviderCredentialRotationContext
         ): ReturnType<ProviderCredentialRotationTargetShape['rotate']> {
-            void context
             return Effect.succeed({
                 status: 'unsupported',
                 reason:

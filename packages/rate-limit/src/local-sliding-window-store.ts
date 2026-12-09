@@ -1,6 +1,5 @@
 import {
     RateLimiter,
-    type RateLimitDecision,
     type RateLimiterShape,
     type SlidingWindowOptions,
 } from './sliding-window'

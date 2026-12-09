@@ -124,7 +124,7 @@ async function run<A, E>(
                 fakeCluster(state) as never
             ),
             Effect.provideService(DockerEngine, {} as never)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     )
 }
 

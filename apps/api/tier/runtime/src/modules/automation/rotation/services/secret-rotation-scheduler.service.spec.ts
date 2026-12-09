@@ -5,10 +5,6 @@ import { DockerEngine } from '@deployer/docker'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { SecretRotationScheduler } from './secret-rotation-scheduler.service'
-import { SecretRotationEngine } from './secret-rotation-engine.service'
-import { SecretRotationNotifier } from './secret-rotation.notifier'
-
 import {
     RuntimeDatabasePort,
     RuntimeDb,
@@ -18,6 +14,10 @@ import { ApiKeyRotationTarget } from '../targets/api-key-rotation.target'
 import { EnvironmentVariableRotationTarget } from '../targets/environment-variable-rotation.target'
 import { ManagedDatabaseRotationTarget } from '../targets/managed-database-rotation.target'
 import { ProviderCredentialRotationTarget } from '../targets/provider-credential-rotation.target'
+
+import { SecretRotationEngine } from './secret-rotation-engine.service'
+import { SecretRotationScheduler } from './secret-rotation-scheduler.service'
+import { SecretRotationNotifier } from './secret-rotation.notifier'
 
 import type {
     SecretRotationPolicy,
@@ -245,7 +245,7 @@ describe('the rotation scheduler', () => {
             Effect.succeed({
                 expired: [],
                 stale: 2,
-            }) as never
+            })
         )
         const result = await shared.tick()
         expect(result.staleLeases).toBe(2)
@@ -254,14 +254,10 @@ describe('the rotation scheduler', () => {
     it('does not let one failing policy abort the tick', async () => {
         const shared = harness()
         shared.engine.rotatePolicy
-            .mockReturnValueOnce(
-                Effect.die(new Error('adapter crashed')) as never
-            )
-            .mockReturnValueOnce(
-                Effect.succeed({ status: 'succeeded' }) as never
-            )
+            .mockReturnValueOnce(Effect.die(new Error('adapter crashed')))
+            .mockReturnValueOnce(Effect.succeed({ status: 'succeeded' }))
         shared.repository.duePolicies.mockReturnValue(
-            Effect.succeed([policy(), { ...policy(), id: 'policy-2' }]) as never
+            Effect.succeed([policy(), { ...policy(), id: 'policy-2' }])
         )
         const result = await shared.tick()
         expect(result.leader).toBe(true)

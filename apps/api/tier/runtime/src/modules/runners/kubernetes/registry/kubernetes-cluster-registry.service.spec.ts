@@ -52,9 +52,9 @@ function fakeRepository(
         insert: (input) =>
             Effect.succeed(
                 view({
-                    name: input.name ?? 'production',
-                    apiUrl: input.apiUrl ?? 'https://k8s.example.com',
-                    namespace: input.namespace ?? 'default',
+                    name: input.name,
+                    apiUrl: input.apiUrl,
+                    namespace: input.namespace,
                 })
             ),
         update: () => Effect.succeed(null),

@@ -201,10 +201,10 @@ function normalizeClusterInput(
         rawNamespace === ''
             ? 'default'
             : requireDnsLabel(rawNamespace, 'namespace')
-    const authMode = input.authMode ?? 'token'
+    const authMode: string = input.authMode ?? 'token'
     if (authMode !== 'token' && authMode !== 'service-account') {
         throw new RuntimeInvalid({
-            reason: `authMode must be 'token' or 'service-account' (got '${String(authMode)}')`,
+            reason: `authMode must be 'token' or 'service-account' (got '${authMode}')`,
         })
     }
     const token = nullIfBlank(input.token)
@@ -524,7 +524,7 @@ class KubernetesClusterRegistryImpl implements KubernetesClusterRegistryShape {
                       }),
                 ...(input.defaultCluster === undefined
                     ? {}
-                    : { defaultCluster: input.defaultCluster === true }),
+                    : { defaultCluster: input.defaultCluster }),
             }
             const nextGatewayName =
                 patch.gatewayName === undefined

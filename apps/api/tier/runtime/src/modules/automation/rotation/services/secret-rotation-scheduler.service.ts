@@ -99,7 +99,7 @@ export class SecretRotationScheduler extends Context.Service<
 >()('runtime/SecretRotationScheduler') {
     static readonly live = class SecretRotationSchedulerImpl implements SecretRotationSchedulerShape {
         /** Stable for this process run, distinct across replicas on one node. */
-        private readonly owner = `${resolveNodeId()}:${process.pid}:${randomUUID().slice(0, 8)}`
+        private readonly owner = `${resolveNodeId()}:${String(process.pid)}:${randomUUID().slice(0, 8)}`
         /** The last health status this process alerted on; only a transition rings. */
         private lastHealth: RotationHealthStatus | null = null
 

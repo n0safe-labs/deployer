@@ -193,7 +193,7 @@ export class SecretRotationNotifier extends Context.Service<
                 )
                 if (!delivered) {
                     this.warn(
-                        `Secret-rotation alert to ${hostOf(this.url ?? '')} failed (not retried)`
+                        `Secret-rotation alert to ${hostOf(this.url)} failed (not retried)`
                     )
                 }
                 return delivered

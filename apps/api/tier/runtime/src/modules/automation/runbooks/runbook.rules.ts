@@ -1,5 +1,4 @@
 import { nextRunAt } from '@deployer/capabilities'
-
 import type {
     RunbookActionKind,
     RunbookRunStatus,
@@ -14,6 +13,12 @@ import type {
  * service and the clock cannot disagree about a status, an attempt count, a
  * redaction or an approval gate. The side effects live in the executor.
  */
+
+function textOf(value: unknown, fallback: string): string {
+    return typeof value === 'number' || typeof value === 'string'
+        ? String(value)
+        : fallback
+}
 
 export const RUNBOOK_READ_ROLES = [
     'owner',
@@ -768,9 +773,11 @@ export function planDryRun(
                     target.swarmServiceName === null ||
                     target.swarmServiceName === undefined
                         ? 'Would scale, but the latest deployment is not a swarm service'
-                        : `Would scale '${target.swarmServiceName}' from ${String(
-                              target.currentReplicas ?? 'unknown'
-                          )} to ${String(config.replicas ?? '?')} replica(s)`,
+                        : `Would scale '${target.swarmServiceName}' from ${
+                              target.currentReplicas == null
+                                  ? 'unknown'
+                                  : String(target.currentReplicas)
+                          } to ${textOf(config.replicas, '?')} replica(s)`,
                 details: {
                     swarmServiceName: target.swarmServiceName ?? null,
                     from: target.currentReplicas ?? null,

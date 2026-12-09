@@ -2488,7 +2488,7 @@ export class DeploymentServiceImpl {
         // plan is sealed so the queued runner options carry the decision.
         const rules =
             environment.rules !== null && typeof environment.rules === 'object'
-                ? (environment.rules as Record<string, unknown>)
+                ? environment.rules
                 : null
         const trafficPolicy =
             rules !== null && typeof rules.trafficPolicy === 'object'

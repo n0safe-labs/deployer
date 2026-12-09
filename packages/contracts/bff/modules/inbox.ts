@@ -671,10 +671,6 @@ const inboxPostmortemUpdateOps = standard.zod(
     inboxPostmortemSchema,
     'inboxPostmortemUpdate'
 )
-const inboxPostmortemActionOps = standard.zod(
-    inboxPostmortemActionSchema,
-    'inboxPostmortemAction'
-)
 const inboxPostmortemActionCreateOps = standard.zod(
     inboxPostmortemActionSchema,
     'inboxPostmortemActionCreate'

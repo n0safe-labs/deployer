@@ -69,6 +69,14 @@ const QUANTITY = /^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E)?$/
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 const DNS_SUBDOMAIN = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
 
+/** An empty or whitespace-only string means "absent", not an override. */
+function trimmedOrUndefined(
+    value: string | null | undefined
+): string | undefined {
+    const next = value?.trim()
+    return next === undefined || next === '' ? undefined : next
+}
+
 export type KubernetesRuntimeRunnerRequirements =
     | RunnerEnvPort
     | KubernetesClusterRegistry
@@ -363,7 +371,8 @@ function planVolumes(
     const environment: Record<string, string> = {}
     const labels: Record<string, string> = {}
     const storageClass =
-        options.storageClass?.trim() || config.storageClass?.trim() || undefined
+        trimmedOrUndefined(options.storageClass) ??
+        trimmedOrUndefined(config.storageClass)
     const environmentName = input.deployment.environment ?? 'default'
 
     const binding = input.storageBinding
@@ -445,7 +454,8 @@ function planVolumes(
                 reason: `Storage entry '${name}' has an invalid size '${entry.size}'; use a Kubernetes quantity such as 10Gi`,
             })
         }
-        const entryClass = entry.storageClassName?.trim() || storageClass
+        const entryClass =
+            trimmedOrUndefined(entry.storageClassName) ?? storageClass
         storage.push({
             name,
             size: entry.size.trim(),
@@ -510,10 +520,9 @@ function ingressFromOptions(
     if (derivedHost === '') return null
     const host = requireIngressHost(derivedHost, 'The ingress host')
     const className =
-        options.ingress?.className?.trim() ||
-        config.ingressClass?.trim() ||
-        undefined
-    const tlsSecretName = options.ingress?.tlsSecretName?.trim() || undefined
+        trimmedOrUndefined(options.ingress?.className) ??
+        trimmedOrUndefined(config.ingressClass)
+    const tlsSecretName = trimmedOrUndefined(options.ingress?.tlsSecretName)
     return {
         host,
         ...(className === undefined ? {} : { className }),
@@ -531,10 +540,13 @@ function gatewayFromOptions(
     config: KubernetesClusterConfig
 ): KubernetesGatewayConfig | null {
     const optionGateway = options.gateway
-    const name = optionGateway?.name?.trim() || config.gatewayName?.trim() || ''
+    const name =
+        trimmedOrUndefined(optionGateway?.name) ??
+        trimmedOrUndefined(config.gatewayName) ??
+        ''
     const namespace =
-        optionGateway?.namespace?.trim() ||
-        config.gatewayNamespace?.trim() ||
+        trimmedOrUndefined(optionGateway?.namespace) ??
+        trimmedOrUndefined(config.gatewayNamespace) ??
         ''
     if (name === '' && namespace === '') return null
     if (name === '' || namespace === '') {

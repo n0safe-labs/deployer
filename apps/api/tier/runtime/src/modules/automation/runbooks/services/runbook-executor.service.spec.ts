@@ -11,13 +11,14 @@ import type {
 } from '@deployer/nest-schema/global/runtime/runbook'
 
 import {
-    RunbookDeploymentPort,
-    type RunbookDeploymentShape,
-} from '../runbook.ports'
-import {
     RunbookRepository,
     type RunbookRepositoryShape,
 } from '../repositories/runbook.repository'
+import {
+    RunbookDeploymentPort,
+    type RunbookDeploymentShape,
+} from '../runbook.ports'
+
 import {
     RunbookExecutor,
     type RunbookExecutorShape,
@@ -238,7 +239,7 @@ function execute(
             Effect.provideService(RunbookRepository, harnessed.repository),
             Effect.provideService(DockerEngine, harnessed.docker),
             Effect.provideService(RunbookDeploymentPort, harnessed.deployments)
-        ) as Effect.Effect<void, never, never>
+        ) as Effect.Effect<void>
 }
 
 const runningContainers = [

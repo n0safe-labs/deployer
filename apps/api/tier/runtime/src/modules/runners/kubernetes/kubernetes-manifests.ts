@@ -281,7 +281,6 @@ function persistentVolumeClaimManifest(
             accessModes: ['ReadWriteOnce'],
             resources: { requests: { storage: storage.size } },
             ...(storage.storageClassName === undefined ||
-            storage.storageClassName === null ||
             storage.storageClassName === ''
                 ? {}
                 : { storageClassName: storage.storageClassName }),

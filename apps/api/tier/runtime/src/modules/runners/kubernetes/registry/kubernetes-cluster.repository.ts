@@ -250,7 +250,7 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
                         .from(kubernetesClusters)
                         .where(eq(kubernetesClusters.id, id))
                         .limit(1)
-                    return row === undefined ? null : row
+                    return row ?? null
                 })
                 .pipe(
                     Effect.catch((cause) =>

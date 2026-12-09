@@ -492,26 +492,22 @@ export class KubernetesApiClient {
                 settle()
             }
             const onAbort = (): void => {
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' was aborted`,
-                            })
-                        ),
-                    true
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' was aborted`,
+                        })
+                    )
+                }, true)
             }
             const timer = setTimeout(() => {
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' timed out after ${String(timeoutMs)}ms`,
-                            })
-                        ),
-                    true
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' timed out after ${String(timeoutMs)}ms`,
+                        })
+                    )
+                }, true)
             }, timeoutMs)
             signal.addEventListener('abort', onAbort, { once: true })
             try {
@@ -525,15 +521,13 @@ export class KubernetesApiClient {
                         : { tls: { ca: this.caCert } }),
                 })
             } catch (error) {
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' could not open a WebSocket: ${errorMessage(error)}`,
-                            })
-                        ),
-                    false
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' could not open a WebSocket: ${errorMessage(error)}`,
+                        })
+                    )
+                }, false)
                 return
             }
             socket.onmessage = (event) => {
@@ -552,40 +546,36 @@ export class KubernetesApiClient {
                 if (channel !== 3) return
                 const status = execStatus(decoder.decode(payload))
                 if (status.status === 'Success') {
-                    finish(() => resolve({ stdout, stderr }), true)
+                    finish(() => {
+                        resolve({ stdout, stderr })
+                    }, true)
                     return
                 }
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' failed${status.detail === '' ? '' : `: ${status.detail}`}`,
-                            })
-                        ),
-                    true
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' failed${status.detail === '' ? '' : `: ${status.detail}`}`,
+                        })
+                    )
+                }, true)
             }
             socket.onerror = () => {
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' closed with an error before reporting Success`,
-                            })
-                        ),
-                    true
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' closed with an error before reporting Success`,
+                        })
+                    )
+                }, true)
             }
             socket.onclose = () => {
-                finish(
-                    () =>
-                        reject(
-                            new RuntimeInvalid({
-                                reason: `Kubernetes exec in '${namespace}/${pod}' closed before reporting Success`,
-                            })
-                        ),
-                    false
-                )
+                finish(() => {
+                    reject(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes exec in '${namespace}/${pod}' closed before reporting Success`,
+                        })
+                    )
+                }, false)
             }
         })
     }

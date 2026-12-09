@@ -3,13 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
-import type { RunbookScheduleInputRow } from '../repositories/runbook.repository'
 import {
     RunbookRepository,
     type RunbookRepositoryShape,
 } from '../repositories/runbook.repository'
-import { RunbookService, type RunbookServiceShape } from './runbook.service'
+
 import { RunbookScheduler } from './runbook-scheduler.service'
+import { RunbookService, type RunbookServiceShape } from './runbook.service'
+
+import type { RunbookScheduleInputRow } from '../repositories/runbook.repository'
 
 const ORG = '00000000-0000-0000-0000-000000000001'
 const OLD = new Date('2020-01-01T00:00:00.000Z')
@@ -123,7 +125,7 @@ function harness(input: {
                     Effect.provideService(RunbookRepository, repository),
                     Effect.provideService(RunbookService, service),
                     Effect.provideService(ControlPlaneLeaderService, leader)
-                ) as Effect.Effect<Date | null, never, never>,
+                ) as Effect.Effect<Date | null>,
     }
 }
 
@@ -146,7 +148,7 @@ describe('RunbookScheduler', () => {
 
         expect(h.triggered).toEqual([])
         expect(next).not.toBeNull()
-        expect((next as Date).getTime()).toBeGreaterThan(Date.now())
+        expect(next!.getTime()).toBeGreaterThan(Date.now())
     })
 
     it('does not refire a slot another cycle already consumed', async () => {
@@ -173,7 +175,7 @@ describe('RunbookScheduler', () => {
 
         expect(h.triggered).toEqual([])
         expect(next).not.toBeNull()
-        expect((next as Date).getTime()).toBeGreaterThan(Date.now())
+        expect(next!.getTime()).toBeGreaterThan(Date.now())
     })
 
     it('polls on the bounded safety delay with no schedule books', async () => {

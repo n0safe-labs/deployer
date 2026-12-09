@@ -60,15 +60,15 @@ async function withProcessEnv<T>(
     const saved = new Map<string, string | undefined>()
     for (const [key, value] of Object.entries(values)) {
         saved.set(key, process.env[key])
-        if (value === undefined) delete process.env[key]
+        if (value === undefined) Reflect.deleteProperty(process.env, key)
         else process.env[key] = value
     }
     try {
         return await run()
     } finally {
         for (const [key, value] of saved) {
-            // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- keys saved above, verbatim.
-            if (value === undefined) delete process.env[key]
+            // Keys are saved above, verbatim.
+            if (value === undefined) Reflect.deleteProperty(process.env, key)
             else process.env[key] = value
         }
     }

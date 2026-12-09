@@ -118,7 +118,7 @@ export default function KubernetesSettingsPage() {
                     what="the Kubernetes cluster registry"
                     onRetry={() => void query.refetch()}
                 />
-            ) : query.isPending && query.data === undefined ? (
+            ) : query.isPending ? (
                 <SkeletonRows rows={5} />
             ) : (
                 <KubernetesClustersPanel

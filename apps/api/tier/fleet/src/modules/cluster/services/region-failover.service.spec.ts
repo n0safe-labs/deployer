@@ -79,7 +79,7 @@ async function run<A, E>(
                 repository as never
             ),
             Effect.provideService(DatabasePort, {} as never)
-        ) as Effect.Effect<A, E, never>
+        )
     )
 }
 

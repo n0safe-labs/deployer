@@ -9,15 +9,14 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-
-import { SecretRotationEngine } from './secret-rotation-engine.service'
-import { SecretRotationNotifier } from './secret-rotation.notifier'
-
+import { SecretRotationRepository } from '../repositories/secret-rotation.repository'
 import { ApiKeyRotationTarget } from '../targets/api-key-rotation.target'
 import { EnvironmentVariableRotationTarget } from '../targets/environment-variable-rotation.target'
 import { ManagedDatabaseRotationTarget } from '../targets/managed-database-rotation.target'
 import { ProviderCredentialRotationTarget } from '../targets/provider-credential-rotation.target'
-import { SecretRotationRepository } from '../repositories/secret-rotation.repository'
+
+import { SecretRotationEngine } from './secret-rotation-engine.service'
+import { SecretRotationNotifier } from './secret-rotation.notifier'
 
 import type {
     SecretLease,
@@ -32,7 +31,6 @@ const POLICY_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const PROJECT = '11111111-1111-4111-8111-111111111111'
 const ENVIRONMENT = '22222222-2222-4222-8222-222222222222'
 const VARIABLE = '33333333-3333-4333-8333-333333333333'
-const DATABASE = '44444444-4444-4444-8444-444444444444'
 
 const policy = (
     overrides: Partial<SecretRotationPolicy> = {}
@@ -100,8 +98,8 @@ function harness(options: {
     readonly result?: RotationTargetResult
     readonly notifier?: (notice: unknown) => Effect.Effect<boolean>
 }) {
-    const issued: Array<Record<string, unknown>> = []
-    const finished: Array<Record<string, unknown>> = []
+    const issued: Record<string, unknown>[] = []
+    const finished: Record<string, unknown>[] = []
     const repository = {
         findPolicyById: vi.fn(() => Effect.succeed(options.policy ?? policy())),
         latestRun: vi.fn(() => Effect.succeed(null)),

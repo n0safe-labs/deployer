@@ -275,12 +275,12 @@ function toRunView(run: RunbookRunRow): RunbookRunView {
         status: run.status as RunbookRunStatus,
         trigger: run.trigger as RunbookTriggerKind,
         dryRun: run.dryRun,
-        actor: (run.actor as Record<string, unknown> | null) ?? null,
+        actor: run.actor ?? null,
         approvalId: run.approvalId,
         startedAt: run.startedAt?.toISOString() ?? null,
         finishedAt: run.finishedAt?.toISOString() ?? null,
         error: run.error,
-        summary: run.summary as unknown as Record<string, unknown>,
+        summary: run.summary,
         createdAt: run.createdAt.toISOString(),
     }
 }
@@ -610,10 +610,7 @@ export class RunbookService extends Context.Service<
                     const scope = yield* repository
                         .findServiceScope(input.serviceId)
                         .pipe(Effect.orDie)
-                    if (
-                        scope === null ||
-                        scope.organizationId !== organizationId
-                    ) {
+                    if (scope?.organizationId !== organizationId) {
                         return yield* new RuntimeNotFound({
                             reason: `Service '${input.serviceId}' not found`,
                         })
@@ -636,10 +633,7 @@ export class RunbookService extends Context.Service<
                     const scope = yield* repository
                         .findProjectScope(input.projectId)
                         .pipe(Effect.orDie)
-                    if (
-                        scope === null ||
-                        scope.organizationId !== organizationId
-                    ) {
+                    if (scope?.organizationId !== organizationId) {
                         return yield* new RuntimeNotFound({
                             reason: `Project '${input.projectId}' not found`,
                         })
@@ -880,7 +874,7 @@ export class RunbookService extends Context.Service<
                 const run = yield* repository
                     .findRun(input.runId)
                     .pipe(Effect.orDie)
-                if (run === null || run.runbookId !== runbook.id) {
+                if (run?.runbookId !== runbook.id) {
                     return yield* new RuntimeNotFound({
                         reason: `Run '${input.runId}' not found on this runbook`,
                     })
@@ -1015,10 +1009,7 @@ export class RunbookService extends Context.Service<
                     const scope = yield* repository
                         .findServiceScope(input.serviceId)
                         .pipe(Effect.orDie)
-                    if (
-                        scope === null ||
-                        scope.organizationId !== currentOrganizationId()
-                    ) {
+                    if (scope?.organizationId !== currentOrganizationId()) {
                         return yield* new RuntimeNotFound({
                             reason: `Service '${input.serviceId}' not found`,
                         })
@@ -1033,10 +1024,7 @@ export class RunbookService extends Context.Service<
                     const scope = yield* repository
                         .findProjectScope(input.projectId)
                         .pipe(Effect.orDie)
-                    if (
-                        scope === null ||
-                        scope.organizationId !== currentOrganizationId()
-                    ) {
+                    if (scope?.organizationId !== currentOrganizationId()) {
                         return yield* new RuntimeNotFound({
                             reason: `Project '${input.projectId}' not found`,
                         })
@@ -1526,7 +1514,7 @@ export class RunbookService extends Context.Service<
                 const found = yield* repository
                     .findRun(input.runId)
                     .pipe(Effect.orDie)
-                if (found === null || found.runbookId !== runbook.id) {
+                if (found?.runbookId !== runbook.id) {
                     return yield* new RuntimeNotFound({
                         reason: `Run '${input.runId}' not found on this runbook`,
                     })
@@ -1563,7 +1551,7 @@ export class RunbookService extends Context.Service<
                 const run = yield* repository
                     .findRun(input.runId)
                     .pipe(Effect.orDie)
-                if (run === null || run.runbookId !== runbook.id) {
+                if (run?.runbookId !== runbook.id) {
                     return yield* new RuntimeNotFound({
                         reason: `Run '${input.runId}' not found on this runbook`,
                     })

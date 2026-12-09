@@ -447,20 +447,20 @@ describe('optional Kubernetes objects', () => {
             ...baseInput,
             autoscaling: { minReplicas: 1, maxReplicas: 4 },
         })
-        expect(
-            (
-                (
-                    (
-                        autoscaled.horizontalPodAutoscaler?.spec as Record<
-                            string,
-                            unknown
-                        >
-                    ).metrics as Record<string, unknown>[]
-                )[0] as Record<string, unknown>
-            ).resource
-        ).toEqual({
-            name: 'cpu',
-            target: { type: 'Utilization', averageUtilization: 70 },
+        expect(autoscaled.horizontalPodAutoscaler).toMatchObject({
+            spec: {
+                metrics: [
+                    {
+                        resource: {
+                            name: 'cpu',
+                            target: {
+                                type: 'Utilization',
+                                averageUtilization: 70,
+                            },
+                        },
+                    },
+                ],
+            },
         })
 
         const fixed = buildKubernetesManifests({

@@ -5,12 +5,13 @@ import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/databas
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { RunbookDispatchPort } from '../runbook.ports'
-import { planRunbookScheduleTick } from '../runbook.rules'
 import {
     RunbookRepository,
     type RunbookRepositoryRequirements,
 } from '../repositories/runbook.repository'
+import { RunbookDispatchPort } from '../runbook.ports'
+import { planRunbookScheduleTick } from '../runbook.rules'
+
 import { RunbookService } from './runbook.service'
 
 /**
@@ -38,6 +39,13 @@ type Requirements =
     | ProjectAccessService
     | ProjectAccessRepository
     | ControlPlaneLeaderService
+
+function needsDispatchRetry(
+    dispatchFailed: boolean,
+    alreadyConsumed: boolean
+): boolean {
+    return dispatchFailed || alreadyConsumed
+}
 
 export type RunbookSchedulerShape = {
     readonly runCycle: () => Effect.Effect<Date | null, never, Requirements>
@@ -150,7 +158,7 @@ export class RunbookScheduler extends Context.Service<
                         alreadyConsumed = true
                         continue
                     }
-                    const started = yield* service
+                    yield* service
                         .triggerSchedule({
                             id: decision.runbookId,
                             scheduledFor: decision.scheduledFor,
@@ -169,13 +177,9 @@ export class RunbookScheduler extends Context.Service<
                                 )
                             )
                         )
-                    if (started === null) alreadyConsumed = true
                 }
 
-                if (dispatchFailed) {
-                    return new Date(now.getTime() + DISPATCH_RETRY_MS)
-                }
-                if (alreadyConsumed) {
+                if (needsDispatchRetry(dispatchFailed, alreadyConsumed)) {
                     return new Date(now.getTime() + DISPATCH_RETRY_MS)
                 }
                 return wakeAt

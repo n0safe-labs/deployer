@@ -315,7 +315,7 @@ export class SecretRotationService extends Context.Service<
                 if (current.rowVersion !== input.rowVersion) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
-                            reason: `Rotation policy "${id}" changed since it was read (expected version ${current.rowVersion})`,
+                            reason: `Rotation policy "${id}" changed since it was read (expected version ${String(current.rowVersion)})`,
                         })
                     )
                 }

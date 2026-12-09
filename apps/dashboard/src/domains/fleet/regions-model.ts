@@ -154,8 +154,12 @@ export function regionReadiness(input: RegionReadinessInput): RegionReadiness {
     }
 
     if (regions.length === 1) {
-        const region = regions[0] as string
-        if (available !== undefined && !available.includes(region)) {
+        const region = regions[0]
+        if (
+            region !== undefined &&
+            available !== undefined &&
+            !available.includes(region)
+        ) {
             return {
                 ok: false,
                 refusals: [unavailableRefusal([region], available)],

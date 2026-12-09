@@ -303,9 +303,9 @@ export function evaluateRotationHealth(
     if (ageMs > graceSeconds * 1000) {
         return {
             status: 'stale',
-            reason: `the last successful rotation tick was ${Math.round(
-                ageMs / 1000
-            )}s ago (grace ${graceSeconds}s)`,
+            reason: `the last successful rotation tick was ${String(
+                Math.round(ageMs / 1000)
+            )}s ago (grace ${String(graceSeconds)}s)`,
         }
     }
 

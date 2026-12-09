@@ -312,18 +312,15 @@ export function runnerDraftFrom(
         storageClass: options?.storageClass ?? '',
         secretRefs: (options?.secretRefs ?? []).join(', '),
         minReplicas:
-            options?.autoscaling?.minReplicas === undefined ||
-            options?.autoscaling?.minReplicas === null
+            options?.autoscaling?.minReplicas === undefined
                 ? ''
                 : String(options.autoscaling.minReplicas),
         maxReplicas:
-            options?.autoscaling?.maxReplicas === undefined ||
-            options?.autoscaling?.maxReplicas === null
+            options?.autoscaling?.maxReplicas === undefined
                 ? ''
                 : String(options.autoscaling.maxReplicas),
         targetCpuUtilization:
-            options?.autoscaling?.targetCpuUtilization === undefined ||
-            options?.autoscaling?.targetCpuUtilization === null
+            options?.autoscaling?.targetCpuUtilization === undefined
                 ? ''
                 : String(options.autoscaling.targetCpuUtilization),
     }
