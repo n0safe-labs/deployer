@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button, cn, Sheet, SheetContent } from '@deployer/ui/dashboard'
 
-import { useCreateServiceInGroup } from '@/domains/services/hooks'
 import { useSourceConnections } from '@/domains/source/hooks'
 import {
     apiSourceOf,
@@ -16,6 +15,7 @@ import {
     sourceFromImage,
     type BuilderKind,
 } from '@/domains/source/model'
+import { releasePolicyOf } from '@/domains/source/rules'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
 import { useReadiness } from '@/domains/tree/components/setup/use-readiness'
 import { markDraft } from '@/domains/tree/drafts-store'
@@ -72,7 +72,11 @@ import {
 import { NameStep } from './name-step'
 import { reachChoices } from './ports-editor'
 import { SetupBox } from './setup-box'
-import { useCreateComposeServices } from './use-create-compose-services'
+import {
+    useCreateComposeServicesWithVolumes,
+    useCreateServiceWithVolumes,
+    type CreateServiceBody,
+} from './use-create-service-volumes'
 import { WiringStep } from './wiring-step'
 
 import type { SplitPlan } from '../../compose'
@@ -93,9 +97,7 @@ const IMPORT_STEPS: readonly { id: Step; label: string }[] = [
     { id: 'import', label: 'Import' },
 ]
 
-type CreateBody = Parameters<
-    ReturnType<typeof useCreateServiceInGroup>['mutate']
->[0]
+type CreateBody = CreateServiceBody
 
 /** The dashboard calls the buildpacks builder `buildpacks`; the create input calls it `buildpack`. */
 function apiBuilderOf(
@@ -481,7 +483,7 @@ export function CreateServiceSheet({
               }
             : null
 
-    const created = useCreateServiceInGroup(group, {
+    const created = useCreateServiceWithVolumes(group, {
         onSuccess: (service) => {
             const sent = submitted.current
             if (sent === null) return
@@ -523,7 +525,7 @@ export function CreateServiceSheet({
      * The split import creates one row per compose service, then writes the whole plan (services,
      * ports, routes, bindings) to the topology under the ids the API returned.
      */
-    const createdSplit = useCreateComposeServices(group, {
+    const createdSplit = useCreateComposeServicesWithVolumes(group, {
         onSuccess: (createdList) => {
             const sent = submittedSplit.current
             if (sent === null) return
@@ -706,7 +708,18 @@ export function CreateServiceSheet({
             declarationIds,
             draft: asDraft ? { unmet, intent } : null,
         }
-        created.mutate(bodyOf(name.trim(), first))
+        // The API row describes the service's first component; the compose volumes
+        // of that component are persisted once the row has an id to name them.
+        const volumes =
+            launch?.kind === 'compose'
+                ? (launch.components[0]?.volumes ?? [])
+                : []
+        created.mutate({
+            body: bodyOf(name.trim(), first),
+            projectId,
+            volumes,
+            releasePolicy: releasePolicyOf(first.source),
+        })
     }
 
     /**
@@ -754,7 +767,7 @@ export function CreateServiceSheet({
             return
         }
         const defaults = groupDefaults(state, group)
-        const bodies = plan.services.flatMap((service) => {
+        const requests = plan.services.flatMap((service) => {
             const draft = draftsFor({
                 kind: 'compose',
                 components: service.components,
@@ -765,9 +778,16 @@ export function CreateServiceSheet({
             })[0]
             if (draft === undefined) return []
             const started = startDraft(draft, defaults).draft
-            return [bodyOf(slugOf(service.name), started)]
+            return [
+                {
+                    body: bodyOf(slugOf(service.name), started),
+                    projectId,
+                    volumes: service.components[0]?.volumes ?? [],
+                    releasePolicy: releasePolicyOf(started.source),
+                },
+            ]
         })
-        if (bodies.length !== plan.services.length) return
+        if (requests.length !== plan.services.length) return
         submittedSplit.current = {
             plan,
             projectId,
@@ -780,7 +800,7 @@ export function CreateServiceSheet({
             environments: chosenNames,
             draft: asDraft ? { unmet, intent } : null,
         }
-        createdSplit.mutate(bodies)
+        createdSplit.mutate(requests)
     }
 
     const shownSteps = splitPlan === null ? STEPS : IMPORT_STEPS

@@ -163,6 +163,7 @@ import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
 } from './deployment-trigger.policy'
+import { evaluateDeploymentAttemptPolicy } from '../triggers/release-policy.gate'
 import { dynamicEnvironmentValues } from './dynamic-environment'
 import {
     resolveDeploymentDryRun,
@@ -2478,6 +2479,33 @@ export class DeploymentServiceImpl {
             source: input.source,
             environment: requestedEnvironment,
         })
+
+        // The saved release policy is a control surface, not a label: mode,
+        // branch/tag/rule/image/webhook/schedule origin and the automatic path
+        // must agree before any deployment row or queue job is created. Windows
+        // and approvals are mirrored into the existing gates below/above.
+        const triggerSourceId =
+            systemActor?.startsWith('schedule:') === true
+                ? 'schedule'
+                : policyOrigin === 'auto-update'
+                  ? 'image'
+                  : systemActor !== null
+                    ? (input.source?.sourceType ?? 'event')
+                    : null
+        const releasePolicyDecision = evaluateDeploymentAttemptPolicy({
+            origin: policyOrigin ?? (systemActor === null ? 'manual' : 'event'),
+            providerConfig: storedService.providerConfig,
+            settings: storedSettings,
+            sourceId: triggerSourceId,
+        })
+        if (!releasePolicyDecision.allowed) {
+            throw new DeploymentRefused({
+                // The core error union has no release code yet; keep the exact
+                // code in the reason so an operator can act on it.
+                code: 'deployment_policy_invalid',
+                reason: `${releasePolicyDecision.reason} (${releasePolicyDecision.code})`,
+            })
+        }
 
         // DEPLOY-106: an untrusted fork's preview builds only when the project opted in.
         // The provenance comes from the verified webhook (the PR trigger source records it,

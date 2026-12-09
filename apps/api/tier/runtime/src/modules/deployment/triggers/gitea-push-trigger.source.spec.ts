@@ -208,9 +208,20 @@ describe('GiteaPushTriggerSource', () => {
         )
     })
 
-    it('ignores a tag push, a deleted branch and an unlinked project', async () => {
+    it('routes a tag push through the tag policy and ignores deleted/unlinked', async () => {
         const { run } = setup({})
-        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toBeNull()
+        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toEqual([
+            {
+                serviceId: 'svc-1',
+                environment: 'production',
+                source: {
+                    sourceType: 'gitea',
+                    repositoryUrl: REPOSITORY_URL,
+                    branch: 'v1.0.0',
+                    commitSha: 'da1560886d4f094c3e6c9ef40349f7d38b5d27d7',
+                },
+            },
+        ])
         expect(
             await run(
                 pushPayload({
@@ -232,5 +243,23 @@ describe('GiteaPushTriggerSource', () => {
         expect(result[0]?.source.commitSha).toBe(
             'da1560886d4f094c3e6c9ef40349f7d38b5d27d7'
         )
+    })
+})
+
+describe('GiteaPushTriggerSource release policy', () => {
+    it('does not deploy a branch or tag in manual mode', async () => {
+        const { run } = setup({ providerConfig: { releaseMode: 'manual' } })
+        expect(await run(pushPayload())).toBeNull()
+        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toBeNull()
+    })
+
+    it('routes a tag outside the configured tag glob to a no-match', async () => {
+        const { run } = setup({
+            providerConfig: { releaseMode: 'tag', releaseTag: 'v*' },
+        })
+        expect(await run(pushPayload({ ref: 'refs/tags/nightly' }))).toBeNull()
+        expect(
+            await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))
+        ).toHaveLength(1)
     })
 })

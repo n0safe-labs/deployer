@@ -125,7 +125,7 @@ export const deploymentsTriggerTool: ToolDefinition = {
             environmentId: {
                 type: 'string',
                 description:
-                    'Target environment id. Omitted, the BFF releases to production.',
+                    'Target environment id. Required: the BFF never defaults to production.',
                 minLength: 1,
                 maxLength: 128,
             },
@@ -163,7 +163,7 @@ export const deploymentsTriggerTool: ToolDefinition = {
                 maxLength: 128,
             },
         },
-        required: ['serviceId'],
+        required: ['serviceId', 'environmentId'],
         additionalProperties: false,
     },
     annotations: {
@@ -669,7 +669,7 @@ function planRefusal(reason: 'missing' | 'expired' | 'mismatch'): string {
 
 function triggerAction(args: ToolArguments): TriggerAction {
     const serviceId = requiredTrimmed(args, 'serviceId')
-    const environmentId = optionalTrimmedId(args, 'environmentId')
+    const environmentId = requiredTrimmed(args, 'environmentId')
     const branch = optionalFreeText(args, 'branch')
     const commit = optionalFreeText(args, 'commit')
     const tag = optionalFreeText(args, 'tag')
@@ -685,7 +685,7 @@ function triggerAction(args: ToolArguments): TriggerAction {
 
     return {
         serviceId,
-        ...(environmentId === undefined ? {} : { environmentId }),
+        environmentId,
         ...(branch === undefined ? {} : { branch }),
         ...(commit === undefined ? {} : { commitSha: commit }),
         ...(tag === undefined ? {} : { tag }),

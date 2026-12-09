@@ -249,7 +249,9 @@ export type ReleasePolicyView = z.infer<typeof releasePolicyViewSchema>
  * setting and never round-trips through git.
  */
 export const manifestReleasePolicySchema = releasePolicySchema.extend({
-    webhooks: z.array(releaseInboundWebhookSchema.omit({ secret: true })),
+    webhooks: z
+        .array(releaseInboundWebhookSchema.omit({ secret: true }))
+        .default([]),
 })
 export type ManifestReleasePolicy = z.infer<typeof manifestReleasePolicySchema>
 

@@ -32,7 +32,11 @@ import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
-import { shortRef, skipMarker } from '../services/deployment-gate'
+import {
+    isTagRef,
+    shortRef,
+    skipMarker,
+} from '../services/deployment-gate'
 import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
@@ -100,13 +104,15 @@ const pushSkipReason = Effect.fn('GithubWebhooksController.pushSkipReason')(
         if (linked.length === 0) return null
 
         const rules = yield* GithubDeploymentRuleService
+        const tag = isTagRef(payload.ref)
+        const refName = shortRef(payload.ref)
         const decisions = yield* Effect.forEach(
             linked,
             (service) =>
                 rules.resolveAction({
                     projectId: service.projectId,
-                    event: 'push',
-                    branch: shortRef(payload.ref),
+                    event: tag ? 'tag' : 'push',
+                    ...(tag ? { tag: refName } : { branch: refName }),
                     changedFiles: changedFilesFromPush(payload),
                 }),
             { concurrency: 1 }

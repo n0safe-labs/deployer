@@ -4,11 +4,14 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { createPaginationMetaSchema } from '@deployer/orpc-utils/standard'
 import {
+    composeReviewApplyInputSchema,
+    composeReviewPlanInputSchema,
     manifestChangeSchema,
     manifestIssueSchema,
     manifestPlanSummarySchema,
     serviceCatalogEntrySchema,
     serviceCatalogQuerySchema,
+    serviceComposeReviewViewSchema,
     serviceDependenciesListOutputSchema,
     serviceDependencyAddBodySchema,
     serviceDependencyAddOutputSchema,
@@ -876,6 +879,60 @@ export const serviceDeployHookRevokeContract = serviceDeployHookRevokeOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── compose review: a screen read over the project-owned block plan ──────────
+//
+// The server owns the review row (svc-project) and the runtime enforces it at
+// deployment execution. The BFF returns the SCREEN state: the caller reads a
+// status, not the project service's table. The service id is the address; the
+// BFF resolves the project behind it and forwards the caller's credentials.
+
+const serviceComposeReviewOps = standard.zod(
+    serviceComposeReviewViewSchema,
+    'servicesComposeReview'
+)
+
+export const serviceComposeReviewGetContract = serviceComposeReviewOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Compose review of a service: status, baseline and pending diff')
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/compose-review`
+        )
+    )
+    .output(serviceComposeReviewViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceComposeReviewPlanContract = serviceComposeReviewOps
+    .create()
+    .summary('Record a compose read for review (never moves the baseline)')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/compose-review/plan`
+            )
+            .body(composeReviewPlanInputSchema)
+    )
+    .output(serviceComposeReviewViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceComposeReviewApplyContract = serviceComposeReviewOps
+    .create()
+    .summary('Accept a compose read as the reviewed baseline')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/compose-review/apply`
+            )
+            .body(composeReviewApplyInputSchema)
+    )
+    .output(serviceComposeReviewViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── catalog ──────────────────────────────────────────────────────────────────
 
 /**
@@ -1050,6 +1107,12 @@ export const servicesContract = oc.router({
     deployHook: serviceDeployHookStatusContract,
     createDeployHook: serviceDeployHookCreateContract,
     revokeDeployHook: serviceDeployHookRevokeContract,
+    // Compose review: the screen's status/plan/apply over the project-owned gate.
+    composeReview: oc.router({
+        get: serviceComposeReviewGetContract,
+        plan: serviceComposeReviewPlanContract,
+        apply: serviceComposeReviewApplyContract,
+    }),
 })
 
 export type ServicesContract = typeof servicesContract

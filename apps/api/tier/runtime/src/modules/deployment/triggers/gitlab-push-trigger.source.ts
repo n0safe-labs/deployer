@@ -14,6 +14,7 @@ import {
 } from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { evaluatePushPolicy, evaluateTagPolicy } from './release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
@@ -111,39 +112,31 @@ export class GitlabPushTriggerSource implements DeploymentTriggerSource<TriggerS
 
             const inputs: DeploymentTriggerInput[] = []
             for (const service of linked) {
-                // A tag is gated by the service's saved globs: a repository that
-                // deploys every `v*` tag should not also deploy `nightly-*`.
-                if (ref.kind === 'tag') {
-                    const tagPattern = stringField(
-                        service.providerConfig,
-                        'tagPattern'
+                // A tag is a publication: the saved release policy (mode,
+                // tag glob, rules) decides. A branch is a push: the push half
+                // decides. Both are evaluated BEFORE the environment policy,
+                // because a matching rule may name the environment.
+                const policyDecision =
+                    ref.kind === 'tag'
+                        ? evaluateTagPolicy({
+                              providerConfig: service.providerConfig,
+                              tag: ref.tag,
+                              releaseName: ref.releaseName ?? ref.tag,
+                              event:
+                                  event.eventName === 'release'
+                                      ? 'release'
+                                      : 'tag',
+                          })
+                        : evaluatePushPolicy({
+                              providerConfig: service.providerConfig,
+                              branch: ref.branch,
+                              changedFiles,
+                          })
+                if (!policyDecision.allowed) {
+                    yield* Effect.logInfo(
+                        `GitLab ${ref.kind} ${ref.label} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
                     )
-                    if (
-                        tagPattern !== null &&
-                        !tagPatternMatches(tagPattern, ref.tag)
-                    ) {
-                        yield* Effect.logInfo(
-                            `GitLab tag ${ref.tag} does not deploy service ${service.serviceId}: it watches ${tagPattern}`
-                        )
-                        continue
-                    }
-                    const releasePattern = stringField(
-                        service.providerConfig,
-                        'releasePattern'
-                    )
-                    if (
-                        event.eventName === 'release' &&
-                        releasePattern !== null &&
-                        !tagPatternMatches(
-                            releasePattern,
-                            ref.releaseName ?? ref.tag
-                        )
-                    ) {
-                        yield* Effect.logInfo(
-                            `GitLab release ${ref.releaseName ?? ref.tag} does not deploy service ${service.serviceId}: it watches ${releasePattern}`
-                        )
-                        continue
-                    }
+                    continue
                 }
 
                 // PROJ-072: the project's trigger is the branch→environment mapping.
@@ -174,7 +167,10 @@ export class GitlabPushTriggerSource implements DeploymentTriggerSource<TriggerS
                 // DEPLOY-096: the same automatic-deploy policy the GitHub source applies —
                 // paused environment, disabled link, auto-deploy/webhook/auto-sync toggles,
                 // tracked branch and watch paths.
-                const environment = triggered ?? service.environment
+                const environment =
+                    policyDecision.environment ??
+                    triggered ??
+                    service.environment
                 // No environment on the service and no branch→environment trigger
                 // means there is nothing to name. Skip this service instead of
                 // deploying it to an assumed `production`.
@@ -346,44 +342,4 @@ export class GitlabPushTriggerSource implements DeploymentTriggerSource<TriggerS
         if (payload === null || typeof payload !== 'object') return null
         return payload
     }
-}
-
-/** A saved provider key, trimmed; anything else is not a pattern. */
-function stringField(
-    record: Record<string, unknown> | null,
-    key: string
-): string | null {
-    const value = record?.[key]
-    return typeof value === 'string' && value.trim() !== ''
-        ? value.trim()
-        : null
-}
-
-/**
- * Whether a tag (or release name) matches a saved glob.
- *
- * `*` is any run of characters (including `/`), `?` is one character, and a
- * `regex:` prefix is accepted for stored patterns. An empty pattern is "every
- * tag" by the caller's decision, not by this function.
- */
-export function tagPatternMatches(pattern: string, tag: string): boolean {
-    const normalized = pattern.trim()
-    if (normalized === '*' || normalized === '**') return true
-    if (normalized.startsWith('regex:')) {
-        try {
-            return new RegExp(normalized.slice('regex:'.length)).test(tag)
-        } catch {
-            return false
-        }
-    }
-    const source = normalized
-        .split('*')
-        .map((part) =>
-            part
-                .split('?')
-                .map((piece) => piece.replace(/[.+^${}()|[\]\\]/g, '\\$&'))
-                .join('.')
-        )
-        .join('.*')
-    return new RegExp(`^${source}$`).test(tag)
 }

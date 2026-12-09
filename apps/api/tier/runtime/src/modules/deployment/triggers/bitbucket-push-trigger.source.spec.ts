@@ -229,11 +229,23 @@ describe('BitbucketPushTriggerSource', () => {
         ])
     })
 
-    it('ignores a tag push, a deleted branch and an unlinked project', async () => {
+    it('routes a tag change through the tag policy and ignores deleted/unlinked', async () => {
         const { run } = setup({})
         const tag = pushPayload()
         tag.push.changes[0]!.new.type = 'tag'
-        expect(await run(tag)).toBeNull()
+        tag.push.changes[0]!.new.name = 'v1.0.0'
+        expect(await run(tag)).toEqual([
+            {
+                serviceId: 'svc-1',
+                environment: 'production',
+                source: {
+                    sourceType: 'bitbucket',
+                    repositoryUrl: PROJECT_URL,
+                    branch: 'v1.0.0',
+                    commitSha: COMMIT,
+                },
+            },
+        ])
 
         const deleted = pushPayload()
         deleted.push.changes[0]!.new.target.hash = ''
@@ -285,5 +297,26 @@ describe('BitbucketPushTriggerSource', () => {
         })
         expect(await second.run(payload)).toHaveLength(2)
         expect(await run(payload)).toHaveLength(1)
+    })
+})
+
+describe('BitbucketPushTriggerSource release policy', () => {
+    it('does not deploy a branch or tag in manual mode', async () => {
+        const { run } = setup({ providerConfig: { releaseMode: 'manual' } })
+        expect(await run(pushPayload())).toBeNull()
+        const tag = pushPayload()
+        tag.push.changes[0]!.new.type = 'tag'
+        tag.push.changes[0]!.new.name = 'v1.0.0'
+        expect(await run(tag)).toBeNull()
+    })
+
+    it('refuses a branch outside the configured push glob', async () => {
+        const { run } = setup({
+            providerConfig: { releaseMode: 'push', releaseBranch: 'main' },
+        })
+        expect(await run(pushPayload())).toHaveLength(1)
+        const feature = pushPayload()
+        feature.push.changes[0]!.new.name = 'feature/x'
+        expect(await run(feature)).toBeNull()
     })
 })

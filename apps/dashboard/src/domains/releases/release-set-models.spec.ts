@@ -225,18 +225,77 @@ describe('rollbackOutcome', () => {
     it('splits a partial result and words both lists', () => {
         const outcome = rollbackOutcome(partial)
 
-        expect(outcome.word).toBe('Partly rolled back')
-        expect(outcome.tone).toBe('fault')
-        expect(outcome.headline).toBe('1 service was rolled back; 1 failed.')
+        expect(outcome.word).toBe('Rollback started')
+        expect(outcome.tone).toBe('motion')
+        expect(outcome.headline).toBe(
+            '1 rollback started and is still running; 1 failed.'
+        )
         expect(outcome.rolledBack).toHaveLength(1)
         expect(outcome.rolledBack[0]?.label).toBe('Service aaaa1111')
-        expect(outcome.rolledBack[0]?.sentence).toContain('deployment target-2')
+        expect(outcome.rolledBack[0]?.status).toBeNull()
+        expect(outcome.rolledBack[0]?.stateWord).toBe('Started')
+        expect(outcome.rolledBack[0]?.sentence).toContain('rollback started')
         expect(outcome.failed).toHaveLength(1)
         expect(outcome.failed[0]).toMatchObject({
             reason: 'No earlier successful release was found.',
         })
         expect(outcome.failed[0]?.sentence).toContain(
             'No earlier successful release was found.'
+        )
+    })
+
+    it('only says "was rolled back" when the rollback deployment succeeded', () => {
+        const outcome = rollbackOutcome({
+            ...partial,
+            status: 'succeeded',
+            failed: [],
+            rolledBack: [
+                { ...partial.rolledBack[0]!, status: 'succeeded' },
+            ],
+        })
+
+        expect(outcome.word).toBe('Rolled back')
+        expect(outcome.tone).toBe('live')
+        expect(outcome.headline).toBe('1 service was rolled back.')
+        expect(outcome.rolledBack[0]?.sentence).toContain(
+            'was rolled back to deployment target-2'
+        )
+        expect(outcome.rolledBack[0]?.stateWord).toBe('Rolled back')
+    })
+
+    it('reports a queued or awaiting-approval rollback as started, not restored', () => {
+        const outcome = rollbackOutcome({
+            ...partial,
+            status: 'succeeded',
+            failed: [],
+            rolledBack: [
+                { ...partial.rolledBack[0]!, status: 'awaiting_approval' },
+            ],
+        })
+
+        expect(outcome.status).toBe('in_progress')
+        expect(outcome.word).toBe('Rollback started')
+        expect(outcome.rolledBack[0]?.stateWord).toBe('Needs approval')
+        expect(outcome.rolledBack[0]?.sentence).toContain(
+            'rollback started (release release-) and needs approval'
+        )
+        expect(outcome.headline).toContain('still running')
+    })
+
+    it('moves a failed rollback deployment to the failed list without claiming a restore', () => {
+        const outcome = rollbackOutcome({
+            ...partial,
+            status: 'partial',
+            failed: [],
+            rolledBack: [{ ...partial.rolledBack[0]!, status: 'failed' }],
+        })
+
+        expect(outcome.status).toBe('partial')
+        expect(outcome.rolledBack).toHaveLength(0)
+        expect(outcome.failed).toHaveLength(1)
+        expect(outcome.failed[0]?.stateWord).toBe('Rollback failed')
+        expect(outcome.failed[0]?.sentence).toContain(
+            'failed; the service was not restored'
         )
     })
 
@@ -259,16 +318,18 @@ describe('rollbackOutcome', () => {
         expect(outcome.failed).toHaveLength(2)
     })
 
-    it('does not add a failure clause when every member rolled back', () => {
+    it('does not claim completion when the runtime reported no deployment state', () => {
         const outcome = rollbackOutcome({
             ...partial,
             status: 'succeeded',
             failed: [],
         })
 
-        expect(outcome.headline).toBe('1 service was rolled back.')
-        expect(outcome.word).toBe('Rolled back')
-        expect(outcome.tone).toBe('live')
+        expect(outcome.headline).toBe(
+            '1 rollback started and is still running.'
+        )
+        expect(outcome.word).toBe('Rollback started')
+        expect(outcome.tone).toBe('motion')
     })
 })
 

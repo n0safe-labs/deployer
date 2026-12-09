@@ -6,6 +6,7 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
+import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
@@ -24,6 +25,10 @@ import {
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from './deployment-trigger.ports'
+import {
+    DeploymentTriggerEventStore,
+    type DeploymentTriggerEventStoreRequirements,
+} from './trigger-event.store'
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }
@@ -40,6 +45,8 @@ async function run(
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
+        | DeploymentTriggerEventStore
+        | DeploymentTriggerEventStoreRequirements
     >,
     ports: Ports
 ): Promise<DeployHookResult> {
@@ -54,7 +61,10 @@ async function run(
             // present only because the real method's requirement channel names them.
             Effect.provideService(DeploymentTriggerRegistry, {} as never),
             Effect.provideService(TriggerServiceLinkPort, {} as never),
-            Effect.provideService(SystemDeploymentsPort, {} as never)
+            Effect.provideService(SystemDeploymentsPort, {} as never),
+            Effect.provideService(DeploymentTriggerEventStore, {} as never),
+            Effect.provideService(RuntimeDb, {} as never),
+            Effect.provideService(RuntimeDatabasePort, {} as never)
         )
     )
     if (Exit.isSuccess(exit)) return exit.value

@@ -159,6 +159,7 @@ import { ServiceTeardownService } from './services/service-teardown.service'
 import { VolumeBackupConfig } from './services/volume-backup.config'
 import { VolumeBackupConfigPort } from './services/volume-backup.ports'
 import { VolumeBackupService } from './services/volume-backup.service'
+import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deployment-trigger.source'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
@@ -168,6 +169,7 @@ import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
 import { DeployHookService } from './triggers/deploy-hook.service'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
+import { DeploymentTriggerEventStore } from './triggers/trigger-event.store'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
@@ -745,6 +747,9 @@ export class DeploymentDomainModule extends createModuleContext({
                     // DEPLOY-081: a tokenised call from CI. The token is verified in
                     // `DeployHookService` before this source is asked.
                     new DeployHookTriggerSource(),
+                    // Cron/once releases: the scheduler claims a due slot and dispatches
+                    // it as a system deployment with a `schedule:<id>` actor.
+                    new ScheduleDeploymentTriggerSource(),
                 ]),
         },
         serviceLifecycle(DeploymentTriggerRegistry),
@@ -758,6 +763,10 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentEventTriggerService,
             useClass: DeploymentEventTriggerService.live,
+        },
+        {
+            provide: DeploymentTriggerEventStore,
+            useClass: DeploymentTriggerEventStore.live,
         },
         {
             provide: PreviewEnvOverlayService,

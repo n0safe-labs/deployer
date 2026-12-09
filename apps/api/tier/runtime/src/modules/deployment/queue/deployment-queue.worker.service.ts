@@ -18,6 +18,7 @@
 
 import { randomUUID } from 'crypto'
 
+import { eq } from 'drizzle-orm'
 import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
@@ -36,6 +37,7 @@ import type {
     EffectHostShape,
     ServiceLifecycleShape,
 } from '@deployer/nest-effect'
+import { serviceComposeReviews } from '@deployer/nest-schema/global/project/service-compose-review'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
@@ -68,7 +70,10 @@ import {
     DeploymentRepositoryPort,
     type QueueDeploymentsPort,
 } from '../deployment.ports'
-import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
+import {
+    TERMINAL_DEPLOYMENT_STATUSES,
+    type DeploymentRepository,
+} from '../repositories/deployment.repository'
 import {
     isEnvironmentReference,
     legacyEnvironmentValues,
@@ -79,6 +84,10 @@ import {
 } from '../storage/base/storage-provider.interface'
 
 import {
+    evaluateComposeReviewGate,
+    type ComposeReviewGateRow,
+} from './compose-review.gate'
+import {
     resolveGlobalConcurrency,
     resolveProjectConcurrencyLimit,
 } from './deployment-queue-concurrency'
@@ -87,6 +96,7 @@ import {
     deploymentRetryPolicyFor,
     retryDelayMs,
 } from './deployment-queue-policy'
+import { evaluateReleaseRollbackGate } from './release-rollback.gate'
 import { JobRunner } from './worker/job-runner'
 
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
@@ -541,6 +551,90 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         })
     }
 
+    /**
+     * The compose review gate, before any checkout or build.
+     *
+     * The dashboard gate was localStorage-only, so API, CLI, MCP, webhook, retry
+     * and cascade deploys bypassed it. This path is the one every queue job takes.
+     * A rollback is exempt (it redeploys an image that was already approved); any
+     * other compose job needs a reviewed baseline whose configuration hash still
+     * matches the service.
+     */
+    private assertComposeReviewAllowed(job: DeploymentQueueJob): Effect.Effect<
+        void,
+        unknown,
+        DeploymentRepositoryPort | RuntimeDb | RuntimeDatabasePort
+    > {
+        return Effect.gen(function* () {
+            const serviceId = job.payload.serviceId
+            if (serviceId === undefined) return
+            const deployments = yield* DeploymentRepositoryPort
+            // `DeploymentRepositoryPort` is the full repository in the app; a unit
+            // spec may bind a narrower double. Without the seed there is no
+            // configuration to evaluate, so the gate cannot decide and the job
+            // continues to its normal validation.
+            const seedOf = (
+                deployments as {
+                    getRuntimeConfigurationSeed?: (
+                        serviceId: string
+                    ) => Promise<unknown>
+                }
+            ).getRuntimeConfigurationSeed
+            if (typeof seedOf !== 'function') return
+            const seed = (yield* Effect.promise(() =>
+                seedOf.call(deployments, serviceId)
+            )) as Awaited<
+                ReturnType<
+                    DeploymentRepository['getRuntimeConfigurationSeed']
+                >
+            > | null
+            if (seed === null) return
+            // The saved release policy's rollback switch applies to rollback jobs
+            // before the compose exemption below: a disabled rollback stays disabled.
+            const rollback = evaluateReleaseRollbackGate({
+                jobType: job.type,
+                settings: seed.settings,
+            })
+            if (!rollback.allowed) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: rollback.reason })
+                )
+            }
+            // A rollback redeploys an image that was already approved.
+            if (job.type === 'rollback') return
+            const database = yield* RuntimeDb
+            const row = yield* database.use(async (db) => {
+                const [found] = await db
+                    .select({
+                        fingerprint: serviceComposeReviews.fingerprint,
+                        reviewedFingerprint:
+                            serviceComposeReviews.reviewedFingerprint,
+                        serviceConfigHash:
+                            serviceComposeReviews.serviceConfigHash,
+                        pendingFingerprint:
+                            serviceComposeReviews.pendingFingerprint,
+                    })
+                    .from(serviceComposeReviews)
+                    .where(
+                        eq(serviceComposeReviews.serviceId, serviceId)
+                    )
+                    .limit(1)
+                return (found ?? null) satisfies ComposeReviewGateRow | null
+            })
+            const decision = evaluateComposeReviewGate({
+                jobType: job.type,
+                builderId: seed.service.builderId,
+                builderConfig: seed.service.builderConfig,
+                row,
+            })
+            if (!decision.allowed) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: decision.reason })
+                )
+            }
+        })
+    }
+
     /** The body of `processQueueJob`, without the heavy-work accounting. */
     private runQueueJob(
         job: DeploymentQueueJob
@@ -559,6 +653,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             // own requirement channel to the builder's collaborators. The repository is here for the build-log
             // sink only (DEPLOY-044).
             const appContext = yield* Effect.promise(() => this.host.context())
+            // The compose review gate runs before the builder and the checkout: a
+            // deployment whose compose plan is not reviewed must fail without side effects.
+            yield* this.assertComposeReviewAllowed(job).pipe(
+                Effect.provideContext(appContext)
+            )
             const buildContext = Context.pick(
                 BuilderGitPort,
                 BuilderStateMachinePort,

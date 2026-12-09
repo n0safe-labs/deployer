@@ -1,8 +1,10 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import { serviceReleasePolicies } from '@deployer/nest-schema/global/project/release-policy'
+import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
 
 import {
     ProjectConflict,
@@ -11,6 +13,8 @@ import {
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
+
+import { releasePolicyMirror } from '../domain/release-policy-mirror'
 
 /** The row a read returns, in the shape the service normalises. */
 export type ReleasePolicyRow = {
@@ -62,51 +66,6 @@ export type ReleasePolicyRepositoryShape = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function stringOf(
-    record: Record<string, unknown> | null,
-    key: string
-): string | null {
-    const value = record?.[key]
-    return typeof value === 'string' ? value : null
-}
-
-/**
- * The tag glob the webhook sources should gate on.
- *
- * The policy's own `tag` wins; a rules-mode policy without one falls back to the
- * first enabled tag/release rule. Null means "no pattern", which the sources
- * read as "every tag".
- */
-function tagPatternFromPolicy(policy: unknown): string | null {
-    if (!isRecord(policy)) return null
-    const tag = stringOf(policy, 'tag')?.trim() ?? ''
-    if (tag !== '') return tag
-    const rules = Array.isArray(policy.rules) ? policy.rules : []
-    for (const rule of rules) {
-        if (!isRecord(rule) || rule.enabled !== true) continue
-        if (rule.event !== 'tag' && rule.event !== 'release') continue
-        const ruleTag = stringOf(rule, 'tag')?.trim() ?? ''
-        if (ruleTag !== '') return ruleTag
-    }
-    return null
-}
-
-/** The two hook commands a policy owns; null removes a stale value. */
-function lifecycleFromPolicy(policy: unknown): {
-    preDeployCommand: string | null
-    postDeployCommand: string | null
-} {
-    if (!isRecord(policy) || !isRecord(policy.scripts)) {
-        return { preDeployCommand: null, postDeployCommand: null }
-    }
-    const before = stringOf(policy.scripts, 'before')?.trim() ?? ''
-    const after = stringOf(policy.scripts, 'after')?.trim() ?? ''
-    return {
-        preDeployCommand: before === '' ? null : before,
-        postDeployCommand: after === '' ? null : after,
-    }
 }
 
 export class ReleasePolicyRepository extends Context.Service<
@@ -294,45 +253,82 @@ export class ReleasePolicyRepository extends Context.Service<
                         }
 
                         // The runtime reads builder_config.preDeployCommand /
-                        // postDeployCommand. The policy is their writer: mirroring
-                        // them here is what makes the hook fields non-orphaned.
-                        const lifecycle = lifecycleFromPolicy(policy)
+                        // postDeployCommand, the trigger sources read the
+                        // provider config, and the deploy gates resolve
+                        // service_settings. The policy is their ONE writer:
+                        // mirroring them here is what makes those fields
+                        // non-orphaned. The mirror is pure and only the
+                        // normalised policy is projected.
+                        const normalized = normalizeReleasePolicy(policy)
+                        if (normalized === null) {
+                            throw new ProjectInvalid({
+                                reason: `The release policy of service '${serviceId}' is not valid for the current schema.`,
+                            })
+                        }
+                        const mirror = releasePolicyMirror(normalized)
                         const builderConfig = isRecord(service.builderConfig)
                             ? service.builderConfig
                             : {}
-                        // The webhook sources read the tag/release glob from the
-                        // provider config: the runtime never sees the policy row.
-                        // Mirroring it here keeps one author and no second store.
                         const providerConfig = isRecord(service.providerConfig)
                             ? service.providerConfig
                             : {}
-                        const tagPattern = tagPatternFromPolicy(policy)
                         await tx
                             .update(services)
                             .set({
                                 builderConfig: {
                                     ...builderConfig,
-                                    ...(lifecycle.preDeployCommand === null
-                                        ? { preDeployCommand: null }
-                                        : {
-                                              preDeployCommand:
-                                                  lifecycle.preDeployCommand,
-                                          }),
-                                    ...(lifecycle.postDeployCommand === null
-                                        ? { postDeployCommand: null }
-                                        : {
-                                              postDeployCommand:
-                                                  lifecycle.postDeployCommand,
-                                          }),
+                                    ...mirror.builderConfig,
                                 },
                                 providerConfig: {
                                     ...providerConfig,
-                                    tagPattern: tagPattern ?? null,
-                                    releasePattern: tagPattern ?? null,
+                                    ...mirror.providerConfig,
                                 },
                                 updatedAt: new Date(),
                             })
                             .where(eq(services.id, serviceId))
+
+                        // The deploy path resolves these settings per service
+                        // with env_kind null, exactly like
+                        // `service-settings.repository.ts` writes them.
+                        for (const [key, value] of Object.entries(
+                            mirror.settings
+                        )) {
+                            const [setting] = await tx
+                                .select({
+                                    id: serviceSettings.id,
+                                    version: serviceSettings.version,
+                                })
+                                .from(serviceSettings)
+                                .where(
+                                    and(
+                                        eq(
+                                            serviceSettings.serviceId,
+                                            serviceId
+                                        ),
+                                        eq(serviceSettings.key, key),
+                                        isNull(serviceSettings.envKind)
+                                    )
+                                )
+                                .limit(1)
+                            if (setting === undefined) {
+                                await tx.insert(serviceSettings).values({
+                                    serviceId,
+                                    key,
+                                    envKind: null,
+                                    value,
+                                    version: 1,
+                                })
+                                continue
+                            }
+                            await tx
+                                .update(serviceSettings)
+                                .set({
+                                    value,
+                                    version: setting.version + 1,
+                                    updatedAt: new Date(),
+                                })
+                                .where(eq(serviceSettings.id, setting.id))
+                        }
 
                         return {
                             serviceId: written.serviceId,

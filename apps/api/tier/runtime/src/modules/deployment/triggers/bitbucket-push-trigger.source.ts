@@ -13,6 +13,7 @@ import {
 } from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { evaluatePushPolicy, evaluateTagPolicy } from './release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
@@ -28,8 +29,10 @@ import type {
  * project's branch trigger / tracked branch / watch paths / auto-deploy toggles,
  * and produces the trigger input the API path would have produced.
  *
- * The push payload does NOT carry a per-commit file list (unlike GitHub and
- * GitLab). Watch paths therefore use the files a relay added to the commits
+ * A `new.type: "tag"` change is a tag publication: it goes through the release
+ * policy's tag gate and checks out the tag (a branch push still checks the push
+ * gate). The push payload does NOT carry a per-commit file list (unlike GitHub
+ * and GitLab). Watch paths therefore use the files a relay added to the commits
  * (`added`/`modified`/`removed` or `files`); when none are present the policy
  * deploys rather than silently dropping, exactly as it does for a truncated
  * GitLab push. The fleet webhook can enrich the payload from Bitbucket's
@@ -82,31 +85,111 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                 const change = asRecord(rawChange)
                 if (change === null) continue
                 const newRef = asRecord(change.new)
-                if (newRef?.type !== 'branch') continue
                 if (change.closed === true) continue
-                const branch =
+                if (newRef === null) continue
+                if (newRef.type !== 'branch' && newRef.type !== 'tag') {
+                    continue
+                }
+                const refName =
                     typeof newRef.name === 'string' ? newRef.name : ''
                 const target = asRecord(newRef.target)
                 const commitSha =
                     typeof target?.hash === 'string' ? target.hash : ''
-                if (branch === '' || commitSha === '') continue
-                const changedFiles = changedFilesOf(change)
+                if (refName === '' || commitSha === '') continue
+                const isTag = newRef.type === 'tag'
+                const changedFiles = isTag ? null : changedFilesOf(change)
 
                 for (const service of linked) {
+                    if (isTag) {
+                        const policyDecision = evaluateTagPolicy({
+                            providerConfig: service.providerConfig,
+                            tag: refName,
+                            releaseName: refName,
+                            event: 'tag',
+                        })
+                        if (!policyDecision.allowed) {
+                            yield* Effect.logInfo(
+                                `Bitbucket tag ${refName} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
+                            )
+                            continue
+                        }
+                        const environment =
+                            policyDecision.environment ?? service.environment
+                        if (
+                            environment === null ||
+                            environment.trim() === ''
+                        ) {
+                            yield* Effect.logInfo(
+                                `Bitbucket tag ${refName} does not deploy service ${service.serviceId}: no environment is configured`
+                            )
+                            continue
+                        }
+                        const enforcement = yield* attempt(() =>
+                            links.getDeploymentEnforcementSeed(
+                                service.serviceId,
+                                environment
+                            )
+                        )
+                        const triggerDecision =
+                            evaluateDeploymentTriggerPolicy({
+                                origin: 'event',
+                                environmentName: environment,
+                                environment: enforcement.environment,
+                                link: enforcement.link,
+                                providerConfig: service.providerConfig,
+                                branch: null,
+                                branchPinnedByTrigger: false,
+                                changedFiles: null,
+                            })
+                        if (!triggerDecision.allowed) {
+                            yield* Effect.logInfo(
+                                `Bitbucket tag ${refName} does not deploy service ${service.serviceId} into ${environment}: ${triggerDecision.reason} (${triggerDecision.code})`
+                            )
+                            continue
+                        }
+
+                        const dedupeKey = `${service.serviceId}:tag:${refName}:${commitSha}`
+                        if (seen.has(dedupeKey)) continue
+                        seen.add(dedupeKey)
+                        inputs.push({
+                            serviceId: service.serviceId,
+                            environment,
+                            source: {
+                                sourceType: 'bitbucket',
+                                repositoryUrl,
+                                branch: refName,
+                                commitSha,
+                            },
+                        })
+                        continue
+                    }
+
                     // PROJ-072: the project's trigger is the branch→environment mapping.
                     // With no match the old rule stands: a service tracks ONE branch.
                     const triggered = yield* triggeredEnvironmentFor(
                         service.serviceId,
-                        { source: 'branch', branch }
+                        { source: 'branch', branch: refName }
                     )
                     const tracked = service.branch ?? defaultBranch
                     if (
                         triggered === null &&
                         tracked !== null &&
-                        tracked !== branch
+                        tracked !== refName
                     ) {
                         yield* Effect.logInfo(
-                            `Bitbucket push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                            `Bitbucket push to ${repositoryUrl}@${refName} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                        )
+                        continue
+                    }
+
+                    const policyDecision = evaluatePushPolicy({
+                        providerConfig: service.providerConfig,
+                        branch: refName,
+                        changedFiles,
+                    })
+                    if (!policyDecision.allowed) {
+                        yield* Effect.logInfo(
+                            `Bitbucket push to ${repositoryUrl}@${refName} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
                         )
                         continue
                     }
@@ -115,13 +198,16 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                     // GitLab sources apply — paused environment, disabled link,
                     // auto-deploy/webhook/auto-sync toggles, tracked branch and
                     // watch paths.
-                    const environment = triggered ?? service.environment
+                    const environment =
+                        policyDecision.environment ??
+                        triggered ??
+                        service.environment
                     // No environment on the service and no branch→environment trigger
                     // means there is nothing to name. Skip this service instead of
                     // deploying it to an assumed `production`.
                     if (environment === null || environment.trim() === '') {
                         yield* Effect.logInfo(
-                            `Bitbucket push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: no environment is configured`
+                            `Bitbucket push to ${repositoryUrl}@${refName} does not deploy service ${service.serviceId}: no environment is configured`
                         )
                         continue
                     }
@@ -137,18 +223,18 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                         environment: enforcement.environment,
                         link: enforcement.link,
                         providerConfig: service.providerConfig,
-                        branch,
+                        branch: refName,
                         branchPinnedByTrigger: triggered !== null,
                         changedFiles,
                     })
                     if (!decision.allowed) {
                         yield* Effect.logInfo(
-                            `Bitbucket push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
+                            `Bitbucket push to ${repositoryUrl}@${refName} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
                         )
                         continue
                     }
 
-                    const dedupeKey = `${service.serviceId}:${branch}:${commitSha}`
+                    const dedupeKey = `${service.serviceId}:branch:${refName}:${commitSha}`
                     if (seen.has(dedupeKey)) continue
                     seen.add(dedupeKey)
 
@@ -160,7 +246,7 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                         source: {
                             sourceType: 'bitbucket',
                             repositoryUrl,
-                            branch,
+                            branch: refName,
                             commitSha,
                         },
                     })

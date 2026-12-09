@@ -8,6 +8,7 @@ import { attempt } from '../../../core/effects'
 import { evaluateDeploymentTriggerPolicy } from '../services/deployment-trigger.policy'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { evaluateTagPolicy } from './release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
@@ -63,36 +64,26 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
 
             const inputs: DeploymentTriggerInput[] = []
             for (const service of linked) {
-                const tagPattern = stringField(
-                    service.providerConfig,
-                    'tagPattern'
-                )
-                if (
-                    tagPattern !== null &&
-                    !tagPatternMatches(tagPattern, release.tag)
-                ) {
+                // The saved release policy is the ONE gate: mode, tag glob and
+                // rules decide whether this publication deploys at all. A
+                // legacy service keeps the historical tag/release pattern.
+                const decision = evaluateTagPolicy({
+                    providerConfig: service.providerConfig,
+                    tag: release.tag,
+                    releaseName: release.name,
+                    event: 'release',
+                })
+                if (!decision.allowed) {
                     yield* Effect.logInfo(
-                        `release ${release.tag} does not deploy service ${service.serviceId}: it watches ${tagPattern}`
-                    )
-                    continue
-                }
-                const releasePattern = stringField(
-                    service.providerConfig,
-                    'releasePattern'
-                )
-                if (
-                    releasePattern !== null &&
-                    !tagPatternMatches(releasePattern, release.name)
-                ) {
-                    yield* Effect.logInfo(
-                        `release ${release.name} does not deploy service ${service.serviceId}: it watches ${releasePattern}`
+                        `release ${release.tag} does not deploy service ${service.serviceId}: ${decision.reason} (${decision.code})`
                     )
                     continue
                 }
 
-                // A release has no branch mapping: it deploys to the service's
-                // own environment, and is skipped when none is configured.
-                const environment = service.environment
+                // A rules-mode rule may name the environment the release goes
+                // to; otherwise a release has no branch mapping and deploys to
+                // the service's own environment (skipped when none is set).
+                const environment = decision.environment ?? service.environment
                 if (environment === null || environment.trim() === '') {
                     yield* Effect.logInfo(
                         `release ${release.tag} does not deploy service ${service.serviceId}: no environment is configured`
@@ -105,7 +96,7 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
                         environment
                     )
                 )
-                const decision = evaluateDeploymentTriggerPolicy({
+                const triggerDecision = evaluateDeploymentTriggerPolicy({
                     origin: 'event',
                     environmentName: environment,
                     environment: enforcement.environment,
@@ -117,9 +108,9 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
                     // pushes and must not refuse a tagged publication.
                     changedFiles: null,
                 })
-                if (!decision.allowed) {
+                if (!triggerDecision.allowed) {
                     yield* Effect.logInfo(
-                        `release ${release.tag} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
+                        `release ${release.tag} does not deploy service ${service.serviceId} into ${environment}: ${triggerDecision.reason} (${triggerDecision.code})`
                     )
                     continue
                 }
@@ -217,25 +208,3 @@ function stringField(
         : null
 }
 
-/** The tag/release glob matcher (same reading as the rule evaluator's). */
-export function tagPatternMatches(pattern: string, tag: string): boolean {
-    const normalized = pattern.trim()
-    if (normalized === '*' || normalized === '**') return true
-    if (normalized.startsWith('regex:')) {
-        try {
-            return new RegExp(normalized.slice('regex:'.length)).test(tag)
-        } catch {
-            return false
-        }
-    }
-    const source = normalized
-        .split('*')
-        .map((part) =>
-            part
-                .split('?')
-                .map((piece) => piece.replace(/[.+^${}()|[\]\\]/g, '\\$&'))
-                .join('.')
-        )
-        .join('.*')
-    return new RegExp(`^${source}$`).test(tag)
-}

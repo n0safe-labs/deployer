@@ -181,7 +181,12 @@ describe('trigger', () => {
         const { service, trigger } = makeService({ service: null })
 
         const error = await Effect.runPromise(
-            Effect.flip(service.trigger({ serviceId: SERVICE_ID }))
+            Effect.flip(
+                service.trigger({
+                    serviceId: SERVICE_ID,
+                    environmentId: ENVIRONMENT_ID,
+                })
+            )
         )
 
         expect(error).toBeInstanceOf(ReleaseServiceNotFoundError)
@@ -217,7 +222,12 @@ describe('trigger', () => {
         })
 
         await expect(
-            Effect.runPromise(service.trigger({ serviceId: SERVICE_ID }))
+            Effect.runPromise(
+                service.trigger({
+                    serviceId: SERVICE_ID,
+                    environmentId: ENVIRONMENT_ID,
+                })
+            )
         ).rejects.toThrow()
     })
 })

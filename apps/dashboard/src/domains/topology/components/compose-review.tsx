@@ -1,5 +1,6 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import {
@@ -14,18 +15,25 @@ import {
 
 import { bestDetection } from '@/domains/source/detect'
 import { AppLink } from '@/lib/app-link'
-import { orpcClient } from '@/lib/orpc'
+import { orpc, orpcClient } from '@/lib/orpc'
 
 import { composeServicesFromDetection } from '../compose'
 import {
-    composeChanged,
     describeComposeDiff,
     describeComposeSource,
     snapshotOfCompose,
     type ComposeSnapshot,
     type ComposeSource,
 } from '../compose-source'
-import { acceptServiceComposeReview, recordServiceComposeCheck } from '../state'
+import {
+    applyServiceComposeReview,
+    planServiceComposeReview,
+} from '../compose-review-hooks'
+import {
+    composeSourceFromServer,
+    type ServerComposeReviewView,
+} from '../compose-review-server'
+import { setServiceComposeSource } from '../state'
 import { topologyStore } from '../store'
 
 /** Five minutes is long enough to survive a tab switch, short enough to notice a push. */
@@ -62,8 +70,10 @@ export async function readComposeSnapshot(
 }
 
 /**
- * The compose source of a service, and the gate. While a newer file exists that no reviewer
- * has accepted, the panel says so and the release button on the page stays disabled.
+ * The compose source of a service, and the gate. The server owns the review row
+ * now: a check is a `plan`, an accept is an `apply`, and the local cache follows
+ * the server's answer. A release is blocked by the queue gate even if this panel
+ * is never opened.
  */
 export function ComposeSourcePanel({
     projectId,
@@ -76,26 +86,77 @@ export function ComposeSourcePanel({
 }) {
     const [state, setState] = useState<CheckState>({ kind: 'idle' })
     const [reviewing, setReviewing] = useState(false)
+    const [server, setServer] = useState<ServerComposeReviewView | null>(null)
+    const [checkedSnapshot, setCheckedSnapshot] =
+        useState<ComposeSnapshot | null>(null)
+    const queryClient = useQueryClient()
 
-    const check = async () => {
+    const adopt = (view: ServerComposeReviewView) => {
+        setServer(view)
+        const next = composeSourceFromServer(view, source)
+        if (next !== null) {
+            topologyStore(projectId).update((current) =>
+                setServiceComposeSource(current, serviceId, next)
+            )
+        }
+    }
+
+    /** Keep the page/sheet's server-status query in step with a plan or apply. */
+    const refreshGate = () => {
+        void queryClient.invalidateQueries({
+            queryKey: orpc.services.composeReview.get.queryOptions({
+                input: { params: { serviceId } },
+            }).queryKey,
+        })
+    }
+
+    const check = async (): Promise<{
+        view: ServerComposeReviewView
+        snapshot: ComposeSnapshot
+    } | null> => {
         setState({ kind: 'checking' })
         try {
             const snapshot = await readComposeSnapshot(source)
-            topologyStore(projectId).update((current) =>
-                recordServiceComposeCheck(current, serviceId, snapshot)
+            setCheckedSnapshot(snapshot)
+            const view = await planServiceComposeReview(
+                serviceId,
+                source,
+                snapshot
             )
-            const { changed } = composeChanged(source, snapshot)
-            setState({ kind: 'checked', changed })
+            adopt(view)
+            refreshGate()
+            setState({ kind: 'checked', changed: view.status !== 'reviewed' })
+            return { view, snapshot }
         } catch (error) {
             setState({
                 kind: 'failed',
                 reason:
                     error instanceof Error
                         ? error.message
-                        : 'GitHub did not answer.',
+                        : 'The compose review could not be read.',
             })
+            return null
         }
     }
+
+    // The server row may have moved since this tab cached it (another reviewer,
+    // another browser). Read it once when the panel opens.
+    useEffect(() => {
+        let cancelled = false
+        void orpcClient.services.composeReview
+            .get({ params: { serviceId } })
+            .then((view) => {
+                if (!cancelled) adopt(view as ServerComposeReviewView)
+            })
+            .catch(() => {
+                // The local cache stays; a check below is the write path.
+            })
+        return () => {
+            cancelled = true
+        }
+        // The service id is the trigger; `adopt` closes over the current source.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [serviceId])
 
     // A page opened long after the last check looks once, so a changed file is not silently missed.
     useEffect(() => {
@@ -110,7 +171,45 @@ export function ComposeSourcePanel({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [source.appId, source.owner, source.repo, source.path, source.branch])
 
-    const pending = source.pending
+    const pending = server?.pending ?? source.pending
+
+    const accept = async () => {
+        const result = await check()
+        const view = result?.view ?? server
+        if (view === null) {
+            setReviewing(false)
+            return
+        }
+        const snapshot =
+            view.pending?.snapshot ??
+            result?.snapshot ??
+            checkedSnapshot ??
+            view.baselineSnapshot ??
+            source.pending?.snapshot ??
+            source.snapshot
+        setState({ kind: 'checking' })
+        try {
+            const applied = await applyServiceComposeReview(
+                serviceId,
+                source,
+                snapshot,
+                view
+            )
+            adopt(applied)
+            refreshGate()
+            setReviewing(false)
+            setState({ kind: 'checked', changed: false })
+        } catch (error) {
+            setReviewing(false)
+            setState({
+                kind: 'failed',
+                reason:
+                    error instanceof Error
+                        ? error.message
+                        : 'The compose review could not be recorded.',
+            })
+        }
+    }
 
     return (
         <Panel
@@ -150,6 +249,28 @@ export function ComposeSourcePanel({
                         service’s components should follow the file. The current
                         configuration is still what runs.
                     </InlineAlert>
+                ) : server?.status === 'missing' ? (
+                    <InlineAlert
+                        tone="warn"
+                        title="This compose service has no reviewed baseline yet"
+                        action={
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                loading={state.kind === 'checking'}
+                                onClick={() => {
+                                    void accept()
+                                }}
+                            >
+                                Review the file
+                            </Button>
+                        }
+                    >
+                        Deployments are blocked until the server records the
+                        file a reviewer accepted. Reviewing reads the file and
+                        records the current content as the baseline; it does not
+                        change the service.
+                    </InlineAlert>
                 ) : (
                     <p className="text-sm">
                         <StatusMark tone="live" word="In step" /> The file
@@ -158,7 +279,7 @@ export function ComposeSourcePanel({
                 )}
 
                 {state.kind === 'failed' ? (
-                    <InlineAlert tone="warn" title="The file could not be read">
+                    <InlineAlert tone="warn" title="The review could not be read">
                         {state.reason} The last known state is kept.
                     </InlineAlert>
                 ) : null}
@@ -212,7 +333,7 @@ export function ComposeSourcePanel({
                 <p className="text-muted-foreground text-xs">
                     The provider is read through the account recorded with the
                     service. A review records the accepted file; it never
-                    deploys by itself.
+                    deploys by itself. The deployment queue enforces it.
                 </p>
             </div>
 
@@ -222,11 +343,7 @@ export function ComposeSourcePanel({
                 source={source}
                 serviceId={serviceId}
                 onAccept={() => {
-                    topologyStore(projectId).update((current) =>
-                        acceptServiceComposeReview(current, serviceId)
-                    )
-                    setReviewing(false)
-                    setState({ kind: 'checked', changed: false })
+                    void accept()
                 }}
             />
         </Panel>

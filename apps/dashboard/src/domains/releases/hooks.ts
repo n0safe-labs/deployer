@@ -42,7 +42,9 @@ export function useReleases(input: ReleaseListInput) {
 export function useRelease(id: string) {
     const query = useQuery({
         ...orpc.releases.get.queryOptions({ input: { params: { id } } }),
-        placeholderData: keepPreviousData,
+        // No keepPreviousData: the release id is the identity of this query. Keeping the
+        // previous release's data while the next one loads let header actions submit the
+        // PREVIOUS release id after navigating. A skeleton for the new id is correct.
         refetchInterval: (query) =>
             query.state.data?.inFlight === true ? 10_000 : false,
     })
@@ -174,7 +176,8 @@ export function useTriggerRelease(
         success: 'Deployment started',
         mutationFn: (input: {
             serviceId: string
-            environmentId?: string
+            /** Required: the runtime rejects a trigger that names no environment. */
+            environmentId: string
             branch?: string
             commitSha?: string
         }) => orpcClient.releases.trigger(input),

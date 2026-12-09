@@ -21,6 +21,11 @@ import {
     serviceReleasePolicyReadContract,
     serviceReleasePolicyWriteContract,
 } from './release-policy.contract'
+import {
+    serviceComposeReviewApplyContract,
+    serviceComposeReviewPlanContract,
+    serviceComposeReviewReadContract,
+} from './compose-review.contract'
 
 export * from './schemas'
 export * from './plan'
@@ -29,6 +34,7 @@ export * from './generate'
 export * from './drift'
 export * from './release-policy'
 export * from './release-policy.contract'
+export * from './compose-review.contract'
 
 /**
  * The declarative-config surface of a project (`FEAT-087`, `PROJ-053`).
@@ -52,6 +58,11 @@ export const manifestContract = oc
             read: serviceReleasePolicyReadContract,
             write: serviceReleasePolicyWriteContract,
         }),
+        composeReview: oc.router({
+            get: serviceComposeReviewReadContract,
+            plan: serviceComposeReviewPlanContract,
+            apply: serviceComposeReviewApplyContract,
+        }),
     })
 
 export type ManifestContract = typeof manifestContract
@@ -66,6 +77,9 @@ export {
     manifestDriftContract,
     serviceReleasePolicyReadContract,
     serviceReleasePolicyWriteContract,
+    serviceComposeReviewReadContract,
+    serviceComposeReviewPlanContract,
+    serviceComposeReviewApplyContract,
 }
 
 export type { ManifestPlanInput, ManifestApplyInput, ManifestGenerateQuery }

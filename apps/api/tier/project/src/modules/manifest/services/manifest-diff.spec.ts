@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
     deployerManifestSchema,
+    releasePolicySchema,
     type DeployerManifest,
 } from '@deployer/project-contracts'
 
@@ -113,6 +114,9 @@ function convergedState(manifest: DeployerManifest): ManifestState {
             healthCheckRetries: service.health?.retries ?? null,
             customDomains: service.domains,
             preview: service.preview ?? null,
+            release: service.release
+                ? releasePolicySchema.parse(service.release)
+                : null,
             metadata: serviceManifestMetadata(null, hashManifest(manifest)),
             dependsOn: service.dependencies.map((dependency, edge) => ({
                 id: `edge-${String(index)}-${String(edge)}`,
@@ -489,6 +493,136 @@ describe('diff', () => {
             policy: { backendResolution: { mode: 'shared' } },
             mixed: false,
         })
+    })
+})
+
+describe('release policies', () => {
+    const withRelease = (release: Record<string, unknown>) =>
+        parsed({ services: [{ ...API, release }, DB] })
+
+    it('plans a create write and a change when the file declares a policy', () => {
+        const manifest = withRelease({ mode: 'tag', tag: 'v*' })
+        const diff = diffManifest(
+            convergedState(parsed()),
+            manifest,
+            context(manifest)
+        )
+        expect(diff.releaseWrites).toHaveLength(1)
+        expect(diff.releaseWrites[0]?.service).toBe('api')
+        expect(diff.releaseWrites[0]?.policy).toMatchObject({
+            mode: 'tag',
+            tag: 'v*',
+        })
+        const change = diff.view.changes.find(
+            (entry) => entry.entity === 'release' && entry.name === 'api'
+        )
+        expect(change?.action).toBe('create')
+        expect(change?.fields.map((entry) => entry.field)).toContain('mode')
+    })
+
+    it('updates a saved policy and reports the trigger change', () => {
+        const before = withRelease({ mode: 'manual' })
+        const after = withRelease({ mode: 'tag', tag: 'v*' })
+        const diff = diffManifest(convergedState(before), after, context(after))
+        expect(diff.releaseWrites).toHaveLength(1)
+        expect(diff.releaseWrites[0]?.policy).toMatchObject({ mode: 'tag' })
+        const change = diff.view.changes.find(
+            (entry) => entry.entity === 'release' && entry.name === 'api'
+        )
+        expect(change?.action).toBe('update')
+        expect(change?.fields).toContainEqual({
+            field: 'mode',
+            from: 'manual',
+            to: 'tag',
+        })
+        expect(change?.fields).toContainEqual({
+            field: 'tag',
+            from: '',
+            to: 'v*',
+        })
+    })
+
+    it('is a no-op when the saved policy already matches the file', () => {
+        const manifest = withRelease({ mode: 'tag', tag: 'v*' })
+        const diff = diffManifest(
+            convergedState(manifest),
+            manifest,
+            context(manifest)
+        )
+        expect(diff.releaseWrites).toEqual([])
+        expect(
+            diff.view.changes.find(
+                (entry) => entry.entity === 'release' && entry.name === 'api'
+            )?.action
+        ).toBe('unchanged')
+        expect(diff.view.noop).toBe(true)
+    })
+
+    it('never deletes a saved policy the file omits', () => {
+        const before = withRelease({ mode: 'tag', tag: 'v*' })
+        const manifest = parsed()
+        const diff = diffManifest(
+            convergedState(before),
+            manifest,
+            context(manifest)
+        )
+        expect(diff.releaseWrites).toEqual([])
+        expect(
+            diff.view.changes.some((entry) => entry.entity === 'release')
+        ).toBe(false)
+    })
+
+    it('round-trips a saved policy through generate and plans a noop', () => {
+        const manifest = withRelease({ mode: 'tag', tag: 'v*' })
+        const generated = generateManifest(
+            convergedState(manifest),
+            'placeholder'
+        )
+        expect(
+            generated.manifest.services.find(
+                (service) => service.name === 'api'
+            )?.release
+        ).toMatchObject({ mode: 'tag', tag: 'v*' })
+        const reparsed = deployerManifestSchema.parse(generated.manifest)
+        const diff = diffManifest(
+            convergedState(reparsed),
+            reparsed,
+            context(reparsed)
+        )
+        expect(diff.view.noop).toBe(true)
+        expect(diff.releaseWrites).toEqual([])
+    })
+
+    it('treats a new webhook without a stored secret as a plan error', () => {
+        const hook = { id: 'hook-1', name: 'CI', events: ['push'] }
+        const manifest = withRelease({
+            mode: 'webhook',
+            webhooks: [hook],
+        })
+        const missing = diffManifest(
+            convergedState(parsed()),
+            manifest,
+            context(manifest)
+        )
+        expect(missing.view.summary.errors).toBeGreaterThan(0)
+        expect(
+            missing.view.issues.find(
+                (issue) => issue.path === 'services.api.release'
+            )?.severity
+        ).toBe('error')
+        expect(missing.releaseWrites).toEqual([])
+
+        const state = convergedState(manifest)
+        state.services[0]!.release = releasePolicySchema.parse({
+            mode: 'manual',
+            webhooks: [{ ...hook, secret: 'super-secret' }],
+        })
+        const stored = diffManifest(state, manifest, context(manifest))
+        expect(stored.view.summary.errors).toBe(0)
+        expect(stored.releaseWrites[0]?.policy.mode).toBe('webhook')
+        expect(stored.releaseWrites[0]?.policy.webhooks[0]?.secret).toBe(
+            'super-secret'
+        )
     })
 })
 

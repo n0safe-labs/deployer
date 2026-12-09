@@ -34,3 +34,8 @@ export function skipMarker(
 export function shortRef(ref: string): string {
     return ref.replace(/^refs\/(heads|tags)\//, '')
 }
+
+/** `refs/tags/v1` is a tag publication, not a branch push. */
+export function isTagRef(ref: string): boolean {
+    return ref.startsWith('refs/tags/')
+}

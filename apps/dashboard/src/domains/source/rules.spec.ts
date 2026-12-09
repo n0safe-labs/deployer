@@ -14,11 +14,15 @@ import {
     newWebhook,
     newWindow,
     releaseModesFor,
+    releasePolicyFrom,
+    releasePolicyOf,
     releasePolicyProblems,
+    releasePolicyWriteOf,
     releaseSettingsFromPolicy,
     releaseSettingsIntoPolicy,
     releaseSettingsProblems,
     savedReleaseSettingsOf,
+    toReleasePolicyWrite,
     withReleasePolicy,
 } from './rules'
 
@@ -498,5 +502,130 @@ describe('release policy', () => {
             problems: [],
         })
         expect(summary.windows).toEqual([window])
+    })
+})
+
+describe('schedule release policy', () => {
+    const scheduled = (
+        overrides: Partial<ReturnType<typeof defaultReleasePolicy>> = {}
+    ) => ({
+        ...defaultReleasePolicy(GIT),
+        mode: 'schedule' as const,
+        branch: '',
+        tag: '',
+        rules: [],
+        schedule: '15 2 * * 1-5',
+        timezone: 'Europe/Paris',
+        catchUp: 'runOnce' as const,
+        ...overrides,
+    })
+
+    it('round-trips the schedule fields through the source', () => {
+        const policy = scheduled()
+        const source = withReleasePolicy(GIT, policy)
+
+        // The legacy `trigger` has no schedule member; the policy is the source of truth.
+        expect(source.trigger).toBe('manual')
+        expect(source.release).toEqual(policy)
+
+        const readBack = releasePolicyOf(source)
+        expect(readBack.mode).toBe('schedule')
+        expect(readBack.schedule).toBe('15 2 * * 1-5')
+        expect(readBack.timezone).toBe('Europe/Paris')
+        expect(readBack.catchUp).toBe('runOnce')
+    })
+
+    it('does not require a branch or a tag for schedule mode', () => {
+        const policy = scheduled()
+        expect(policy.branch).toBe('')
+        expect(policy.tag).toBe('')
+        expect(releasePolicyProblems(policy, GIT)).toEqual([])
+        expect(describeReleasePolicy(policy, GIT)).toContain(
+            '15 2 * * 1-5 (Europe/Paris)'
+        )
+        expect(describeReleasePolicy(policy, GIT)).toContain(
+            'one catch-up run'
+        )
+    })
+
+    it('refuses an unusable cron or an unknown timezone in schedule mode', () => {
+        expect(
+            releasePolicyProblems(scheduled({ schedule: '0 3 * *' }), GIT)
+        ).not.toEqual([])
+        expect(
+            releasePolicyProblems(
+                scheduled({ timezone: 'Mars/Olympus_Mons' }),
+                GIT
+            )
+        ).not.toEqual([])
+    })
+
+    it('reads the saved server policy into the draft and writes it back', () => {
+        const policy = scheduled()
+        const record = {
+            policy: {
+                ...policy,
+                webhooks: [
+                    {
+                        id: 'hook-1',
+                        name: 'ci',
+                        events: ['push' as const],
+                        ref: '',
+                        enabled: true,
+                        secretSet: true,
+                    },
+                ],
+            },
+            version: 4,
+            updatedAt: '2026-12-09T03:00:00.000Z',
+            updatedBy: 'operator',
+            problems: [],
+        }
+
+        const draft = releasePolicyFrom(record, GIT)
+        expect(draft.mode).toBe('schedule')
+        expect(draft.schedule).toBe('15 2 * * 1-5')
+        expect(draft.timezone).toBe('Europe/Paris')
+        expect(draft.catchUp).toBe('runOnce')
+        // The secret is never returned; an empty draft value means "keep the stored one".
+        expect(draft.webhooks[0]?.secret).toBe('')
+
+        const body = releasePolicyWriteOf(draft, record.version)
+        expect(body.mode).toBe('schedule')
+        expect(body.schedule).toBe('15 2 * * 1-5')
+        expect(body.timezone).toBe('Europe/Paris')
+        expect(body.catchUp).toBe('runOnce')
+        expect(body.expectedVersion).toBe(4)
+        expect(body.webhooks?.[0]).not.toHaveProperty('secret')
+
+        const withSecret = releasePolicyWriteOf({
+            ...draft,
+            webhooks: [{ ...draft.webhooks[0]!, secret: 'a-new-secret' }],
+        })
+        expect(withSecret.webhooks?.[0]?.secret).toBe('a-new-secret')
+        expect(withSecret.expectedVersion).toBeUndefined()
+    })
+
+    it('exports the first-save body for the create flow', () => {
+        const policy = scheduled()
+        const body = toReleasePolicyWrite(policy)
+        expect(body).toMatchObject({
+            mode: 'schedule',
+            branch: '',
+            tag: '',
+            schedule: '15 2 * * 1-5',
+            timezone: 'Europe/Paris',
+            catchUp: 'runOnce',
+            rules: [],
+            fallback: policy.fallback,
+            webhooks: [],
+            scripts: policy.scripts,
+            windows: [],
+            concurrency: policy.concurrency,
+            approvalsRequired: policy.approvalsRequired,
+            requireApproval: policy.requireApproval,
+            rollback: policy.rollback,
+        })
+        expect(body.expectedVersion).toBeUndefined()
     })
 })

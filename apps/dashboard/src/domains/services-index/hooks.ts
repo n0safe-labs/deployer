@@ -406,12 +406,38 @@ export function useBulkResume() {
     })
 }
 
-/** Start a release of each service on its default target (same call as "Start release"). */
+/**
+ * Start a release of each service on its default target (same call as
+ * "Start release"). The trigger contract requires the environment id, so the
+ * bulk path resolves the service's stable target rather than guessing production.
+ */
 export function useBulkRedeploy() {
     return useBulk({
         label: 'Redeploy services',
         done: (count) => `${String(count)} ${plural(count)} redeploying`,
-        work: (ref) =>
-            orpcClient.releases.trigger({ serviceId: ref.serviceId }),
+        work: async (ref) => {
+            const { environments } = await orpcClient.services.environments({
+                params: { serviceId: ref.serviceId },
+            })
+            const target =
+                environments.find(
+                    (environment) =>
+                        environment.active && environment.name === 'production'
+                ) ??
+                environments.find(
+                    (environment) =>
+                        environment.active && environment.kind === 'stable'
+                ) ??
+                environments.find((environment) => environment.active)
+            if (target === undefined) {
+                throw new Error(
+                    `Service '${ref.serviceId}' has no active environment to redeploy`
+                )
+            }
+            return orpcClient.releases.trigger({
+                serviceId: ref.serviceId,
+                environmentId: target.id,
+            })
+        },
     })
 }

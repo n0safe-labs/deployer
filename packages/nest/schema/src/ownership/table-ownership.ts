@@ -150,6 +150,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_patches: 'project',
     service_dependencies: 'project',
     service_release_policies: 'project',
+    service_compose_reviews: 'project',
     secret_scan_findings: 'project',
     project_collaborators: 'project',
     project_domains: 'project',
@@ -180,6 +181,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // ── runtime: what is running, and where it came from ────────────────────
     deployments: 'runtime',
     deployment_logs: 'runtime',
+    deployment_trigger_events: 'runtime',
+    deployment_schedule_states: 'runtime',
     // The promotion ledger is written by the runtime when it accepts a promotion
     // (it owns the deployment that results); the project schema keeps the table
     // beside environments because its FKs are environment/service ids.
@@ -322,6 +325,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
  * the exceptions carry their justification.
  */
 export const SHARED_TABLES: readonly SharedTable[] = [
+    {
+        table: 'service_compose_reviews',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'the queue worker enforces the reviewed compose baseline before executing a deployment, so runtime reads the row project writes; the dashboard never owns the gate.',
+    },
     {
         table: 'ingress_routes',
         writer: 'fleet',

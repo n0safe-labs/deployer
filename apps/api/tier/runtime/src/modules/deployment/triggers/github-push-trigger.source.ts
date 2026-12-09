@@ -14,6 +14,7 @@ import {
 } from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { evaluatePushPolicy, evaluateTagPolicy } from './release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
@@ -32,6 +33,12 @@ import type {
  * This source is the other half of that: it claims `github/push`, resolves the repository
  * to a linked service, and produces the trigger input the API path would have produced.
  * The webhook controller calls the registry; it no longer contains push logic.
+ *
+ * ── TAGS ARRIVE AS PUSHES ─────────────────────────────────────────────────
+ * GitHub relays a tag push as `push` with `ref: "refs/tags/<tag>"`. That is a
+ * tag publication, not a branch: it is routed through the tag policy
+ * (`evaluateTagPolicy`) and the checkout uses the tag, exactly like a release.
+ * Treating it as a branch would look up a nonexistent tracked branch and drop it.
  *
  * ── CORRECTION (this file previously reported itself DISABLED) ─────────────
  * An earlier version of this source claimed the repo→service bridge did not exist and
@@ -69,15 +76,28 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
 
         // A push to a deleted branch, or a deleted repo, is not deployable.
         if (payload.deleted === true) return Effect.succeed(null)
-        const commitSha = payload.head_commit?.id ?? payload.after
-        if (typeof commitSha !== 'string' || commitSha.length === 0)
-            return Effect.succeed(null)
+        if (typeof payload.ref !== 'string') return Effect.succeed(null)
 
-        const branch =
-            typeof payload.ref === 'string'
-                ? payload.ref.replace(/^refs\/heads\//, '')
-                : null
-        if (branch === null) return Effect.succeed(null)
+        // `refs/tags/<tag>` is a tag publication; `refs/heads/<branch>` is a
+        // branch push. Anything else (notes, a deleted ref) is not deployable.
+        const ref = payload.ref
+        const tag = ref.startsWith('refs/tags/')
+            ? ref.slice('refs/tags/'.length)
+            : null
+        const branch = ref.startsWith('refs/heads/')
+            ? ref.slice('refs/heads/'.length)
+            : null
+        if (tag === '') return Effect.succeed(null)
+        if (branch === '') return Effect.succeed(null)
+        if (tag === null && branch === null) return Effect.succeed(null)
+
+        const commitSha = payload.head_commit?.id ?? payload.after
+        if (
+            branch !== null &&
+            (typeof commitSha !== 'string' || commitSha.length === 0)
+        ) {
+            return Effect.succeed(null)
+        }
 
         const repositoryUrl = payload.repository?.html_url
         if (typeof repositoryUrl !== 'string') return Effect.succeed(null)
@@ -87,7 +107,9 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                 : null
         // PROJ-046 / DEPLOY-041: the per-commit diff lists GitHub already puts on the
         // event; evaluating them here avoids a second API call per linked service.
-        const changedFiles = changedFilesFromPush(payload)
+        // A tag is a deliberate publication, not an incremental change.
+        const changedFiles =
+            branch === null ? null : changedFilesFromPush(payload)
 
         const findLinkedServices = this.findLinkedServices
         const triggeredEnvironmentFor = this.triggeredEnvironmentFor
@@ -96,20 +118,84 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
             const linked = yield* findLinkedServices(repositoryUrl)
             if (linked.length === 0) {
                 yield* Effect.logWarning(
-                    `push to ${repositoryUrl} ignored: no service is linked to this repository (branch ${branch}, ${commitSha.slice(0, 7)})`
+                    `push to ${repositoryUrl} ignored: no service is linked to this repository (${
+                        tag === null
+                            ? `branch ${String(branch)}, ${String(commitSha).slice(0, 7)}`
+                            : `tag ${tag}`
+                    })`
                 )
                 return null
             }
 
             const inputs: DeploymentTriggerInput[] = []
             for (const service of linked) {
+                if (tag !== null) {
+                    // A tag has no branch semantics and no default-branch
+                    // tracking rule: the saved release policy decides.
+                    const decision = evaluateTagPolicy({
+                        providerConfig: service.providerConfig,
+                        tag,
+                        releaseName: tag,
+                        event: 'tag',
+                    })
+                    if (!decision.allowed) {
+                        yield* Effect.logInfo(
+                            `GitHub tag ${tag} does not deploy service ${service.serviceId}: ${decision.reason} (${decision.code})`
+                        )
+                        continue
+                    }
+                    const environment =
+                        decision.environment ?? service.environment
+                    if (environment === null || environment.trim() === '') {
+                        yield* Effect.logInfo(
+                            `GitHub tag ${tag} does not deploy service ${service.serviceId}: no environment is configured`
+                        )
+                        continue
+                    }
+                    const enforcement = yield* attempt(() =>
+                        links.getDeploymentEnforcementSeed(
+                            service.serviceId,
+                            environment
+                        )
+                    )
+                    const triggerDecision = evaluateDeploymentTriggerPolicy({
+                        origin: 'event',
+                        environmentName: environment,
+                        environment: enforcement.environment,
+                        link: enforcement.link,
+                        providerConfig: service.providerConfig,
+                        branch: null,
+                        branchPinnedByTrigger: false,
+                        // A tag is deliberate: watch paths describe
+                        // incremental pushes and must not refuse it.
+                        changedFiles: null,
+                    })
+                    if (!triggerDecision.allowed) {
+                        yield* Effect.logInfo(
+                            `GitHub tag ${tag} does not deploy service ${service.serviceId} into ${environment}: ${triggerDecision.reason} (${triggerDecision.code})`
+                        )
+                        continue
+                    }
+                    inputs.push({
+                        serviceId: service.serviceId,
+                        environment,
+                        source: {
+                            sourceType: 'github',
+                            repositoryUrl,
+                            // `--branch <tag>` checks out the tagged tree.
+                            branch: tag,
+                        },
+                    })
+                    continue
+                }
+
                 // PROJ-072: the project's `trigger` is the branch→environment mapping.
                 // A matching trigger names the target (and is why the push may deploy
                 // a branch other than the tracked one); with no match the old rule
                 // stands: a service tracks ONE branch.
                 const triggered = yield* triggeredEnvironmentFor(
                     service.serviceId,
-                    { source: 'branch', branch }
+                    { source: 'branch', branch: branch ?? '' }
                 )
                 const tracked = service.branch ?? defaultBranch
                 if (
@@ -118,7 +204,23 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                     tracked !== branch
                 ) {
                     yield* Effect.logInfo(
-                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                        `push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                    )
+                    continue
+                }
+
+                // The saved release policy gates the push before the
+                // environment/link policy runs: manual refuses, push checks the
+                // branch glob, rules evaluate their paths and may name the
+                // environment.
+                const policyDecision = evaluatePushPolicy({
+                    providerConfig: service.providerConfig,
+                    branch: branch ?? '',
+                    changedFiles,
+                })
+                if (!policyDecision.allowed) {
+                    yield* Effect.logInfo(
+                        `push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
                     )
                     continue
                 }
@@ -128,13 +230,16 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                 // (auto-deploy / webhook / auto-sync) may all say "do not deploy this by itself".
                 // Refusing HERE keeps the webhook a 2xx skip GitHub will not retry; the same
                 // policy runs again in the trigger resolution, so nothing can route around it.
-                const environment = triggered ?? service.environment
+                const environment =
+                    policyDecision.environment ??
+                    triggered ??
+                    service.environment
                 // No environment on the service and no branch→environment trigger
                 // means there is nothing to name. Skip this service instead of
                 // deploying it to an assumed `production`.
                 if (environment === null || environment.trim() === '') {
                     yield* Effect.logInfo(
-                        `GitHub push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: no environment is configured`
+                        `GitHub push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: no environment is configured`
                     )
                     continue
                 }
@@ -150,13 +255,13 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                     environment: enforcement.environment,
                     link: enforcement.link,
                     providerConfig: service.providerConfig,
-                    branch,
+                    branch: branch ?? '',
                     branchPinnedByTrigger: triggered !== null,
                     changedFiles,
                 })
                 if (!decision.allowed) {
                     yield* Effect.logInfo(
-                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
+                        `push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
                     )
                     continue
                 }
@@ -167,8 +272,9 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                     source: {
                         sourceType: 'github',
                         repositoryUrl,
-                        branch,
-                        commitSha,
+                        branch: branch ?? '',
+                        commitSha:
+                            typeof commitSha === 'string' ? commitSha : '',
                     },
                 })
             }

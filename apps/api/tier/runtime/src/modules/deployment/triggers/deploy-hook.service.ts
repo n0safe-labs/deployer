@@ -18,6 +18,10 @@ import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
 } from './deployment-trigger.ports'
+import {
+    DeploymentTriggerEventStore,
+    type DeploymentTriggerEventStoreRequirements,
+} from './trigger-event.store'
 
 export type DeployHookResult =
     | {
@@ -53,6 +57,8 @@ export type DeployHookServiceShape = {
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
+        | DeploymentTriggerEventStore
+        | DeploymentTriggerEventStoreRequirements
     >
 }
 

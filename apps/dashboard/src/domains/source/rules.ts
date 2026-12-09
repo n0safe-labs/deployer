@@ -1,5 +1,10 @@
 import { providerKind, type SourceDecl, type Trigger } from './model'
 
+import type {
+    ReleasePolicyRecord,
+    ReleasePolicyWriteInput,
+} from '@deployer/bff-contracts'
+
 /**
  * How a release starts: the release policy of one component.
  *
@@ -569,6 +574,87 @@ export function withReleasePolicy(
 }
 
 /**
+ * Read a policy the server stored into the wizard's draft shape.
+ *
+ * The stored view never returns a webhook secret (`secretSet` replaces it), so the draft
+ * carries an empty secret: saving it unchanged keeps the stored one for the same hook id.
+ * Everything else — including `schedule`, `timezone` and `catchUp` — is the same shape the
+ * editor and `withReleasePolicy` already use.
+ */
+export function releasePolicyFrom(
+    record: Pick<ReleasePolicyRecord, 'policy'>,
+    source: SourceDecl
+): ReleasePolicy {
+    const policy = record.policy
+    return {
+        ...defaultReleasePolicy(source),
+        ...policy,
+        scripts: { ...policy.scripts },
+        rollback: { ...policy.rollback },
+        windows: policy.windows.map((window) => ({
+            ...window,
+            days: [...window.days],
+        })),
+        webhooks: policy.webhooks.map((hook) => ({
+            id: hook.id,
+            name: hook.name,
+            secret: '',
+            events: [...hook.events],
+            ref: hook.ref,
+            enabled: hook.enabled,
+        })),
+        rules: policy.rules.map((rule) => ({
+            ...defaultRule(source),
+            ...rule,
+            labels: [...rule.labels],
+            paths: [...rule.paths],
+            excludePaths: [...rule.excludePaths],
+        })),
+    }
+}
+
+/**
+ * The server write body for the draft policy.
+ *
+ * The persisted view has no way to tell "keep the stored webhook secret" from "clear it",
+ * so an empty draft secret is omitted and the server preserves the existing secret for that
+ * hook id. `expectedVersion` is the `version` the read returned; omit it for the first save.
+ */
+export function releasePolicyWriteOf(
+    policy: ReleasePolicy,
+    expectedVersion?: number
+): ReleasePolicyWriteInput {
+    return {
+        ...policy,
+        ...(expectedVersion === undefined ? {} : { expectedVersion }),
+        webhooks: policy.webhooks.map((hook) => {
+            const secret = hook.secret.trim()
+            return {
+                id: hook.id,
+                name: hook.name,
+                events: [...hook.events],
+                ref: hook.ref,
+                enabled: hook.enabled,
+                ...(secret === '' ? {} : { secret }),
+            }
+        }),
+    }
+}
+
+/**
+ * The first-save body for a draft policy, for the create flow.
+ *
+ * Exported under this name because the service row (and therefore the project/service ids)
+ * exists only after create: the caller builds the draft first, creates, then writes this
+ * body. `expectedVersion` is deliberately absent — a first save has no version to guard.
+ */
+export function toReleasePolicyWrite(
+    policy: ReleasePolicy
+): ReleasePolicyWriteInput {
+    return releasePolicyWriteOf(policy)
+}
+
+/**
  * The watched ref changed: rewrite every rule and field that named the old one.
  * A rule that targeted `main` follows the operator to the new branch; a rule with its
  * own pattern is left alone.
@@ -784,6 +870,10 @@ export function releasePolicyProblems(
     ) {
         const problem = cronProblem(policy.schedule)
         if (problem !== null) problems.push(`${who}: ${problem}.`)
+        if (!isKnownTimeZone(policy.timezone))
+            problems.push(
+                `${who}: “${policy.timezone}” is not a time zone this browser knows.`
+            )
     }
     if (policy.mode === 'webhook' && policy.webhooks.length === 0) {
         problems.push(

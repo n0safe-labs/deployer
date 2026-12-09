@@ -54,7 +54,13 @@ import {
 import { ServiceDependenciesPanel } from '@/domains/services-index/dependencies-panel'
 import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
 import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
-import { composeNeedsReview } from '@/domains/topology/compose-source'
+import { useServiceComposeReview } from '@/domains/topology/compose-review-hooks'
+import {
+    composeGateBlocks,
+    composeGateStatusOf,
+    composeSourceIdentityFromService,
+    provisionalComposeSource,
+} from '@/domains/topology/compose-review-server'
 import { useProjectTopology } from '@/domains/topology/store'
 import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
@@ -394,6 +400,7 @@ export default function ServicePage() {
     const { state } = useTree()
     const router = useRouter()
     const query = useService(serviceId)
+    const composeReview = useServiceComposeReview(serviceId, true)
     const topology = useProjectTopology(projectId)
     const toggle = useUpdateServiceById(serviceId, {
         label: 'Update service',
@@ -510,7 +517,17 @@ export default function ServicePage() {
         (entry) => entry.serviceId === serviceId
     )
     const composeSource = topologyService?.compose
-    const composeBlocked = composeNeedsReview(composeSource)
+    const reconstructedCompose = composeSourceIdentityFromService(service)
+    const composeSourceForPanel =
+        composeSource ??
+        (reconstructedCompose === null
+            ? undefined
+            : provisionalComposeSource(reconstructedCompose))
+    const hasCompose = composeSourceForPanel !== undefined
+    const composeStatus = composeReview.isError
+        ? 'unavailable'
+        : composeGateStatusOf(composeReview.data)
+    const composeBlocked = composeGateBlocks(composeStatus, hasCompose)
     const unfinished =
         topologyService?.components.filter(
             (component) => component.source?.location.trim() === ''
@@ -596,12 +613,17 @@ export default function ServicePage() {
             ),
         })
     }
-    if (composeBlocked && composeSource !== undefined) {
+    if (composeBlocked && composeSourceForPanel !== undefined) {
         needs.push({
             id: 'compose',
             tone: 'fault',
             word: 'Blocked',
-            text: `The compose file ${composeSource.path} changed since a reviewer accepted it, so deployments wait.`,
+            text:
+                composeStatus === 'missing'
+                    ? `The compose file ${composeSourceForPanel.path} has no reviewed baseline yet, so deployments wait.`
+                    : composeStatus === 'unavailable'
+                      ? 'The compose review could not be read, so deployments wait.'
+                      : `The compose file ${composeSourceForPanel.path} changed since a reviewer accepted it, so deployments wait.`,
             action: (
                 <Button asChild size="sm">
                     <a href="#compose-source">Review the change</a>
@@ -826,12 +848,12 @@ export default function ServicePage() {
 
             <DraftNotice serviceId={serviceId} />
 
-            {composeSource === undefined ? null : (
+            {composeSourceForPanel === undefined ? null : (
                 <div id="compose-source" className="scroll-mt-4">
                     <ComposeSourcePanel
                         projectId={projectId}
                         serviceId={serviceId}
-                        source={composeSource}
+                        source={composeSourceForPanel}
                     />
                 </div>
             )}

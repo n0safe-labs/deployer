@@ -264,3 +264,21 @@ describe('GitlabPushTriggerSource', () => {
         )
     })
 })
+
+describe('GitlabPushTriggerSource release policy', () => {
+    it('does not deploy a branch or tag in manual mode', async () => {
+        const { run } = setup({ providerConfig: { releaseMode: 'manual' } })
+        expect(await run(pushPayload())).toBeNull()
+        expect(await run(pushPayload({ ref: 'refs/tags/v1.0.0' }))).toBeNull()
+    })
+
+    it('refuses a branch outside the configured push glob', async () => {
+        const { run } = setup({
+            providerConfig: { releaseMode: 'push', releaseBranch: 'main' },
+        })
+        expect(await run(pushPayload())).toHaveLength(1)
+        expect(
+            await run(pushPayload({ ref: 'refs/heads/feature/x' }))
+        ).toBeNull()
+    })
+})

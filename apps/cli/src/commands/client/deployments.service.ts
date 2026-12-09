@@ -21,7 +21,10 @@ import { forEachStream, type StreamSource } from '../../client/streams'
 import { CliError } from '../../runtime/errors'
 
 import { formatLogLine, renderLogs } from './log-format'
-import { resolveEnvironmentId } from './services.service'
+import {
+    resolveDefaultEnvironmentId,
+    resolveEnvironmentId,
+} from './services.service'
 
 import type { CredentialStore } from '../../client/credential-store'
 import type { CliOutputShape, CommandResult } from '../../runtime/cli-output'
@@ -340,7 +343,10 @@ class DeploymentsCommandServiceImpl implements DeploymentsCommandServiceShape {
             const { client } = yield* bff.connect()
             const environmentId =
                 options.environment === undefined
-                    ? undefined
+                    ? yield* resolveDefaultEnvironmentId(
+                          client,
+                          options.serviceId
+                      )
                     : yield* resolveEnvironmentId(
                           client,
                           options.serviceId,
@@ -348,7 +354,7 @@ class DeploymentsCommandServiceImpl implements DeploymentsCommandServiceShape {
                       )
             const result = yield* client.releases.trigger({
                 serviceId: options.serviceId,
-                ...(environmentId === undefined ? {} : { environmentId }),
+                environmentId,
                 ...(options.branch === undefined
                     ? {}
                     : { branch: options.branch }),

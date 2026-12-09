@@ -2,6 +2,12 @@
 
 import { useMemo } from 'react'
 
+import type { ReleasePolicyWriteInput } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { useRegistries } from '@/domains/registries/hooks'
 
@@ -63,4 +69,48 @@ export function useSourceConnections(): {
             git.data?.notChecked.includes('gitlab') ??
             registries.isError,
     }
+}
+
+/**
+ * The release policy the server stored for one service.
+ *
+ * The editor works on a draft; this is the persisted read that fills it. Disabled until
+ * both ids are real, because a create wizard has no service yet.
+ */
+export function useServiceReleasePolicy(
+    projectId: string,
+    serviceId: string
+) {
+    return useQuery({
+        ...orpc.releases.policy.read.queryOptions({
+            input: { params: { projectId, serviceId } },
+        }),
+        enabled: projectId !== '' && serviceId !== '',
+    })
+}
+
+/**
+ * Persist the release policy of one service.
+ *
+ * The write is version-guarded by the server; pass the `version` the read returned in
+ * `expectedVersion`, or omit it for the first save. The schedule fields (`schedule`,
+ * `timezone`, `catchUp`) travel in the same body as every other policy field — the
+ * project service mirrors them into `services.provider_config` for the runtime clock.
+ */
+export function useSaveServiceReleasePolicy(
+    projectId: string,
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    return useMutationToast({
+        label: 'Save release policy',
+        success: 'Release policy saved',
+        mutationFn: (body: ReleasePolicyWriteInput) =>
+            orpcClient.releases.policy.write({
+                params: { projectId, serviceId },
+                body,
+            }),
+        invalidate: [orpc.releases.policy.key()],
+        onSuccess: () => options.onDone?.(),
+    })
 }

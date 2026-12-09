@@ -15,6 +15,7 @@ import type {
     ReleaseQueueDeadLetterSource,
     ReleaseQueueDeadLetters,
     ReleaseQueueReplayResult,
+    ReleasePolicyWriteInput,
     ReleaseQueueSnapshot,
     ReleaseQueueSource,
     ReleaseStarted,
@@ -28,6 +29,7 @@ import type {
     DeploymentQueueJob,
 } from '@deployer/contracts-entities'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { projectServiceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
@@ -1460,6 +1462,33 @@ class ReleasesServiceImpl {
                 message: done.message,
             }
             return result
+        })
+    }
+
+    /** The stored release policy, as the wizard's read. */
+    readReleasePolicy(projectId: string, serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const projects = clients.effectFor('project', projectServiceContract)
+            return yield* projects.manifest.releasePolicy.read({
+                params: { id: projectId, projectId, serviceId },
+            })
+        })
+    }
+
+    /** Replace the stored release policy; the project service owns the version guard. */
+    writeReleasePolicy(
+        projectId: string,
+        serviceId: string,
+        body: ReleasePolicyWriteInput
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const projects = clients.effectFor('project', projectServiceContract)
+            return yield* projects.manifest.releasePolicy.write({
+                params: { projectId, serviceId },
+                body,
+            })
         })
     }
 }

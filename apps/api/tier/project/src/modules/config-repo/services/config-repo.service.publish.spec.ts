@@ -1,8 +1,21 @@
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ConfigRepoGit } from './config-repo-git'
 import { ConfigRepoService } from './config-repo.service'
+
+const PROVIDER_TOKEN_ENV = [
+    'CONFIG_REPO_PROVIDER_TOKEN',
+    'GITHUB_TOKEN',
+    'GITLAB_TOKEN',
+    'GITEA_TOKEN',
+    'BITBUCKET_TOKEN',
+] as const
+
+afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+})
 
 // `config-repo-documents` uses Bun's YAML parser. The documents in this spec are
 // JSON, which is valid YAML, so a JSON parser stands in when the vitest worker
@@ -32,6 +45,8 @@ function fakeGit(over: Partial<Record<string, unknown>> = {}) {
         head: () => Effect.succeed('a'.repeat(40)),
         isDirty: () => Effect.succeed(false),
         currentBranch: () => Effect.succeed('main'),
+        listFiles: () => Effect.succeed([] as string[]),
+        readFile: () => Effect.succeed(''),
         writeAndCommit: vi.fn(() => Effect.succeed('b'.repeat(40))),
         push: vi.fn(() => Effect.void),
         createBranch: vi.fn(() => Effect.void),
@@ -98,6 +113,51 @@ describe('ConfigRepoService.publishPreview', () => {
         expect(result.branch).toMatch(/^config\/publish-[0-9a-f]{12}$/)
         expect(result.branch).not.toBe('main')
     })
+
+    it('reports added, modified and unchanged files against the base commit', async () => {
+        const path = files[0]!.path
+        const unchanged = await preview(
+            fakeGit({
+                listFiles: () => Effect.succeed([path]),
+                readFile: () => Effect.succeed(files[0]!.content),
+            })
+        )
+        expect(unchanged.fileDiff).toEqual([{ path, status: 'unchanged' }])
+
+        const modified = await preview(
+            fakeGit({
+                listFiles: () => Effect.succeed([path]),
+                readFile: () => Effect.succeed('old content'),
+            })
+        )
+        expect(modified.fileDiff).toEqual([{ path, status: 'modified' }])
+
+        const added = await preview(fakeGit())
+        expect(added.fileDiff).toEqual([{ path, status: 'added' }])
+
+        const empty = await preview(
+            fakeGit({ head: () => Effect.succeed(null) })
+        )
+        expect(empty.baseCommit).toBeNull()
+        expect(empty.fileDiff).toEqual([{ path, status: 'added' }])
+    })
+
+    it('keeps the preview hash stable for the same files and moves it with content or mode', async () => {
+        const first = await preview(fakeGit())
+        const second = await preview(fakeGit())
+        expect(first.previewHash).toBe(second.previewHash)
+        expect(first.fileDiff).toEqual(second.fileDiff)
+
+        const changed = await preview(fakeGit(), {
+            files: [{ ...files[0]!, content: `${files[0]!.content} ` }],
+        })
+        expect(changed.previewHash).not.toBe(first.previewHash)
+
+        const pullRequest = await preview(fakeGit(), {
+            mode: 'pull-request',
+        })
+        expect(pullRequest.previewHash).not.toBe(first.previewHash)
+    })
 })
 
 describe('ConfigRepoService.publish', () => {
@@ -143,5 +203,121 @@ describe('ConfigRepoService.publish', () => {
         expect(git.push).toHaveBeenCalledWith('main')
         expect(result.pushed).toBe(true)
         expect(result.commit).toBe('b'.repeat(40))
+        expect(result.pullRequestUrl).toBeNull()
+        expect(result.pullRequestCreated).toBe(false)
+    })
+
+    it('creates a real pull request when a provider token exists', async () => {
+        vi.stubEnv('CONFIG_REPO_PROVIDER_TOKEN', 'tok-secret')
+        const fetchMock = vi.fn(
+            async (_url: string, _init?: { body?: string; method?: string }) =>
+                new Response(
+                    JSON.stringify({
+                        html_url: 'https://github.com/acme/config/pull/7',
+                        number: 7,
+                    }),
+                    { status: 201 }
+                )
+        )
+        vi.stubGlobal('fetch', fetchMock)
+
+        const git = fakeGit()
+        const approved = await preview(git, { mode: 'pull-request' })
+        const result = await Effect.runPromise(
+            ConfigRepoService.live
+                .publish(
+                    {
+                        files,
+                        mode: 'pull-request',
+                        message: 'Update config\n\nmore detail',
+                        previewHash: approved.previewHash,
+                        baseCommit: approved.baseCommit,
+                    },
+                    { userId: 'user-1', role: 'admin' }
+                )
+                .pipe(Effect.provideService(ConfigRepoGit, git as never))
+        )
+
+        expect(result.pullRequestCreated).toBe(true)
+        expect(result.pullRequestUrl).toBe(
+            'https://github.com/acme/config/pull/7'
+        )
+        expect(result.compareUrl).toContain('/compare/main...')
+        expect(fetchMock).toHaveBeenCalledOnce()
+        const [url, init] = fetchMock.mock.calls[0]!
+        expect(url).toBe('https://api.github.com/repos/acme/config/pulls')
+        expect(init).toMatchObject({ method: 'POST' })
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+            title: 'Update config',
+            head: approved.branch,
+            base: 'main',
+        })
+    })
+
+    it('returns the compare URL when no provider token exists', async () => {
+        for (const name of PROVIDER_TOKEN_ENV) vi.stubEnv(name, '')
+        const fetchMock = vi.fn()
+        vi.stubGlobal('fetch', fetchMock)
+
+        const git = fakeGit()
+        const approved = await preview(git, { mode: 'pull-request' })
+        const result = await Effect.runPromise(
+            ConfigRepoService.live
+                .publish(
+                    {
+                        files,
+                        mode: 'pull-request',
+                        message: 'Update config',
+                        previewHash: approved.previewHash,
+                        baseCommit: approved.baseCommit,
+                    },
+                    { userId: 'user-1', role: 'admin' }
+                )
+                .pipe(Effect.provideService(ConfigRepoGit, git as never))
+        )
+
+        expect(result.pullRequestCreated).toBe(false)
+        expect(result.pullRequestUrl).toBe(result.compareUrl)
+        expect(result.pullRequestUrl).toContain('/compare/main...')
+        expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('fails typed instead of falling back when the provider refuses the request', async () => {
+        vi.stubEnv('CONFIG_REPO_PROVIDER_TOKEN', 'tok-secret')
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(
+                async () =>
+                    new Response(
+                        JSON.stringify({ message: 'no pull requests here' }),
+                        { status: 500 }
+                    )
+            )
+        )
+
+        const git = fakeGit()
+        const approved = await preview(git, { mode: 'pull-request' })
+        const error = await Effect.runPromise(
+            Effect.flip(
+                ConfigRepoService.live
+                    .publish(
+                        {
+                            files,
+                            mode: 'pull-request',
+                            message: 'Update config',
+                            previewHash: approved.previewHash,
+                            baseCommit: approved.baseCommit,
+                        },
+                        { userId: 'user-1', role: 'admin' }
+                    )
+                    .pipe(Effect.provideService(ConfigRepoGit, git as never))
+            )
+        )
+
+        expect(error._tag).toBe('ConfigRepoUnavailable')
+        expect((error as { reason: string }).reason).toContain(
+            'no pull requests here'
+        )
+        expect((error as { reason: string }).reason).not.toContain('tok-secret')
     })
 })

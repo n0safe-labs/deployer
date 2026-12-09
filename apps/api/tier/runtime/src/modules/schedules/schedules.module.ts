@@ -22,12 +22,22 @@ import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.modul
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentDomainModule } from '../deployment/deployment.module'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
+import { DeploymentService } from '../deployment/services/deployment.service'
 import { RunnersDomainModule } from '../runners/runners.module'
 import { RunnerEnvPort } from '../runners/runners.ports'
 
 import { ScheduleController } from './controllers/schedule.controller'
+import { DeploymentScheduleRepository } from './repositories/deployment-schedule.repository'
 import { ServiceScheduleRepository } from './repositories/service-schedule.repository'
-import { ScheduleDeploymentPort } from './schedule.ports'
+import {
+    ScheduleDeploymentDispatchPort,
+    ScheduleDeploymentPort,
+} from './schedule.ports'
+import {
+    DEPLOYMENT_SCHEDULE_LOOP,
+    DeploymentScheduleScheduler,
+    startDeploymentScheduleScheduler,
+} from './services/deployment-schedule-scheduler.service'
 import { ScheduleExecutor } from './services/schedule-executor.service'
 import { ServiceScheduleRunner } from './services/service-schedule-runner.service'
 import {
@@ -43,12 +53,14 @@ import { ServiceScheduleWakeup } from './services/service-schedule-wakeup.servic
 import { ServiceScheduleService } from './services/service-schedule.service'
 
 /**
- * Scheduled one-shot workloads of a service.
+ * Scheduled one-shot workloads of a service, and the release-policy schedule clock.
  *
- * It depends on the deployment module for exactly two reads — the saved service and its
- * environment — and on the runners for the registry credentials, so a job runs the image
- * the service actually deploys with. The clock sleeps until the next occurrence (or a
- * NOTIFY from a peer), and the advisory lease keeps one replica ticking.
+ * The workload half depends on the deployment module for exactly two reads — the saved
+ * service and its environment — and on the runners for the registry credentials, so a job
+ * runs the image the service actually deploys with. The release-policy half reads the
+ * mirrored `provider_config` schedule keys and dispatches a due slot through the exported
+ * system deployment path. Both clocks sleep until their next occurrence (or a NOTIFY), and
+ * each holds its own advisory lease so one replica ticks each.
  */
 export class SchedulesModule extends createModuleContext({
     imports: [
@@ -86,6 +98,21 @@ export class SchedulesModule extends createModuleContext({
             provide: ServiceScheduleRepository,
             useClass: ServiceScheduleRepository.live,
         },
+        // Release-policy schedules: the cursor row and one clock of their own. The
+        // dispatch port reuses the exported system deployment path; switching it to
+        // `DeploymentEventTriggerService.dispatchAs` only changes this provider.
+        {
+            provide: DeploymentScheduleRepository,
+            useClass: DeploymentScheduleRepository.live,
+        },
+        {
+            provide: ScheduleDeploymentDispatchPort,
+            useExisting: DeploymentService,
+        },
+        {
+            provide: DeploymentScheduleScheduler,
+            useClass: DeploymentScheduleScheduler.live,
+        },
         { provide: ScheduleExecutor, useClass: ScheduleExecutor.live },
         {
             provide: ServiceScheduleRunner,
@@ -118,6 +145,11 @@ export class SchedulesModule extends createModuleContext({
         {
             provide: SERVICE_SCHEDULE_LOOP,
             useFactory: startServiceScheduleScheduler,
+            inject: [EffectHost],
+        },
+        {
+            provide: DEPLOYMENT_SCHEDULE_LOOP,
+            useFactory: startDeploymentScheduleScheduler,
             inject: [EffectHost],
         },
     ],

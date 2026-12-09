@@ -55,6 +55,8 @@ export interface ComposeServiceChange {
 }
 
 export interface ComposeDiff {
+    /** The repository, branch, connection or file path changed. */
+    sourceChanged: boolean
     pathChanged: boolean
     volumesChanged: boolean
     networksChanged: boolean
@@ -257,6 +259,7 @@ export function diffCompose(
     const volumesChanged = !sameList(before.namedVolumes, after.namedVolumes)
     const networksChanged = !sameList(before.networks, after.networks)
     return {
+        sourceChanged: false,
         pathChanged,
         volumesChanged,
         networksChanged,
@@ -276,6 +279,7 @@ export function diffCompose(
 /** The change, in the words the review sheet shows. Empty when nothing moved. */
 export function describeComposeDiff(diff: ComposeDiff): string[] {
     const lines: string[] = []
+    if (diff.sourceChanged) lines.push('The repository or branch changed.')
     if (diff.pathChanged) lines.push('The compose file path moved.')
     if (diff.volumesChanged) lines.push('The named volumes changed.')
     if (diff.networksChanged) lines.push('The networks changed.')

@@ -14,6 +14,7 @@ import {
 } from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { evaluatePushPolicy, evaluateTagPolicy } from './release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
@@ -29,9 +30,10 @@ import type {
  * trigger / tracked branch / watch paths / auto-deploy toggles, and produces the trigger input the
  * API path would have produced.
  *
- * A push to an unlinked repository, a branch no service tracks, or a branch whose watched paths
- * did not change is a normal no-match, not a failure: Gitea retries failures, and would retry a
- * skip forever.
+ * A `refs/tags/…` push is a tag publication, not a branch: it goes through the tag policy and the
+ * checkout uses the tag. A push to an unlinked repository, a branch no service tracks, or a branch
+ * whose watched paths did not change is a normal no-match, not a failure: Gitea retries failures,
+ * and would retry a skip forever.
  */
 export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerServiceLinkPort> {
     readonly sourceId = 'gitea-push'
@@ -58,15 +60,26 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
         // object id for a deleted ref.
         if (payload.after === this.ZERO_SHA) return Effect.succeed(null)
         if (typeof payload.ref !== 'string') return Effect.succeed(null)
-        if (!payload.ref.startsWith('refs/heads/')) return Effect.succeed(null)
-        const branch = payload.ref.slice('refs/heads/'.length)
+
+        const ref = payload.ref
+        const tag = ref.startsWith('refs/tags/')
+            ? ref.slice('refs/tags/'.length)
+            : null
+        const branch = ref.startsWith('refs/heads/')
+            ? ref.slice('refs/heads/'.length)
+            : null
+        if (tag === '') return Effect.succeed(null)
         if (branch === '') return Effect.succeed(null)
+        if (tag === null && branch === null) return Effect.succeed(null)
 
         const commitSha =
             payload.head_commit && typeof payload.head_commit.id === 'string'
                 ? payload.head_commit.id
                 : payload.after
-        if (typeof commitSha !== 'string' || commitSha === '') {
+        if (
+            branch !== null &&
+            (typeof commitSha !== 'string' || commitSha === '')
+        ) {
             return Effect.succeed(null)
         }
 
@@ -83,8 +96,9 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                 ? payload.repository.default_branch
                 : null
         // Gitea puts the per-commit file lists on the event, so watch paths are evaluated
-        // without a second API call.
-        const changedFiles = changedFilesFromPush(payload)
+        // without a second API call. A tag is a deliberate publication, not a diff.
+        const changedFiles =
+            branch === null ? null : changedFilesFromPush(payload)
 
         const findLinkedServices = this.findLinkedServices
         const triggeredEnvironmentFor = this.triggeredEnvironmentFor
@@ -93,18 +107,79 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
             const linked = yield* findLinkedServices(repositoryUrl)
             if (linked.length === 0) {
                 yield* Effect.logWarning(
-                    `Gitea push to ${repositoryUrl} ignored: no service is linked to this repository (branch ${branch}, ${commitSha.slice(0, 7)})`
+                    `Gitea push to ${repositoryUrl} ignored: no service is linked to this repository (${
+                        branch === null ? `tag ${String(tag)}` : `branch ${String(branch)}`
+                    })`
                 )
                 return null
             }
 
             const inputs: DeploymentTriggerInput[] = []
             for (const service of linked) {
+                if (tag !== null) {
+                    const policyDecision = evaluateTagPolicy({
+                        providerConfig: service.providerConfig,
+                        tag,
+                        releaseName: tag,
+                        event: 'tag',
+                    })
+                    if (!policyDecision.allowed) {
+                        yield* Effect.logInfo(
+                            `Gitea tag ${tag} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
+                        )
+                        continue
+                    }
+                    const environment =
+                        policyDecision.environment ?? service.environment
+                    if (environment === null || environment.trim() === '') {
+                        yield* Effect.logInfo(
+                            `Gitea tag ${tag} does not deploy service ${service.serviceId}: no environment is configured`
+                        )
+                        continue
+                    }
+                    const enforcement = yield* attempt(() =>
+                        links.getDeploymentEnforcementSeed(
+                            service.serviceId,
+                            environment
+                        )
+                    )
+                    const triggerDecision = evaluateDeploymentTriggerPolicy({
+                        origin: 'event',
+                        environmentName: environment,
+                        environment: enforcement.environment,
+                        link: enforcement.link,
+                        providerConfig: service.providerConfig,
+                        branch: null,
+                        branchPinnedByTrigger: false,
+                        changedFiles: null,
+                    })
+                    if (!triggerDecision.allowed) {
+                        yield* Effect.logInfo(
+                            `Gitea tag ${tag} does not deploy service ${service.serviceId} into ${environment}: ${triggerDecision.reason} (${triggerDecision.code})`
+                        )
+                        continue
+                    }
+                    inputs.push({
+                        serviceId: service.serviceId,
+                        environment,
+                        source: {
+                            sourceType: 'gitea',
+                            repositoryUrl,
+                            branch: tag,
+                            ...(typeof commitSha === 'string' &&
+                            commitSha !== ''
+                                ? { commitSha }
+                                : {}),
+                        },
+                    })
+                    continue
+                }
+
                 // The project's trigger is the branch→environment mapping. With no match the old
                 // rule stands: a service tracks ONE branch.
                 const triggered = yield* triggeredEnvironmentFor(
                     service.serviceId,
-                    { source: 'branch', branch }
+                    { source: 'branch', branch: branch ?? '' }
                 )
                 const tracked = service.branch ?? defaultBranch
                 if (
@@ -113,7 +188,19 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                     tracked !== branch
                 ) {
                     yield* Effect.logInfo(
-                        `Gitea push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                        `Gitea push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                    )
+                    continue
+                }
+
+                const policyDecision = evaluatePushPolicy({
+                    providerConfig: service.providerConfig,
+                    branch: branch ?? '',
+                    changedFiles,
+                })
+                if (!policyDecision.allowed) {
+                    yield* Effect.logInfo(
+                        `Gitea push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: ${policyDecision.reason} (${policyDecision.code})`
                     )
                     continue
                 }
@@ -121,13 +208,16 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                 // The same automatic-deploy policy the GitHub/GitLab sources apply — paused
                 // environment, disabled link, auto-deploy/webhook/auto-sync toggles, tracked
                 // branch and watch paths.
-                const environment = triggered ?? service.environment
+                const environment =
+                    policyDecision.environment ??
+                    triggered ??
+                    service.environment
                 // No environment on the service and no branch→environment trigger
                 // means there is nothing to name. Skip this service instead of
                 // deploying it to an assumed `production`.
                 if (environment === null || environment.trim() === '') {
                     yield* Effect.logInfo(
-                        `Gitea push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: no environment is configured`
+                        `Gitea push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId}: no environment is configured`
                     )
                     continue
                 }
@@ -143,13 +233,13 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                     environment: enforcement.environment,
                     link: enforcement.link,
                     providerConfig: service.providerConfig,
-                    branch,
+                    branch: branch ?? '',
                     branchPinnedByTrigger: triggered !== null,
                     changedFiles,
                 })
                 if (!decision.allowed) {
                     yield* Effect.logInfo(
-                        `Gitea push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
+                        `Gitea push to ${repositoryUrl}@${String(branch)} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
                     )
                     continue
                 }
@@ -160,8 +250,9 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
                     source: {
                         sourceType: 'gitea',
                         repositoryUrl,
-                        branch,
-                        commitSha,
+                        branch: branch ?? '',
+                        commitSha:
+                            typeof commitSha === 'string' ? commitSha : '',
                     },
                 })
             }

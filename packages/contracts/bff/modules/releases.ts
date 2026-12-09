@@ -7,6 +7,10 @@ import {
     securityScanStatusSchema,
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    releasePolicyRecordSchema,
+    releasePolicyWriteSchema,
+} from '@deployer/project-contracts'
 import { deploymentDryRunResultSchema } from '@deployer/runtime-contracts/modules/deployment/dry-run'
 
 import { releaseStatusSchema } from './board'
@@ -610,10 +614,16 @@ export const releaseDryRunContract = releaseDryRunOps
 export const releaseTriggerInputSchema = z.object({
     serviceId: z.uuid(),
     /**
-     * The environment to release into (a project environment's id). Left out, the runtime
-     * releases to `production`, which may park the release for approval.
+     * The environment to release into (a project environment's id).
+     *
+     * REQUIRED, deliberately. The runtime resolves the target environment before
+     * it queues anything and rejects a trigger that names none (`deployment.service.ts`
+     * `requireEnvironmentReferenceOf`). The old comment claimed an omitted value meant
+     * `production`; it did not, and the bulk-redeploy action sent exactly that omission.
+     * Every caller — dashboard row/bulk actions, CLI, MCP — resolves the service's
+     * environment first; there is no implicit production.
      */
-    environmentId: z.uuid().optional(),
+    environmentId: z.uuid(),
     /** Git services only: release this branch instead of the one saved on the service. */
     branch: z.string().trim().min(1).max(255).optional(),
     /** Git services only: release this commit (full or short sha) instead of the branch head. */
@@ -1445,7 +1455,14 @@ export type ReleaseSetListQuery = z.output<typeof releaseSetListInputSchema>
  */
 export const releaseSetRollbackResultSchema = z.object({
     releaseSetId: z.string(),
-    status: z.enum(['succeeded', 'partial', 'failed']),
+    /**
+     * `in_progress` when any rollback deployment has not reached a terminal state.
+     * `succeeded` means every named rollback finished successfully — not merely
+     * that a rollback deployment was created. The runtime mapper must fill each
+     * entry's `status`; an entry without one is treated by the console as
+     * "started, not confirmed" rather than as success.
+     */
+    status: z.enum(['in_progress', 'succeeded', 'partial', 'failed']),
     rolledBack: z.array(
         z.object({
             serviceId: z.string(),
@@ -1455,6 +1472,19 @@ export const releaseSetRollbackResultSchema = z.object({
             targetId: z.string(),
             /** The new release the rollback started. */
             releaseId: z.string(),
+            /**
+             * The rollback deployment's current state. Absent on an older runtime:
+             * the console then says "rollback started" and never claims completion.
+             */
+            status: z
+                .enum([
+                    'queued',
+                    'awaiting_approval',
+                    'running',
+                    'succeeded',
+                    'failed',
+                ])
+                .optional(),
         })
     ),
     failed: z.array(
@@ -1522,6 +1552,54 @@ export const releaseSetRollbackContract = releaseSetRollbackOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Release policy ──────────────────────────────────────────────────────────
+
+/**
+ * The release-policy read/write pair for the service wizard.
+ *
+ * The project service owns the stored policy (`manifest.releasePolicy.read/write`); this
+ * is the screen-shaped door beside the release list. The BFF resolves the pair to the
+ * service's project and forwards, so the browser never guesses the project id.
+ *
+ * The policy shape is the project contract's own (`releasePolicyRecordSchema`): the
+ * schedule fields (`schedule`, `timezone`, `catchUp`) are part of it, so the wizard's
+ * schedule mode has one server model to save and read back.
+ */
+const releasePolicyOps = standard.zod(
+    releasePolicyRecordSchema,
+    'releasePolicy'
+)
+
+const releasePolicyParamsSchema = z.object({
+    projectId: z.uuid(),
+    serviceId: z.uuid(),
+})
+
+export type ReleasePolicyRecord = z.output<typeof releasePolicyRecordSchema>
+export type ReleasePolicyWriteInput = z.input<typeof releasePolicyWriteSchema>
+
+export const releasePolicyReadContract = releasePolicyOps
+    .read()
+    .summary('Read a service release policy (secrets redacted)')
+    .path('/releases/policy/{projectId}/{serviceId}')
+    .input((b) => b.params(releasePolicyParamsSchema))
+    .output(releasePolicyRecordSchema)
+    .tags('Releases')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const releasePolicyWriteContract = releasePolicyOps
+    .update()
+    .summary('Replace a service release policy (version-guarded)')
+    .path('/releases/policy/{projectId}/{serviceId}')
+    .input((b) =>
+        b.params(releasePolicyParamsSchema).body(releasePolicyWriteSchema)
+    )
+    .output(releasePolicyRecordSchema)
+    .tags('Releases')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const releasesContract = oc.router({
     list: releaseListContract,
     get: releaseGetContract,
@@ -1552,4 +1630,8 @@ export const releasesContract = oc.router({
     getSet: releaseSetGetContract,
     listSets: releaseSetListContract,
     rollbackSet: releaseSetRollbackContract,
+    policy: oc.router({
+        read: releasePolicyReadContract,
+        write: releasePolicyWriteContract,
+    }),
 })

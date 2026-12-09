@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import {
     deployerManifestSchema,
+    releasePolicyProblems,
+    releasePolicySchema,
     type DeployerManifest,
     type ManifestChange,
     type ManifestChangeField,
@@ -449,6 +451,26 @@ export type ServiceWrite = {
     group?: string | null
 }
 
+/**
+ * One release policy the file declares differently from the saved one.
+ *
+ * The policy is the FILE form with the stored webhook secrets merged back in
+ * by hook id, so apply can write it without inventing a secret. It is a
+ * separate write from `ServiceWrite` because a policy lives in its own table
+ * (plus mirrors) and a release-only edit changes no service column; apply
+ * writes it after the service row is resolvable by name.
+ */
+export type ReleaseWrite = {
+    service: string
+    policy: ReleasePolicy
+    /**
+     * What the PLAN sees: `create` when no readable saved policy exists,
+     * `update` otherwise. Apply records this exact action, so the ledger and
+     * the approved change cannot disagree about the release.
+     */
+    action: 'create' | 'update'
+}
+
 export type ManifestDiff = {
     view: ManifestPlan
     projectWrite: {
@@ -481,6 +503,8 @@ export type ManifestDiff = {
         existing: { name: string; id: string }[]
     }
     serviceWrites: ServiceWrite[]
+    /** Release policies whose file declaration differs from the saved one. */
+    releaseWrites: ReleaseWrite[]
     dependencyWrites: {
         add: {
             service: string
@@ -577,6 +601,66 @@ function appliedQuota(
 function safeParseManifest(value: unknown): DeployerManifest | null {
     const result = deployerManifestSchema.safeParse(value)
     return result.success ? result.data : null
+}
+
+/**
+ * Turn a file release policy into the storable one.
+ *
+ * A file never carries a webhook secret (`manifestReleasePolicySchema` omits
+ * it), while the stored policy owns them. Keep a stored secret for the same
+ * hook id so re-saving a manifest does not erase it; a NEW hook without a
+ * stored secret stays secret-less and `releasePolicyProblems` reports it as a
+ * plan error instead of the apply failing halfway.
+ */
+function resolveReleasePolicy(
+    policy: NonNullable<ManifestService['release']>,
+    saved: ReleasePolicy | null | undefined
+): ReleasePolicy {
+    const secrets = new Map(
+        (saved?.webhooks ?? []).flatMap((hook) =>
+            typeof hook.secret === 'string' && hook.secret !== ''
+                ? [[hook.id, hook.secret] as const]
+                : []
+        )
+    )
+    return releasePolicySchema.parse({
+        ...policy,
+        webhooks: (policy.webhooks ?? []).map((hook) => {
+            const secret = secrets.get(hook.id)
+            return secret === undefined ? hook : { ...hook, secret }
+        }),
+    })
+}
+
+/** The human-facing summary of a policy change: the trigger, not the document. */
+function releaseChangeFields(
+    before: ReturnType<typeof toReleasePolicyManifest> | null,
+    after: ReturnType<typeof toReleasePolicyManifest>
+): ManifestChangeField[] {
+    const fields: ManifestChangeField[] = []
+    if (before === null) {
+        fields.push(field('mode', null, after.mode))
+        if (after.branch !== '')
+            fields.push(field('branch', null, after.branch))
+        if (after.tag !== '') fields.push(field('tag', null, after.tag))
+        return fields
+    }
+    if (before.mode !== after.mode) {
+        fields.push(field('mode', before.mode, after.mode))
+    }
+    if (before.branch !== after.branch) {
+        fields.push(field('branch', before.branch, after.branch))
+    }
+    if (before.tag !== after.tag) {
+        fields.push(field('tag', before.tag, after.tag))
+    }
+    if (fields.length === 0) {
+        // Something outside the trigger changed (freeze windows, approvals,
+        // scripts, …). The plan still has to say the policy moved, and a hash
+        // reports it without returning the document (or a webhook secret).
+        fields.push(field('policy', hashValue(before), hashValue(after)))
+    }
+    return fields
 }
 
 export function diffManifest(
@@ -850,6 +934,7 @@ export function diffManifest(
             ? (groupNameByLiveId.get(service.groupId) ?? null)
             : null
     const serviceWrites: ServiceWrite[] = []
+    const releaseWrites: ReleaseWrite[] = []
     const dependencyWrites: ManifestDiff['dependencyWrites'] = {
         add: [],
         update: [],
@@ -868,6 +953,48 @@ export function diffManifest(
                     'The current resolver applies one preview policy per consumer; per-dependency modes are described here and owned by PROJ-164.',
                 severity: 'warning',
             })
+        }
+
+        // ── release policy ─────────────────────────────────────────────
+        // Omitting `release` means "not declared", never "delete the saved
+        // policy": the file cannot distinguish an intentional clear from a
+        // service document that has not adopted the block yet.
+        if (service.release !== undefined) {
+            const desired = resolveReleasePolicy(
+                service.release,
+                current?.release ?? null
+            )
+            const problems = releasePolicyProblems(desired)
+            if (problems.length > 0) {
+                issues.push({
+                    path: `services.${service.name}.release`,
+                    message:
+                        problems.length === 1
+                            ? (problems[0] ?? 'The release policy is invalid.')
+                            : `The release policy has problems: ${problems.slice(0, 3).join(' ')}`,
+                    severity: 'error',
+                })
+            } else {
+                const before = current?.release
+                    ? toReleasePolicyManifest(current.release)
+                    : null
+                const after = toReleasePolicyManifest(desired)
+                if (before !== null && same(service.release, before)) {
+                    changes.push(unchanged('release', service.name))
+                } else {
+                    releaseWrites.push({
+                        service: service.name,
+                        policy: desired,
+                        action: before === null ? 'create' : 'update',
+                    })
+                    changes.push({
+                        entity: 'release',
+                        name: service.name,
+                        action: before === null ? 'create' : 'update',
+                        fields: releaseChangeFields(before, after),
+                    })
+                }
+            }
         }
 
         // Resolve declared env against refs and manual entries.
@@ -1433,6 +1560,9 @@ export function diffManifest(
         environmentWrites,
         groupWrites,
         serviceWrites,
+        releaseWrites: [...releaseWrites].sort((left, right) =>
+            left.service.localeCompare(right.service)
+        ),
         dependencyWrites,
         resolvedConfig,
         manifestHash,

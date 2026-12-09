@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { CurrentActor } from '@n0safe-labs/effect-core'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentTriggerFromEventInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentStatus } from '@deployer/runtime-contracts/modules/deployment/schemas'
@@ -10,6 +11,11 @@ import {
     type TriggerSourceServices,
 } from './deployment-trigger-registry.service'
 import { SystemDeploymentsPort } from './deployment-trigger.ports'
+import {
+    DeploymentTriggerEventStore,
+    type DeploymentTriggerEventInput,
+    type DeploymentTriggerEventStoreRequirements,
+} from './trigger-event.store'
 
 export type DeploymentEventTriggerResult =
     | { dispatched: true; sourceId: string; deploymentId: string; reason: null }
@@ -55,6 +61,8 @@ export type DeploymentEventTriggerServiceShape = {
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
+        | DeploymentTriggerEventStore
+        | DeploymentTriggerEventStoreRequirements
     >
     /** The single dispatch implementation, for a caller that has already authenticated its actor. */
     readonly dispatchAs: (
@@ -67,6 +75,8 @@ export type DeploymentEventTriggerServiceShape = {
         | DeploymentTriggerRegistry
         | TriggerSourceServices
         | SystemDeploymentsPort
+        | DeploymentTriggerEventStore
+        | DeploymentTriggerEventStoreRequirements
     >
 }
 
@@ -100,33 +110,78 @@ export class DeploymentEventTriggerService extends Context.Service<
             systemActor: string,
             deliveryId: string | null
         ): ReturnType<DeploymentEventTriggerServiceShape['dispatchAs']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const registry = yield* DeploymentTriggerRegistry
                 const deploymentService = yield* SystemDeploymentsPort
-                const resolution = yield* registry.toTriggerInput({
+
+                const ref = refOf(event.payload)
+                const base = {
                     provider: event.provider,
                     eventName: event.eventName,
-                    payload: event.payload,
-                })
+                    deliveryId,
+                    ref,
+                }
+                const resolution = yield* registry
+                    .toTriggerInput({
+                        provider: event.provider,
+                        eventName: event.eventName,
+                        payload: event.payload,
+                    })
+                    .pipe(
+                        // A source/lookup failure is recorded with the event
+                        // identity, then rethrown UNCHANGED: the ledger must
+                        // never replace the error the webhook retries on.
+                        Effect.tapError((error) =>
+                            this.recordQuietly([
+                                {
+                                    ...base,
+                                    sourceId: null,
+                                    serviceId: null,
+                                    decision: 'failed',
+                                    reason: errorReason(error),
+                                },
+                            ])
+                        )
+                    )
 
                 if (!resolution) {
+                    const reason = `no_trigger_source:${event.provider}/${event.eventName}`
+                    yield* this.recordQuietly([
+                        {
+                            ...base,
+                            sourceId: null,
+                            serviceId: null,
+                            decision: 'skipped',
+                            reason,
+                        },
+                    ])
                     return {
                         result: {
                             dispatched: false as const,
                             sourceId: null,
                             deploymentId: null,
-                            reason: `no_trigger_source:${event.provider}/${event.eventName}`,
+                            reason,
                         },
                         deployments: [],
                     }
                 }
                 if (resolution.inputs.length === 0) {
+                    const reason = `not_deployable:${resolution.sourceId}`
+                    yield* this.recordQuietly([
+                        {
+                            ...base,
+                            sourceId: resolution.sourceId,
+                            serviceId: null,
+                            decision: 'skipped',
+                            reason,
+                        },
+                    ])
                     return {
                         result: {
                             dispatched: false as const,
                             sourceId: resolution.sourceId,
                             deploymentId: null,
-                            reason: `not_deployable:${resolution.sourceId}`,
+                            reason,
                         },
                         deployments: [],
                     }
@@ -138,15 +193,34 @@ export class DeploymentEventTriggerService extends Context.Service<
                 const deployments: { id: string; status: DeploymentStatus }[] =
                     []
                 for (const input of resolution.inputs) {
-                    const deployment =
-                        yield* deploymentService.triggerDeploymentAsSystem(
-                            input,
-                            systemActor
+                    const deployment = yield* deploymentService
+                        .triggerDeploymentAsSystem(input, systemActor)
+                        .pipe(
+                            Effect.tapError((error) =>
+                                this.recordQuietly([
+                                    {
+                                        ...base,
+                                        sourceId: resolution.sourceId,
+                                        serviceId: input.serviceId,
+                                        decision: 'failed',
+                                        reason: errorReason(error),
+                                    },
+                                ])
+                            )
                         )
                     deployments.push({
                         id: deployment.id,
                         status: deployment.status,
                     })
+                    yield* this.recordQuietly([
+                        {
+                            ...base,
+                            sourceId: resolution.sourceId,
+                            serviceId: input.serviceId,
+                            decision: 'deployed',
+                            deploymentId: deployment.id,
+                        },
+                    ])
                     yield* Effect.logInfo(
                         `Deployment ${deployment.id} queued by system actor '${systemActor}' ` +
                             `(delivery=${deliveryId ?? 'none'}, trigger=${resolution.sourceId}, service=${input.serviceId})`
@@ -154,12 +228,22 @@ export class DeploymentEventTriggerService extends Context.Service<
                 }
                 const first = deployments[0]
                 if (first === undefined) {
+                    const reason = `no_deployment_queued:${resolution.sourceId}`
+                    yield* this.recordQuietly([
+                        {
+                            ...base,
+                            sourceId: resolution.sourceId,
+                            serviceId: null,
+                            decision: 'skipped',
+                            reason,
+                        },
+                    ])
                     return {
                         result: {
                             dispatched: false as const,
                             sourceId: resolution.sourceId,
                             deploymentId: null,
-                            reason: `no_deployment_queued:${resolution.sourceId}`,
+                            reason,
                         },
                         deployments: [],
                     }
@@ -175,5 +259,52 @@ export class DeploymentEventTriggerService extends Context.Service<
                 }
             })
         }
+
+        /**
+         * Append outcomes without letting a ledger failure change the dispatch.
+         * The deployment is already queued; failing the webhook here would make
+         * the provider retry and queue it twice.
+         */
+        private recordQuietly(
+            events: readonly DeploymentTriggerEventInput[]
+        ): Effect.Effect<
+            void,
+            never,
+            DeploymentTriggerEventStore | DeploymentTriggerEventStoreRequirements
+        > {
+            return Effect.gen(function* () {
+                const store = yield* DeploymentTriggerEventStore
+                yield* store.record(events).pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `The deployment trigger ledger could not record ${String(events.length)} outcome(s): ${errorReason(error)}`
+                        )
+                    )
+                )
+            })
+        }
     }
+}
+
+/** The ref a provider payload named, when it says so cheaply. Never stores the payload. */
+function refOf(payload: unknown): string | null {
+    if (!isRecord(payload)) return null
+    const ref = payload.ref
+    if (typeof ref === 'string' && ref.trim() !== '') return ref.trim()
+    const release = isRecord(payload.release) ? payload.release : null
+    const tagName = release?.tag_name
+    if (typeof tagName === 'string' && tagName.trim() !== '') {
+        return `refs/tags/${tagName.trim()}`
+    }
+    const tag = payload.tag
+    if (typeof tag === 'string' && tag.trim() !== '') {
+        return `refs/tags/${tag.trim()}`
+    }
+    return null
+}
+
+function errorReason(error: unknown): string {
+    if (error instanceof Error) return error.message
+    if (isRecord(error) && typeof error.reason === 'string') return error.reason
+    return String(error)
 }

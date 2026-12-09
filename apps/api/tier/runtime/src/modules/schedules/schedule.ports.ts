@@ -1,7 +1,8 @@
 import { Context } from 'effect'
+import type { Effect } from 'effect'
 
 import type { DeploymentRepository } from '../deployment/repositories/deployment.repository'
-import type { Effect } from 'effect'
+import type { DeploymentServiceShape } from '../deployment/services/deployment.service'
 
 /**
  * What the schedule executor needs from the deployment core.
@@ -35,3 +36,22 @@ export class ScheduleDispatchPort extends Context.Service<
     ScheduleDispatchPort,
     ScheduleDispatchShape
 >()('runtime/ScheduleDispatchPort') {}
+
+/**
+ * Where the release-policy schedule hands one due occurrence.
+ *
+ * First cut uses the exported system path (`triggerDeploymentAsSystem`), because
+ * `DeploymentEventTriggerService` is not exported from the deployment module yet. The
+ * scheduler still builds the input through `ScheduleDeploymentTriggerSource`, so the
+ * source is the mapper on this path; switching to `dispatchAs` is a port/provider change,
+ * reported in the feature hand-off.
+ */
+export type ScheduleDeploymentDispatchShape = Pick<
+    DeploymentServiceShape,
+    'triggerDeploymentAsSystem'
+>
+
+export class ScheduleDeploymentDispatchPort extends Context.Service<
+    ScheduleDeploymentDispatchPort,
+    ScheduleDeploymentDispatchShape
+>()('runtime/ScheduleDeploymentDispatchPort') {}

@@ -34,6 +34,35 @@ const SET_READ_CONCURRENCY = 4
 const TARGET_WINDOW = 20
 
 /**
+ * The rollback deployment's state, in the contract's vocabulary.
+ *
+ * The runtime reports `success` for a completed deployment; the rollback result
+ * speaks `succeeded` so the console never has to know two vocabularies. An
+ * unknown/absent state is `queued`, never `succeeded`.
+ */
+function rollbackEntryStatus(
+    status: string | undefined
+): NonNullable<ReleaseSetRolledBack['status']> {
+    switch (status) {
+        case 'success':
+            return 'succeeded'
+        case 'failed':
+        case 'cancelled':
+            return 'failed'
+        case 'awaiting_approval':
+            return 'awaiting_approval'
+        case 'queued':
+        case 'pending':
+            return 'queued'
+        case 'building':
+        case 'deploying':
+            return 'running'
+        default:
+            return 'queued'
+    }
+}
+
+/**
  * The caller asked for a release set the BFF cannot build or restore.
  *
  * `validation`, because the request itself is what is refused (a group with no
@@ -300,11 +329,15 @@ class ReleaseSetServiceImpl {
                                 ...(reason === undefined ? {} : { reason }),
                             },
                         })
+                        const created = yield* deployments.findById({
+                            params: { id: done.rollbackDeploymentId },
+                        })
                         return {
                             serviceId: member.serviceId,
                             deploymentId,
                             targetId: target.id,
                             releaseId: done.rollbackDeploymentId,
+                            status: rollbackEntryStatus(created?.status),
                         }
                     })
 

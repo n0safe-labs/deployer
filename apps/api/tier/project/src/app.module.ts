@@ -23,6 +23,7 @@ import {
 
 import { DatabasePortModule } from '@project/core/database/database.module'
 
+import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
 import { DomainModule } from './modules/domain/domain.module'
 import { ManifestDomainModule } from './modules/manifest/manifest.module'
@@ -103,6 +104,7 @@ export class ProjectServiceModule extends createModuleContext({
 
         ProjectDomainModule,
         ConfigRepoModule,
+        ComposeReviewModule,
         ServiceDomainModule,
         TemplateDomainModule,
         DomainModule,

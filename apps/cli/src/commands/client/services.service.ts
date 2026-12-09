@@ -131,7 +131,10 @@ class ServicesCommandServiceImpl implements ServicesCommandServiceShape {
             const { client } = yield* bff.connect()
             const environmentId =
                 options.environment === undefined
-                    ? undefined
+                    ? yield* resolveDefaultEnvironmentId(
+                          client,
+                          options.serviceId
+                      )
                     : yield* resolveEnvironmentId(
                           client,
                           options.serviceId,
@@ -139,7 +142,7 @@ class ServicesCommandServiceImpl implements ServicesCommandServiceShape {
                       )
             const result = yield* client.releases.trigger({
                 serviceId: options.serviceId,
-                ...(environmentId === undefined ? {} : { environmentId }),
+                environmentId,
             })
             return {
                 data: result,
@@ -150,6 +153,41 @@ class ServicesCommandServiceImpl implements ServicesCommandServiceShape {
 }
 
 const uuid = z.uuid()
+
+/**
+ * The service's default deploy target: production when it exists, otherwise the
+ * first active stable environment. The trigger contract requires an environment
+ * id, so a CLI redeploy without `--environment` must resolve one rather than omit it.
+ */
+export function resolveDefaultEnvironmentId(
+    client: BffEffectClient,
+    serviceId: string
+): Effect.Effect<string, CommandError> {
+    return Effect.gen(function* () {
+        const page = yield* client.services.environments({
+            params: { serviceId },
+        })
+        const target =
+            page.environments.find(
+                (environment) =>
+                    environment.active && environment.name === 'production'
+            ) ??
+            page.environments.find(
+                (environment) =>
+                    environment.active && environment.kind === 'stable'
+            ) ??
+            page.environments.find((environment) => environment.active)
+        if (target === undefined) {
+            return yield* new CliError({
+                code: 'ENVIRONMENT_NOT_FOUND',
+                exitCode: 1,
+                reason: `service ${serviceId} has no active environment to deploy to`,
+                hint: 'Create an environment for the service, or pass --environment <id>.',
+            })
+        }
+        return target.id
+    })
+}
 
 export function resolveEnvironmentId(
     client: BffEffectClient,

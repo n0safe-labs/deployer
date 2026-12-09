@@ -7,6 +7,7 @@ import type {
     ConfigCommit,
     ConfigManaged,
     ConfigPlan,
+    ConfigPublishFileDiff,
     ConfigPublishMode,
     ConfigPublishPreview,
     ConfigPublishResult,
@@ -43,6 +44,7 @@ import {
     ConfigRepoConflict,
     ConfigRepoForbidden,
     ConfigRepoInvalid,
+    ConfigRepoUnavailable,
     ConfigRevisionMissing,
     ConfigRevisionNotFound,
 } from '../domain/config-repo.errors'
@@ -57,6 +59,13 @@ import {
     type ConfigRepoCommitInfo,
     type ConfigRepoGitShape,
 } from './config-repo-git'
+import {
+    createConfigRepoPullRequest,
+    parseRemote,
+    providerTokenFor,
+    pullRequestBody,
+    pullRequestTitle,
+} from './config-repo-pull-request'
 
 export type ConfigRepoActor = {
     readonly userId: string
@@ -99,6 +108,11 @@ function compareUrlFor(
     }
     if (normalized.includes('bitbucket.org')) {
         return `${normalized}/branches/compare/${branch}..${base}`
+    }
+    // Everything else is treated as Gitea (the provider client's fallback);
+    // its compare page is the honest no-token path for a pull-request publish.
+    if (parseRemote(remoteUrl)?.provider === 'gitea') {
+        return `${normalized}/compare/${base}...${branch}`
     }
     return null
 }
@@ -952,13 +966,46 @@ class ConfigRepoServiceImpl {
         })
     }
 
+    /** How each draft differs from the base commit; paths and status only. */
+    private previewFileDiff(
+        git: ConfigRepoGitShape,
+        baseCommit: string | null,
+        files: readonly ConfigRepoFileDraft[]
+    ) {
+        return Effect.gen(function* () {
+            if (baseCommit === null) {
+                return files.map((file): ConfigPublishFileDiff => ({
+                    path: file.path,
+                    status: 'added',
+                }))
+            }
+            const basePaths = new Set(yield* git.listFiles(baseCommit))
+            const diff: ConfigPublishFileDiff[] = []
+            for (const file of files) {
+                if (!basePaths.has(file.path)) {
+                    diff.push({ path: file.path, status: 'added' })
+                    continue
+                }
+                const existing = yield* git.readFile(baseCommit, file.path)
+                diff.push({
+                    path: file.path,
+                    status:
+                        existing === file.content ? 'unchanged' : 'modified',
+                })
+            }
+            return diff
+        })
+    }
+
     /**
      * Render and validate the files a publish would write, with no effects.
      *
-     * The hash covers the path AND content of every file, in stable order, so
-     * `publish` can refuse a file set the operator did not review. A dirty tree
-     * is a blocker here and a refusal there: a commit must describe exactly the
-     * change that was previewed.
+     * The hash covers the path AND content of every file, the publish mode and
+     * the base commit, in stable order, so `publish` can refuse a file set the
+     * operator did not review — and a set approved as a push cannot run as a
+     * pull request against a moved HEAD. A dirty tree is a blocker here and a
+     * refusal there: a commit must describe exactly the change that was
+     * previewed.
      */
     publishPreview(input: {
         readonly files: readonly ConfigRepoFileDraft[]
@@ -971,8 +1018,16 @@ class ConfigRepoServiceImpl {
             yield* git.ensure()
             const files = sortDrafts(input.files)
             const composed = composeConfigRepository(files)
-            const previewHash = hashValue(files)
             const baseCommit = yield* git.head()
+            // `branch` is intentionally not in the hash for the derived
+            // pull-request branch: it is named AFTER the hash. Mode and base
+            // commit are, because they change what publish does.
+            const previewHash = hashValue({
+                files,
+                mode: input.mode,
+                baseCommit,
+            })
+            const fileDiff = yield* this.previewFileDiff(git, baseCommit, files)
             const dirty = yield* git.isDirty()
             const currentBranch = yield* git.currentBranch()
             const branch =
@@ -1001,6 +1056,7 @@ class ConfigRepoServiceImpl {
 
             return {
                 files,
+                fileDiff,
                 previewHash,
                 baseCommit,
                 branch,
@@ -1016,9 +1072,10 @@ class ConfigRepoServiceImpl {
      * The explicit write/push/pull-request path.
      *
      * `apply` reads commits and never creates one; this is the only method that
-     * commits. A pull request is a pushed branch plus the provider's compare
-     * URL: no token is stored here, so the caller gets a URL it can open rather
-     * than a fabricated PR number.
+     * commits. In pull-request mode the branch is always pushed; when a
+     * provider token is available the provider API opens a REAL pull/merge
+     * request, and only its absence (or an unmappable remote) falls back to the
+     * provider's compare URL — never a fabricated PR number.
      */
     publish(
         input: {
@@ -1089,6 +1146,59 @@ class ConfigRepoServiceImpl {
             }
 
             const compareUrl = compareUrlFor(git.remoteUrl, baseBranch, branch)
+            let pullRequestUrl: string | null = null
+            let pullRequestCreated = false
+
+            if (input.mode === 'pull-request') {
+                const remoteUrl = git.remoteUrl
+                const remote = parseRemote(remoteUrl)
+                const credentials = providerTokenFor(remoteUrl)
+                if (
+                    remoteUrl !== null &&
+                    remote !== null &&
+                    credentials !== null
+                ) {
+                    const created = yield* Effect.tryPromise({
+                        try: () =>
+                            createConfigRepoPullRequest({
+                                remoteUrl,
+                                head: branch,
+                                base: baseBranch,
+                                title: pullRequestTitle(input.message),
+                                body: pullRequestBody({
+                                    commit,
+                                    fileCount: preview.files.length,
+                                    previewHash: preview.previewHash,
+                                }),
+                                credentials,
+                            }),
+                        catch: (error) =>
+                            error instanceof ConfigRepoInvalid ||
+                            error instanceof ConfigRepoUnavailable
+                                ? error
+                                : new ConfigRepoUnavailable({
+                                      reason: `The ${remote.provider} pull request could not be created.`,
+                                  }),
+                    })
+                    pullRequestUrl = created.url
+                    pullRequestCreated = true
+                    yield* Effect.logInfo(
+                        `config publish opened ${remote.provider} pull request #${String(created.number)} (${branch} -> ${baseBranch})`
+                    )
+                } else {
+                    // No token (or an unmappable remote) is the DEGRADED path:
+                    // the branch is pushed and the compare URL is returned
+                    // honestly, but no pull request exists yet.
+                    pullRequestUrl = compareUrl
+                    yield* Effect.logWarning(
+                        `config publish pull-request by ${actor.userId} degraded to a compare URL: ${
+                            credentials === null
+                                ? 'no provider token is configured'
+                                : 'the remote does not map to a supported provider'
+                        }`
+                    )
+                }
+            }
             yield* Effect.logInfo(
                 `config publish ${input.mode} by ${actor.userId}: ${commit} on ${branch}` +
                     (preview.files.length === 1
@@ -1101,8 +1211,8 @@ class ConfigRepoServiceImpl {
                 commit,
                 branch,
                 pushed: true,
-                pullRequestUrl:
-                    input.mode === 'pull-request' ? compareUrl : null,
+                pullRequestUrl,
+                pullRequestCreated,
                 compareUrl,
                 previewHash: preview.previewHash,
                 publishedAt: new Date().toISOString(),

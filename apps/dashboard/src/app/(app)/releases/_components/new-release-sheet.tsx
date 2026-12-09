@@ -19,8 +19,17 @@ import { useDryRunRelease, useTriggerRelease } from '@/domains/releases/hooks'
 import { useServiceEnvironments } from '@/domains/services/hooks'
 import { ReleasePlanList } from '@/domains/source/components/release-plan-list'
 import { readComposeSnapshot } from '@/domains/topology/components/compose-review'
-import { composeNeedsReview } from '@/domains/topology/compose-source'
-import { recordServiceComposeCheck } from '@/domains/topology/state'
+import {
+    planServiceComposeReview,
+    useServiceComposeReview,
+} from '@/domains/topology/compose-review-hooks'
+import {
+    composeGateBlocks,
+    composeGateReason,
+    composeGateStatusOf,
+    composeSourceFromServer,
+} from '@/domains/topology/compose-review-server'
+import { setServiceComposeSource } from '@/domains/topology/state'
 import { useProjectTopology } from '@/domains/topology/store'
 import {
     useProjectContext,
@@ -125,8 +134,18 @@ export function NewReleaseSheet({
     const chosenCompose = topology.state.services.find(
         (entry) => entry.serviceId === form.values.serviceId
     )?.compose
-    const blockedByCompose = composeNeedsReview(chosenCompose)
-    // A release is checked against the file now, not just against the last page that looked.
+    const composeReview = useServiceComposeReview(
+        form.values.serviceId,
+        chosenCompose !== undefined
+    )
+    const composeStatus = composeReview.isError
+        ? 'unavailable'
+        : composeGateStatusOf(composeReview.data)
+    const blockedByCompose = composeGateBlocks(
+        composeStatus,
+        chosenCompose !== undefined
+    )
+    // A release is checked against the server's review, not just the last page that looked.
     useEffect(() => {
         if (chosenCompose === undefined) return
         if (
@@ -136,18 +155,29 @@ export function NewReleaseSheet({
             return
         let cancelled = false
         void readComposeSnapshot(chosenCompose)
-            .then((snapshot) => {
-                if (cancelled) return
-                topology.apply((state) =>
-                    recordServiceComposeCheck(
-                        state,
-                        form.values.serviceId,
-                        snapshot
-                    )
+            .then((snapshot) =>
+                planServiceComposeReview(
+                    form.values.serviceId,
+                    chosenCompose,
+                    snapshot
                 )
+            )
+            .then((view) => {
+                if (cancelled) return
+                const next = composeSourceFromServer(view, chosenCompose)
+                if (next !== null) {
+                    topology.apply((state) =>
+                        setServiceComposeSource(
+                            state,
+                            form.values.serviceId,
+                            next
+                        )
+                    )
+                }
+                void composeReview.refetch()
             })
             .catch(() => {
-                // The stored state is the last known truth; the submit gate uses it.
+                // The stored state is the last known truth; the submit gate reads the server.
             })
         return () => {
             cancelled = true
@@ -222,9 +252,7 @@ export function NewReleaseSheet({
                 const commitSha = isImage ? undefined : text(values.commitSha)
                 trigger.mutate({
                     serviceId: values.serviceId,
-                    ...(chosenEnvironment === ''
-                        ? {}
-                        : { environmentId: chosenEnvironment }),
+                    environmentId: chosenEnvironment,
                     ...(branch === undefined ? {} : { branch }),
                     ...(commitSha === undefined ? {} : { commitSha }),
                 })
@@ -235,16 +263,20 @@ export function NewReleaseSheet({
                 {blockedByCompose && chosenCompose !== undefined ? (
                     <InlineAlert
                         tone="warn"
-                        title="The compose file changed since it was reviewed"
+                        title={
+                            composeStatus === 'missing'
+                                ? 'This compose service has no reviewed baseline yet'
+                                : composeStatus === 'unavailable'
+                                  ? 'The compose review could not be read'
+                                  : 'The compose file changed since it was reviewed'
+                        }
                     >
-                        A deployment waits until someone reviews how the service
-                        should follow{' '}
-                        <span className="font-mono">{chosenCompose.path}</span>.{' '}
+                        {composeGateReason(composeStatus)}{' '}
                         <AppLink
                             href={`/services/${form.values.serviceId}#compose-source`}
                             className="underline"
                         >
-                            Review the change
+                            Open the service’s compose source
                         </AppLink>
                         .
                     </InlineAlert>

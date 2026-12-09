@@ -16,6 +16,7 @@ import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
 import { ServiceCatalogService } from './services/service-catalog.service'
+import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServicePortsService } from './services/service-ports.service'
 
@@ -600,6 +601,39 @@ export class ServicesController {
             .effect(function* ({ input }) {
                 const history = yield* ServiceHistoryService
                 return yield* history.revokeDeployHook(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.composeReview.get)
+    composeReviewGet() {
+        return procedure(contract.composeReview.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const review = yield* ServiceComposeReviewService
+                return yield* review.get(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.composeReview.plan)
+    composeReviewPlan() {
+        return procedure(contract.composeReview.plan)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const review = yield* ServiceComposeReviewService
+                return yield* review.plan(input.params.serviceId, input.body)
+            })
+    }
+
+    @Implement(contract.composeReview.apply)
+    composeReviewApply() {
+        return procedure(contract.composeReview.apply)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const review = yield* ServiceComposeReviewService
+                return yield* review.apply(input.params.serviceId, input.body)
             })
     }
 }

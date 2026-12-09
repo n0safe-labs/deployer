@@ -152,17 +152,36 @@ export function toReleaseSetRollback(
 ): ReleaseSetRollbackResult {
     const restored = results.rolledBack.length
     const refused = results.failed.length
-    const status: ReleaseSetRollbackResult['status'] =
-        restored === 0 ? 'failed' : refused === 0 ? 'succeeded' : 'partial'
+    const inProgress =
+        results.rolledBack.some(
+            (entry) =>
+                entry.status === undefined ||
+                entry.status === 'queued' ||
+                entry.status === 'awaiting_approval' ||
+                entry.status === 'running'
+        )
+    const allSucceeded =
+        restored > 0 &&
+        results.rolledBack.every((entry) => entry.status === 'succeeded')
+    const status: ReleaseSetRollbackResult['status'] = inProgress
+        ? 'in_progress'
+        : restored === 0
+          ? 'failed'
+          : refused === 0 && allSucceeded
+            ? 'succeeded'
+            : refused === 0
+              ? 'in_progress'
+              : 'partial'
 
-    const message =
-        status === 'succeeded'
-            ? `Rolled back all ${String(restored)} ${restored === 1 ? 'service' : 'services'}.`
-            : status === 'partial'
-              ? `Rolled back ${String(restored)} of ${String(restored + refused)} services; ${String(refused)} could not be restored.`
-              : restored === 0 && refused === 0
-                ? 'The release set had no successful releases to roll back.'
-                : `No service could be rolled back (${String(refused)} refused).`
+    const message = inProgress
+        ? `Rollback started for ${String(restored)} ${restored === 1 ? 'service' : 'services'}; it has not been confirmed complete.`
+        : status === 'succeeded'
+          ? `Rolled back all ${String(restored)} ${restored === 1 ? 'service' : 'services'}.`
+          : status === 'partial'
+            ? `Rolled back ${String(restored)} of ${String(restored + refused)} services; ${String(refused)} could not be restored.`
+            : restored === 0 && refused === 0
+              ? 'The release set had no successful releases to roll back.'
+              : `No service could be rolled back (${String(refused)} refused).`
 
     return {
         releaseSetId,

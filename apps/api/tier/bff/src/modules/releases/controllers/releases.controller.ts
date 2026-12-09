@@ -23,6 +23,9 @@ const FLEET_REASON =
 const INSIGHTS_REASON =
     'svc-identity owns the analytics and decides what the caller may read; the BFF forwards the caller’s credentials'
 
+const POLICY_REASON =
+    'svc-project owns the stored release policy and decides what this caller may read or write; the BFF forwards the caller’s credentials'
+
 /**
  * The Releases screens: the ledger, one release, its logs, its actions, previews and insights.
  *
@@ -351,6 +354,35 @@ export class ReleasesController {
             .effect(function* ({ input }) {
                 const insights = yield* ReleaseInsightsService
                 return yield* insights.get(input.query.range)
+            })
+    }
+
+    @Implement(bffContract.releases.policy.read)
+    policyRead() {
+        return procedure(bffContract.releases.policy.read)
+            .use(requireAuth())
+            .use(accessDelegated(POLICY_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.readReleasePolicy(
+                    input.params.projectId,
+                    input.params.serviceId
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.policy.write)
+    policyWrite() {
+        return procedure(bffContract.releases.policy.write)
+            .use(requireAuth())
+            .use(accessDelegated(POLICY_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.writeReleasePolicy(
+                    input.params.projectId,
+                    input.params.serviceId,
+                    input.body
+                )
             })
     }
 }

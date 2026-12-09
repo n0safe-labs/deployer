@@ -11,6 +11,7 @@ import { ScreenReadService } from '../shared/services/screen-read.service'
 
 import { ServiceCatalogRepository } from './repositories/service-catalog.repository'
 import { ServiceCatalogService } from './services/service-catalog.service'
+import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServicePortsService } from './services/service-ports.service'
 import { ServicesController } from './services.controller'
@@ -39,11 +40,16 @@ export class ServicesModule extends createModuleContext(
                 provide: ServicePortsService,
                 useClass: ServicePortsService.live,
             },
+            {
+                provide: ServiceComposeReviewService,
+                useClass: ServiceComposeReviewService.live,
+            },
         ],
     },
     ScreenReadService,
     ProjectsReadService,
     ProjectsWriteService,
+    ServiceComposeReviewService,
     ServiceHistoryService,
     ServiceCatalogService,
     ServiceCatalogRepository,

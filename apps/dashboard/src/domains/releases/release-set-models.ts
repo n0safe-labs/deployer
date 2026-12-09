@@ -190,9 +190,20 @@ export function releaseSetCanRollback(set: {
     )
 }
 
+export type RollbackDeploymentStatus =
+    | 'queued'
+    | 'awaiting_approval'
+    | 'running'
+    | 'succeeded'
+    | 'failed'
+
 export interface ReleaseSetRollbackLine {
     serviceId: string
     label: string
+    /** The rollback deployment's state; null when the runtime did not report one. */
+    status: RollbackDeploymentStatus | null
+    /** The state in the console's words ("Queued", "Rollback started", …). */
+    stateWord: string
     /** A sentence for the result list, e.g. "Service 3f9c2ab1 was rolled back to …". */
     sentence: string
     /** The failure's reason; null for a line that rolled back. */
@@ -200,7 +211,7 @@ export interface ReleaseSetRollbackLine {
 }
 
 export interface ReleaseSetRollbackOutcome {
-    status: ReleaseSetRollbackResult['status']
+    status: ReleaseSetRollbackResult['status'] | 'in_progress'
     word: string
     tone: Tone
     /** One sentence over both lists: "2 services were rolled back; 1 failed." */
@@ -210,61 +221,137 @@ export interface ReleaseSetRollbackOutcome {
 }
 
 const ROLLBACK_STATUS: Record<
-    ReleaseSetRollbackResult['status'],
+    ReleaseSetRollbackResult['status'] | 'in_progress',
     { word: string; tone: Tone }
 > = {
+    in_progress: { word: 'Rollback started', tone: 'motion' },
     succeeded: { word: 'Rolled back', tone: 'live' },
     partial: { word: 'Partly rolled back', tone: 'fault' },
     failed: { word: 'Rollback failed', tone: 'fault' },
+}
+
+const ROLLBACK_DEPLOYMENT_WORD: Record<RollbackDeploymentStatus, string> = {
+    queued: 'Queued',
+    awaiting_approval: 'Needs approval',
+    running: 'Running',
+    succeeded: 'Rolled back',
+    failed: 'Rollback failed',
+}
+
+function isTerminalRollback(status: RollbackDeploymentStatus | null): boolean {
+    return status === 'succeeded' || status === 'failed'
 }
 
 function rollbackLabel(serviceId: string): string {
     return `Service ${serviceId.slice(0, 8)}`
 }
 
-function rollbackHeadline(rolledBack: number, failed: number): string {
-    const done =
-        rolledBack === 0
-            ? 'No service was rolled back'
-            : rolledBack === 1
-              ? '1 service was rolled back'
-              : `${String(rolledBack)} services were rolled back`
-    if (failed === 0) return `${done}.`
-    return `${done}; ${failed === 1 ? '1 failed' : `${String(failed)} failed`}.`
+function rollbackHeadline(
+    rolledBack: readonly ReleaseSetRollbackLine[],
+    failed: number,
+    inProgress: boolean
+): string {
+    const completed = rolledBack.filter((entry) =>
+        isTerminalRollback(entry.status)
+    ).length
+    const started = rolledBack.length - completed
+    const parts: string[] = []
+    if (completed > 0) {
+        parts.push(
+            completed === 1
+                ? '1 service was rolled back'
+                : `${String(completed)} services were rolled back`
+        )
+    }
+    if (started > 0) {
+        parts.push(
+            started === 1
+                ? '1 rollback started and is still running'
+                : `${String(started)} rollbacks started and are still running`
+        )
+    }
+    if (parts.length === 0 && !inProgress) parts.push('No service was rolled back')
+    if (failed > 0)
+        parts.push(failed === 1 ? '1 failed' : `${String(failed)} failed`)
+    return `${parts.join('; ')}.`
 }
 
 /**
- * Split a rollback's answer into the services that were restored and the ones that were not,
- * each with a sentence that names what happened. The typed status is not invented here: it is
- * the BFF's own verdict.
+ * Split a rollback's answer into the services that were restored/started and the ones that
+ * were not. The runtime is the authority on a deployment's state: when it does not report
+ * one, the console says "rollback started" and never claims the restore completed. Only a
+ * terminal `succeeded` state is worded as "was rolled back".
  */
 export function rollbackOutcome(
     result: ReleaseSetRollbackResult
 ): ReleaseSetRollbackOutcome {
-    const rolledBack = result.rolledBack.map((entry) => {
+    const failedRollbacks = result.rolledBack.filter(
+        (entry) => entry.status === 'failed'
+    )
+    const recovered = result.rolledBack.filter(
+        (entry) => entry.status !== 'failed'
+    )
+    const inProgress =
+        result.status === 'in_progress' ||
+        recovered.some((entry) => !isTerminalRollback(entry.status ?? null))
+    const rolledBack = recovered.map((entry) => {
         const label = rollbackLabel(entry.serviceId)
+        const status = entry.status ?? null
+        const target = entry.targetId.slice(0, 8)
+        const release = entry.releaseId.slice(0, 8)
+        const statusWord = status === null ? null : ROLLBACK_DEPLOYMENT_WORD[status]
+        const sentence =
+            status === 'succeeded'
+                ? `${label} was rolled back to deployment ${target} (rollback deployment ${release}).`
+                : status === null
+                  ? `${label}: rollback started (release ${release}); the runtime has not reported completion yet.`
+                  : status === 'awaiting_approval'
+                    ? `${label}: rollback started (release ${release}) and needs approval.`
+                    : `${label}: rollback started (release ${release}) and is ${statusWord?.toLowerCase()}.`
         return {
             serviceId: entry.serviceId,
             label,
+            status,
+            stateWord:
+                status === null
+                    ? 'Started'
+                    : ROLLBACK_DEPLOYMENT_WORD[status],
             reason: null,
-            sentence: `${label} was rolled back to deployment ${entry.targetId.slice(0, 8)} (rollback deployment ${entry.releaseId.slice(0, 8)}).`,
+            sentence,
         }
     })
-    const failed = result.failed.map((entry) => {
-        const label = rollbackLabel(entry.serviceId)
-        return {
-            serviceId: entry.serviceId,
-            label,
-            reason: entry.reason,
-            sentence: `${label} was not rolled back: ${entry.reason}`,
-        }
-    })
-    const verdict = ROLLBACK_STATUS[result.status]
+    const failed = [
+        ...result.failed.map((entry) => {
+            const label = rollbackLabel(entry.serviceId)
+            return {
+                serviceId: entry.serviceId,
+                label,
+                status: 'failed' as const,
+                stateWord: 'Not restored',
+                reason: entry.reason,
+                sentence: `${label} was not rolled back: ${entry.reason}`,
+            }
+        }),
+        ...failedRollbacks.map((entry) => {
+            const label = rollbackLabel(entry.serviceId)
+            const release = entry.releaseId.slice(0, 8)
+            return {
+                serviceId: entry.serviceId,
+                label,
+                status: 'failed' as const,
+                stateWord: 'Rollback failed',
+                reason: `rollback deployment ${release} failed`,
+                sentence: `${label}: rollback deployment ${release} failed; the service was not restored.`,
+            }
+        }),
+    ]
+    const reported = inProgress ? 'in_progress' : result.status
+    const verdict = ROLLBACK_STATUS[reported]
     return {
-        status: result.status,
+        status: reported,
         word: verdict.word,
         tone: verdict.tone,
-        headline: rollbackHeadline(rolledBack.length, failed.length),
+        headline: rollbackHeadline(rolledBack, failed.length, inProgress),
         rolledBack,
         failed,
     }
