@@ -29,6 +29,7 @@ import { AccessReviewModule } from './modules/access-review/access-review.module
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
+import { BillingModule } from './modules/billing/billing.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
@@ -222,6 +223,7 @@ export class BffModule extends createModuleContext({
         ConfigModule,
         UsageModule,
         MeteringModule,
+        BillingModule,
         RegistriesModule,
         RequestsModule,
         WebhooksModule,

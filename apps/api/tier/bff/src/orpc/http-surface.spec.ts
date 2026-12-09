@@ -62,6 +62,12 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     // session holding `analytics:read` and composes the same snapshot as the JSON
     // summary. A contract procedure would advertise a JSON shape a scraper cannot use.
     'GET /metrics',
+
+    // B08: Stripe delivers webhooks to a fixed provider URL, not an oRPC
+    // procedure. The route verifies `stripe-signature` over the retained raw
+    // body and is idempotent on the provider event id, so it deliberately has
+    // no contract shape a browser could call.
+    'POST /billing/webhooks/stripe',
 ]
 
 const srcRoot = path.resolve(import.meta.dirname, '..')

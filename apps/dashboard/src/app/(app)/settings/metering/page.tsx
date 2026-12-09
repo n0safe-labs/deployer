@@ -32,6 +32,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
+import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
 
 const RANGES: readonly { value: UsageRange; label: string }[] = [
@@ -301,6 +302,21 @@ export default function MeteringPage() {
                     />
                 }
             />
+
+            <Panel title="Cost is derived, not metered" padded>
+                <p>
+                    Cost is derived from the stored rollups and the active price
+                    sheet, under{' '}
+                    <AppLink
+                        href="/settings/usage/billing"
+                        className="text-primary underline-offset-2 hover:underline"
+                    >
+                        Billing
+                    </AppLink>
+                    . Storage cost is not rated because metering stores a
+                    maximum byte count, not byte-seconds.
+                </p>
+            </Panel>
 
             {query.isError && data === undefined ? (
                 isNotFound(query.error) ? (

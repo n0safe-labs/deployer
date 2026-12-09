@@ -24,6 +24,7 @@ const TABS = [
     { href: '/settings/alerts', label: 'Alerts & incidents' },
     { href: '/settings/status-page', label: 'Status page' },
     { href: '/settings/usage', label: 'Usage' },
+    { href: '/settings/usage/billing', label: 'Billing' },
     { href: '/settings/metering', label: 'Metering & quotas' },
 ] as const
 

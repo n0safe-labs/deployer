@@ -340,6 +340,26 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     access_review_campaign: 'bff',
     access_review_item: 'bff',
     access_review_event: 'bff',
+    // B08: the tenant's FinOps rows. The BFF writes price sheets, cost centres,
+    // budgets, the billing account/subscription/checkout, invoices and dunning
+    // attempts; no domain service owns them. `billing_webhook_event` is the
+    // provider-delivery ledger (the idempotency key for a retried webhook).
+    price_sheet: 'bff',
+    price_sheet_rate: 'bff',
+    cost_centre: 'bff',
+    cost_centre_assignment: 'bff',
+    budget: 'bff',
+    budget_alert: 'bff',
+    billing_account: 'bff',
+    billing_payment_method: 'bff',
+    billing_plan_price: 'bff',
+    billing_subscription: 'bff',
+    billing_checkout_session: 'bff',
+    billing_webhook_event: 'bff',
+    billing_invoice: 'bff',
+    billing_invoice_line: 'bff',
+    billing_invoice_event: 'bff',
+    billing_dunning_attempt: 'bff',
     // B09: incident postmortems (the RCA document + its follow-ups) and the
     // generated SLO/incident reports. The BFF is the editor and renderer; the
     // incident ledger and the SLO evidence stay with their owners.

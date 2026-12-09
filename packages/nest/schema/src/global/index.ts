@@ -1,3 +1,4 @@
+export * from './billing/index'
 export * from './fleet/index'
 export * from './health/index'
 export * from './identity/index'

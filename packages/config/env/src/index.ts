@@ -792,6 +792,19 @@ export const apiEnvSchema = zod.object({
     // reader and were deleted: they were a second, silent place to set a
     // value that never took effect.
 
+    // ─── Billing (B08) ─────────────────────────────────────────────────
+    // Optional: an install with no billing runs manual-only. Stripe calls use
+    // `fetch` + `node:crypto`, so a missing key just reports `configured: false`.
+    STRIPE_SECRET_KEY: emptyableString().optional(),
+    STRIPE_WEBHOOK_SECRET: emptyableString().optional(),
+    STRIPE_API_BASE: zod.url().optional(),
+    BILLING_INVOICE_DUE_DAYS: zod.coerce.number().int().positive().optional(),
+    BILLING_DUNNING_MAX_ATTEMPTS: zod.coerce
+        .number()
+        .int()
+        .positive()
+        .optional(),
+
     // Shared
     ...sharedEnvVars,
 })

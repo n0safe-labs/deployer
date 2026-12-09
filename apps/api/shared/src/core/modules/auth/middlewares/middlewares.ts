@@ -28,7 +28,11 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
         verify: (req, _res, buf) => {
             if (
                 req.headers['x-hub-signature-256'] !== undefined ||
-                req.headers['x-hub-signature'] !== undefined
+                req.headers['x-hub-signature'] !== undefined ||
+                // B08: a Stripe webhook is signed over the exact bytes as well;
+                // retaining them is what lets the billing route verify
+                // `stripe-signature` before it trusts the parsed JSON.
+                req.headers['stripe-signature'] !== undefined
             ) {
                 ;(req as express.Request & { rawBody?: Buffer }).rawBody = buf
             }

@@ -11,29 +11,28 @@ The runtime's `MeteringCollector` reads the **local Docker engine** on its
 interval (default 60 seconds). A container is metered only when it carries all
 of these platform labels:
 
-| Label | Meaning |
-| --- | --- |
-| `deployer.project_id` | The project the service belongs to |
-| `deployer.service_id` | The service row |
+| Label                  | Meaning                                           |
+| ---------------------- | ------------------------------------------------- |
+| `deployer.project_id`  | The project the service belongs to                |
+| `deployer.service_id`  | The service row                                   |
 | `deployer.environment` | The environment slug (`production`, `preview`, …) |
 
 For each labelled running container it calls `GET /containers/{id}/stats` once.
-The number of container calls is bounded (`METERING_MAX_CONTAINERS`, default
-200) and their concurrency is bounded (default 4). A tick never fans out one
+The number of container calls is bounded (`METERING_MAX_CONTAINERS`, default 200) and their concurrency is bounded (default 4). A tick never fans out one
 unbounded loop per container.
 
 One sample is written per **service + environment** per tick. The sample stores
 increments, not cumulative readings:
 
-| Column | Unit | How it is produced |
-| --- | --- | --- |
-| `cpu_core_seconds` | CPU core-seconds | `cpu_stats.cpu_usage.total_usage` delta ÷ 10⁹ |
-| `memory_byte_seconds` | byte-seconds | working set (`usage - cache`) × elapsed seconds |
-| `network_rx_bytes` / `network_tx_bytes` | bytes | sum of `networks[*].rx_bytes/tx_bytes` deltas |
-| `block_read_bytes` / `block_write_bytes` | bytes | sum of block-IO `Read`/`Write` counter deltas |
-| `running_replicas` | count | labelled running containers observed in the group |
-| `storage_bytes` | bytes | labelled volumes' `UsageData.Size`, when the engine reports it |
-| `host_disk_used_bytes` / `host_disk_total_bytes` | bytes | the host filesystem's `statfs`, when available |
+| Column                                           | Unit             | How it is produced                                             |
+| ------------------------------------------------ | ---------------- | -------------------------------------------------------------- |
+| `cpu_core_seconds`                               | CPU core-seconds | `cpu_stats.cpu_usage.total_usage` delta ÷ 10⁹                  |
+| `memory_byte_seconds`                            | byte-seconds     | working set (`usage - cache`) × elapsed seconds                |
+| `network_rx_bytes` / `network_tx_bytes`          | bytes            | sum of `networks[*].rx_bytes/tx_bytes` deltas                  |
+| `block_read_bytes` / `block_write_bytes`         | bytes            | sum of block-IO `Read`/`Write` counter deltas                  |
+| `running_replicas`                               | count            | labelled running containers observed in the group              |
+| `storage_bytes`                                  | bytes            | labelled volumes' `UsageData.Size`, when the engine reports it |
+| `host_disk_used_bytes` / `host_disk_total_bytes` | bytes            | the host filesystem's `statfs`, when available                 |
 
 The first tick after a collector start has no previous counters, so its
 CPU/network/block contribution is zero; that interval is a baseline, not a
@@ -55,7 +54,7 @@ Two global tables hold the data:
   tick is a no-op rather than a duplicate while two nodes can meter the same
   service independently.
 - `metering_rollups` — exact aggregates per `(resolution, service_id,
-  environment, bucket_start)`. The resolutions are `hour` and `day`.
+environment, bucket_start)`. The resolutions are `hour` and `day`.
 
 The rollup pass recomputes a bucket **from its samples and replaces it**. It
 never adds to an existing bucket. That makes an overlapping pass, a restart, or
@@ -65,11 +64,11 @@ window, then later passes rebuild only the current and previous hour/day.
 
 Retention is applied after the rollup:
 
-| Layer | Kept for |
-| --- | --- |
-| `metering_samples` | 7 days |
-| `metering_rollups` where `resolution = 'hour'` | 7 days |
-| `metering_rollups` where `resolution = 'day'` | 90 days |
+| Layer                                          | Kept for |
+| ---------------------------------------------- | -------- |
+| `metering_samples`                             | 7 days   |
+| `metering_rollups` where `resolution = 'hour'` | 7 days   |
+| `metering_rollups` where `resolution = 'day'`  | 90 days  |
 
 The daily bucket is written before its source samples are deleted, so
 downsampling cannot lose a day.
@@ -103,13 +102,13 @@ leg leaves the release columns null and names `releases` in `notChecked`.
 Quotas are stored in the project's resource settings (the existing
 `projects.settings` JSONB), next to the limits that already existed:
 
-| Setting | Scope | Enforced at |
-| --- | --- | --- |
-| `defaultCpuLimit` / `defaultMemoryLimit` | per service, default and ceiling | service create and deploy (resolver) |
-| `maxCpuLimit` / `maxMemoryLimit` | per service, hard cap | deploy and scale |
-| `maxReplicasPerService` | per service | deploy and scale |
-| `maxServicesPerProject` | project | service create (existing quota) |
-| `maxStorageBytes` | project | deploy, against measured labelled volume bytes |
+| Setting                                  | Scope                            | Enforced at                                    |
+| ---------------------------------------- | -------------------------------- | ---------------------------------------------- |
+| `defaultCpuLimit` / `defaultMemoryLimit` | per service, default and ceiling | service create and deploy (resolver)           |
+| `maxCpuLimit` / `maxMemoryLimit`         | per service, hard cap            | deploy and scale                               |
+| `maxReplicasPerService`                  | per service                      | deploy and scale                               |
+| `maxServicesPerProject`                  | project                          | service create (existing quota)                |
+| `maxStorageBytes`                        | project                          | deploy, against measured labelled volume bytes |
 
 The effective CPU/memory ceiling is the **lower** of the explicit quota and the
 legacy default; raising one never silently loosens the other. The effective
@@ -149,7 +148,11 @@ volume sample and would be a false claim.
 
 ## Non-goals
 
-- **Not a billing ledger.** There is no price, invoice, currency or tax logic.
+- **Not the price book.** Metering measures quantities; prices, budgets and invoices are the
+  billing surface in [45 — Billing & costs](./45-billing-and-costs.md). Cost is derived from these
+  rollups by the active price sheet, never written back into them. Storage is not rated: this
+  collector stores a maximum byte count, not byte-seconds, so a storage rate has no measured
+  quantity to multiply.
 - **Not cluster-wide accounting.** The collector reads the engine visible to
   this runtime process. In a multi-node swarm it meters the containers that
   engine reports; a future per-node collector can write the same sample shape.

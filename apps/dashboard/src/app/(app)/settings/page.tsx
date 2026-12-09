@@ -5,6 +5,7 @@ import {
     Bell,
     BellRing,
     Building2,
+    CreditCard,
     Fingerprint,
     Globe,
     KeyRound,
@@ -113,6 +114,13 @@ const PLATFORM: readonly Area[] = [
         description:
             'What each top-level group consumes, and reports you can download or have emailed on a schedule.',
         icon: BarChart3,
+    },
+    {
+        href: '/settings/usage/billing',
+        title: 'Billing and cost',
+        description:
+            'The billing account and plan, the price sheet and budgets that rate cost from stored metering, and invoices with their dunning.',
+        icon: CreditCard,
     },
     {
         href: '/settings/status-page',

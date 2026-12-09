@@ -3,6 +3,7 @@ import { oc } from '@orpc/contract'
 import { accessContract } from './modules/access'
 import { authContract } from './modules/auth'
 import { backupsContract } from './modules/backups'
+import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
 import { buildServersContract } from './modules/build-servers'
 import { configContract } from './modules/config'
@@ -92,6 +93,7 @@ type BffContractShape = {
     alerts: typeof alertsContract
     audit: typeof platformAuditContract
     backups: typeof backupsContract
+    billing: typeof billingContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
     organizations: typeof organizationsContract
@@ -145,6 +147,7 @@ export const bffContract: BffContractShape = oc.router({
     alerts: alertsContract,
     audit: platformAuditContract,
     backups: backupsContract,
+    billing: billingContract,
     settings: settingsContract,
     inbox: inboxContract,
     organizations: organizationsContract,
@@ -202,6 +205,7 @@ export * from './modules/identity-sso'
 export * from './modules/notifications'
 export * from './modules/alerts'
 export * from './modules/backups'
+export * from './modules/billing'
 export * from './modules/settings'
 export * from './modules/inbox'
 export * from './modules/organizations'

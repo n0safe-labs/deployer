@@ -10,38 +10,39 @@
 This series describes what Deployer is becoming. Read them in order; each one is
 standalone but assumes the vocabulary of the previous.
 
-| # | Document | Answers |
-|---|---|---|
-| 01 | [Lifecycle & ownership](./01-lifecycle-and-ownership.md) | What states can a node be in? Who owns which step? |
-| 02 | [CLI onboarding](./02-cli-onboarding.md) | `deployer status` / `deployer start`; first-run without a setup server |
-| 03 | [Configurator protocol](./03-configurator-protocol.md) | The outbound tunnel, browser UI, commands/events, revisions |
-| 04 | [Services & BFF](./04-services-and-bff.md) | The service split, contracts, what the BFF owns |
-| 05 | [Service anatomy](./05-service-anatomy.md) | The mandatory NestJS file structure for every app |
-| 06 | [Networking & DNS](./06-networking-and-dns.md) | No more `*.deployer.localhost`; dev ports; prod internal DNS + Traefik |
-| 07 | [Swarm runtime](./07-swarm-runtime.md) | How the cluster is founded, joined, and how services are placed |
-| 08 | [Boot sequences](./08-boot-sequences.md) | End-to-end worked examples with real log output |
-| 09 | [Implementation plan](./09-implementation-plan.md) | The exact order of work, what is deleted, and how "done" is verified |
-| 10 | [Developer journeys](./10-developer-journeys.md) | plain dev · dev-supervised · local; operator first-run and daily use; how status is shown |
-| 11 | [CLI as a client](./11-cli-as-a-client.md) | Local vs client modes, auth, full command surface, `configure`/`config`, exit codes |
-| 12 | [Architecture review](./12-architecture-review.md) | Adversarial pass; the contradictions found and fixed; open items |
-| 13 | [Readiness & boot gating](./13-readiness-and-preflight.md) | Preflight checks, why the port binds first, who answers "is it healthy?" |
-| 14 | [The boot orchestrator](./14-orchestrator.md) | Who decides setup vs tier, owns the phase, and gates every app |
-| 15 | [Configurator](./15-configurator.md) | Hosted UI + outbound tunnel; what the relay may and may not see |
-| 16 | [Web data](./16-web-data.md) | Server loader → hydration → cacheComponents cache policy |
-| 28 | [Platform audit log](./28-platform-audit.md) | What privileged mutations are recorded, how the hash chain works, and what it does not cover |
-| 30 | [Read-only MCP server](./30-mcp-server.md) | The stdio MCP surface, its tool list and why every tool is read-only |
-| 31 | [Declarative configuration](./31-declarative-config.md) | `deployer.yaml`: schema, plan/apply semantics, secret redaction, blocked fields and honest non-goals |
-| 33 | [Platform upgrade](./33-platform-upgrade.md) | The orchestrator upgrade journal exposed through the BFF and console: plan/begin/apply/status, confirmation, terminal states and rollback limits |
-| 34 | [Platform operational metrics](./34-platform-metrics.md) | The JSON summary, the Prometheus scrape, alert codes and thresholds, auth and what a missing source means |
-| 35 | [GitLab webhooks](./35-gitlab-webhooks.md) | Signed GitLab deliveries, push → deployment, merge-request previews, idempotency, gates, teardown and known gaps |
-| 43 | [On-call & escalation](./43-on-call-escalation.md) | Weekly schedules, timezones and overrides; policy steps and repeats; acknowledgement/recovery; dedupe and bounded history |
-| 44 | [Postgres PITR & HA](./44-postgres-pitr-ha.md) | WAL archiving, base backups and restore-to-time; streaming standbys, lease/failover and the phased path from snapshot backups |
-| 38 | [Bitbucket Cloud provider](./38-bitbucket-provider.md) | Workspace accounts, signed Bitbucket deliveries, push policy, pull-request previews, clone credentials and the wiring note |
-| 42 | [Cloud node provisioning](./42-cloud-provisioning.md) | Hetzner/DigitalOcean accounts, cloud-init join, contract ownership checks, reconcile limits and the `CLOUD_NODE_*` block |
-| 41 | [Metering & quotas](./41-metering-and-quotas.md) | Collected metrics and units, sample → hourly/daily rollups, retention, read honesty, quota semantics and failure behavior |
-| — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
-| — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
-| — | [Scheduled workloads](./scheduled-workloads.md) | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick |
+| #   | Document                                                   | Answers                                                                                                                                                  |
+| --- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01  | [Lifecycle & ownership](./01-lifecycle-and-ownership.md)   | What states can a node be in? Who owns which step?                                                                                                       |
+| 02  | [CLI onboarding](./02-cli-onboarding.md)                   | `deployer status` / `deployer start`; first-run without a setup server                                                                                   |
+| 03  | [Configurator protocol](./03-configurator-protocol.md)     | The outbound tunnel, browser UI, commands/events, revisions                                                                                              |
+| 04  | [Services & BFF](./04-services-and-bff.md)                 | The service split, contracts, what the BFF owns                                                                                                          |
+| 05  | [Service anatomy](./05-service-anatomy.md)                 | The mandatory NestJS file structure for every app                                                                                                        |
+| 06  | [Networking & DNS](./06-networking-and-dns.md)             | No more `*.deployer.localhost`; dev ports; prod internal DNS + Traefik                                                                                   |
+| 07  | [Swarm runtime](./07-swarm-runtime.md)                     | How the cluster is founded, joined, and how services are placed                                                                                          |
+| 08  | [Boot sequences](./08-boot-sequences.md)                   | End-to-end worked examples with real log output                                                                                                          |
+| 09  | [Implementation plan](./09-implementation-plan.md)         | The exact order of work, what is deleted, and how "done" is verified                                                                                     |
+| 10  | [Developer journeys](./10-developer-journeys.md)           | plain dev · dev-supervised · local; operator first-run and daily use; how status is shown                                                                |
+| 11  | [CLI as a client](./11-cli-as-a-client.md)                 | Local vs client modes, auth, full command surface, `configure`/`config`, exit codes                                                                      |
+| 12  | [Architecture review](./12-architecture-review.md)         | Adversarial pass; the contradictions found and fixed; open items                                                                                         |
+| 13  | [Readiness & boot gating](./13-readiness-and-preflight.md) | Preflight checks, why the port binds first, who answers "is it healthy?"                                                                                 |
+| 14  | [The boot orchestrator](./14-orchestrator.md)              | Who decides setup vs tier, owns the phase, and gates every app                                                                                           |
+| 15  | [Configurator](./15-configurator.md)                       | Hosted UI + outbound tunnel; what the relay may and may not see                                                                                          |
+| 16  | [Web data](./16-web-data.md)                               | Server loader → hydration → cacheComponents cache policy                                                                                                 |
+| 28  | [Platform audit log](./28-platform-audit.md)               | What privileged mutations are recorded, how the hash chain works, and what it does not cover                                                             |
+| 30  | [Read-only MCP server](./30-mcp-server.md)                 | The stdio MCP surface, its tool list and why every tool is read-only                                                                                     |
+| 31  | [Declarative configuration](./31-declarative-config.md)    | `deployer.yaml`: schema, plan/apply semantics, secret redaction, blocked fields and honest non-goals                                                     |
+| 33  | [Platform upgrade](./33-platform-upgrade.md)               | The orchestrator upgrade journal exposed through the BFF and console: plan/begin/apply/status, confirmation, terminal states and rollback limits         |
+| 34  | [Platform operational metrics](./34-platform-metrics.md)   | The JSON summary, the Prometheus scrape, alert codes and thresholds, auth and what a missing source means                                                |
+| 35  | [GitLab webhooks](./35-gitlab-webhooks.md)                 | Signed GitLab deliveries, push → deployment, merge-request previews, idempotency, gates, teardown and known gaps                                         |
+| 43  | [On-call & escalation](./43-on-call-escalation.md)         | Weekly schedules, timezones and overrides; policy steps and repeats; acknowledgement/recovery; dedupe and bounded history                                |
+| 44  | [Postgres PITR & HA](./44-postgres-pitr-ha.md)             | WAL archiving, base backups and restore-to-time; streaming standbys, lease/failover and the phased path from snapshot backups                            |
+| 38  | [Bitbucket Cloud provider](./38-bitbucket-provider.md)     | Workspace accounts, signed Bitbucket deliveries, push policy, pull-request previews, clone credentials and the wiring note                               |
+| 42  | [Cloud node provisioning](./42-cloud-provisioning.md)      | Hetzner/DigitalOcean accounts, cloud-init join, contract ownership checks, reconcile limits and the `CLOUD_NODE_*` block                                 |
+| 41  | [Metering & quotas](./41-metering-and-quotas.md)           | Collected metrics and units, sample → hourly/daily rollups, retention, read honesty, quota semantics and failure behavior                                |
+| —   | [Access requirements](./access-requirements.md)            | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer      |
+| —   | [Effect + oRPC conventions](./effect-orpc-conventions.md)  | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect                                                                        |
+| —   | [Scheduled workloads](./scheduled-workloads.md)            | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick                                                         |
+| —   | [Billing & costs](./45-billing-and-costs.md)               | Price sheets and rates, cost centres, budgets and alerts, showback honesty, accounts/subscriptions/checkout, invoices/tax/dunning and the degraded paths |
 
 ## Executive summary
 
