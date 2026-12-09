@@ -28,7 +28,13 @@ import {
 } from '@/domains/settings/hooks'
 
 /** The display name: remounted by its parent when the saved name changes, so it never goes stale. */
-function NameForm({ initialName }: { initialName: string }) {
+function NameForm({
+    initialName,
+    readOnly,
+}: {
+    initialName: string
+    readOnly: boolean
+}) {
     const save = useUpdateProfile()
     const form = useFormState({
         initial: { name: initialName },
@@ -59,13 +65,14 @@ function NameForm({ initialName }: { initialName: string }) {
                     {...form.bind('name')}
                     autoComplete="name"
                     maxLength={120}
+                    disabled={readOnly}
                 />
             </Field>
             <Button
                 type="submit"
                 variant="primary"
                 loading={save.pending}
-                disabled={!form.dirty}
+                disabled={readOnly || !form.dirty}
             >
                 Save name
             </Button>
@@ -130,7 +137,7 @@ function ChangeEmailSheet({
 }
 
 /** Who you are on this platform: name, email, role, and since when. */
-export function ProfilePanel() {
+export function ProfilePanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = useAccount()
     const data = query.data
     const profile = data?.profile ?? null
@@ -152,6 +159,12 @@ export function ProfilePanel() {
     } else {
         body = (
             <div className="space-y-6">
+                {readOnly ? (
+                    <p className="text-muted-foreground">
+                        Profile changes are disabled because this session is
+                        impersonating another account and is read-only.
+                    </p>
+                ) : null}
                 <div className="flex items-center gap-4">
                     <Avatar
                         name={profile.name}
@@ -166,7 +179,11 @@ export function ProfilePanel() {
                         </p>
                     </div>
                 </div>
-                <NameForm key={profile.name} initialName={profile.name} />
+                <NameForm
+                    key={profile.name}
+                    initialName={profile.name}
+                    readOnly={readOnly}
+                />
                 <KeyValueList
                     items={[
                         {
@@ -181,6 +198,7 @@ export function ProfilePanel() {
                                     </Badge>
                                     <Button
                                         size="sm"
+                                        disabled={readOnly}
                                         onClick={() => {
                                             setEmailOpen(true)
                                         }}

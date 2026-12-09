@@ -13,7 +13,7 @@ import { PasswordSheet } from './password-sheet'
 import { TwoFactorPanel } from './two-factor-panel'
 
 /** How you prove it is you: the passkey check, the password and the second factor. */
-export function SecurityPanel() {
+export function SecurityPanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = useAccount()
     const [passwordOpen, setPasswordOpen] = useState(false)
 
@@ -24,7 +24,12 @@ export function SecurityPanel() {
             padded
         >
             <div className="space-y-6">
-                {query.isPending ? (
+                {readOnly ? (
+                    <p className="text-muted-foreground">
+                        Sign-in security is disabled because this session is
+                        impersonating another account and is read-only.
+                    </p>
+                ) : query.isPending ? (
                     <SkeletonRows rows={1} />
                 ) : query.isError && !query.data ? (
                     <ReadError
@@ -48,6 +53,7 @@ export function SecurityPanel() {
                     <Button
                         size="sm"
                         iconStart={<KeyRound aria-hidden className="size-4" />}
+                        disabled={readOnly}
                         onClick={() => {
                             setPasswordOpen(true)
                         }}
@@ -56,7 +62,7 @@ export function SecurityPanel() {
                     </Button>
                 </div>
 
-                <TwoFactorPanel />
+                <TwoFactorPanel readOnly={readOnly} />
 
                 <PasswordSheet
                     open={passwordOpen}

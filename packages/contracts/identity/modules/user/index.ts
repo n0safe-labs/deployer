@@ -19,7 +19,7 @@ import { userDeleteContract } from './delete'
 import { userFindByIdContract } from './findById'
 import { userListContract } from './list'
 import { userSecurityContract } from './security'
-import { selfExportContract } from './self'
+import { selfExportContract, selfOwnedResourcesContract } from './self'
 import { selfDeleteContract } from './self-delete'
 import { userUpdateContract } from './update'
 
@@ -44,6 +44,7 @@ export const userContract = oc
         dsarSubject: userDsarSubjectContract,
         anonymize: userAnonymizeContract,
         exportSelf: selfExportContract,
+        ownedResources: selfOwnedResourcesContract,
         deleteSelf: selfDeleteContract,
     })
 

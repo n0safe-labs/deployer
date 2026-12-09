@@ -11,7 +11,12 @@ import {
     optional,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { iso, isoOrNull, toProfile, toStepUp } from '../mappers'
+import {
+    toAccountExport,
+    toOwnedResources,
+    toProfile,
+    toStepUp,
+} from '../mappers'
 import { SettingsClientsPort } from '../settings.ports'
 
 /**
@@ -33,10 +38,15 @@ class AccountServiceImpl {
             const stepUp = clients.effectFor('identity', stepUpContract)
             const sections: Section[] = []
 
-            const [exported, status] = yield* Effect.all(
+            const [exported, status, owned] = yield* Effect.all(
                 [
                     optional(sections, 'profile', user.exportSelf({})),
                     optional(sections, 'stepUp', stepUp.status({})),
+                    optional(
+                        sections,
+                        'ownedResources',
+                        user.ownedResources({})
+                    ),
                 ] as const,
                 { concurrency: 'unbounded' }
             )
@@ -44,6 +54,7 @@ class AccountServiceImpl {
             const account: SettingAccount = {
                 profile: exported === null ? null : toProfile(exported.user),
                 stepUp: status === null ? null : toStepUp(status),
+                ownedResources: owned === null ? null : toOwnedResources(owned),
                 notChecked: sections.flatMap((section) =>
                     section.ok
                         ? []
@@ -72,35 +83,19 @@ class AccountServiceImpl {
             const exported = yield* clients
                 .effectFor('identity', userContract)
                 .exportSelf({})
-            const document: SettingAccountExport = {
-                exportedAt: iso(exported.exportedAt),
-                profile: toProfile(exported.user),
-                sessions: exported.sessions.map((session) => ({
-                    id: session.id,
-                    createdAt: iso(session.createdAt),
-                    expiresAt: iso(session.expiresAt),
-                    ipAddress: session.ipAddress,
-                    userAgent: session.userAgent,
-                    impersonatedBy: session.impersonatedBy,
-                })),
-                apiKeys: exported.apiKeys.map((key) => ({
-                    id: key.id,
-                    name: key.name,
-                    createdAt: iso(key.createdAt),
-                    expiresAt: isoOrNull(key.expiresAt),
-                    lastUsedAt: isoOrNull(key.lastUsedAt),
-                    enabled: key.enabled,
-                })),
-            }
+            const document: SettingAccountExport = toAccountExport(exported)
             return document
         })
     }
 
-    /** Identity enforces the passkey proof and refuses the last super admin; its refusal is the answer. */
-    deleteSelf() {
+    /**
+     * Identity enforces the passkey proof, refuses the last super admin and refuses an
+     * unacknowledged owned-resource cascade; its refusal, including the counts, is the answer.
+     */
+    deleteSelf(input: { acknowledgeOwnedResources?: boolean } = {}) {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
-            yield* clients.effectFor('identity', userContract).deleteSelf({})
+            yield* clients.effectFor('identity', userContract).deleteSelf(input)
             return { deleted: true as const }
         })
     }

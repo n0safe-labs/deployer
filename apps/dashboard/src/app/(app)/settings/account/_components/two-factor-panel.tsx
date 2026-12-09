@@ -41,7 +41,7 @@ const digitsOnly = (value: string) => value.replace(/\s/g, '')
  * session's `twoFactorEnabled`; `local` carries the answer of an action just taken until the
  * session catches up.
  */
-export function TwoFactorPanel() {
+export function TwoFactorPanel({ readOnly = false }: { readOnly?: boolean }) {
     const { data: session } = useSession()
     const fromSession = Boolean(
         (session?.user as { twoFactorEnabled?: boolean } | undefined)
@@ -92,7 +92,7 @@ export function TwoFactorPanel() {
                         <>
                             <Button
                                 size="sm"
-                                disabled={tf.busy}
+                                disabled={readOnly || tf.busy}
                                 onClick={() => {
                                     setNewCodesOpen(true)
                                 }}
@@ -102,7 +102,7 @@ export function TwoFactorPanel() {
                             <Button
                                 size="sm"
                                 variant="danger"
-                                disabled={tf.busy}
+                                disabled={readOnly || tf.busy}
                                 onClick={() => {
                                     setOffOpen(true)
                                 }}
@@ -114,6 +114,7 @@ export function TwoFactorPanel() {
                         <Button
                             size="sm"
                             variant="primary"
+                            disabled={readOnly}
                             onClick={() => {
                                 tf.clear()
                                 setSetupOpen(true)

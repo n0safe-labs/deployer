@@ -427,6 +427,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         reason: 'Account deletion must detect the variable templates an account created before cascading or refusing; identity reads, project remains the only writer.',
     },
     {
+        table: 'group_grants',
+        writer: 'project',
+        readers: ['identity'],
+        reason: "The caller's self-export lists the group roles granted to them; identity reads the grant row, project remains the only writer.",
+    },
+    {
         table: 'service_compose_reviews',
         writer: 'project',
         readers: ['runtime'],
@@ -524,8 +530,8 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'project_collaborators',
         writer: 'project',
-        readers: ['runtime'],
-        reason: "runtime resolves who may operate a deployment's project when it accepts a deployment request; it reads the membership row and never adds or removes one. project owns the collaborator aggregate.",
+        readers: ['runtime', 'identity'],
+        reason: "runtime resolves who may operate a deployment's project when it accepts a deployment request; identity lists the caller's project memberships in their self-export. Both read, and neither adds or removes a row. project owns the collaborator aggregate.",
     },
     {
         table: 'environment_variables',

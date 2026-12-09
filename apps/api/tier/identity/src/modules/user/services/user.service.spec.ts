@@ -79,7 +79,17 @@ function makeRepository() {
     // A deployment with more than one owner: a test that exercises the lock-out guard overrides this.
     repo.countActiveByRole.mockImplementation(() => Effect.succeed(2))
     // Most accounts own nothing; the cascade-guard tests override this.
-    repo.countOwnedResources.mockImplementation(() => Effect.succeed(0))
+    repo.countOwnedResources.mockImplementation(() =>
+        Effect.succeed({
+            groups: 0,
+            projects: 0,
+            environments: 0,
+            environmentTemplates: 0,
+            environmentVariables: 0,
+            variableTemplates: 0,
+            total: 0,
+        })
+    )
     repo.applySecurityChange.mockImplementation((id: string, patch: object) =>
         Effect.succeed(userRow({ id, ...patch }))
     )
@@ -336,6 +346,51 @@ describe('UserService', () => {
             expect(repo.revokeCredentials).toHaveBeenCalledWith('root-2')
             expect(repo.delete).toHaveBeenCalledWith('root-2')
         })
+
+        it('refuses owned work with a typed conflict carrying the counts', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            const owned = {
+                groups: 2,
+                projects: 1,
+                environments: 3,
+                environmentTemplates: 0,
+                environmentVariables: 4,
+                variableTemplates: 0,
+                total: 10,
+            }
+            repo.countOwnedResources.mockReturnValue(Effect.succeed(owned))
+
+            const outcome = await run(Effect.flip(service.deleteSelf(member)))
+
+            expect(outcome).toBeInstanceOf(UserConflict)
+            expect(outcome).toMatchObject({ ownedResources: owned })
+            expect(repo.revokeCredentials).not.toHaveBeenCalled()
+            expect(repo.delete).not.toHaveBeenCalled()
+        })
+
+        it('deletes after the owned-resource cascade is acknowledged', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.countOwnedResources.mockReturnValue(
+                Effect.succeed({
+                    groups: 1,
+                    projects: 0,
+                    environments: 0,
+                    environmentTemplates: 0,
+                    environmentVariables: 0,
+                    variableTemplates: 0,
+                    total: 1,
+                })
+            )
+
+            await run(
+                service.deleteSelf(member, {
+                    acknowledgeOwnedResources: true,
+                })
+            )
+
+            expect(repo.revokeCredentials).toHaveBeenCalledWith('user-1')
+            expect(repo.delete).toHaveBeenCalledWith('user-1')
+        })
     })
 
     describe('exportSelf', () => {
@@ -363,6 +418,16 @@ describe('UserService', () => {
                             enabled: true,
                         },
                     ],
+                    passkeys: [],
+                    twoFactorEnabled: false,
+                    grants: [],
+                    organizationMemberships: [],
+                    projectMemberships: [],
+                    groupMemberships: [],
+                    notificationPreferences: null,
+                    pushSubscriptions: [],
+                    audit: [],
+                    auditTruncated: false,
                 })
             )
 
@@ -1074,7 +1139,17 @@ describe('UserService', () => {
 
         it('refuses while the account still owns resources, without touching credentials', async () => {
             repo.findById.mockReturnValue(Effect.succeed(userRow()))
-            repo.countOwnedResources.mockReturnValue(Effect.succeed(3))
+            repo.countOwnedResources.mockReturnValue(
+                Effect.succeed({
+                    groups: 0,
+                    projects: 0,
+                    environments: 0,
+                    environmentTemplates: 0,
+                    environmentVariables: 0,
+                    variableTemplates: 0,
+                    total: 3,
+                })
+            )
 
             const outcome = await failureOf(service.delete(admin, 'user-1'))
 

@@ -73,7 +73,7 @@ function AddPasskeySheet({
 }
 
 /** The passkeys that can sign in to this account and unlock critical actions. */
-export function PasskeysPanel() {
+export function PasskeysPanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = usePasskeys()
     const remove = useDeletePasskey()
     const [adding, setAdding] = useState(false)
@@ -90,6 +90,7 @@ export function PasskeysPanel() {
                     size="sm"
                     variant="primary"
                     iconStart={<Plus aria-hidden className="size-4" />}
+                    disabled={readOnly}
                     onClick={() => {
                         setAdding(true)
                     }}
@@ -149,6 +150,7 @@ export function PasskeysPanel() {
                         action={
                             <Button
                                 variant="primary"
+                                disabled={readOnly}
                                 onClick={() => {
                                     setAdding(true)
                                 }}
@@ -158,15 +160,19 @@ export function PasskeysPanel() {
                         }
                     />
                 }
-                rowActions={(row) => [
-                    {
-                        label: 'Remove passkey',
-                        tone: 'danger',
-                        onSelect: () => {
-                            setTarget(row)
-                        },
-                    },
-                ]}
+                rowActions={(row) =>
+                    readOnly
+                        ? []
+                        : [
+                              {
+                                  label: 'Remove passkey',
+                                  tone: 'danger',
+                                  onSelect: () => {
+                                      setTarget(row)
+                                  },
+                              },
+                          ]
+                }
                 rowActionsLabel={(row) =>
                     `Actions for ${row.name ?? 'passkey'}`
                 }

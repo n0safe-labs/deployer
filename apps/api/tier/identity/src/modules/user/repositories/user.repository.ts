@@ -14,16 +14,28 @@ import {
     user,
     userVapidKeys,
 } from '@deployer/nest-schema/global/identity/auth'
-import { organizationMember } from '@deployer/nest-schema/global/identity/organization'
+import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import {
+    authzGrants,
+    authzRoles,
+} from '@deployer/nest-schema/global/identity/authz'
 import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
-import { projects } from '@deployer/nest-schema/global/project/deployment'
+import {
+    organization,
+    organizationMember,
+} from '@deployer/nest-schema/global/identity/organization'
+import { notificationPreferences } from '@deployer/nest-schema/global/platform/notifications'
+import {
+    projects,
+    projectCollaborators,
+} from '@deployer/nest-schema/global/project/deployment'
 import {
     environmentTemplates,
     environments,
     environmentVariables,
     variableTemplates,
 } from '@deployer/nest-schema/global/project/environment'
-import { groups } from '@deployer/nest-schema/global/project/group'
+import { groupGrants, groups } from '@deployer/nest-schema/global/project/group'
 import {
     buildFilterCondition,
     listBuilder,
@@ -41,6 +53,7 @@ import { attempt } from './user.repository.utils'
 import type { UserPage } from './user.repository.types'
 import type {
     NewUser,
+    OwnedResourceCounts,
     SelfExportData,
     User,
     UserPatch,
@@ -160,15 +173,15 @@ export type UserRepositoryShape = {
         role: string
     ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
     /**
-     * How many rows a deletion would cascade away because this account owns them.
+     * How many rows a deletion would cascade away because this account owns them, by kind.
      *
-     * The six tables are the ones a person owns outright: projects and groups by owner, and the
-     * environment/variable records they created. A non-zero answer means the account cannot be
-     * deleted until that work is handed to someone else.
+     * The six tables are the ones a person owns outright: projects, groups, environment/variable
+     * records and their templates. `total` is the sum, so a screen cannot print a total that
+     * disagrees with its parts.
      */
     readonly countOwnedResources: (
         userId: string
-    ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
+    ) => Effect.Effect<OwnedResourceCounts, UserRepositoryFailure, DatabasePort>
     readonly exportFor: (
         userId: string
     ) => Effect.Effect<SelfExportData, UserRepositoryFailure, DatabasePort>
@@ -265,7 +278,14 @@ export class UserRepository extends Context.Service<
                 return yield* attempt(async () => {
                     // One parallel read: a delete must not walk six tables serially to find out it
                     // is refused, and a failure of any read refuses the delete rather than guess.
-                    const owned = await Promise.all([
+                    const [
+                        projectsOwned,
+                        groupsOwned,
+                        templates,
+                        envs,
+                        vars,
+                        varTemplates,
+                    ] = await Promise.all([
                         db
                             .select({ value: count() })
                             .from(projects)
@@ -291,10 +311,22 @@ export class UserRepository extends Context.Service<
                             .from(variableTemplates)
                             .where(eq(variableTemplates.createdBy, userId)),
                     ])
-                    return owned.reduce(
-                        (total, rows) => total + (rows[0]?.value ?? 0),
-                        0
-                    )
+
+                    const counts = {
+                        projects: projectsOwned[0]?.value ?? 0,
+                        groups: groupsOwned[0]?.value ?? 0,
+                        environmentTemplates: templates[0]?.value ?? 0,
+                        environments: envs[0]?.value ?? 0,
+                        environmentVariables: vars[0]?.value ?? 0,
+                        variableTemplates: varTemplates[0]?.value ?? 0,
+                    }
+                    return {
+                        ...counts,
+                        total: Object.values(counts).reduce(
+                            (sum, value) => sum + value,
+                            0
+                        ),
+                    }
                 })
             })
         }
@@ -305,7 +337,20 @@ export class UserRepository extends Context.Service<
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
-                    const [sessions, apiKeys] = await Promise.all([
+                    const AUDIT_LIMIT = 1000
+                    const [
+                        sessions,
+                        apiKeys,
+                        passkeys,
+                        twoFactorRows,
+                        grants,
+                        organizationRows,
+                        projectRows,
+                        groupRows,
+                        preferences,
+                        pushSubscriptions,
+                        auditRows,
+                    ] = await Promise.all([
                         db
                             .select({
                                 id: session.id,
@@ -330,14 +375,201 @@ export class UserRepository extends Context.Service<
                             .from(apikey)
                             .where(eq(apikey.referenceId, userId))
                             .orderBy(desc(apikey.createdAt)),
+                        db
+                            .select({
+                                id: passkey.id,
+                                name: passkey.name,
+                                createdAt: passkey.createdAt,
+                                deviceType: passkey.deviceType,
+                                backedUp: passkey.backedUp,
+                                transports: passkey.transports,
+                            })
+                            .from(passkey)
+                            .where(eq(passkey.userId, userId))
+                            .orderBy(desc(passkey.createdAt)),
+                        db
+                            .select({ twoFactorEnabled: user.twoFactorEnabled })
+                            .from(user)
+                            .where(eq(user.id, userId))
+                            .limit(1),
+                        db
+                            .select({
+                                roleName: authzRoles.name,
+                                permissions: authzGrants.permissions,
+                                effect: authzGrants.effect,
+                                scopeType: authzGrants.scopeType,
+                                scopeId: authzGrants.scopeId,
+                                source: authzGrants.source,
+                                createdAt: authzGrants.createdAt,
+                                expiresAt: authzGrants.expiresAt,
+                                revokedAt: authzGrants.revokedAt,
+                            })
+                            .from(authzGrants)
+                            .leftJoin(
+                                authzRoles,
+                                eq(authzGrants.roleId, authzRoles.id)
+                            )
+                            .where(
+                                and(
+                                    eq(authzGrants.subjectType, 'user'),
+                                    eq(authzGrants.subjectId, userId)
+                                )
+                            )
+                            .orderBy(desc(authzGrants.createdAt)),
+                        db
+                            .select({
+                                organizationId:
+                                    organizationMember.organizationId,
+                                organizationName: organization.name,
+                                role: organizationMember.role,
+                                joinedAt: organizationMember.joinedAt,
+                            })
+                            .from(organizationMember)
+                            .leftJoin(
+                                organization,
+                                eq(
+                                    organizationMember.organizationId,
+                                    organization.id
+                                )
+                            )
+                            .where(eq(organizationMember.userId, userId))
+                            .orderBy(desc(organizationMember.joinedAt)),
+                        db
+                            .select({
+                                projectId: projectCollaborators.projectId,
+                                projectName: projects.name,
+                                role: projectCollaborators.role,
+                                invitedAt: projectCollaborators.invitedAt,
+                                acceptedAt: projectCollaborators.acceptedAt,
+                            })
+                            .from(projectCollaborators)
+                            .leftJoin(
+                                projects,
+                                eq(projectCollaborators.projectId, projects.id)
+                            )
+                            .where(eq(projectCollaborators.userId, userId))
+                            .orderBy(desc(projectCollaborators.invitedAt)),
+                        db
+                            .select({
+                                groupId: groupGrants.groupId,
+                                groupName: groups.name,
+                                role: groupGrants.role,
+                                createdAt: groupGrants.createdAt,
+                            })
+                            .from(groupGrants)
+                            .leftJoin(
+                                groups,
+                                eq(groupGrants.groupId, groups.id)
+                            )
+                            .where(
+                                and(
+                                    eq(groupGrants.subjectType, 'user'),
+                                    eq(groupGrants.subjectId, userId)
+                                )
+                            )
+                            .orderBy(desc(groupGrants.createdAt)),
+                        db
+                            .select()
+                            .from(notificationPreferences)
+                            .where(eq(notificationPreferences.userId, userId))
+                            .limit(1),
+                        db
+                            .select({
+                                id: pushSubscription.id,
+                                endpoint: pushSubscription.endpoint,
+                                deviceName: pushSubscription.deviceName,
+                                userAgent: pushSubscription.userAgent,
+                                isActive: pushSubscription.isActive,
+                                createdAt: pushSubscription.createdAt,
+                                lastUsedAt: pushSubscription.lastUsedAt,
+                            })
+                            .from(pushSubscription)
+                            .where(eq(pushSubscription.userId, userId))
+                            .orderBy(desc(pushSubscription.createdAt)),
+                        db
+                            .select({
+                                id: authAuditEvents.id,
+                                action: authAuditEvents.action,
+                                actorId: authAuditEvents.actorId,
+                                targetId: authAuditEvents.targetId,
+                                ip: authAuditEvents.ip,
+                                userAgent: authAuditEvents.userAgent,
+                                detail: authAuditEvents.detail,
+                                createdAt: authAuditEvents.createdAt,
+                            })
+                            .from(authAuditEvents)
+                            .where(
+                                or(
+                                    eq(authAuditEvents.actorId, userId),
+                                    eq(authAuditEvents.targetId, userId)
+                                )
+                            )
+                            .orderBy(
+                                desc(authAuditEvents.createdAt),
+                                desc(authAuditEvents.id)
+                            )
+                            .limit(AUDIT_LIMIT + 1),
                     ])
 
+                    const preference = preferences[0]
                     return {
                         sessions,
                         apiKeys: apiKeys.map((key) => ({
                             ...key,
                             enabled: key.enabled ?? true,
                         })),
+                        passkeys: passkeys.map((entry) => ({
+                            id: entry.id,
+                            name: entry.name,
+                            createdAt: entry.createdAt,
+                            deviceType: entry.deviceType,
+                            backedUp: entry.backedUp,
+                            transports:
+                                entry.transports === null ||
+                                entry.transports === ''
+                                    ? []
+                                    : entry.transports
+                                          .split(',')
+                                          .map((transport) => transport.trim())
+                                          .filter(
+                                              (transport) => transport !== ''
+                                          ),
+                        })),
+                        twoFactorEnabled:
+                            twoFactorRows[0]?.twoFactorEnabled ?? false,
+                        grants: grants.map((grant) => ({
+                            ...grant,
+                            permissions:
+                                grant.permissions === null
+                                    ? null
+                                    : [...grant.permissions],
+                        })),
+                        organizationMemberships: organizationRows,
+                        projectMemberships: projectRows,
+                        groupMemberships: groupRows,
+                        notificationPreferences:
+                            preference === undefined
+                                ? null
+                                : {
+                                      enabled: preference.enabled,
+                                      emailEnabled: preference.emailEnabled,
+                                      eventTypes: preference.eventTypes,
+                                      minSeverity: preference.minSeverity,
+                                      quietHoursEnabled:
+                                          preference.quietHoursEnabled,
+                                      quietHoursStart:
+                                          preference.quietHoursStart,
+                                      quietHoursEnd: preference.quietHoursEnd,
+                                      quietHoursTimezone:
+                                          preference.quietHoursTimezone,
+                                      quietHoursAllowCritical:
+                                          preference.quietHoursAllowCritical,
+                                      digestCadence: preference.digestCadence,
+                                      digestHour: preference.digestHour,
+                                  },
+                        pushSubscriptions,
+                        audit: auditRows.slice(0, AUDIT_LIMIT),
+                        auditTruncated: auditRows.length > AUDIT_LIMIT,
                     }
                 })
             })

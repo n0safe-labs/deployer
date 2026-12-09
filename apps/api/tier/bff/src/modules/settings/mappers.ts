@@ -1,8 +1,10 @@
 import type {
+    SettingAccountExport,
     SettingAppInstance,
     SettingManagedWeb,
     SettingMeshAgent,
     SettingNodeConfig,
+    SettingOwnedResourceCounts,
     SettingProfile,
     SettingSecret,
     SettingSecretId,
@@ -10,6 +12,7 @@ import type {
     SettingStepUp,
     SettingStoredSecrets,
 } from '@deployer/bff-contracts'
+import type { SelfExport } from '@deployer/identity-contracts'
 
 /**
  * Pure mappers from what the services answer to what the settings screens render.
@@ -79,6 +82,148 @@ export function toStepUp(status: StepUpLike): SettingStepUp {
         verifiedAt: isoOrNull(status.verifiedAt),
         expiresAt: isoOrNull(status.expiresAt),
         windowSeconds: status.windowSeconds,
+    }
+}
+
+export type OwnedResourceCountsLike = {
+    readonly groups: number
+    readonly projects: number
+    readonly environments: number
+    readonly environmentTemplates: number
+    readonly environmentVariables: number
+    readonly variableTemplates: number
+    readonly total: number
+}
+
+export function toOwnedResources(
+    counts: OwnedResourceCountsLike
+): SettingOwnedResourceCounts {
+    return {
+        groups: counts.groups,
+        projects: counts.projects,
+        environments: counts.environments,
+        environmentTemplates: counts.environmentTemplates,
+        environmentVariables: counts.environmentVariables,
+        variableTemplates: counts.variableTemplates,
+        total: counts.total,
+    }
+}
+
+/**
+ * The self-export document, with every date normalised to ISO and every array made concrete.
+ *
+ * Pure on purpose: identity answers `Date` over the service link and an ISO string over HTTP,
+ * and this is the only place the screen's shape is decided. Credential material never enters:
+ * the identity export has no field for it.
+ */
+export function toAccountExport(exported: SelfExport): SettingAccountExport {
+    return {
+        exportedAt: iso(exported.exportedAt),
+        profile: toProfile(exported.user),
+        sessions: exported.sessions.map((session) => ({
+            id: session.id,
+            createdAt: iso(session.createdAt),
+            expiresAt: iso(session.expiresAt),
+            ipAddress: session.ipAddress,
+            userAgent: session.userAgent,
+            impersonatedBy: session.impersonatedBy,
+        })),
+        apiKeys: exported.apiKeys.map((key) => ({
+            id: key.id,
+            name: key.name,
+            createdAt: iso(key.createdAt),
+            expiresAt: isoOrNull(key.expiresAt),
+            lastUsedAt: isoOrNull(key.lastUsedAt),
+            enabled: key.enabled,
+        })),
+        passkeys: exported.passkeys.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            createdAt: isoOrNull(entry.createdAt),
+            deviceType: entry.deviceType,
+            backedUp: entry.backedUp,
+            transports: [...entry.transports],
+        })),
+        twoFactorEnabled: exported.twoFactorEnabled,
+        grants: exported.grants.map((grant) => ({
+            roleName: grant.roleName,
+            permissions:
+                grant.permissions === null ? null : [...grant.permissions],
+            effect: grant.effect,
+            scopeType: grant.scopeType,
+            scopeId: grant.scopeId,
+            source: grant.source,
+            createdAt: iso(grant.createdAt),
+            expiresAt: isoOrNull(grant.expiresAt),
+            revokedAt: isoOrNull(grant.revokedAt),
+        })),
+        organizationMemberships: exported.organizationMemberships.map(
+            (membership) => ({
+                organizationId: membership.organizationId,
+                organizationName: membership.organizationName,
+                role: membership.role,
+                joinedAt: iso(membership.joinedAt),
+            })
+        ),
+        projectMemberships: exported.projectMemberships.map((membership) => ({
+            projectId: membership.projectId,
+            projectName: membership.projectName,
+            role: membership.role,
+            invitedAt: iso(membership.invitedAt),
+            acceptedAt: isoOrNull(membership.acceptedAt),
+        })),
+        groupMemberships: exported.groupMemberships.map((membership) => ({
+            groupId: membership.groupId,
+            groupName: membership.groupName,
+            role: membership.role,
+            createdAt: iso(membership.createdAt),
+        })),
+        notificationPreferences:
+            exported.notificationPreferences === null
+                ? null
+                : {
+                      enabled: exported.notificationPreferences.enabled,
+                      emailEnabled:
+                          exported.notificationPreferences.emailEnabled,
+                      eventTypes: [
+                          ...exported.notificationPreferences.eventTypes,
+                      ],
+                      minSeverity: exported.notificationPreferences.minSeverity,
+                      quietHoursEnabled:
+                          exported.notificationPreferences.quietHoursEnabled,
+                      quietHoursStart:
+                          exported.notificationPreferences.quietHoursStart,
+                      quietHoursEnd:
+                          exported.notificationPreferences.quietHoursEnd,
+                      quietHoursTimezone:
+                          exported.notificationPreferences.quietHoursTimezone,
+                      quietHoursAllowCritical:
+                          exported.notificationPreferences
+                              .quietHoursAllowCritical,
+                      digestCadence:
+                          exported.notificationPreferences.digestCadence,
+                      digestHour: exported.notificationPreferences.digestHour,
+                  },
+        pushDevices: exported.pushSubscriptions.map((device) => ({
+            id: device.id,
+            endpoint: device.endpoint,
+            deviceName: device.deviceName,
+            userAgent: device.userAgent,
+            isActive: device.isActive,
+            createdAt: iso(device.createdAt),
+            lastUsedAt: isoOrNull(device.lastUsedAt),
+        })),
+        audit: exported.audit.map((event) => ({
+            id: event.id,
+            action: event.action,
+            actorId: event.actorId,
+            targetId: event.targetId,
+            ip: event.ip,
+            userAgent: event.userAgent,
+            detail: event.detail,
+            createdAt: iso(event.createdAt),
+        })),
+        auditTruncated: exported.auditTruncated,
     }
 }
 

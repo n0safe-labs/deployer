@@ -34,6 +34,7 @@ import { rule } from './user.service.utils'
 
 import type {
     NewUser,
+    OwnedResourceCounts,
     SelfExportData,
     User,
     UserPatch,
@@ -51,6 +52,11 @@ export type UserDsarSubject = {
     readonly sessions: UserSessionRow[]
     readonly apiKeys: ApiKeyRow[]
     readonly pushSubscriptions: PushSubscription[]
+}
+
+/** What a self-delete may acknowledge. Omitting it keeps the safe refusal for owned work. */
+export type SelfDeleteInput = {
+    readonly acknowledgeOwnedResources?: boolean
 }
 
 /** What an anonymisation actually removed, per credential kind. */
@@ -81,8 +87,10 @@ export type UserServiceShape = {
         UserFailure,
         Ambient | UserRepository | DatabasePort
     >
-    /** Delete the caller's own account (`AUTH-032`): step-up, last-admin guard, then cascade. */
-    readonly deleteSelf: () => Effect.Effect<
+    /** Delete the caller's own account (`AUTH-032`): step-up, last-admin guard, owned-resource refusal, then cascade. */
+    readonly deleteSelf: (
+        input?: SelfDeleteInput
+    ) => Effect.Effect<
         void,
         UserFailure,
         Ambient | UserRepository | DatabasePort | StepUpService | AuditService
@@ -90,6 +98,12 @@ export type UserServiceShape = {
     /** The caller's own data (`AUTH-032`). Scoped by the session; no capability involved. */
     readonly exportSelf: () => Effect.Effect<
         SelfExportData & { readonly exportedAt: Date; readonly user: User },
+        UserFailure,
+        Ambient | UserRepository | DatabasePort
+    >
+    /** How much work a self-delete would cascade away. Scoped to the session; no id. */
+    readonly ownedResourcesSelf: () => Effect.Effect<
+        OwnedResourceCounts,
         UserFailure,
         Ambient | UserRepository | DatabasePort
     >
@@ -285,7 +299,9 @@ export class UserService extends Context.Service<
             })
         }
 
-        deleteSelf(): ReturnType<UserServiceShape['deleteSelf']> {
+        deleteSelf(
+            input: SelfDeleteInput = {}
+        ): ReturnType<UserServiceShape['deleteSelf']> {
             return Effect.gen({ self: this }, function* () {
                 const stepUp = yield* StepUpService
                 yield* stepUp.assertCritical().pipe(
@@ -312,6 +328,19 @@ export class UserService extends Context.Service<
                 // Deleting the last usable super admin is a lockout, not a lifecycle action.
                 yield* this.assertOwnerRemains(self)
 
+                // Deletion cascades through what this account owns. Refuse with the counts until
+                // the caller explicitly accepts it; this is a refusal, not a transfer workflow.
+                const owned = yield* users.countOwnedResources(actor.id)
+                if (
+                    owned.total > 0 &&
+                    input.acknowledgeOwnedResources !== true
+                ) {
+                    return yield* new UserConflict({
+                        reason: `deleting this account also removes ${String(owned.total)} owned groups, projects, environments, variables or templates`,
+                        ownedResources: owned,
+                    })
+                }
+
                 // Credentials first: the sessions and keys are cascaded by the row, but revoking makes the window explicit.
                 yield* users.revokeCredentials(actor.id)
                 yield* users.delete(actor.id)
@@ -321,7 +350,11 @@ export class UserService extends Context.Service<
                     action: 'user-deleted',
                     actorId: actor.id,
                     targetId: actor.id,
-                    detail: { self: true, role: self.role ?? 'user' },
+                    detail: {
+                        self: true,
+                        role: self.role ?? 'user',
+                        ...(owned.total === 0 ? {} : { ownedResources: owned }),
+                    },
                 })
             })
         }
@@ -343,6 +376,21 @@ export class UserService extends Context.Service<
 
                 const data = yield* users.exportFor(actor.id)
                 return { exportedAt: new Date(), user: self, ...data }
+            })
+        }
+
+        ownedResourcesSelf(): ReturnType<
+            UserServiceShape['ownedResourcesSelf']
+        > {
+            return Effect.gen(function* () {
+                const actor = yield* CurrentActor
+                if (actor.kind !== 'user') {
+                    return yield* new UserForbidden({
+                        reason: 'only a signed-in account has owned resources',
+                    })
+                }
+                const users = yield* UserRepository
+                return yield* users.countOwnedResources(actor.id)
             })
         }
 
@@ -956,9 +1004,10 @@ export class UserService extends Context.Service<
                 // A delete cascades through what this account owns. Refuse before approval and
                 // before any credential is touched: a guard that runs after the write is not one.
                 const owned = yield* users.countOwnedResources(id)
-                if (owned > 0) {
+                if (owned.total > 0) {
                     return yield* new UserConflict({
-                        reason: `transfer ownership of ${String(owned)} owned resources first`,
+                        reason: `transfer ownership of ${String(owned.total)} owned resources first`,
+                        ownedResources: owned,
                     })
                 }
 

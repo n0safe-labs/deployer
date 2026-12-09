@@ -23,7 +23,7 @@ import {
 import { useSession } from '@/lib/auth'
 
 /** Every device that holds a session for this account, and the way to sign each out. */
-export function SessionsPanel() {
+export function SessionsPanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = useSessions()
     const { data: session } = useSession()
     const revoke = useRevokeSession()
@@ -44,7 +44,7 @@ export function SessionsPanel() {
             actions={
                 <Button
                     size="sm"
-                    disabled={others.length === 0}
+                    disabled={readOnly || others.length === 0}
                     onClick={() => {
                         setOthersOpen(true)
                     }}
@@ -107,7 +107,7 @@ export function SessionsPanel() {
                     />
                 }
                 rowActions={(row) =>
-                    row.id === currentId
+                    readOnly || row.id === currentId
                         ? []
                         : [
                               {

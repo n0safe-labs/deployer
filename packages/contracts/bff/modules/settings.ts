@@ -60,11 +60,27 @@ export const settingProfileSchema = z.object({
 })
 export type SettingProfile = z.output<typeof settingProfileSchema>
 
+/** How many rows an account deletion would cascade away because the caller owns them. */
+export const settingOwnedResourceCountsSchema = z.object({
+    groups: z.number().int().nonnegative(),
+    projects: z.number().int().nonnegative(),
+    environments: z.number().int().nonnegative(),
+    environmentTemplates: z.number().int().nonnegative(),
+    environmentVariables: z.number().int().nonnegative(),
+    variableTemplates: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+})
+export type SettingOwnedResourceCounts = z.output<
+    typeof settingOwnedResourceCountsSchema
+>
+
 export const settingAccountSchema = z.object({
     profile: settingProfileSchema.nullable(),
     stepUp: settingStepUpSchema.nullable(),
+    /** The preflight a delete needs before it can be acknowledged; null when it could not be read. */
+    ownedResources: settingOwnedResourceCountsSchema.nullable(),
     /** Sources that did not answer: their blocks above are null, not empty. */
-    notChecked: z.array(z.enum(['profile', 'stepUp'])),
+    notChecked: z.array(z.enum(['profile', 'stepUp', 'ownedResources'])),
     generatedAt: z.string(),
 })
 export type SettingAccount = z.output<typeof settingAccountSchema>
@@ -89,17 +105,130 @@ export const settingExportApiKeySchema = z.object({
     enabled: z.boolean(),
 })
 
-/** Everything the platform holds about the caller, in one document. Credential material is absent by construction. */
+/**
+ * One passkey, without its public key or credential id.
+ *
+ * Those are what the authenticator verifies against; an export must not become a credential
+ * dump. The device kind, sync state and transports are enough to recognise the passkey.
+ */
+export const settingExportPasskeySchema = z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    createdAt: z.string().nullable(),
+    deviceType: z.string().nullable(),
+    backedUp: z.boolean(),
+    transports: z.array(z.string()),
+})
+
+export const settingExportGrantSchema = z.object({
+    roleName: z.string().nullable(),
+    permissions: z.array(z.string()).nullable(),
+    effect: z.enum(['allow', 'deny']),
+    scopeType: z.string(),
+    scopeId: z.string().nullable(),
+    source: z.string(),
+    createdAt: z.string(),
+    expiresAt: z.string().nullable(),
+    revokedAt: z.string().nullable(),
+})
+
+export const settingExportOrganizationMembershipSchema = z.object({
+    organizationId: z.string(),
+    organizationName: z.string().nullable(),
+    role: z.string(),
+    joinedAt: z.string(),
+})
+
+export const settingExportProjectMembershipSchema = z.object({
+    projectId: z.string(),
+    projectName: z.string().nullable(),
+    role: z.string(),
+    invitedAt: z.string(),
+    acceptedAt: z.string().nullable(),
+})
+
+export const settingExportGroupMembershipSchema = z.object({
+    groupId: z.string(),
+    groupName: z.string().nullable(),
+    role: z.string(),
+    createdAt: z.string(),
+})
+
+export const settingExportNotificationPreferencesSchema = z.object({
+    enabled: z.boolean(),
+    emailEnabled: z.boolean(),
+    eventTypes: z.array(z.string()),
+    minSeverity: z.string().nullable(),
+    quietHoursEnabled: z.boolean(),
+    quietHoursStart: z.string(),
+    quietHoursEnd: z.string(),
+    quietHoursTimezone: z.string(),
+    quietHoursAllowCritical: z.boolean(),
+    digestCadence: z.string(),
+    digestHour: z.number().int(),
+})
+
+/** One push device; its endpoint and keys are the caller's own notification credentials. */
+export const settingExportPushDeviceSchema = z.object({
+    id: z.string(),
+    endpoint: z.string(),
+    deviceName: z.string().nullable(),
+    userAgent: z.string().nullable(),
+    isActive: z.boolean(),
+    createdAt: z.string(),
+    lastUsedAt: z.string().nullable(),
+})
+
+export const settingExportAuditEventSchema = z.object({
+    id: z.number(),
+    action: z.string(),
+    actorId: z.string().nullable(),
+    targetId: z.string().nullable(),
+    ip: z.string().nullable(),
+    userAgent: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()),
+    createdAt: z.string(),
+})
+
+/**
+ * Everything the platform holds about the caller, in one document.
+ *
+ * Credential material is absent by construction: no password hash, session token, API key,
+ * passkey public key, credential id or TOTP secret. `audit` is a bounded recent slice and
+ * `auditTruncated` says so.
+ */
 export const settingAccountExportSchema = z.object({
     exportedAt: z.string(),
     profile: settingProfileSchema,
     sessions: z.array(settingExportSessionSchema),
     apiKeys: z.array(settingExportApiKeySchema),
+    passkeys: z.array(settingExportPasskeySchema),
+    twoFactorEnabled: z.boolean(),
+    grants: z.array(settingExportGrantSchema),
+    organizationMemberships: z.array(settingExportOrganizationMembershipSchema),
+    projectMemberships: z.array(settingExportProjectMembershipSchema),
+    groupMemberships: z.array(settingExportGroupMembershipSchema),
+    notificationPreferences:
+        settingExportNotificationPreferencesSchema.nullable(),
+    pushDevices: z.array(settingExportPushDeviceSchema),
+    audit: z.array(settingExportAuditEventSchema),
+    auditTruncated: z.boolean(),
 })
 export type SettingAccountExport = z.output<typeof settingAccountExportSchema>
 
 export const settingAccountDeletedSchema = z.object({
     deleted: z.literal(true),
+})
+
+/**
+ * Delete the caller's account.
+ *
+ * `acknowledgeOwnedResources` is the explicit refusal gate: when the preflight counts are
+ * non-zero, identity refuses the delete until the caller accepts that those rows are removed
+ * with the account. Omitting it is the safe default.
+ */
+export const settingAccountDeleteInputSchema = z.object({
+    acknowledgeOwnedResources: z.boolean().optional(),
 })
 
 // ─── This node ──────────────────────────────────────────────────────────────
@@ -401,7 +530,7 @@ export const settingAccountExportContract = accountExportOps
 export const settingAccountDeleteContract = accountDeleteOps
     .create()
     .path('/settings/account/delete')
-    .input((b) => b.body(z.object({}).optional()))
+    .input((b) => b.body(settingAccountDeleteInputSchema))
     .output(settingAccountDeletedSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

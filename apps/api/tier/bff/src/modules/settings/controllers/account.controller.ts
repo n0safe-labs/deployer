@@ -57,9 +57,9 @@ export class SettingsAccountController {
         return procedure(bffContract.settings.accountDelete)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED_REASON))
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const account = yield* AccountService
-                return yield* account.deleteSelf()
+                return yield* account.deleteSelf(input)
             })
     }
 }

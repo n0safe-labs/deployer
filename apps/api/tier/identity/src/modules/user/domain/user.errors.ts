@@ -43,11 +43,27 @@ export class UserInvalid extends domainError('UserInvalid', 'validation')<{
  * The account still owns rows a delete would cascade away.
  *
  * Refusing is the point: an account deletion that silently takes projects and environments with
- * it destroys work no approval covered. The owner must transfer it first.
+ * it destroys work no approval covered. The owner must acknowledge the cascade (or transfer the
+ * work) first. `ownedResources` carries the counts, so a client can render them without parsing
+ * the message.
  */
 export class UserConflict extends domainError('UserConflict', 'conflict')<{
     readonly reason: string
+    readonly ownedResources?: {
+        readonly groups: number
+        readonly projects: number
+        readonly environments: number
+        readonly environmentTemplates: number
+        readonly environmentVariables: number
+        readonly variableTemplates: number
+        readonly total: number
+    }
 }>() {
+    override publicData() {
+        return this.ownedResources === undefined
+            ? {}
+            : { ownedResources: this.ownedResources }
+    }
     override publicMessage() {
         return this.reason
     }

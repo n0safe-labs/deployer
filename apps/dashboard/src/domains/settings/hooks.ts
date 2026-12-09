@@ -85,6 +85,7 @@ export function useExportAccount() {
 
 /** Delete this account. Identity needs a passkey proof from the last five minutes. */
 export function useDeleteAccount() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         ...orpc.settings.accountDelete.mutationOptions(),
         label: 'Delete account',
@@ -92,6 +93,35 @@ export function useDeleteAccount() {
         onSuccess: () => {
             // The session is gone with the account: leave the app instead of failing every read.
             window.location.assign('/signin')
+        },
+        onError: () => {
+            // A refusal can carry fresh owned-resource counts; reread them before retrying.
+            void queryClient.invalidateQueries({
+                queryKey: orpc.settings.accountGet.key(),
+            })
+        },
+    })
+}
+
+/**
+ * Leave the impersonated account and restore the administrator's own session.
+ *
+ * The auth server parks the admin's session while impersonation is active; only its
+ * endpoint can put it back. A reload is deliberate: the session, every capability and
+ * every account-scoped query now belong to a different person.
+ */
+export function useStopImpersonating() {
+    return useMutationToast({
+        label: 'Stop impersonating',
+        success: 'Back to your own account',
+        mutationFn: async () => {
+            unwrap(
+                await authClient.stopImpersonating(),
+                'The original session could not be restored'
+            )
+        },
+        onSuccess: () => {
+            window.location.assign('/settings/account')
         },
     })
 }

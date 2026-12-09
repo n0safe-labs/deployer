@@ -83,20 +83,20 @@ export class UserController {
             })
     }
 
-    /** Delete the caller's own account (`AUTH-032`); the service owns the step-up and last-admin checks. */
+    /** Delete the caller's own account (`AUTH-032`); the service owns the step-up, last-admin and owned-resource checks. */
     @Implement(userContract.deleteSelf)
     deleteSelf() {
         return procedure(userContract.deleteSelf)
             .use(requireAuth())
             .use(
                 accessSelf(
-                    'the caller deletes their own account (last-superAdmin guard in the service)',
+                    'the caller deletes their own account (last-superAdmin and owned-resource guards in the service)',
                     ({ context }) => context.auth.user.id
                 )
             )
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const users = yield* UserService
-                yield* users.deleteSelf()
+                yield* users.deleteSelf(input)
                 return { deleted: true as const }
             })
     }
@@ -120,6 +120,23 @@ export class UserController {
             .effect(function* () {
                 const users = yield* UserService
                 return yield* users.exportSelf()
+            })
+    }
+
+    /** The preflight for a self-delete: how much owned work the cascade would remove. */
+    @Implement(userContract.ownedResources)
+    ownedResources() {
+        return procedure(userContract.ownedResources)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    'the caller reads the owned-resource preflight for their own account',
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* () {
+                const users = yield* UserService
+                return yield* users.ownedResourcesSelf()
             })
     }
 
