@@ -387,12 +387,20 @@ describe('DeploymentRepository — atomic rollback attempt', () => {
             []
         let currentTable: unknown
         type FakeTx = {
+            select: (fields: unknown) => FakeTx
+            from: (table: unknown) => FakeTx
+            where: (fragment: unknown) => FakeTx
+            limit: (count: number) => Promise<{ id: string }[]>
             insert: (table: unknown) => FakeTx
             values: (values: Record<string, unknown>) => FakeTx
             returning: () => Promise<unknown[]>
         }
         const chain = {} as FakeTx
         Object.assign(chain, {
+            select: () => chain,
+            from: () => chain,
+            where: () => chain,
+            limit: () => Promise.resolve([{ id: deploymentRow.serviceId }]),
             insert: (table: unknown) => {
                 currentTable = table
                 return chain

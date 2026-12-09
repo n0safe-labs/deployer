@@ -57,6 +57,7 @@ describe('SocketDockerEngine', () => {
             running: true,
             labels: { 'deployer.role': 'door' },
             networks: ['bridge', 'deployer_mesh'],
+            networkAddresses: {},
             publishedPorts: ['80/tcp'],
             health: 'none',
             healthcheckCommand: null,

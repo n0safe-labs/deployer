@@ -91,7 +91,7 @@ describe('project authz declarations', () => {
             ['group', 21],
             ['groupAccess', 5],
             ['manifest', 6],
-            ['project', 60],
+            ['project', 61],
             ['projectTransfer', 6],
             ['service', 27],
         ])

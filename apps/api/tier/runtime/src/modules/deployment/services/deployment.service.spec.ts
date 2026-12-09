@@ -38,6 +38,7 @@ import { RegistryCredentials } from '@/modules/runners/registry-credentials.serv
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from '@/modules/runners/swarm/swarm-runtime-runner.service'
+import { WorkloadEgress } from '@/modules/runners/egress/workload-egress.service'
 import { run as runEffect } from '@/modules/runners/testing'
 
 import {
@@ -589,6 +590,11 @@ describe('DeploymentService', () => {
                                 Effect.die(
                                     'nomad runner is not used in this suite'
                                 ),
+                        } as never),
+                        Effect.provideService(WorkloadEgress, {
+                            plan: () => Effect.succeed({ labels: {} }),
+                            enforce: () =>
+                                Effect.succeed({ state: 'enforced' }),
                         } as never),
                         Effect.provideService(DockerEngine, {
                             containers: mockContainers,
