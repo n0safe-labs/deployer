@@ -50,7 +50,7 @@
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
         "systeminformation": "^5.33.32",
-        "web-push": "^3.6.7",
+        "web-push": "^4.0.0",
         "zod": "catalog:utils",
         "@deployer/orchestrator": "*"
     },
