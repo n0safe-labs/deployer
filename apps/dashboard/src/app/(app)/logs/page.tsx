@@ -226,8 +226,7 @@ export default function LogsPage() {
                 title="Filters"
                 meta={
                     <span className="text-muted-foreground text-xs">
-                        {logRangeLabel(state.range)} ·{' '}
-                        {rawLines.length} line
+                        {logRangeLabel(state.range)} · {rawLines.length} line
                         {rawLines.length === 1 ? '' : 's'} loaded
                     </span>
                 }

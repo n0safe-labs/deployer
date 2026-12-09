@@ -3420,7 +3420,7 @@ export class DeploymentExecutionWorkflowImpl {
                 : null
         const serviceUsed =
             typeof this.deploymentRepository.getServiceStorageBytes ===
-                'function'
+            'function'
                 ? await this.deploymentRepository.getServiceStorageBytes(
                       deployment.serviceId
                   )

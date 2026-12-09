@@ -22,24 +22,26 @@ function repository(
 
 describe('the cross-service log read', () => {
     it('maps the store page and pages backwards from the oldest line', async () => {
-        const explore = vi.fn(() => Promise.resolve({
-            lines: [
-                {
-                    id: 'line-1',
-                    containerId: 'c-1',
-                    containerName: 'api-1',
-                    serviceId: '11111111-1111-4111-8111-111111111111',
-                    projectId: '22222222-2222-4222-8222-222222222222',
-                    deploymentId: null,
-                    environment: 'production',
-                    stream: 'stdout' as const,
-                    level: 'info' as const,
-                    message: 'hello',
-                    occurredAt: new Date('2026-12-09T11:59:00.000Z'),
-                },
-            ],
-            truncated: true,
-        }))
+        const explore = vi.fn(() =>
+            Promise.resolve({
+                lines: [
+                    {
+                        id: 'line-1',
+                        containerId: 'c-1',
+                        containerName: 'api-1',
+                        serviceId: '11111111-1111-4111-8111-111111111111',
+                        projectId: '22222222-2222-4222-8222-222222222222',
+                        deploymentId: null,
+                        environment: 'production',
+                        stream: 'stdout' as const,
+                        level: 'info' as const,
+                        message: 'hello',
+                        occurredAt: new Date('2026-12-09T11:59:00.000Z'),
+                    },
+                ],
+                truncated: true,
+            })
+        )
 
         const page = await Effect.runPromise(
             new RuntimeLogsReadService.live({ now: () => NOW })
@@ -73,10 +75,12 @@ describe('the cross-service log read', () => {
                 .pipe(
                     Effect.provideService(
                         RuntimeLogsRepositoryPort,
-                        repository(() => Promise.resolve({
-                            lines: [],
-                            truncated: false,
-                        }))
+                        repository(() =>
+                            Promise.resolve({
+                                lines: [],
+                                truncated: false,
+                            })
+                        )
                     )
                 )
         )
