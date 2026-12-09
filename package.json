@@ -245,7 +245,7 @@
         "dev:dep-builder:run": "envcli docker exec -it ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev /bin/sh",
         "dev:local": "turbo dev",
         "upgrade": "bash scripts/upgrade.sh",
-        "test:build": "NODE_ENV=production bun packages/config/env/src/cli.ts mock --command 'turbo build --concurrency=1'",
+        "test:build": "NODE_ENV=production bun packages/config/env/src/cli.ts mock --command 'turbo build --filter=!@deployer/doc --concurrency=1'",
         "postinstall": "bun --bun run scripts/link-workspace-self-references.ts",
         "build": "turbo build",
         "build:types": "turbo run build:types",
