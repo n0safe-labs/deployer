@@ -1,0 +1,30 @@
+# The tiers' OTLP/HTTP receiver and the one exporter: Tempo.
+#
+# Traces only. Metrics and logs stay on the logger/Prometheus paths; a second
+# OTLP pipeline here would duplicate them and double the collector's memory.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/tempo]

@@ -21,6 +21,14 @@ import {
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import {
+    SLO_DEPLOYMENT_P95_THRESHOLD_MS,
+    SLO_ONE_DAY_SECONDS,
+    SLO_ONE_HOUR_SECONDS,
+    SLO_SERVICE_LATENCY_THRESHOLD_MS,
+    SLO_SIX_HOURS_SECONDS,
+} from '../platform-metrics.model'
+
 import type {
     RawDeploymentCounts,
     RawInventoryCounts,
@@ -30,13 +38,6 @@ import type {
     RawServiceSlo,
     RawSloWindow,
     RawSloWindows,
-} from '../platform-metrics.model'
-import {
-    SLO_DEPLOYMENT_P95_THRESHOLD_MS,
-    SLO_ONE_DAY_SECONDS,
-    SLO_ONE_HOUR_SECONDS,
-    SLO_SERVICE_LATENCY_THRESHOLD_MS,
-    SLO_SIX_HOURS_SECONDS,
 } from '../platform-metrics.model'
 
 /**

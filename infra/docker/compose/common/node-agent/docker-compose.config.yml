@@ -64,6 +64,10 @@ services:
       # Mirrors `nodeAgentContainerEnv`; the identity, keys and roster live in
       # the data volume, so a recreate keeps the node id.
       NODE_ENV: ${NODE_ENV:-development}
+      OTEL_SERVICE_NAME: svc-node-agent
+      # This container runs on the HOST network, so the compose DNS name does not
+      # resolve; the collector's loopback publish is the reachable endpoint.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}
       HOME: /tmp
       NODE_AGENT_DATA_DIR: /var/lib/deployer/node-agent
       NODE_AGENT_SOCKET: /run/deployer-node/agent.sock

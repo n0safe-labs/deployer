@@ -57,6 +57,10 @@ include:
   # `svc-orchestrator`).
   - path: ./common/database/global/docker-compose.config.yml
   - path: ./common/node-agent/docker-compose.config.yml
+  # ── TRACES (B04) ────────────────────────────────────────────────────
+  # OTLP collector + Tempo. Optional for the platform to run (no endpoint =
+  # no SDK); the explorer reports the store's state instead of faking history.
+  - path: ./common/observability/docker-compose.config.yml
 
 # ══ THE ONBOARDING GATE, DEFINED ONCE ══════════════════════════════════
 # Every `svc-*` and `web-dev` used to wait on a URL before starting its dev

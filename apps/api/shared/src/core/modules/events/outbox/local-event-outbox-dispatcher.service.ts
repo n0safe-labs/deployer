@@ -9,6 +9,11 @@ import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
+import { injectJobTraceContext } from '../../../observability/job-context'
+import {
+    extractTraceContext,
+    startLinkedSpan,
+} from '../../../observability/propagation'
 import { StorageFailure } from '../../database/storage'
 
 import type {
@@ -49,6 +54,43 @@ export type LocalEventOutboxDispatcherServiceShape = ServiceLifecycleShape & {
 
 const resolveNode = (nodeId: string | null): string =>
     nodeId && nodeId.trim().length > 0 ? nodeId : resolveNodeId()
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Store the enqueuing trace in the envelope's own `metadata`.
+ *
+ * `traceparent` is a reserved key for us; an existing value a producer wrote is
+ * kept (it is a deliberate upstream hop, not an accident). With no active span
+ * the payload is returned untouched, so an untraced deployment adds no column.
+ */
+function withOutboxTraceContext(
+    payload: Record<string, unknown>
+): Record<string, unknown> {
+    const metadata = isRecord(payload.metadata) ? payload.metadata : {}
+    const traced = injectJobTraceContext(metadata)
+    if (traced === metadata) return payload
+    return { ...payload, metadata: traced }
+}
+
+/** The W3C carrier a stored envelope carries, or an empty one. */
+function traceCarrierOf(
+    metadata: unknown
+): Readonly<Record<string, string | undefined>> {
+    if (!isRecord(metadata)) return {}
+    return {
+        traceparent:
+            typeof metadata.traceparent === 'string'
+                ? metadata.traceparent
+                : undefined,
+        tracestate:
+            typeof metadata.tracestate === 'string'
+                ? metadata.tracestate
+                : undefined,
+    }
+}
 
 /**
  * Format an error including its underlying cause chain.
@@ -137,6 +179,20 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 // notify that fails never un-sends a row whose consumers already saw it.
                 if (consumers !== undefined) {
                     const already = yield* outbox.deliveredConsumers(row.id)
+                    // A durable queue breaks the synchronous context, so the stored
+                    // carrier is a LINK on the dispatch span, not a parent: the publish
+                    // is not the child of the request that enqueued it.
+                    const dispatchSpan = startLinkedSpan(
+                        'outbox.publish',
+                        {
+                            'messaging.system': 'deployer.outbox',
+                            'messaging.destination.name': row.topic,
+                            'messaging.message.id': parsed.data.eventId,
+                        },
+                        extractTraceContext(
+                            traceCarrierOf(parsed.data.metadata)
+                        )
+                    )
                     yield* consumers
                         .publish(parsed.data, {
                             skip: already,
@@ -146,6 +202,11 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                         .pipe(
                             Effect.mapError(
                                 (cause) => new StorageFailure({ cause })
+                            ),
+                            Effect.onExit(() =>
+                                Effect.sync(() => {
+                                    dispatchSpan.end()
+                                })
                             )
                         )
                 }
@@ -228,14 +289,16 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         }): Effect.Effect<void, StorageFailure> {
             const { outbox } = this
             return Effect.suspend(() => {
+                // The enqueuing span is stored in the envelope's metadata so a durable
+                // row can be linked back to the request that produced it.
+                const payload = withOutboxTraceContext(input.payload)
                 // Lift the envelope's eventId into its own column so the unique index can reject a duplicate enqueue.
                 // A payload that is not a valid envelope keeps a null id: it will be dead-lettered on dispatch, and nulls
                 // are exempt from the partial unique index.
-                const parsed = coreDomainEventEnvelopeSchema.safeParse(
-                    input.payload
-                )
+                const parsed = coreDomainEventEnvelopeSchema.safeParse(payload)
                 return outbox.enqueue({
                     ...input,
+                    payload,
                     nodeId: resolveNode(input.nodeId ?? null),
                     eventId: parsed.success ? parsed.data.eventId : null,
                 })

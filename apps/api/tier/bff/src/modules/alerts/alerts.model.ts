@@ -4,6 +4,7 @@ import type {
     AlertRule,
     AlertRuleComparator,
     AlertRuleCondition,
+    AlertRuleConditionEntry,
     AlertRuleConditionKind,
     AlertRuleMatch,
     AlertRuleRouting,
@@ -23,6 +24,8 @@ import type {
     AlertRuleRow,
     AlertSilenceRow,
 } from '@deployer/shared/core/modules/notifications/index'
+
+import type { AlertRuleConditionRow } from './repositories/alert-evaluator.repository'
 
 /**
  * The metric namespace a derived platform alert is evaluated as.
@@ -239,7 +242,12 @@ export function platformAlertMessage(input: {
     } as const
 }
 
-export function toAlertRuleView(row: AlertRuleRow, firing: boolean): AlertRule {
+export function toAlertRuleView(
+    row: AlertRuleRow,
+    firing: boolean,
+    conditions: readonly AlertRuleConditionRow[] = [],
+    escalationPolicyId: string | null = null
+): AlertRule {
     const routing: AlertRuleRouting = {
         channelIds: [...row.routing.channelIds],
         allChannels: row.routing.allChannels,
@@ -261,6 +269,17 @@ export function toAlertRuleView(row: AlertRuleRow, firing: boolean): AlertRule {
         serviceId: row.serviceId,
         environmentId: row.environmentId,
         condition,
+        conditions: conditions.map((entry): AlertRuleConditionEntry => ({
+            id: entry.id,
+            position: entry.position,
+            kind: entry.kind,
+            metric: entry.metric,
+            comparator: entry.comparator,
+            threshold: entry.threshold,
+            durationSeconds: entry.durationSeconds,
+            enabled: entry.enabled,
+        })),
+        escalationPolicyId,
         severity: row.severity,
         routing,
         labels: { ...row.labels },
@@ -312,6 +331,60 @@ export function toAlertRuleMatchView(
         message: match.signal.message,
         since: match.conditionSince.toISOString(),
         fired: match.fired,
+    }
+}
+
+const isSeverity = (value: unknown): value is AlertRuleSeverity =>
+    value === 'critical' || value === 'warning' || value === 'info'
+
+/**
+ * Read one match view out of the evaluator's persisted `last_matches` JSON.
+ *
+ * The snapshot is written by `toAlertRuleMatchView`, but a jsonb column is
+ * outside the type system: a malformed row is skipped instead of rendered. An
+ * absent snapshot (the worker never ran) is handled by the caller, not here.
+ */
+export function alertRuleMatchViewOfSnapshot(
+    value: unknown
+): AlertRuleMatch | null {
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+        return null
+    const record = value as Record<string, unknown>
+    const {
+        ruleId,
+        ruleName,
+        severity,
+        condition,
+        subject,
+        title,
+        message,
+        since,
+        fired,
+    } = record
+    const sinceValue =
+        since === null ? null : typeof since === 'string' ? since : undefined
+    if (
+        typeof ruleId !== 'string' ||
+        typeof ruleName !== 'string' ||
+        !isSeverity(severity) ||
+        typeof condition !== 'string' ||
+        typeof subject !== 'string' ||
+        typeof title !== 'string' ||
+        typeof message !== 'string' ||
+        sinceValue === undefined ||
+        typeof fired !== 'boolean'
+    )
+        return null
+    return {
+        ruleId,
+        ruleName,
+        severity,
+        condition,
+        subject,
+        title,
+        message,
+        since: sinceValue,
+        fired,
     }
 }
 

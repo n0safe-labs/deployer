@@ -1,9 +1,20 @@
-import { and, asc, desc, eq, inArray, lt, notLike } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    desc,
+    eq,
+    inArray,
+    isNotNull,
+    lt,
+    notLike,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { user } from '@deployer/nest-schema/global/identity/auth'
+import { alertRuleEscalationBindings } from '@deployer/nest-schema/global/platform/alert-evaluator'
 import {
     notificationChannels,
+    notificationDeliveries,
     notificationEscalationEvents,
     notificationEscalationPolicies,
     notificationEscalationSteps,
@@ -224,6 +235,17 @@ export type OnCallRepositoryShape = {
         OnCallPolicyView | null,
         StorageFailure
     >
+    /**
+     * The policy a rule bound to an incident, via the delivery ledger.
+     *
+     * Incidents carry no rule id; the delivery rows do. The newest delivery
+     * with a rule wins, so a later event on the same incident can change the
+     * binding. Null means "no rule, or the rule has no binding" and the caller
+     * keeps the default policy.
+     */
+    readonly findRuleEscalationPolicyForIncident: (
+        incidentId: string
+    ) => Effect.Effect<string | null, StorageFailure>
     readonly createPolicy: (
         input: CreatePolicyInput
     ) => Effect.Effect<EscalationPolicyRow, StorageFailure>
@@ -320,6 +342,7 @@ export type EscalationRuntimeRepositoryShape = Pick<
     | 'findOpenEscalationForResource'
     | 'listEscalationsAwaitingResolution'
     | 'findDefaultPolicyWithSteps'
+    | 'findRuleEscalationPolicyForIncident'
     | 'findPolicyWithSteps'
     | 'createEscalation'
     | 'updateEscalation'
@@ -625,6 +648,37 @@ export class OnCallRepository extends Context.Service<
                     .where(eq(notificationEscalationSteps.policyId, policy.id))
                     .orderBy(asc(notificationEscalationSteps.position))
                 return { policy, steps }
+            })
+        }
+
+        findRuleEscalationPolicyForIncident(
+            incidentId: string
+        ): ReturnType<
+            OnCallRepositoryShape['findRuleEscalationPolicyForIncident']
+        > {
+            return storage(this.database, async () => {
+                const [row] = await this.database.db
+                    .select({
+                        policyId:
+                            alertRuleEscalationBindings.escalationPolicyId,
+                    })
+                    .from(notificationDeliveries)
+                    .innerJoin(
+                        alertRuleEscalationBindings,
+                        eq(
+                            alertRuleEscalationBindings.ruleId,
+                            notificationDeliveries.ruleId
+                        )
+                    )
+                    .where(
+                        and(
+                            eq(notificationDeliveries.incidentId, incidentId),
+                            isNotNull(notificationDeliveries.ruleId)
+                        )
+                    )
+                    .orderBy(desc(notificationDeliveries.createdAt))
+                    .limit(1)
+                return row?.policyId ?? null
             })
         }
 

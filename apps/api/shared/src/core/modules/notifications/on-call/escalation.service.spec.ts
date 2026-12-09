@@ -101,6 +101,7 @@ type Harness = {
     readonly escalations: Map<string, IncidentEscalationRow>
     setIncidentState: (state: 'open' | 'resolved') => void
     setPolicy: (policy: OnCallPolicyView | null) => void
+    setBoundPolicy: (policyId: string | null) => void
     setSchedule: (value: OnCallScheduleForResolution | null) => void
 }
 
@@ -117,6 +118,7 @@ function harness(input: {
     let currentSchedule =
         input.schedule === undefined ? schedule() : input.schedule
     let incidentState: 'open' | 'resolved' = 'open'
+    let boundPolicyId: string | null = null
     const events: EscalationEventRow[] = []
     const escalations = new Map<string, IncidentEscalationRow>()
     let sequence = 0
@@ -161,7 +163,14 @@ function harness(input: {
                         resourceOpen: incidentState === 'open',
                     }))
             ),
-        findDefaultPolicyWithSteps: () => Effect.succeed(currentPolicy),
+        // With a bound policy, the default is deliberately null: only the
+        // binding can produce the campaign, so the test can tell them apart.
+        findDefaultPolicyWithSteps: () =>
+            Effect.succeed(boundPolicyId === null ? currentPolicy : null),
+        findRuleEscalationPolicyForIncident: () =>
+            Effect.succeed(boundPolicyId),
+        // `advance` resolves the policy it is already running by id; the bound
+        // test distinguishes the DEFAULT lookup, not this one.
         findPolicyWithSteps: () => Effect.succeed(currentPolicy),
         createEscalation: (row) =>
             Effect.sync(() => {
@@ -347,6 +356,9 @@ function harness(input: {
         setPolicy: (policy) => {
             currentPolicy = policy
         },
+        setBoundPolicy: (policyId) => {
+            boundPolicyId = policyId
+        },
         setSchedule: (value) => {
             currentSchedule = value
         },
@@ -365,6 +377,18 @@ describe('NotificationEscalation', () => {
         expect(h.deliverChannel).not.toHaveBeenCalled()
         const escalation = [...h.escalations.values()][0]
         expect(escalation?.nextDueAt?.toISOString()).toBe(at(5).toISOString())
+    })
+
+    it('uses the policy a rule bound to the incident', async () => {
+        const h = harness({ steps: [] })
+        // The default is null while a binding exists (see the fake), so only
+        // the rule-bound lookup can create the campaign.
+        h.setBoundPolicy('policy-1')
+
+        await Effect.runPromise(h.escalation.reconcile(at(0)))
+
+        const escalation = [...h.escalations.values()][0]
+        expect(escalation?.policyId).toBe('policy-1')
     })
 
     it('pages the current on-call member and an explicit channel when due', async () => {

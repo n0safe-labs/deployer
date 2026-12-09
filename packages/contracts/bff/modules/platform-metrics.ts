@@ -335,6 +335,328 @@ export type PlatformOperationalSummary = z.output<
     typeof platformOperationalSummarySchema
 >
 
+// ─── Series, catalog and store status ─────────────────────────────────────
+
+/**
+ * One time-series read: a metric over a window, optionally for one service.
+ *
+ * `stepSeconds` null asks the store to choose a resolution (target ≤ 300
+ * points); a bucket that holds no sample is OMITTED, never filled with a zero.
+ */
+export const metricSeriesQuerySchema = z.object({
+    metric: z.string().min(1).max(200),
+    /** Null reads the platform-wide series (host metrics, no owning service). */
+    serviceId: z.string().nullable().default(null),
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+    stepSeconds: z.number().int().min(10).max(3600).nullable().default(null),
+})
+export type MetricSeriesQuery = z.output<typeof metricSeriesQuerySchema>
+
+/**
+ * One non-empty bucket. A bucket exists only because at least one sample landed
+ * in it; the store never synthesizes an empty point.
+ */
+export const metricSeriesPointSchema = z.object({
+    at: z.iso.datetime(),
+    avg: z.number(),
+    min: z.number(),
+    max: z.number(),
+    sum: z.number(),
+    samples: z.number().int().positive(),
+})
+export type MetricSeriesPoint = z.output<typeof metricSeriesPointSchema>
+
+/** Where the points came from: the short-retention samples, the rollups, or nowhere. */
+export const metricSeriesSourceSchema = z.enum(['raw', 'rollup', 'none'])
+export type MetricSeriesSource = z.output<typeof metricSeriesSourceSchema>
+
+/** How a reader should draw a point; every point carries all four aggregates. */
+export const metricSeriesAggregationSchema = z.enum(['avg', 'min', 'max', 'sum'])
+export type MetricSeriesAggregation = z.output<
+    typeof metricSeriesAggregationSchema
+>
+
+/**
+ * `complete` means at least 95 % of the expected buckets returned a sample,
+ * `partial` means the window reaches past what the store kept, `none` means the
+ * window answered with no data at all. Coverage is evidence, not a promise.
+ */
+export const metricSeriesCoverageSchema = z.enum([
+    'complete',
+    'partial',
+    'none',
+])
+export type MetricSeriesCoverage = z.output<typeof metricSeriesCoverageSchema>
+
+export const metricSeriesSchema = z.object({
+    metric: z.string(),
+    serviceId: z.string().nullable(),
+    /** The window actually queried; clamped to the source's retention start. */
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+    stepSeconds: z.number().int(),
+    aggregation: metricSeriesAggregationSchema,
+    source: metricSeriesSourceSchema,
+    coverage: metricSeriesCoverageSchema,
+    expectedBuckets: z.number().int().nonnegative(),
+    returnedBuckets: z.number().int().nonnegative(),
+    /** Oldest instant the chosen source still holds; null when it is empty. */
+    retentionFrom: z.iso.datetime().nullable(),
+    /** Oldest first; empty buckets are omitted. */
+    points: z.array(metricSeriesPointSchema),
+})
+export type MetricSeries = z.output<typeof metricSeriesSchema>
+
+/** One metric the store has samples for. */
+export const metricCatalogEntrySchema = z.object({
+    name: z.string(),
+    kind: z.enum(['gauge', 'counter']),
+    /** Distinct series keys behind the metric. */
+    seriesCount: z.number().int().nonnegative(),
+    oldestAt: z.iso.datetime().nullable(),
+    newestAt: z.iso.datetime().nullable(),
+})
+export type MetricCatalogEntry = z.output<typeof metricCatalogEntrySchema>
+
+export const metricCatalogServiceSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+})
+export type MetricCatalogService = z.output<typeof metricCatalogServiceSchema>
+
+export const metricCatalogSchema = z.object({
+    metrics: z.array(metricCatalogEntrySchema),
+    services: z.array(metricCatalogServiceSchema),
+    generatedAt: z.iso.datetime(),
+})
+export type MetricCatalog = z.output<typeof metricCatalogSchema>
+
+/**
+ * The sampler's heartbeat, exposed so a chart can say "the collector is down"
+ * instead of "there is no data". A stale `lastSuccessAt` is the difference.
+ */
+export const metricStoreStatusSchema = z.object({
+    /** True while the ingest lease is held and has not expired. */
+    running: z.boolean(),
+    lastSuccessAt: z.iso.datetime().nullable(),
+    lastStartedAt: z.iso.datetime().nullable(),
+    lastFinishedAt: z.iso.datetime().nullable(),
+    /** The last failure, verbatim; null after a success clears it. */
+    lastError: z.string().nullable(),
+    sampledContainers: z.number().int().nonnegative(),
+    writtenSamples: z.number().int().nonnegative(),
+    oldestSampleAt: z.iso.datetime().nullable(),
+    newestSampleAt: z.iso.datetime().nullable(),
+    rawRetentionHours: z.number(),
+    rollupBucketSeconds: z.number().int().positive(),
+    rollupRetentionDays: z.number(),
+    generatedAt: z.iso.datetime(),
+})
+export type MetricStoreStatus = z.output<typeof metricStoreStatusSchema>
+
+// ─── Dashboards ───────────────────────────────────────────────────────────
+
+export const observabilityDashboardPanelKindSchema = z.enum([
+    'line',
+    'stat',
+    'table',
+])
+export type ObservabilityDashboardPanelKind = z.output<
+    typeof observabilityDashboardPanelKindSchema
+>
+
+export const observabilityDashboardAggregationSchema = z.enum([
+    'avg',
+    'min',
+    'max',
+    'sum',
+])
+export type ObservabilityDashboardAggregation = z.output<
+    typeof observabilityDashboardAggregationSchema
+>
+
+/** One saved query on a dashboard; `kind` and `options` only decide how it is drawn. */
+export const observabilityDashboardPanelSchema = z.object({
+    id: z.string().min(1),
+    title: z.string(),
+    kind: observabilityDashboardPanelKindSchema,
+    metric: z.string(),
+    serviceId: z.string().nullable(),
+    aggregation: observabilityDashboardAggregationSchema,
+    /** Null inherits the dashboard's step. */
+    stepSeconds: z.number().int().nullable(),
+    position: z.number().int().min(0),
+    options: z.record(z.string(), z.unknown()),
+})
+export type ObservabilityDashboardPanel = z.output<
+    typeof observabilityDashboardPanelSchema
+>
+
+/** A panel as a write carries it: the id is assigned by the store. */
+export const observabilityDashboardPanelInputSchema =
+    observabilityDashboardPanelSchema.omit({ id: true })
+export type ObservabilityDashboardPanelInput = z.output<
+    typeof observabilityDashboardPanelInputSchema
+>
+
+export const observabilityDashboardSchema = z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    description: z.string().nullable(),
+    timeRangeSeconds: z.number().int(),
+    stepSeconds: z.number().int(),
+    isDefault: z.boolean(),
+    /** Display order; the array is already sorted by `position`. */
+    panels: z.array(observabilityDashboardPanelSchema),
+    createdBy: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+})
+export type ObservabilityDashboard = z.output<
+    typeof observabilityDashboardSchema
+>
+
+export const observabilityDashboardCreateSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().max(2000).nullable().default(null),
+    timeRangeSeconds: z
+        .number()
+        .int()
+        .min(300)
+        .max(2_592_000)
+        .default(3600),
+    stepSeconds: z.number().int().min(10).max(3600).default(60),
+    isDefault: z.boolean().default(false),
+    panels: z.array(observabilityDashboardPanelInputSchema).max(12).default([]),
+})
+export type ObservabilityDashboardCreate = z.output<
+    typeof observabilityDashboardCreateSchema
+>
+
+/**
+ * A partial edit. Fields are optional WITHOUT defaults: a PATCH that omits
+ * `stepSeconds` must not silently reset it to 60. `panels` present replaces the
+ * panel set atomically; omitted leaves it untouched.
+ */
+export const observabilityDashboardUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().max(2000).nullable().optional(),
+    timeRangeSeconds: z
+        .number()
+        .int()
+        .min(300)
+        .max(2_592_000)
+        .optional(),
+    stepSeconds: z.number().int().min(10).max(3600).optional(),
+    isDefault: z.boolean().optional(),
+    panels: z.array(observabilityDashboardPanelInputSchema).max(12).optional(),
+})
+export type ObservabilityDashboardUpdate = z.output<
+    typeof observabilityDashboardUpdateSchema
+>
+
+export const observabilityDashboardDeleteResultSchema = z.object({
+    deleted: z.literal(true),
+})
+export type ObservabilityDashboardDeleteResult = z.output<
+    typeof observabilityDashboardDeleteResultSchema
+>
+
+// ─── Traces (Tempo) ───────────────────────────────────────────────────────
+
+const traceIdSchema = z.string().regex(/^[0-9a-f]{32}$/i, 'a 32-hex trace id')
+const spanIdSchema = z.string().regex(/^[0-9a-f]{16}$/i, 'a 16-hex span id')
+
+/** `unknown` covers an id that did not decode or a kind the store did not name. */
+export const traceSpanKindSchema = z.enum([
+    'internal',
+    'server',
+    'client',
+    'producer',
+    'consumer',
+    'unknown',
+])
+export type TraceSpanKind = z.output<typeof traceSpanKindSchema>
+
+export const traceSpanStatusSchema = z.enum(['ok', 'error', 'unset'])
+export type TraceSpanStatus = z.output<typeof traceSpanStatusSchema>
+
+export const traceSpanSchema = z.object({
+    traceId: traceIdSchema,
+    spanId: spanIdSchema,
+    parentSpanId: spanIdSchema.nullable(),
+    name: z.string(),
+    serviceName: z.string(),
+    kind: traceSpanKindSchema,
+    startedAt: z.iso.datetime(),
+    durationMs: z.number(),
+    status: traceSpanStatusSchema,
+    /** Span attributes plus the resource's, bounded to 32 keys and 500 chars. */
+    attributes: z.record(z.string(), z.string()),
+})
+export type TraceSpan = z.output<typeof traceSpanSchema>
+
+/** One trace in a search result: the root's identity plus bounded counters. */
+export const traceSummarySchema = z.object({
+    traceId: z.string().min(1),
+    rootName: z.string(),
+    rootServiceName: z.string(),
+    startedAt: z.iso.datetime(),
+    durationMs: z.number(),
+    spanCount: z.number().int().nonnegative(),
+    errorCount: z.number().int().nonnegative(),
+    /** Which search term matched; null when the store did not say. */
+    matchedOn: z.string().nullable(),
+})
+export type TraceSummary = z.output<typeof traceSummarySchema>
+
+export const traceSearchQuerySchema = z.object({
+    service: z.string().nullable().default(null),
+    operation: z.string().nullable().default(null),
+    minDurationMs: z.number().int().min(0).nullable().default(null),
+    from: z.iso.datetime().nullable().default(null),
+    to: z.iso.datetime().nullable().default(null),
+    limit: z.number().int().min(1).max(200).default(50),
+})
+export type TraceSearchQuery = z.output<typeof traceSearchQuerySchema>
+
+/**
+ * The trace store's reachability, reported beside every answer.
+ *
+ * `configured: false` is not an error: no trace backend is part of this
+ * install. `error` is truncated to 300 characters and never carries a token.
+ */
+export const traceStoreStatusSchema = z.object({
+    configured: z.boolean(),
+    store: z.literal('tempo'),
+    reachable: z.boolean(),
+    error: z.string().nullable(),
+    checkedAt: z.iso.datetime(),
+})
+export type TraceStoreStatus = z.output<typeof traceStoreStatusSchema>
+
+export const traceSearchResultSchema = z.object({
+    status: traceStoreStatusSchema,
+    traces: z.array(traceSummarySchema),
+    /** True when the store answered exactly `limit` traces: more may exist. */
+    truncated: z.boolean(),
+})
+export type TraceSearchResult = z.output<typeof traceSearchResultSchema>
+
+export const traceDetailSchema = z.object({
+    status: traceStoreStatusSchema,
+    traceId: z.string().min(1),
+    /** Null when no span could be read. */
+    startedAt: z.iso.datetime().nullable(),
+    durationMs: z.number().nullable(),
+    /** Distinct service names, sorted. */
+    services: z.array(z.string()),
+    /** Oldest first; a trace with no readable span is an empty list, not an error. */
+    spans: z.array(traceSpanSchema),
+})
+export type TraceDetail = z.output<typeof traceDetailSchema>
+
 const summaryOps = standard.zod(
     platformOperationalSummarySchema,
     'platformOperationalSummary'
@@ -356,7 +678,139 @@ export const platformOperationalSummaryContract = summaryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const seriesOps = standard.zod(metricSeriesSchema, 'metricSeries')
+const catalogOps = standard.zod(metricCatalogSchema, 'metricCatalog')
+const storeStatusOps = standard.zod(
+    metricStoreStatusSchema,
+    'metricStoreStatus'
+)
+const dashboardsOps = standard.zod(
+    observabilityDashboardSchema,
+    'observabilityDashboard'
+)
+const dashboardCreateOps = standard.zod(
+    observabilityDashboardSchema,
+    'observabilityDashboardCreate'
+)
+const dashboardUpdateOps = standard.zod(
+    observabilityDashboardSchema,
+    'observabilityDashboardUpdate'
+)
+const dashboardDeleteOps = standard.zod(
+    observabilityDashboardDeleteResultSchema,
+    'observabilityDashboardDelete'
+)
+const traceSearchOps = standard.zod(
+    traceSearchResultSchema,
+    'traceSearchResult'
+)
+const traceDetailOps = standard.zod(traceDetailSchema, 'traceDetail')
+const traceStatusOps = standard.zod(traceStoreStatusSchema, 'traceStoreStatus')
+
+/** One metric over a window; `from`/`to` are clamped to what the store kept. */
+export const metricSeriesContract = seriesOps
+    .list()
+    .path('/platform/metrics/series')
+    .input(metricSeriesQuerySchema)
+    .output(metricSeriesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** The metrics and services a dashboard's metric picker offers. */
+export const metricCatalogContract = catalogOps
+    .read()
+    .path('/platform/metrics/catalog')
+    .input(z.object({}))
+    .output(metricCatalogSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * The sampler's heartbeat. This is the ONLY read that distinguishes "no data"
+ * from "the collector is down"; a chart must not conflate the two.
+ */
+export const metricStoreStatusContract = storeStatusOps
+    .read()
+    .path('/platform/metrics/store/status')
+    .input(z.object({}))
+    .output(metricStoreStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const observabilityDashboardsContract = dashboardsOps
+    .list()
+    .path('/platform/metrics/dashboards')
+    .input(z.object({}))
+    .output(z.array(observabilityDashboardSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const observabilityDashboardCreateContract = dashboardCreateOps
+    .create()
+    .path('/platform/metrics/dashboards')
+    .input((b) => b.body(observabilityDashboardCreateSchema))
+    .output(observabilityDashboardSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const observabilityDashboardUpdateContract = dashboardUpdateOps
+    .patch()
+    .path('/platform/metrics/dashboards/{id}')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(observabilityDashboardUpdateSchema)
+    )
+    .output(observabilityDashboardSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const observabilityDashboardDeleteContract = dashboardDeleteOps
+    .delete()
+    .path('/platform/metrics/dashboards/{id}')
+    .input((b) => b.params(z.object({ id: z.string().min(1) })))
+    .output(observabilityDashboardDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Tempo's trace search; a store that is absent answers `configured: false`. */
+export const traceSearchContract = traceSearchOps
+    .list()
+    .path('/platform/traces/search')
+    .input(traceSearchQuerySchema)
+    .output(traceSearchResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const traceGetContract = traceDetailOps
+    .read()
+    .path('/platform/traces/{traceId}')
+    .input((b) => b.params(z.object({ traceId: z.string().min(1).max(200) })))
+    .output(traceDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const traceStatusContract = traceStatusOps
+    .read()
+    .path('/platform/traces/status')
+    .input(z.object({}))
+    .output(traceStoreStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** The screen-shaped metrics namespace. */
 export const metricsContract = oc.router({
     summary: platformOperationalSummaryContract,
+    series: metricSeriesContract,
+    catalog: metricCatalogContract,
+    storeStatus: metricStoreStatusContract,
+    dashboards: observabilityDashboardsContract,
+    dashboardCreate: observabilityDashboardCreateContract,
+    dashboardUpdate: observabilityDashboardUpdateContract,
+    dashboardDelete: observabilityDashboardDeleteContract,
+    traceSearch: traceSearchContract,
+    // Static route before the `{traceId}` parameter route: `/platform/traces/status`
+    // must never be read as a trace id.
+    traceStatus: traceStatusContract,
+    traceGet: traceGetContract,
 })

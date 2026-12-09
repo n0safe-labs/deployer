@@ -296,6 +296,24 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     core_event_streams: 'platform',
     core_event_logs: 'platform',
 
+    // ── bff: platform telemetry + console views (B04; migrations 0128–0130) ─
+    // Short-retention raw samples and the rollups built from them. Not tenant
+    // rows: a host/container metric belongs to the deployment, not a customer.
+    metric_samples: 'bff',
+    metric_rollups: 'bff',
+    // Sampler heartbeat + lease. A stale row means the sampler is DOWN, not
+    // that the platform has no metrics.
+    metric_ingest_state: 'bff',
+    // Saved views: a dashboard is a named range/step plus its panels.
+    observability_dashboards: 'bff',
+    observability_dashboard_panels: 'bff',
+    // Alerting v2: ANDed conditions, per-rule escalation binding, and the
+    // evaluator's own heartbeat/lease. The legacy alert_rules columns stay.
+    alert_rule_conditions: 'bff',
+    alert_rule_escalation_bindings: 'bff',
+    alert_rule_condition_states: 'bff',
+    alert_evaluator_state: 'bff',
+
     // ── runtime-local bookkeeping (SQLite side of the runtime) ──────────────
     local_runtime_processes: 'runtime',
     local_build_cache: 'runtime',

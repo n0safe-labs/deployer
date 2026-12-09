@@ -1,3 +1,4 @@
+import '@deployer/shared/core/observability/register'
 import 'reflect-metadata'
 // The oRPC context augmentation (`context.request`, `context.auth`) — imported for its side
 // effect, and imported as `@/core/...` so it is the SAME module identity the shared code

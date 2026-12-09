@@ -5,6 +5,7 @@ import { useState } from 'react'
 import type {
     AlertRule,
     AlertRuleComparator,
+    AlertRuleConditionInput,
     AlertRuleConditionKind,
     AlertRuleCreate,
     AlertRuleScope,
@@ -12,6 +13,7 @@ import type {
     AlertRulesOverview,
 } from '@deployer/bff-contracts/modules/alerts'
 import {
+    Button,
     Checkbox,
     Field,
     FormSheet,
@@ -99,6 +101,40 @@ const labelsText = (labels: Readonly<Record<string, string>>): string =>
         .map(([key, value]) => `${key}=${value}`)
         .join(', ')
 
+/**
+ * One row of the AND editor. A row is a draft until it has a metric, a
+ * comparison and a threshold; an incomplete row blocks submit rather than being
+ * silently dropped (a condition the operator typed must not disappear).
+ */
+interface ConditionDraft {
+    metric: string
+    comparator: AlertRuleComparator
+    threshold: string
+    durationSeconds: string
+}
+
+const conditionDrafts = (rule: AlertRule | null): ConditionDraft[] =>
+    (rule?.conditions ?? [])
+        .filter((condition) => condition.enabled)
+        .map((condition) => ({
+            metric: condition.metric,
+            comparator: condition.comparator,
+            threshold: String(condition.threshold),
+            durationSeconds: String(condition.durationSeconds),
+        }))
+
+const conditionDraftIsComplete = (draft: ConditionDraft): boolean =>
+    draft.metric.trim() !== '' && draft.threshold.trim() !== ''
+
+const toConditionInput = (draft: ConditionDraft): AlertRuleConditionInput => ({
+    kind: 'metric',
+    metric: draft.metric.trim(),
+    comparator: draft.comparator,
+    threshold: Number(draft.threshold),
+    durationSeconds: Math.max(0, Number(draft.durationSeconds) || 0),
+    enabled: true,
+})
+
 export function AlertRuleSheet({
     rule,
     overview,
@@ -138,6 +174,13 @@ export function AlertRuleSheet({
     const [durationSeconds, setDurationSeconds] = useState(
         String(rule?.condition.durationSeconds ?? 0)
     )
+    const [conditions, setConditions] = useState<ConditionDraft[]>(() =>
+        conditionDrafts(rule)
+    )
+    const [escalationPolicyId, setEscalationPolicyId] = useState(
+        rule?.escalationPolicyId ?? ''
+    )
+    const [formError, setFormError] = useState<string | null>(null)
     const [severity, setSeverity] = useState<AlertRuleSeverity>(
         rule?.severity ?? 'warning'
     )
@@ -160,6 +203,22 @@ export function AlertRuleSheet({
 
     const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
         event.preventDefault()
+        setFormError(null)
+        const incomplete = conditions.some(
+            (draft) => !conditionDraftIsComplete(draft)
+        )
+        if (incomplete) {
+            setFormError(
+                'Every additional condition needs a metric, a comparison and a threshold.'
+            )
+            return
+        }
+        if (conditions.length > 0 && scope !== 'service') {
+            setFormError(
+                'Additional metric conditions are only available on a service-scoped rule.'
+            )
+            return
+        }
         const comparison =
             comparator === 'none' || threshold.trim() === '' ? null : comparator
         const condition =
@@ -191,6 +250,11 @@ export function AlertRuleSheet({
             serviceId: scope === 'service' ? serviceId.trim() || null : null,
             environmentId: environmentId.trim() || null,
             condition,
+            ...(conditions.length === 0
+                ? {}
+                : { conditions: conditions.map(toConditionInput) }),
+            escalationPolicyId:
+                escalationPolicyId === '' ? null : escalationPolicyId,
             severity,
             routing: { channelIds, allChannels },
             labels: parseLabels(labels),
@@ -211,7 +275,9 @@ export function AlertRuleSheet({
             description="A rule says what condition to watch, where it applies, how severe it is, where it routes and how often it may repeat. The dispatcher and the alerts screen evaluate the same row."
             submitLabel={rule === null ? 'Add rule' : 'Save rule'}
             pending={pending}
-            error={error === null ? undefined : errorMessage(error)}
+            error={
+                formError ?? (error === null ? undefined : errorMessage(error))
+            }
             onSubmit={submit}
         >
             <div className="grid gap-4 sm:grid-cols-2">
@@ -378,6 +444,142 @@ export function AlertRuleSheet({
                     </>
                 )}
             </div>
+
+            <Field
+                label="Escalation policy"
+                hint="A bound policy wins over the platform default for this rule's incidents."
+                optional
+            >
+                <Select
+                    value={
+                        escalationPolicyId === ''
+                            ? 'default'
+                            : escalationPolicyId
+                    }
+                    onValueChange={(value) => {
+                        setEscalationPolicyId(value === 'default' ? '' : value)
+                    }}
+                    options={[
+                        { value: 'default', label: 'Default policy' },
+                        ...overview.escalationPolicies.map((policy) => ({
+                            value: policy.id,
+                            label: policy.isDefault
+                                ? `${policy.name} (default)`
+                                : policy.name,
+                        })),
+                    ]}
+                    aria-label="Escalation policy"
+                />
+            </Field>
+
+            <Field
+                label="Additional metric conditions (AND)"
+                hint="Every added condition must hold before the rule fires. Available on a service-scoped rule; the condition above stays the legacy first condition."
+                optional
+            >
+                <div className="space-y-3">
+                    {conditions.map((draft, index) => (
+                        <div
+                            key={String(index)}
+                            className="grid gap-2 sm:grid-cols-[2fr_1.3fr_1fr_1fr_auto]"
+                        >
+                            <TextInput
+                                value={draft.metric}
+                                placeholder="container.cpu"
+                                aria-label={`Condition ${String(index + 1)} metric`}
+                                onChange={(event) => {
+                                    const next = [...conditions]
+                                    next[index] = {
+                                        ...draft,
+                                        metric: event.target.value,
+                                    }
+                                    setConditions(next)
+                                }}
+                                autoComplete="off"
+                                mono
+                            />
+                            <Select
+                                value={draft.comparator}
+                                onValueChange={(value) => {
+                                    const next = [...conditions]
+                                    next[index] = {
+                                        ...draft,
+                                        comparator:
+                                            value as AlertRuleComparator,
+                                    }
+                                    setConditions(next)
+                                }}
+                                options={COMPARATORS.filter(
+                                    (entry) => entry.value !== 'none'
+                                )}
+                                aria-label={`Condition ${String(index + 1)} comparison`}
+                            />
+                            <TextInput
+                                type="number"
+                                value={draft.threshold}
+                                placeholder="Threshold"
+                                aria-label={`Condition ${String(index + 1)} threshold`}
+                                onChange={(event) => {
+                                    const next = [...conditions]
+                                    next[index] = {
+                                        ...draft,
+                                        threshold: event.target.value,
+                                    }
+                                    setConditions(next)
+                                }}
+                                autoComplete="off"
+                            />
+                            <TextInput
+                                type="number"
+                                min={0}
+                                value={draft.durationSeconds}
+                                placeholder="For (s)"
+                                aria-label={`Condition ${String(index + 1)} duration seconds`}
+                                onChange={(event) => {
+                                    const next = [...conditions]
+                                    next[index] = {
+                                        ...draft,
+                                        durationSeconds: event.target.value,
+                                    }
+                                    setConditions(next)
+                                }}
+                            />
+                            <Button
+                                type="button"
+                                variant="quiet"
+                                size="sm"
+                                onClick={() => {
+                                    setConditions(
+                                        conditions.filter(
+                                            (_, position) => position !== index
+                                        )
+                                    )
+                                }}
+                            >
+                                Remove
+                            </Button>
+                        </div>
+                    ))}
+                    <Button
+                        type="button"
+                        variant="quiet"
+                        size="sm"
+                        onClick={() => {
+                            setConditions([
+                                ...conditions,
+                                {
+                                    metric: '',
+                                    comparator: 'gt',
+                                    threshold: '',
+                                    durationSeconds: '0',
+                                },
+                            ])
+                        }}
+                    >
+                        Add condition
+                    </Button>
+                </div>
+            </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
                 <Field

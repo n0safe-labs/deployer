@@ -71,6 +71,12 @@ x-api-service-common: &api-service-common
     APP_DIR: /app
     DEP_OUTPUT_ROOT: /app/dep-output
     WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
+    # ── TRACING (B04) ──────────────────────────────────────────────────────
+    # The collector the tiers export OTLP/HTTP to, and Tempo's QUERY API for
+    # the explorer. Both are optional: an empty endpoint starts no SDK, and the
+    # explorer says "not configured" rather than showing an empty trace store.
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+    OBSERVABILITY_TRACE_QUERY_URL: ${OBSERVABILITY_TRACE_QUERY_URL:-http://tempo:3200}
     # ── AUTHORIZATION ENFORCEMENT (P0-6) ───────────────────────────────────
     # enforce | shadow | off, read once by `createOrpcModule`. ENFORCE IS THE SHIPPED DEFAULT now that a
     # project-scoped requirement resolves: `ProjectScopeCapabilitySource`
@@ -470,6 +476,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3100"
+      OTEL_SERVICE_NAME: svc-orchestrator
       # The installer-issued claim the setup app forwards. Accepting it here is
       # what lets a real compose install trigger setup; without it the setup
       # container holds a random token while this process expects the HMAC of
@@ -524,6 +531,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3101"
+      OTEL_SERVICE_NAME: svc-health
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -555,6 +563,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3102"
+      OTEL_SERVICE_NAME: svc-identity
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -575,6 +584,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3103"
+      OTEL_SERVICE_NAME: svc-project
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -599,6 +609,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3105"
+      OTEL_SERVICE_NAME: svc-runtime
       # ── A CEILING, NOT THE ANSWER ───────────────────────────────────────
       # A scan runs trivy, grype and dive over the SAME image. How many may run at
       # once is decided per scan from live pressure (memory, swap, load) and from
@@ -640,6 +651,7 @@ services:
     environment:
       <<: *api-service-env
       APP_PORT: "3104"
+      OTEL_SERVICE_NAME: svc-fleet
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.

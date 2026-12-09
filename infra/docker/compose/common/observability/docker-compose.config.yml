@@ -1,0 +1,43 @@
+# OTLP collector + Tempo (B04).
+#
+# The collector is the only process the tiers talk to; Tempo is the trace store
+# the explorer queries. Neither is required for the platform to run: a tier with
+# no OTEL_EXPORTER_OTLP_ENDPOINT starts no SDK, and the explorer says
+# "not configured" instead of pretending an empty result is an empty trace store.
+#
+# Included by `docker-compose.services.dev.yml`; the services join the project's
+# default network (the same one the tier apps use), so no custom network is
+# declared here.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-otel-collector-dev
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol/config.yaml']
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - '127.0.0.1:${OTEL_COLLECTOR_HTTP_PORT:-4318}:4318'
+      - '127.0.0.1:${OTEL_COLLECTOR_GRPC_PORT:-4317}:4317'
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-tempo-dev
+    restart: unless-stopped
+    command: ['-config.file=/etc/tempo.yaml']
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - '127.0.0.1:${TEMPO_QUERY_PORT:-3200}:3200'
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3200/ready']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  # Named with the compose project prefix so two stacks on one host cannot share
+  # (and corrupt) one trace store.
+  tempo_data:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_tempo_data

@@ -484,6 +484,282 @@ export function evaluateAlertRules(input: {
     return matches
 }
 
+// ─── Multi-condition metric rules ───────────────────────────────────────────
+//
+// `alert_rules` keeps its legacy single condition in flat columns; the AND list
+// is an additive layer (`alert_rule_conditions`). A rule with no enabled
+// condition row uses the legacy path unchanged, so this section never changes
+// what an existing rule means.
+//
+// ── DURATION IS PER CONDITION, AND ONLY FROM WHAT WE SAW ────────────────────
+// A reading carries `observedAt`, but the duration clock starts at `at`, the
+// first evaluation that saw the condition hold. Backdating to `observedAt` would
+// claim the condition held before anyone evaluated it — exactly the false
+// precision `durationSeconds` exists to prevent. A missing/stale reading clears
+// the clock: "could not read" is not "still true".
+
+/** The signal kinds a multi-condition rule reads. */
+export type MetricConditionKind = 'metric' | 'health' | 'slo'
+
+/** One enabled condition of an AND rule, as stored. */
+export type MetricCondition = {
+    readonly id: string
+    readonly position: number
+    readonly kind: MetricConditionKind
+    readonly metric: string
+    readonly comparator: AlertRuleComparator
+    readonly threshold: number
+    readonly durationSeconds: number
+    readonly enabled: boolean
+}
+
+/** What a screen submits; ids and positions belong to the store. */
+export type MetricConditionInput = Omit<MetricCondition, 'id' | 'position'>
+
+/** The latest reading of one metric, in the metric's own unit. */
+export type MetricConditionReading = {
+    readonly value: number
+    readonly observedAt: Date
+}
+
+/** The persisted duration state of one condition. */
+export type MetricConditionState = {
+    readonly conditionSince: Date | string
+    readonly lastValue: number | null
+}
+
+/** One condition's evaluation in one tick. */
+export type MetricConditionEvaluation = {
+    readonly condition: MetricCondition
+    readonly held: boolean
+    readonly firing: boolean
+    readonly conditionSince: Date | null
+    readonly lastValue: number | null
+    readonly reading: MetricConditionReading | null
+    /** The reading was absent or older than `staleAfterMs`. */
+    readonly missing: boolean
+}
+
+/** The AND of every enabled condition of one rule. */
+export type MetricRuleEvaluation = {
+    readonly held: boolean
+    readonly firing: boolean
+    /**
+     * The earliest condition start, for display only: the rule fires per
+     * condition duration, never from this value.
+     */
+    readonly conditionSince: Date | null
+    readonly evaluations: readonly MetricConditionEvaluation[]
+    /** The metrics that could not be read (absent or stale). */
+    readonly missing: readonly string[]
+}
+
+/** The compile-checked comparator vocabulary, used to reject a bad stored value. */
+const COMPARATORS: Readonly<Record<AlertRuleComparator, true>> = {
+    gt: true,
+    gte: true,
+    lt: true,
+    lte: true,
+    eq: true,
+    neq: true,
+}
+
+function isComparator(value: unknown): value is AlertRuleComparator {
+    return typeof value === 'string' && Object.hasOwn(COMPARATORS, value)
+}
+
+/**
+ * Evaluate one condition against its latest reading.
+ *
+ * Semantics:
+ * - disabled: ignored — held/firing false, not missing, no state touched.
+ * - missing (absent or `at - observedAt > staleAfterMs`): held/firing false,
+ *   `conditionSince` null, so the duration clock restarts on the next hold.
+ * - held: keeps `state.conditionSince` when there is one, otherwise starts at
+ *   `at` (never at `observedAt`; see the section comment).
+ * - firing: held for at least `durationSeconds` (0 fires immediately).
+ */
+export function evaluateMetricCondition(input: {
+    readonly condition: MetricCondition
+    readonly reading: MetricConditionReading | null
+    readonly state: MetricConditionState | null
+    readonly at: Date
+    readonly staleAfterMs: number
+}): MetricConditionEvaluation {
+    const { condition, reading, state, at } = input
+    if (!condition.enabled) {
+        return {
+            condition,
+            held: false,
+            firing: false,
+            conditionSince: null,
+            lastValue: reading?.value ?? null,
+            reading,
+            missing: false,
+        }
+    }
+
+    if (reading === null) {
+        return {
+            condition,
+            held: false,
+            firing: false,
+            conditionSince: null,
+            lastValue: null,
+            reading: null,
+            missing: true,
+        }
+    }
+
+    const observedAt = asDate(reading.observedAt)
+    const missing =
+        !Number.isFinite(observedAt.getTime()) ||
+        at.getTime() - observedAt.getTime() > input.staleAfterMs
+    if (missing) {
+        return {
+            condition,
+            held: false,
+            firing: false,
+            conditionSince: null,
+            lastValue: reading.value,
+            reading,
+            missing: true,
+        }
+    }
+
+    const held = compare(
+        reading.value,
+        condition.comparator,
+        condition.threshold
+    )
+    if (!held) {
+        return {
+            condition,
+            held: false,
+            firing: false,
+            conditionSince: null,
+            lastValue: reading.value,
+            reading,
+            missing: false,
+        }
+    }
+
+    const stored = state === null ? null : asDate(state.conditionSince)
+    const conditionSince =
+        stored !== null && Number.isFinite(stored.getTime()) ? stored : at
+    const firing =
+        at.getTime() - conditionSince.getTime() >=
+        condition.durationSeconds * 1000
+    return {
+        condition,
+        held: true,
+        firing,
+        conditionSince,
+        lastValue: reading.value,
+        reading,
+        missing: false,
+    }
+}
+
+/**
+ * Evaluate every condition of one rule; the rule holds when every ENABLED
+ * condition holds and fires when every enabled condition has fired.
+ *
+ * `states` is a map keyed by condition id. Disabled conditions are evaluated
+ * (so a screen can show them parked) but never make the group missing.
+ */
+export function evaluateMetricConditions(input: {
+    readonly conditions: readonly MetricCondition[]
+    readonly readings: ReadonlyMap<string, MetricConditionReading>
+    readonly states: ReadonlyMap<string, MetricConditionState>
+    readonly at: Date
+    readonly staleAfterMs: number
+}): MetricRuleEvaluation {
+    const evaluations = input.conditions.map((condition) =>
+        evaluateMetricCondition({
+            condition,
+            reading: input.readings.get(condition.id) ?? null,
+            state: input.states.get(condition.id) ?? null,
+            at: input.at,
+            staleAfterMs: input.staleAfterMs,
+        })
+    )
+    const enabled = evaluations.filter((entry) => entry.condition.enabled)
+    const held = enabled.length > 0 && enabled.every((entry) => entry.held)
+    const firing = enabled.length > 0 && enabled.every((entry) => entry.firing)
+    const since = enabled
+        .map((entry) => entry.conditionSince)
+        .filter((entry): entry is Date => entry !== null)
+    const conditionSince =
+        since.length === 0
+            ? null
+            : since.reduce((earliest, entry) =>
+                  entry.getTime() < earliest.getTime() ? entry : earliest
+              )
+    const missing = [
+        ...new Set(
+            enabled
+                .filter((entry) => entry.missing)
+                .map((entry) => entry.condition.metric)
+        ),
+    ]
+    return { held, firing, conditionSince, evaluations, missing }
+}
+
+/**
+ * Validate the AND list of a rule.
+ *
+ * A metric-condition rule must name one to eight conditions, each with a
+ * non-empty metric, a known comparator and a finite threshold, and no metric
+ * may appear twice. Disabled rows are parked, so the duplicate check only looks
+ * at the rows that actually participate in the AND.
+ *
+ * The service-scope requirement ("only a service rule may carry conditions") is
+ * checked by the service: this file knows nothing about rule targets.
+ */
+export function metricConditionProblems(
+    conditions: readonly MetricCondition[]
+): readonly string[] {
+    const problems: string[] = []
+    if (conditions.length === 0) {
+        problems.push('a metric-condition rule needs at least one condition')
+        return problems
+    }
+    if (conditions.length > 8)
+        problems.push('a metric-condition rule may have at most 8 conditions')
+
+    const enabled = conditions.filter((condition) => condition.enabled)
+    if (enabled.length === 0)
+        problems.push(
+            'a metric-condition rule needs at least one enabled condition'
+        )
+
+    const seen = new Set<string>()
+    for (const condition of conditions) {
+        const metric = condition.metric.trim()
+        if (metric === '')
+            problems.push('a condition needs a metric or signal key')
+        if (!isComparator(condition.comparator))
+            problems.push('a condition needs a known comparator')
+        if (!Number.isFinite(condition.threshold))
+            problems.push('a condition threshold must be a finite number')
+        if (!positiveInteger(condition.durationSeconds))
+            problems.push(
+                'a condition duration must be a whole number of seconds'
+            )
+        if (!positiveInteger(condition.position))
+            problems.push('a condition position must be a whole number')
+        if (condition.enabled) {
+            if (seen.has(metric))
+                problems.push(
+                    `the metric '${metric}' appears twice in the rule`
+                )
+            seen.add(metric)
+        }
+    }
+    return problems
+}
+
 /**
  * The rule a message should be attributed to.
  *

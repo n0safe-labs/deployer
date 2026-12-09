@@ -1,3 +1,4 @@
+import '@deployer/shared/core/observability/register'
 import 'reflect-metadata'
 import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'

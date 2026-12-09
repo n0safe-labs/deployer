@@ -1,7 +1,7 @@
 import { Effect, type Context } from 'effect'
 
 import type { ApiEnv } from '@deployer/env'
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
@@ -26,6 +26,7 @@ import { PlatformMetricsService } from '../platform-metrics/services/platform-me
 
 import { AlertRulesController } from './controllers/alert-rules.controller'
 import { AlertSilencesController } from './controllers/alert-silences.controller'
+import { AlertEvaluatorRepository } from './repositories/alert-evaluator.repository'
 import { AlertEvaluationService } from './services/alert-evaluation.service'
 import { AlertRulesService } from './services/alert-rules.service'
 import { AlertSilencesService } from './services/alert-silences.service'
@@ -116,8 +117,16 @@ export class AlertsModule extends createModuleContext(
                 ],
             },
             {
+                // The implementation owns its options (interval/clock/owner);
+                // `useFactory` keeps Nest from resolving the optional options
+                // object as a class parameter.
                 provide: AlertEvaluationService,
-                useClass: AlertEvaluationService.live,
+                useFactory: () => new AlertEvaluationService.live(),
+            },
+            serviceLifecycle(AlertEvaluationService),
+            {
+                provide: AlertEvaluatorRepository,
+                useClass: AlertEvaluatorRepository.live,
             },
             {
                 provide: AlertRulesService,
@@ -136,6 +145,7 @@ export class AlertsModule extends createModuleContext(
     PlatformMetricsRepository,
     PlatformMetricsClientsPort,
     AlertRuleRepository,
+    AlertEvaluatorRepository,
     NotificationRepository,
     NotificationControlRepository,
     ChannelAdapterRegistry,

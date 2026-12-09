@@ -253,6 +253,80 @@ export const alertRuleRoutingSchema = z.object({
 })
 export type AlertRuleRouting = z.output<typeof alertRuleRoutingSchema>
 
+/**
+ * ONE condition of a multi-condition (AND) rule.
+ *
+ * A rule with rows here is a conjunction: every enabled row must hold before the
+ * rule fires. A rule with no rows keeps the legacy single-condition columns, so
+ * the contract carries both: `condition` stays for old screens and `conditions`
+ * is the additive list.
+ */
+export const alertRuleConditionEntrySchema = z.object({
+    id: z.uuid(),
+    /** 0-based AND order. */
+    position: z.number().int().min(0),
+    kind: z.enum(['metric', 'health', 'slo']),
+    metric: z.string().trim().min(1).max(200),
+    comparator: alertRuleComparatorSchema,
+    threshold: z.number(),
+    durationSeconds: z.number().int().min(0).max(7 * 24 * 60 * 60),
+    enabled: z.boolean(),
+})
+export type AlertRuleConditionEntry = z.output<
+    typeof alertRuleConditionEntrySchema
+>
+
+/** What a screen submits for one condition; ids/positions are the store's. */
+export const alertRuleConditionInputSchema = z.object({
+    kind: z.enum(['metric', 'health', 'slo']).default('metric'),
+    metric: z.string().trim().min(1).max(200),
+    comparator: alertRuleComparatorSchema,
+    threshold: z.number(),
+    durationSeconds: z.number().int().min(0).max(7 * 24 * 60 * 60).default(0),
+    enabled: z.boolean().default(true),
+})
+export type AlertRuleConditionInput = z.output<
+    typeof alertRuleConditionInputSchema
+>
+
+/** The escalation policy a rule may page through. */
+export const alertRuleEscalationPolicyOptionSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    isDefault: z.boolean(),
+})
+export type AlertRuleEscalationPolicyOption = z.output<
+    typeof alertRuleEscalationPolicyOptionSchema
+>
+
+/**
+ * The evaluator worker's heartbeat, as the alerts screen reads it.
+ *
+ * A STALE lease means nobody is evaluating (`running: false`), not "healthy".
+ * `lastSuccessAt` is the only field a freshness check may treat as proof of
+ * work; `lastFinishedAt` records the last tick whatever its outcome.
+ *
+ * `platformNotChecked`/`platformDenied` name the platform snapshot sources the
+ * worker could not read (a background tick has no request identity), so the
+ * screen can say "platform-derived alerts are incomplete" instead of silently
+ * dropping them. Metric-condition rules do not depend on those sources.
+ */
+export const alertEvaluatorStatusSchema = z.object({
+    running: z.boolean(),
+    leaseHeld: z.boolean(),
+    intervalSeconds: z.number().int().positive(),
+    lastStartedAt: z.string().nullable(),
+    lastFinishedAt: z.string().nullable(),
+    lastSuccessAt: z.string().nullable(),
+    lastError: z.string().nullable(),
+    evaluatedRules: z.number().int().nonnegative(),
+    activeMatches: z.number().int().nonnegative(),
+    platformNotChecked: z.array(z.string()),
+    platformDenied: z.array(z.string()),
+    generatedAt: z.string(),
+})
+export type AlertEvaluatorStatus = z.output<typeof alertEvaluatorStatusSchema>
+
 export const alertRuleSchema = z.object({
     id: z.string(),
     name: z.string(),
@@ -262,6 +336,10 @@ export const alertRuleSchema = z.object({
     serviceId: z.string().nullable(),
     environmentId: z.string().nullable(),
     condition: alertRuleConditionSchema,
+    /** The AND conditions, ordered by `position`; empty for a legacy rule. */
+    conditions: z.array(alertRuleConditionEntrySchema),
+    /** The policy this rule pages through; null keeps the platform default. */
+    escalationPolicyId: z.string().nullable(),
     severity: alertRuleSeveritySchema,
     routing: alertRuleRoutingSchema,
     labels: z.record(z.string(), z.string()),
@@ -282,7 +360,11 @@ export const alertRuleShape = z.object({
     projectId: z.string().min(1).nullable().default(null),
     serviceId: z.string().min(1).nullable().default(null),
     environmentId: z.string().min(1).nullable().default(null),
-    condition: alertRuleConditionSchema,
+    /** The legacy single condition; optional when `conditions` is used. */
+    condition: alertRuleConditionSchema.optional(),
+    /** The AND conditions; empty/absent means the legacy `condition` path. */
+    conditions: z.array(alertRuleConditionInputSchema).max(8).optional(),
+    escalationPolicyId: z.string().min(1).nullable().optional(),
     severity: alertRuleSeveritySchema,
     routing: alertRuleRoutingSchema,
     labels: z.record(z.string(), z.string()).default({}),
@@ -331,7 +413,7 @@ const alertRuleScopeRefinement = (
 
 const alertRuleConditionRefinement = (
     value: {
-        condition: {
+        condition?: {
             kind: AlertRuleConditionKind
             eventType: string | null
             metric: string | null
@@ -339,23 +421,37 @@ const alertRuleConditionRefinement = (
             threshold: number | null
             durationSeconds: number
         }
+        conditions?: readonly unknown[]
     },
     context: z.RefinementCtx
 ): void => {
-    if (value.condition.kind === 'event') {
-        if (value.condition.eventType === null)
+    // A multi-condition rule validates its AND list in the service; the
+    // contract only checks the shape here. The legacy requirements apply
+    // exactly when there is no condition list.
+    if ((value.conditions?.length ?? 0) > 0) return
+    const condition = value.condition
+    if (condition === undefined) {
+        context.addIssue({
+            code: 'custom',
+            message: 'a rule needs a condition or at least one conditions entry',
+            path: ['condition'],
+        })
+        return
+    }
+    if (condition.kind === 'event') {
+        if (condition.eventType === null)
             context.addIssue({
                 code: 'custom',
                 message: 'an event rule needs an event type',
                 path: ['condition', 'eventType'],
             })
-        if (value.condition.metric !== null)
+        if (condition.metric !== null)
             context.addIssue({
                 code: 'custom',
                 message: 'an event rule must not name a metric',
                 path: ['condition', 'metric'],
             })
-        if (value.condition.durationSeconds > 0)
+        if (condition.durationSeconds > 0)
             context.addIssue({
                 code: 'custom',
                 message:
@@ -364,21 +460,21 @@ const alertRuleConditionRefinement = (
             })
         return
     }
-    if (value.condition.metric === null)
+    if (condition.metric === null)
         context.addIssue({
             code: 'custom',
             message: 'a signal rule needs a metric or signal key',
             path: ['condition', 'metric'],
         })
-    if (value.condition.eventType !== null)
+    if (condition.eventType !== null)
         context.addIssue({
             code: 'custom',
             message: 'a signal rule must not name an event type',
             path: ['condition', 'eventType'],
         })
     if (
-        (value.condition.comparator === null) !==
-        (value.condition.threshold === null)
+        (condition.comparator === null) !==
+        (condition.threshold === null)
     )
         context.addIssue({
             code: 'custom',
@@ -400,6 +496,10 @@ export const alertRuleUpdateSchema = z.object({
     serviceId: z.string().min(1).nullable().optional(),
     environmentId: z.string().min(1).nullable().optional(),
     condition: alertRuleConditionSchema.optional(),
+    /** When supplied, replaces the rule's whole AND list. */
+    conditions: z.array(alertRuleConditionInputSchema).max(8).optional(),
+    /** Null clears the binding; undefined keeps it. */
+    escalationPolicyId: z.string().min(1).nullable().optional(),
     severity: alertRuleSeveritySchema.optional(),
     routing: alertRuleRoutingSchema.optional(),
     labels: z.record(z.string(), z.string()).optional(),
@@ -571,12 +671,16 @@ export type AlertRuleChannelOption = z.output<
 export const alertRulesOverviewSchema = z.object({
     rules: z.array(alertRuleSchema),
     silences: z.array(alertSilenceSchema),
-    /** The most recent evaluation's fired matches. */
+    /** The most recent evaluation's fired matches, from the worker snapshot. */
     matches: z.array(alertRuleMatchSchema),
     /** The fixed event vocabulary a rule may name, for the condition picker. */
     events: z.array(alertRuleEventOptionSchema),
     /** Channels a rule may route to, without a second read of the channel screen. */
     channels: z.array(alertRuleChannelOptionSchema),
+    /** The background evaluator's heartbeat; reading the page never evaluates. */
+    evaluator: alertEvaluatorStatusSchema,
+    /** Policies a rule may escalate through, for the escalation select. */
+    escalationPolicies: z.array(alertRuleEscalationPolicyOptionSchema),
     firingCount: z.number().int().nonnegative(),
     activeSilenceCount: z.number().int().nonnegative(),
     generatedAt: z.string(),

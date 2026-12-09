@@ -40,6 +40,8 @@ import {
 } from '@/domains/platform-metrics/model'
 import { AppLink } from '@/lib/app-link'
 
+import { StoredMetricsPanel } from './_components/stored-metrics'
+
 function AlertRow({ alert }: { alert: PlatformAlert }) {
     const href = alertHref(alert.code)
     return (
@@ -131,7 +133,7 @@ export default function MetricsPage() {
         <PageFrame>
             <PageHeader
                 title="Metrics"
-                description="Operational counts and alert signals composed from the platform's own services. A missing source says so; it is never shown as a zero."
+                description="Live snapshot from the platform's services, plus stored history where the sampler has written it."
                 meta={
                     data === undefined ? null : (
                         <>
@@ -141,6 +143,14 @@ export default function MetricsPage() {
                 }
                 actions={
                     <>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics/traces">Traces</AppLink>
+                        </Button>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/metrics/dashboards">
+                                Dashboards
+                            </AppLink>
+                        </Button>
                         <Button asChild variant="quiet">
                             <AppLink href="/platform-health">
                                 Platform health
@@ -221,6 +231,8 @@ export default function MetricsPage() {
                             </ul>
                         )}
                     </Panel>
+
+                    <StoredMetricsPanel />
 
                     <Panel
                         title="SLOs and error budgets"

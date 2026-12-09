@@ -196,8 +196,20 @@ export class NotificationEscalation extends Context.Service<
                             anchor.resourceKey
                         )
                     if (openForResource !== null) continue
+                    // A rule-bound policy wins over the default; an unbound
+                    // incident keeps today's default behaviour. A policy the
+                    // rule names but that no longer exists falls back to the
+                    // default rather than leaving the page unanswered.
+                    const boundPolicyId =
+                        yield* repository.findRuleEscalationPolicyForIncident(
+                            anchor.incidentId
+                        )
                     const policy =
-                        yield* repository.findDefaultPolicyWithSteps()
+                        boundPolicyId === null
+                            ? yield* repository.findDefaultPolicyWithSteps()
+                            : yield* repository.findPolicyWithSteps(
+                                  boundPolicyId
+                              )
                     // No default policy is a configuration fact, not an error:
                     // incidents still notify channels through the dispatcher.
                     if (policy === null) continue

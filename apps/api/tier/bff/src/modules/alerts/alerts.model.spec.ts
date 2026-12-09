@@ -5,6 +5,7 @@ import type { PlatformAlert } from '@deployer/bff-contracts'
 import {
     PLATFORM_ALERT_EVENT_BUCKET_MS,
     PLATFORM_ALERT_METRIC_PREFIX,
+    alertRuleMatchViewOfSnapshot,
     conditionWords,
     platformAlertCodeOfResourceKey,
     platformAlertEventId,
@@ -13,6 +14,7 @@ import {
     platformAlertRecoveryType,
     platformAlertResourceKey,
     platformAlertSignal,
+    toAlertRuleView,
     toAlertSilenceView,
 } from './alerts.model'
 
@@ -128,6 +130,91 @@ describe('conditionWords', () => {
                 durationSeconds: 600,
             })
         ).toBe('metric service.latency.p95 > 1000 for 600s')
+    })
+})
+
+describe('toAlertRuleView', () => {
+    it('maps the AND list and the escalation binding without dropping the legacy condition', () => {
+        const row = {
+            id: 'rule-1',
+            name: 'CPU and memory',
+            description: null,
+            scope: 'service' as const,
+            projectId: 'project-1',
+            serviceId: 'service-1',
+            environmentId: null,
+            conditionKind: 'metric' as const,
+            eventType: null,
+            metric: 'cpu.percent',
+            comparator: 'gt' as const,
+            threshold: 90,
+            durationSeconds: 0,
+            severity: 'critical' as const,
+            routing: { channelIds: [], allChannels: true },
+            labels: { team: 'platform' },
+            cooldownSeconds: 900,
+            enabled: true,
+            createdBy: null,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        }
+        const view = toAlertRuleView(
+            row,
+            true,
+            [
+                {
+                    id: 'condition-1',
+                    ruleId: 'rule-1',
+                    position: 0,
+                    kind: 'metric',
+                    metric: 'cpu.percent',
+                    comparator: 'gt',
+                    threshold: 90,
+                    durationSeconds: 30,
+                    enabled: true,
+                    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+            'policy-1'
+        )
+
+        expect(view.conditions).toEqual([
+            {
+                id: 'condition-1',
+                position: 0,
+                kind: 'metric',
+                metric: 'cpu.percent',
+                comparator: 'gt',
+                threshold: 90,
+                durationSeconds: 30,
+                enabled: true,
+            },
+        ])
+        expect(view.escalationPolicyId).toBe('policy-1')
+        expect(view.condition.metric).toBe('cpu.percent')
+        expect(view.firing).toBe(true)
+    })
+})
+
+describe('alertRuleMatchViewOfSnapshot', () => {
+    it('accepts a persisted view and rejects a malformed row', () => {
+        const match = {
+            ruleId: 'rule-1',
+            ruleName: 'CPU high',
+            severity: 'critical',
+            condition: 'metric cpu.percent > 90',
+            subject: 'metric-rule:rule-1',
+            title: 'CPU high',
+            message: 'cpu.percent is 95',
+            since: '2026-01-01T00:00:00.000Z',
+            fired: true,
+        }
+
+        expect(alertRuleMatchViewOfSnapshot(match)).toEqual(match)
+        expect(
+            alertRuleMatchViewOfSnapshot({ ...match, fired: 'yes' })
+        ).toBeNull()
+        expect(alertRuleMatchViewOfSnapshot(null)).toBeNull()
     })
 })
 

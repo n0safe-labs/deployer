@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
+import { outboundTraceHeaders } from '@deployer/shared/core/observability/propagation'
 import {
     ACTIVE_ORGANIZATION_HEADER,
     currentOrganizationId,
@@ -75,8 +76,22 @@ export function serviceAuthHeaders(audience?: string): Record<string, string> {
     if (auth.cookie) headers.cookie = auth.cookie
     if (auth.authorization) headers.authorization = auth.authorization
     // The services' key plugin reads `x-api-key`; forwarding the caller's own keeps a key usable through the BFF.
+    // A BACKGROUND FIBER (the metric sampler, the alert evaluator) has no ALS store at all: only that case may
+    // fall back to the operator-provisioned key. An anonymous REQUEST still has a store (even an empty one), so a
+    // public procedure can never borrow the background identity.
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime background credential, not a build variable
+    const backgroundApiKey = process.env.OBSERVABILITY_BACKGROUND_API_KEY
     if (auth.apiKey) headers['x-api-key'] = auth.apiKey
+    else if (
+        storage.getStore() === undefined &&
+        backgroundApiKey !== undefined &&
+        backgroundApiKey !== ''
+    ) {
+        headers['x-api-key'] = backgroundApiKey
+    }
     // The tenant selection is the BFF's, not a client header: the services resolve every row against it.
     headers[ACTIVE_ORGANIZATION_HEADER] = currentOrganizationId()
-    return headers
+    // W3C trace context rides every fan-out leg (direct OpenAPI and mesh alike): the service
+    // continues the caller's trace instead of starting an unrelated one.
+    return outboundTraceHeaders(headers)
 }

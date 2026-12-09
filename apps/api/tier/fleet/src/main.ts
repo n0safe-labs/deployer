@@ -1,3 +1,4 @@
+import '@deployer/shared/core/observability/register'
 import 'reflect-metadata'
 import '@orpc/effect/extensions/effect'
 // The oRPC context augmentation (`context.request`, `context.auth`), imported for

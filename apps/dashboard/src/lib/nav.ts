@@ -169,6 +169,20 @@ export const ADMIN: readonly NavItem[] = [
         description: 'Operational counts and alert signals',
     },
     {
+        href: '/metrics/traces',
+        label: 'Traces',
+        icon: Waypoints,
+        key: 'e',
+        description: 'Search the collector for a distributed trace',
+    },
+    {
+        href: '/metrics/dashboards',
+        label: 'Dashboards',
+        icon: LayoutDashboard,
+        key: 'c',
+        description: 'Saved metric views and panels',
+    },
+    {
         href: '/platform-health',
         label: 'Platform health',
         icon: Gauge,

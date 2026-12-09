@@ -47,6 +47,7 @@ services:
       # healthy-looking and unreachable.
       APP_PORT: ${BFF_PORT:-3007}
       BFF_PORT: ${BFF_PORT:-3007}
+      OTEL_SERVICE_NAME: bff
       # Session/auth: the SAME values as the old BFF, so a session is valid on both.
       # Dev-only defaults: a fresh compose stack has no .env, and an empty
       # secret makes Better Auth refuse every session (login-as answers

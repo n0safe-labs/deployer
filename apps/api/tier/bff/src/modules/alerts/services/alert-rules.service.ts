@@ -2,14 +2,13 @@ import { Context, Effect } from 'effect'
 
 import type {
     AlertRule,
+    AlertRuleConditionInput,
     AlertRuleCreate,
     AlertRuleUpdate,
     AlertRulesOverview,
 } from '@deployer/bff-contracts/modules/alerts'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import {
     AlertRuleRepository,
     EVENT_REGISTRY,
@@ -17,42 +16,48 @@ import {
     eventDefinition,
     NotificationRepository,
 } from '@deployer/shared/core/modules/notifications/index'
+import type { AlertRuleStateRow } from '@deployer/shared/core/modules/notifications/alert-control.repository'
 import type {
     AlertRuleDefinition,
     AlertRuleRow,
     AlertRuleWrite,
 } from '@deployer/shared/core/modules/notifications/index'
-import type { NotificationDispatcher } from '@deployer/shared/core/modules/notifications/index'
+import {
+    metricConditionProblems,
+    type MetricCondition,
+} from '@deployer/shared/core/modules/notifications/alert-rules'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { AlertRuleInvalidError, AlertRuleNotFoundError } from '../alerts.errors'
 import {
-    toAlertRuleMatchView,
+    alertRuleMatchViewOfSnapshot,
     toAlertRuleView,
     toAlertSilenceView,
 } from '../alerts.model'
+import {
+    AlertEvaluatorRepository,
+    type AlertRuleConditionRow,
+    type AlertRuleWithConditions,
+} from '../repositories/alert-evaluator.repository'
 
 import { AlertEvaluationService } from './alert-evaluation.service'
 
 import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
-import type { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.ports'
-import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
-import type { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics.service'
+
+/** A condition as submitted by the screen, before the store assigns ids. */
+type SubmittedCondition = AlertRuleConditionInput
 
 export type AlertRulesServiceShape = {
-    /** Rules, silences and the matches the last evaluation produced. */
+    /** Rules, silences and the worker's last persisted evaluation snapshot. */
     readonly overview: () => Effect.Effect<
         AlertRulesOverview,
         StorageFailure,
         | AlertRuleRepository
         | NotificationRepository
+        | AlertEvaluatorRepository
         | AlertEvaluationService
-        | PlatformMetricsService
-        | NotificationDispatcher
-        | PlatformMetricsClientsPort
-        | PlatformMetricsRepository
         | DatabasePort
     >
     readonly create: (
@@ -62,6 +67,7 @@ export type AlertRulesServiceShape = {
         AlertRule,
         StorageFailure | AlertRuleInvalidError,
         | AlertRuleRepository
+        | AlertEvaluatorRepository
         | PlatformAuditService
         | PlatformAuditRepository
         | DatabasePort
@@ -74,6 +80,7 @@ export type AlertRulesServiceShape = {
         AlertRule,
         StorageFailure | AlertRuleInvalidError | AlertRuleNotFoundError,
         | AlertRuleRepository
+        | AlertEvaluatorRepository
         | PlatformAuditService
         | PlatformAuditRepository
         | DatabasePort
@@ -140,10 +147,45 @@ function ruleProblems(write: AlertRuleWrite): readonly string[] {
     return problems
 }
 
+/** The legacy condition columns a metric-condition rule summarizes from. */
+type LegacyCondition = {
+    readonly kind: AlertRuleWrite['conditionKind']
+    readonly eventType: string | null
+    readonly metric: string | null
+    readonly comparator: AlertRuleWrite['comparator']
+    readonly threshold: number | null
+    readonly durationSeconds: number
+}
+
+function legacyConditionOf(
+    conditions: readonly SubmittedCondition[] | undefined
+): LegacyCondition {
+    const list = conditions ?? []
+    const primary = list.find((condition) => condition.enabled) ?? list[0]
+    if (primary === undefined)
+        return {
+            kind: 'metric',
+            eventType: null,
+            metric: null,
+            comparator: null,
+            threshold: null,
+            durationSeconds: 0,
+        }
+    return {
+        kind: primary.kind,
+        eventType: null,
+        metric: primary.metric,
+        comparator: primary.comparator,
+        threshold: primary.threshold,
+        durationSeconds: 0,
+    }
+}
+
 function writeOf(
     input: AlertRuleCreate,
     createdBy: string | null
 ): AlertRuleWrite {
+    const condition = input.condition ?? legacyConditionOf(input.conditions)
     return {
         name: input.name,
         description: input.description,
@@ -151,12 +193,12 @@ function writeOf(
         projectId: input.projectId,
         serviceId: input.serviceId,
         environmentId: input.environmentId,
-        conditionKind: input.condition.kind,
-        eventType: input.condition.eventType,
-        metric: input.condition.metric,
-        comparator: input.condition.comparator,
-        threshold: input.condition.threshold,
-        durationSeconds: input.condition.durationSeconds,
+        conditionKind: condition.kind,
+        eventType: condition.eventType,
+        metric: condition.metric,
+        comparator: condition.comparator,
+        threshold: condition.threshold,
+        durationSeconds: condition.durationSeconds,
         severity: input.severity,
         routing: {
             channelIds: [...input.routing.channelIds],
@@ -233,6 +275,89 @@ function mergeWrite(
     }
 }
 
+/** A stored or submitted condition, normalized for the pure validator. */
+function conditionsForValidation(
+    conditions: readonly (SubmittedCondition | AlertRuleConditionRow)[]
+): readonly MetricCondition[] {
+    return conditions.map((condition, position) =>
+        'id' in condition
+            ? condition
+            : {
+                  id: `pending-${String(position)}`,
+                  position,
+                  kind: condition.kind,
+                  metric: condition.metric,
+                  comparator: condition.comparator,
+                  threshold: condition.threshold,
+                  durationSeconds: condition.durationSeconds,
+                  enabled: condition.enabled,
+              }
+    )
+}
+
+/**
+ * Refuse a metric-condition rule that is not service-scoped.
+ *
+ * Conditions read `metric_samples` by service id. A project or platform rule
+ * would have no single series to read, so it is refused instead of matching
+ * nothing forever.
+ */
+function conditionScopeProblems(
+    write: AlertRuleWrite,
+    conditions: readonly unknown[]
+): readonly string[] {
+    if (conditions.length === 0) return []
+    if (write.scope !== 'service' || write.serviceId === null)
+        return ['a metric-condition rule must be scoped to a service']
+    return []
+}
+
+/**
+ * Whether the persisted state proves this rule is firing right now.
+ *
+ * The page never evaluates. A legacy rule fires when its state row has held for
+ * the rule's duration; a metric rule fires only when EVERY enabled condition has
+ * its own state row that has held for that condition's duration. A missing row
+ * is "not firing", never "firing since now".
+ */
+function isFiring(
+    entry: AlertRuleWithConditions,
+    at: Date,
+    statesByRule: ReadonlyMap<string, readonly AlertRuleStateRow[]>,
+    statesByCondition: ReadonlyMap<string, { readonly conditionSince: Date }>
+): boolean {
+    if (!entry.rule.enabled) return false
+    const enabled = entry.conditions.filter((condition) => condition.enabled)
+    if (enabled.length === 0) {
+        const rows = statesByRule.get(entry.rule.id) ?? []
+        return rows.some(
+            (state) =>
+                at.getTime() - state.conditionSince.getTime() >=
+                entry.rule.durationSeconds * 1000
+        )
+    }
+    return enabled.every((condition) => {
+        const state = statesByCondition.get(condition.id)
+        if (state === undefined) return false
+        return (
+            at.getTime() - state.conditionSince.getTime() >=
+            condition.durationSeconds * 1000
+        )
+    })
+}
+
+function lastMatchesOf(
+    rows: readonly unknown[] | null | undefined
+): AlertRulesOverview['matches'] {
+    if (rows === null || rows === undefined) return []
+    const matches: AlertRulesOverview['matches'] = []
+    for (const row of rows) {
+        const match = alertRuleMatchViewOfSnapshot(row)
+        if (match !== null) matches.push(match)
+    }
+    return matches
+}
+
 /**
  * Alert rules — Alerts → Rules.
  *
@@ -245,37 +370,82 @@ export class AlertRulesService extends Context.Service<
     AlertRulesServiceShape
 >()('bff/AlertRulesService') {
     static readonly live = class AlertRulesServiceImpl implements AlertRulesServiceShape {
+        /**
+         * The read-only overview.
+         *
+         * It deliberately does NOT evaluate: the background worker owns that,
+         * and a page load must not page, write a heartbeat or restart a
+         * duration clock. `matches` is the worker's last persisted snapshot;
+         * `firing` is computed from the persisted rule/condition state.
+         */
         overview(): ReturnType<AlertRulesServiceShape['overview']> {
             return Effect.gen(function* () {
                 const repository = yield* AlertRuleRepository
                 const channels = yield* NotificationRepository
+                const evaluator = yield* AlertEvaluatorRepository
                 const evaluation = yield* AlertEvaluationService
-                const [ruleRows, silenceRows, matches, channelRows] =
-                    yield* Effect.all(
-                        [
-                            repository.listAlertRules(),
-                            repository.listAlertSilences(),
-                            evaluation.evaluate(),
-                            channels.listChannels(null),
-                        ],
-                        { concurrency: 4 }
-                    )
-                const at = new Date()
-                const firing = new Set(
-                    matches
-                        .filter((match) => match.fired)
-                        .map((match) => match.rule.id)
+                const [
+                    ruleEntries,
+                    silenceRows,
+                    channelRows,
+                    policies,
+                    evaluatorStatus,
+                    evaluatorState,
+                    stateRows,
+                    conditionStates,
+                ] = yield* Effect.all(
+                    [
+                        evaluator.listRulesWithConditions(),
+                        repository.listAlertSilences(),
+                        channels.listChannels(null),
+                        evaluator.listEscalationPolicies(),
+                        evaluation.status(),
+                        evaluator.readEvaluatorState(),
+                        repository.listAlertRuleStates(),
+                        evaluator.listConditionStates(),
+                    ],
+                    { concurrency: 8 }
                 )
+                const at = new Date()
+                const statesByRule = new Map<string, AlertRuleStateRow[]>()
+                for (const state of stateRows) {
+                    const list = statesByRule.get(state.ruleId)
+                    if (list === undefined)
+                        statesByRule.set(state.ruleId, [state])
+                    else list.push(state)
+                }
+                const statesByCondition = new Map<
+                    string,
+                    { readonly conditionSince: Date }
+                >(
+                    conditionStates.map((state) => [
+                        state.conditionId,
+                        { conditionSince: state.conditionSince },
+                    ])
+                )
+                const firing = new Set<string>()
+                for (const entry of ruleEntries) {
+                    if (isFiring(entry, at, statesByRule, statesByCondition))
+                        firing.add(entry.rule.id)
+                }
+                // `lastFinishedAt === null` means the worker never ran; an empty
+                // array is never fabricated.
+                const matches = !evaluatorState?.lastFinishedAt
+                    ? []
+                    : lastMatchesOf(evaluatorState.lastMatches)
                 return {
-                    rules: ruleRows.map((row) =>
-                        toAlertRuleView(row, firing.has(row.id))
+                    rules: ruleEntries.map((entry) =>
+                        toAlertRuleView(
+                            entry.rule,
+                            firing.has(entry.rule.id),
+                            entry.conditions,
+                            entry.escalationPolicyId
+                        )
                     ),
                     silences: silenceRows.map((row) =>
                         toAlertSilenceView(row, at)
                     ),
-                    matches: matches
-                        .filter((match) => match.fired)
-                        .map(toAlertRuleMatchView),
+                    matches,
                     events: EVENT_REGISTRY.filter(
                         (event) => event.producer === 'live'
                     ).map((event) => ({
@@ -288,6 +458,12 @@ export class AlertRulesService extends Context.Service<
                         name: channel.name,
                         kind: channel.kind,
                         enabled: channel.enabled,
+                    })),
+                    evaluator: evaluatorStatus,
+                    escalationPolicies: policies.map((policy) => ({
+                        id: policy.id,
+                        name: policy.name,
+                        isDefault: policy.isDefault,
                     })),
                     firingCount: firing.size,
                     activeSilenceCount: silenceRows.filter(
@@ -304,15 +480,36 @@ export class AlertRulesService extends Context.Service<
         ): ReturnType<AlertRulesServiceShape['create']> {
             return Effect.gen(function* () {
                 const repository = yield* AlertRuleRepository
+                const evaluator = yield* AlertEvaluatorRepository
                 const audit = yield* PlatformAuditService
                 const write = writeOf(input, actor.label)
-                const problems = ruleProblems(write)
+                const conditions = input.conditions ?? []
+                const escalationPolicyId = input.escalationPolicyId ?? null
+                const problems = [
+                    ...ruleProblems(write),
+                    ...conditionScopeProblems(write, conditions),
+                ]
+                if (conditions.length > 0)
+                    problems.push(
+                        ...metricConditionProblems(
+                            conditionsForValidation(conditions)
+                        )
+                    )
                 if (problems.length > 0)
                     return yield* Effect.fail(
                         invalid(problems[0] ?? 'invalid alert rule')
                     )
 
                 const row = yield* repository.createAlertRule(write)
+                yield* evaluator.replaceConditions(row.id, conditions)
+                yield* evaluator.setEscalationBinding(
+                    row.id,
+                    escalationPolicyId
+                )
+                const savedConditions = yield* evaluator.listConditionsFor(
+                    row.id
+                )
+
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
@@ -329,7 +526,12 @@ export class AlertRulesService extends Context.Service<
                         ['name', 'scope', 'severity']
                     ),
                 })
-                return toAlertRuleView(row, false)
+                return toAlertRuleView(
+                    row,
+                    false,
+                    savedConditions,
+                    escalationPolicyId
+                )
             })
         }
 
@@ -340,13 +542,44 @@ export class AlertRulesService extends Context.Service<
         ): ReturnType<AlertRulesServiceShape['update']> {
             return Effect.gen(function* () {
                 const repository = yield* AlertRuleRepository
+                const evaluator = yield* AlertEvaluatorRepository
                 const audit = yield* PlatformAuditService
                 const existing = yield* repository.findAlertRule(id)
                 if (existing === null)
                     return yield* new AlertRuleNotFoundError({ id })
 
+                const current =
+                    (yield* evaluator.listRulesWithConditions()).find(
+                        (entry) => entry.rule.id === id
+                    )
+                const conditions =
+                    input.conditions ??
+                    (current?.conditions ?? []).map((condition) => ({
+                        kind: condition.kind,
+                        metric: condition.metric,
+                        comparator: condition.comparator,
+                        threshold: condition.threshold,
+                        durationSeconds: condition.durationSeconds,
+                        enabled: condition.enabled,
+                    }))
+                const escalationPolicyId =
+                    input.escalationPolicyId === undefined
+                        ? (current?.escalationPolicyId ?? null)
+                        : input.escalationPolicyId
+
                 const merged = mergeWrite(existing, input)
-                const problems = ruleProblems(merged)
+                const problems = [
+                    ...ruleProblems(merged),
+                    ...conditionScopeProblems(merged, conditions),
+                ]
+                if (conditions.length > 0)
+                    problems.push(
+                        ...metricConditionProblems(
+                            conditionsForValidation(
+                                input.conditions ?? conditions
+                            )
+                        )
+                    )
                 if (problems.length > 0)
                     return yield* Effect.fail(
                         invalid(problems[0] ?? 'invalid alert rule')
@@ -355,6 +588,18 @@ export class AlertRulesService extends Context.Service<
                 const row = yield* repository.updateAlertRule(id, merged)
                 if (row === null)
                     return yield* new AlertRuleNotFoundError({ id })
+
+                if (input.conditions !== undefined)
+                    yield* evaluator.replaceConditions(id, input.conditions)
+                if (input.escalationPolicyId !== undefined)
+                    yield* evaluator.setEscalationBinding(
+                        id,
+                        input.escalationPolicyId
+                    )
+                const savedConditions =
+                    input.conditions === undefined
+                        ? (current?.conditions ?? [])
+                        : yield* evaluator.listConditionsFor(id)
 
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
@@ -372,7 +617,12 @@ export class AlertRulesService extends Context.Service<
                         Object.keys(input)
                     ),
                 })
-                return toAlertRuleView(row, false)
+                return toAlertRuleView(
+                    row,
+                    false,
+                    savedConditions,
+                    escalationPolicyId
+                )
             })
         }
 

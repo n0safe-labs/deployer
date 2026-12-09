@@ -1,0 +1,21 @@
+# Local trace store. The explorer queries Tempo's HTTP API on :3200; the
+# collector delivers OTLP/HTTP on :4318. `/ready` is what the status card probes.
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal
