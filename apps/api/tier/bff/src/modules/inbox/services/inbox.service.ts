@@ -159,6 +159,15 @@ class InboxServiceImpl {
         })
     }
 
+    /** Undo a snooze or a dismissal: the row is back in the open queue. */
+    restore(userId: string, fingerprint: string) {
+        return Effect.gen(function* () {
+            const attention = yield* AttentionService
+            yield* attention.restore(userId, fingerprint)
+            return { ok: true }
+        })
+    }
+
     /** The pending approval requests, with the caller's own marked. */
     listApprovals(userId: string) {
         return Effect.gen(function* () {

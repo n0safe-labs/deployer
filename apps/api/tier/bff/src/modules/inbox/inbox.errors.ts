@@ -33,6 +33,21 @@ export class IncidentPostmortemNotFoundError extends domainError(
     }
 }
 
+/**
+ * The incident is already closed, so acknowledging it would claim a live response.
+ *
+ * `conflict` (409): the id is valid, the generation's state is not. The page hides the
+ * button; this refusal is what keeps a stale tab or a direct call honest.
+ */
+export class IncidentClosedError extends domainError(
+    'IncidentClosedError',
+    'conflict'
+)<{ readonly incidentId: string }>() {
+    override publicMessage() {
+        return 'This incident is closed; acknowledge an open incident instead.'
+    }
+}
+
 /** A second document for the same incident is refused; one incident, one postmortem. */
 export class IncidentPostmortemExistsError extends domainError(
     'IncidentPostmortemExistsError',

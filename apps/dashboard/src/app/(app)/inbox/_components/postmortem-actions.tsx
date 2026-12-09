@@ -55,7 +55,7 @@ const STATUSES = [
     { value: 'cancelled', label: 'Cancelled' },
 ] as const
 
-type ActionValues = {
+interface ActionValues {
     title: string
     description: string
     ownerLabel: string

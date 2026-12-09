@@ -8,6 +8,7 @@ import type {
     InboxList,
     InboxSource,
 } from '@deployer/bff-contracts'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionService } from '../../attention/services/attention.service'
 
@@ -123,5 +124,39 @@ describe('InboxService.list', () => {
             },
         ])
         expect(result.generatedAt).toBe('2026-12-08T12:00:00.000Z')
+    })
+})
+
+describe('InboxService quiet writes', () => {
+    it('does not report ok when the attention store refused the write', async () => {
+        const attention = {
+            list: () => Effect.never,
+            markSeen: () => Effect.never,
+            snooze: () =>
+                Effect.fail(
+                    new StorageFailure({ cause: new Error('database is down') })
+                ),
+            dismiss: () => Effect.never,
+            restore: () => Effect.never,
+        } as unknown as AttentionService['Service']
+        const service = provideTo(new InboxService.live(), (effect) =>
+            effect.pipe(Effect.provideService(AttentionService, attention))
+        ) as unknown as {
+            snooze: (
+                userId: string,
+                fingerprint: string,
+                until: string
+            ) => Effect.Effect<{ ok: boolean }, unknown>
+        }
+
+        await expect(
+            Effect.runPromise(
+                service.snooze(
+                    'user-1',
+                    'node:n1:silent:1',
+                    '2026-12-10T00:00:00.000Z'
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'StorageFailure' })
     })
 })

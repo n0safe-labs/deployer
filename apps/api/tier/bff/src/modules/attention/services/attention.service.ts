@@ -5,7 +5,10 @@ import { nodesContract, reachabilityContract } from '@deployer/fleet-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 import { serviceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
     optional,
@@ -75,12 +78,26 @@ class AttentionServiceImpl {
      */
     constructor(private readonly observed = new Map<string, string>()) {}
 
-    private firstSeenAt(fingerprint: string): string {
-        const known = this.observed.get(fingerprint)
+    private firstSeenAt(baseFingerprint: string): string {
+        const known = this.observed.get(baseFingerprint)
         if (known !== undefined) return known
         const now = new Date().toISOString()
-        this.observed.set(fingerprint, now)
+        this.observed.set(baseFingerprint, now)
         return now
+    }
+
+    /**
+     * Forget generations of conditions that are no longer present.
+     *
+     * Runs after every derivation: a dismissed edge or mesh row comes back when the
+     * condition clears and returns, because the return gets a fresh generation token
+     * (and therefore a different fingerprint). Without this, the in-memory map would
+     * keep the first token forever and a new outage would stay hidden.
+     */
+    private forgetAbsent(active: ReadonlySet<string>): void {
+        for (const key of this.observed.keys()) {
+            if (!active.has(key)) this.observed.delete(key)
+        }
     }
 
     /** Every currently-open condition, before any user's state is applied. */
@@ -150,20 +167,30 @@ class AttentionServiceImpl {
             ] as const)
 
             return {
-                items: deriveAttentionItems(
-                    {
-                        approvals: approvals?.data ?? [],
-                        admissions: admissions?.items ?? [],
-                        services: servicePage?.data ?? [],
-                        deployments: deploymentPage?.data ?? [],
-                        nodes: nodePage?.items ?? [],
-                        ingress: ingress ?? null,
-                    },
-                    (fingerprint) => this.firstSeenAt(fingerprint)
-                ),
+                items: this.deriveItems({
+                    approvals: approvals?.data ?? [],
+                    admissions: admissions?.items ?? [],
+                    services: servicePage?.data ?? [],
+                    deployments: deploymentPage?.data ?? [],
+                    nodes: nodePage?.items ?? [],
+                    ingress: ingress ?? null,
+                }),
                 sections,
             }
         })
+    }
+
+    /** Fold the sources and drop the generation tokens of conditions that are gone. */
+    private deriveItems(
+        sources: Parameters<typeof deriveAttentionItems>[0]
+    ): AttentionItem[] {
+        const active = new Set<string>()
+        const items = deriveAttentionItems(sources, (baseFingerprint) => {
+            active.add(baseFingerprint)
+            return this.firstSeenAt(baseFingerprint)
+        })
+        this.forgetAbsent(active)
+        return items
     }
 
     /** The queue for one user, filtered by the view they asked for. */
@@ -222,7 +249,7 @@ class AttentionServiceImpl {
         until: string
     ): Effect.Effect<
         void,
-        AttentionRowBlockingError,
+        AttentionRowBlockingError | StorageFailure,
         AttentionClientsPort | AttentionStateService | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
@@ -241,13 +268,28 @@ class AttentionServiceImpl {
         fingerprint: string
     ): Effect.Effect<
         void,
-        AttentionRowBlockingError,
+        AttentionRowBlockingError | StorageFailure,
         AttentionClientsPort | AttentionStateService | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertQuietable(fingerprint)
             const stateService = yield* AttentionStateService
             yield* stateService.dismiss(userId, fingerprint)
+        })
+    }
+
+    /** Undo a snooze or a dismissal; a blocking row is never restored into hiding. */
+    restore(
+        userId: string,
+        fingerprint: string
+    ): Effect.Effect<
+        void,
+        StorageFailure,
+        AttentionStateService | DatabasePort
+    > {
+        return Effect.gen(function* () {
+            const stateService = yield* AttentionStateService
+            yield* stateService.restore(userId, fingerprint)
         })
     }
 

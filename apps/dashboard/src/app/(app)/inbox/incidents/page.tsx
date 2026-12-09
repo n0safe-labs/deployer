@@ -1,24 +1,29 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
+import { useMemo } from 'react'
 
 import {
     Button,
     clampOffset,
     DataTable,
     EmptyState,
+    InlineAlert,
+    MonoId,
     NotChecked,
     PageFrame,
     PageHeader,
     Pagination,
     ReadError,
     SegmentedControl,
+    Select,
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useIncidents } from '@/domains/inbox/hooks'
+import { useIncidents, useServiceCatalog } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
+import { isNotFound } from '@/lib/orpc'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -29,12 +34,22 @@ import {
 } from '../_components/inbox-model'
 import { InboxTabs } from '../_components/inbox-tabs'
 
+import { isForbiddenError } from './_components/incident-errors'
+import {
+    INCIDENT_WINDOW_LABELS,
+    INCIDENT_WINDOWS,
+    incidentListQuery,
+    type IncidentWindow,
+} from './_components/incident-list-query'
+
 const STATES = ['all', 'open', 'resolved'] as const
 const SEVERITIES = ['all', 'blocking', 'action'] as const
 
 const LIST = {
     state: param.oneOf(STATES, 'all'),
     severity: param.oneOf(SEVERITIES, 'all'),
+    service: param.string(),
+    window: param.oneOf(INCIDENT_WINDOWS, '30d'),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
 }
@@ -42,25 +57,63 @@ const LIST = {
 export default function IncidentsPage() {
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
     const offset = state.offset
+    // The window start is derived from the clock: memoize it so a re-render does not
+    // mint a new query key (and a new request) every few milliseconds.
+    const filters = useMemo(
+        () =>
+            incidentListQuery({
+                state: state.state,
+                severity: state.severity,
+                service: state.service,
+                window: state.window,
+            }),
+        [state.state, state.severity, state.service, state.window]
+    )
     const query = useIncidents({
-        ...(state.state === 'all'
-            ? {}
-            : {
-                  state:
-                      state.state === 'open'
-                          ? ('open' as const)
-                          : ('resolved' as const),
-              }),
-        ...(state.severity === 'all' ? {} : { severity: state.severity }),
+        ...filters,
         limit: state.limit,
         offset,
     })
+    const services = useServiceCatalog()
 
     const data = query.data
     const retry = () => void query.refetch()
     const auditUnread = data?.notChecked.includes('audit') ?? false
     const unread = data ? incidentSourceWords(data.notChecked) : []
-    const filtered = state.state !== 'all' || state.severity !== 'all'
+    const filtered =
+        state.state !== 'all' ||
+        state.severity !== 'all' ||
+        state.service !== '' ||
+        state.window !== '30d'
+    const windowLabel = INCIDENT_WINDOW_LABELS[state.window]
+
+    const serviceOptions = [
+        { value: 'all', label: 'All services' },
+        ...[...(services.data?.items ?? [])]
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((service) => ({
+                value: service.id,
+                label: service.name,
+            })),
+    ]
+
+    if (isForbiddenError(query.error) && data === undefined) {
+        return (
+            <PageFrame>
+                <PageHeader
+                    title="Incidents"
+                    description="Each outage as one history: the alert, the releases and rollbacks around it, the notes your team added and whether it recovered."
+                />
+                <InlineAlert
+                    tone="danger"
+                    title="You cannot read the incident ledger"
+                >
+                    Incidents are platform-wide, so they need an operations
+                    role. Ask an administrator for access, or open the inbox.
+                </InlineAlert>
+            </PageFrame>
+        )
+    }
 
     return (
         <PageFrame>
@@ -80,16 +133,36 @@ export default function IncidentsPage() {
             />
             <InboxTabs />
 
+            {services.isError ? (
+                <NotChecked
+                    sources={['service names']}
+                    onRetry={() => {
+                        void services.refetch()
+                    }}
+                >
+                    The service picker only offers “All services” until the
+                    catalog answers.
+                </NotChecked>
+            ) : null}
+
+            {data?.truncated ? (
+                <InlineAlert tone="warn" title="Showing the newest 2,000 rows">
+                    The ledger read hit its row cap, so older incidents in this
+                    window are not listed. Narrow the time window or pick one
+                    service to see the rest.
+                </InlineAlert>
+            ) : null}
+
             {data && unread.length > 0 ? (
                 <NotChecked sources={unread} onRetry={retry}>
                     {auditUnread
-                        ? 'Acknowledgements and note counts could not be read, so those columns say “Not checked”.'
+                        ? 'Acknowledgements, who acknowledged and note counts could not be read, so those columns say “Not checked”.'
                         : undefined}
                 </NotChecked>
             ) : null}
 
             <DataTable
-                caption="Incidents from the last 30 days"
+                caption="Incident ledger"
                 rows={data?.items ?? []}
                 getRowId={(row) => row.id}
                 columns={[
@@ -122,6 +195,23 @@ export default function IncidentsPage() {
                                 {...incidentSeverityMark(row.severity)}
                             />
                         ),
+                    },
+                    {
+                        id: 'owner',
+                        header: 'Acknowledged by',
+                        hideBelow: 'lg',
+                        cell: (row) =>
+                            auditUnread ? (
+                                <span className="text-muted-foreground">
+                                    Not checked
+                                </span>
+                            ) : row.ownerId === null ? (
+                                <span className="text-muted-foreground">
+                                    Nobody yet
+                                </span>
+                            ) : (
+                                <MonoId value={row.ownerId} short />
+                            ),
                     },
                     {
                         id: 'ack',
@@ -191,30 +281,64 @@ export default function IncidentsPage() {
                                 { value: 'action', label: 'Needs action' },
                             ]}
                         />
+                        <Select
+                            aria-label="Service"
+                            value={state.service === '' ? 'all' : state.service}
+                            onValueChange={(next) => {
+                                set({ service: next === 'all' ? '' : next })
+                            }}
+                            options={serviceOptions}
+                            disabled={services.isPending}
+                        />
+                        <Select
+                            aria-label="Time window"
+                            value={state.window}
+                            onValueChange={(next) => {
+                                set({ window: next as IncidentWindow })
+                            }}
+                            options={INCIDENT_WINDOWS.map((window) => ({
+                                value: window,
+                                label: INCIDENT_WINDOW_LABELS[window],
+                            }))}
+                        />
                     </div>
                 }
                 loading={query.isPending}
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the incidents" onRetry={retry} />
+                        isNotFound(query.error) ? (
+                            <InlineAlert
+                                tone="danger"
+                                title="The incident ledger could not be found"
+                            >
+                                The API answered that this ledger does not
+                                exist. Reload the page from the inbox.
+                            </InlineAlert>
+                        ) : (
+                            <ReadError what="the incidents" onRetry={retry} />
+                        )
                     ) : undefined
                 }
                 empty={
                     filtered ? (
                         <EmptyState
                             title="No incidents match"
-                            hint="Change the filters to see the rest of the last 30 days."
+                            hint="Change the filters or widen the window to see the rest of the ledger."
                             action={
                                 <Button onClick={reset}>Clear filters</Button>
                             }
                         />
                     ) : (
                         <EmptyState
-                            title="No incidents in the last 30 days"
+                            title={`No incidents in ${
+                                state.window === 'all'
+                                    ? 'retained history'
+                                    : `the ${windowLabel.toLowerCase()}`
+                            }`}
                             hint="An incident opens when a notification channel pages for a failed release, a silent node or an edge fault. Add a channel so alerts can reach you."
                             action={
                                 <Button asChild variant="secondary">
-                                    <AppLink href="/settings/integrations">
+                                    <AppLink href="/settings/integrations/notifications">
                                         Add a notification channel
                                     </AppLink>
                                 </Button>

@@ -223,6 +223,8 @@ export type TimelineDeployment = {
     readonly environment: string
     readonly createdAt: string
     readonly errorMessage: string | null
+    /** The URL the deployment recorded; the probe target when it is non-empty. */
+    readonly healthCheckUrl: string | null
     readonly healthProbe: {
         readonly ok: boolean
         readonly statusCode: number | null
@@ -247,11 +249,19 @@ export type TimelineNote = {
     readonly createdAt: string
 }
 
+/** One `incident-close` audit row: who closed the incident, when, and why. */
+export type TimelineClose = {
+    readonly actorId: string | null
+    readonly reason: string | null
+    readonly createdAt: string
+}
+
 export type TimelineInput = {
     readonly generation: IncidentGeneration
     readonly deployments: readonly TimelineDeployment[]
     readonly rollbacks: readonly TimelineRollback[]
     readonly notes: readonly TimelineNote[]
+    readonly closes?: readonly TimelineClose[]
 }
 
 const KIND_ORDER: Record<InboxIncidentTimelineEntry['kind'], number> = {
@@ -260,11 +270,43 @@ const KIND_ORDER: Record<InboxIncidentTimelineEntry['kind'], number> = {
     rollback: 2,
     note: 3,
     recovery: 4,
+    close: 5,
 }
 
 /** A run's dashboard route. The Releases screen opens a run from `?run=<id>`. */
 export const runRoute = (deploymentId: string): string =>
     `/releases?run=${encodeURIComponent(deploymentId)}`
+
+/**
+ * The newest run that recorded a health URL, regardless of its status.
+ *
+ * Verification needs a URL to probe, not a successful run: a failed deploy still knows
+ * the address the service is supposed to answer on, and a service with no run after the
+ * incident opened must still be probeable.
+ */
+export function probeTargetOf(
+    deployments: readonly TimelineDeployment[]
+): TimelineDeployment | null {
+    return (
+        [...deployments]
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .find((deployment) => {
+                const url = deployment.healthCheckUrl
+                return typeof url === 'string' && url.trim() !== ''
+            }) ?? null
+    )
+}
+
+/** The newest run that recorded a probe result, whatever its status. */
+export function latestProbeOf(
+    deployments: readonly TimelineDeployment[]
+): TimelineDeployment | null {
+    return (
+        [...deployments]
+            .filter((deployment) => deployment.healthProbe !== null)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+    )
+}
 
 const deployTone = (status: string): InboxIncidentTimelineEntry['tone'] => {
     if (status === 'failed') return 'blocking'
@@ -395,6 +437,20 @@ export function buildTimeline(
             kind: 'note',
             title: 'Note',
             detail: note.body,
+            to: null,
+            tone: 'muted',
+        })
+    }
+
+    for (const close of input.closes ?? []) {
+        entries.push({
+            at: close.createdAt,
+            kind: 'close',
+            title:
+                close.actorId === null
+                    ? 'Incident closed'
+                    : `Closed by ${close.actorId}`,
+            detail: close.reason,
             to: null,
             tone: 'muted',
         })

@@ -14,7 +14,7 @@ import type {
  * allows and must say why a refused one is refused.
  */
 
-type Mark = {
+interface Mark {
     readonly tone: 'live' | 'motion' | 'fault' | 'idle'
     readonly word: string
 }

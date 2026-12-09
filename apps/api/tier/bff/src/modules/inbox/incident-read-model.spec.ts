@@ -6,7 +6,9 @@ import {
     groupIncidents,
     incidentIdOf,
     judgeVerification,
+    latestProbeOf,
     parseIncidentId,
+    probeTargetOf,
     type IncidentRowView,
     type TimelineDeployment,
 } from './incident-read-model'
@@ -34,6 +36,7 @@ const deployment = (
     environment: 'production',
     createdAt: '2026-11-17T10:01:00.000Z',
     errorMessage: 'health check failed',
+    healthCheckUrl: null,
     healthProbe: null,
     ...overrides,
 })
@@ -201,6 +204,90 @@ describe('buildTimeline', () => {
         expect(
             timeline.find((entry) => entry.kind === 'recovery')
         ).toMatchObject({ tone: 'recovered', runId: 'deployment-1' })
+    })
+
+    it('renders who closed it, when and why', () => {
+        const timeline = buildTimeline({
+            generation,
+            deployments: [],
+            rollbacks: [],
+            notes: [],
+            closes: [
+                {
+                    actorId: 'user-7',
+                    reason: 'upstream provider recovered',
+                    createdAt: '2026-11-17T10:35:00.000Z',
+                },
+            ],
+        })
+
+        expect(timeline.find((entry) => entry.kind === 'close')).toEqual({
+            at: '2026-11-17T10:35:00.000Z',
+            kind: 'close',
+            title: 'Closed by user-7',
+            detail: 'upstream provider recovered',
+            to: null,
+            tone: 'muted',
+        })
+    })
+})
+
+describe('probeTargetOf', () => {
+    it('picks the newest run that recorded a URL, even when it failed', () => {
+        const target = probeTargetOf([
+            deployment({
+                id: 'old-success',
+                status: 'success',
+                createdAt: '2026-11-17T09:00:00.000Z',
+                healthCheckUrl: 'https://app.example.test/health',
+            }),
+            deployment({
+                id: 'new-failure',
+                status: 'failed',
+                createdAt: '2026-11-17T10:00:00.000Z',
+                healthCheckUrl: 'https://app.example.test/health',
+            }),
+        ])
+
+        expect(target?.id).toBe('new-failure')
+    })
+
+    it('ignores runs with no recorded URL and blank strings', () => {
+        expect(
+            probeTargetOf([
+                deployment({ id: 'none', healthCheckUrl: null }),
+                deployment({ id: 'blank', healthCheckUrl: '   ' }),
+            ])
+        ).toBeNull()
+    })
+})
+
+describe('latestProbeOf', () => {
+    it('uses the newest recorded probe, not only a successful run', () => {
+        const probed = latestProbeOf([
+            deployment({
+                id: 'old-success',
+                status: 'success',
+                createdAt: '2026-11-17T09:00:00.000Z',
+                healthProbe: {
+                    ok: true,
+                    statusCode: 200,
+                    checkedAt: '2026-11-17T09:01:00.000Z',
+                },
+            }),
+            deployment({
+                id: 'new-failure',
+                status: 'failed',
+                createdAt: '2026-11-17T10:00:00.000Z',
+                healthProbe: {
+                    ok: false,
+                    statusCode: 503,
+                    checkedAt: '2026-11-17T10:01:00.000Z',
+                },
+            }),
+        ])
+
+        expect(probed?.id).toBe('new-failure')
     })
 })
 

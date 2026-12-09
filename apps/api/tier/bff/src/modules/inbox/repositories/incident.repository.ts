@@ -100,6 +100,9 @@ export type IncidentRepositoryShape = {
     /**
      * Every campaign row in the window, newest first, bounded.
      *
+     * `truncated` is true when the row cap was reached: older campaigns may exist and
+     * the screen must say so instead of presenting the page as the whole ledger.
+     *
      * `serviceIds` is the public page's own scope: when it is set, only incidents whose
      * resource key names one of those services are read. The inbox leaves it undefined and
      * sees the whole tenant.
@@ -107,7 +110,11 @@ export type IncidentRepositoryShape = {
     readonly listRows: (input: {
         readonly since: string | null
         readonly serviceIds?: readonly string[]
-    }) => Effect.Effect<IncidentRowView[], unknown, DatabasePort>
+    }) => Effect.Effect<
+        { readonly rows: IncidentRowView[]; readonly truncated: boolean },
+        unknown,
+        DatabasePort
+    >
     /** Every row of one resource, so the generation fold sees the whole history. */
     readonly findRowsByResourceKey: (
         resourceKey: string
@@ -155,7 +162,9 @@ export class IncidentRepository extends Context.Service<
         }): ReturnType<IncidentRepositoryShape['listRows']> {
             // A page that publishes no service shows no incident. `inArray(col, [])` is already
             // `false`, but answering without a query makes the empty scope explicit.
-            if (input.serviceIds?.length === 0) return Effect.succeed([])
+            if (input.serviceIds?.length === 0) {
+                return Effect.succeed({ rows: [], truncated: false })
+            }
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* storage(database, async () => {
@@ -182,7 +191,10 @@ export class IncidentRepository extends Context.Service<
                         )
                         .orderBy(desc(notificationIncidents.createdAt))
                         .limit(LIST_ROW_CAP)
-                    return rows.map(toRowView)
+                    return {
+                        rows: rows.map(toRowView),
+                        truncated: rows.length === LIST_ROW_CAP,
+                    }
                 })
             })
         }

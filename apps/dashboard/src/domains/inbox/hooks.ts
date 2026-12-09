@@ -59,6 +59,16 @@ export function useDismiss() {
     })
 }
 
+/** Undo a snooze or a dismissal: `mutate({ fingerprint })`. */
+export function useRestore() {
+    return useMutationToast({
+        ...orpc.inbox.restore.mutationOptions(),
+        label: 'Restore row',
+        success: 'Row restored to the open list',
+        invalidate: refreshAll,
+    })
+}
+
 /** The pending approval requests. Only fetched while a decision sheet is open. */
 export function useApprovals(enabled: boolean) {
     return useQuery({
@@ -91,6 +101,10 @@ export function useDenyRequest() {
 export interface IncidentListParams {
     state?: 'open' | 'resolved'
     severity?: 'blocking' | 'action'
+    /** One service's outages (its `service:<id>` key plus its deployment keys). */
+    serviceId?: string
+    /** The window start; absent reads the server's default (last 30 days). */
+    since?: string
     limit: number
     offset: number
 }
@@ -107,12 +121,33 @@ export function useIncidents(params: IncidentListParams) {
                     ...(params.severity === undefined
                         ? {}
                         : { severity: params.severity }),
+                    ...(params.serviceId === undefined
+                        ? {}
+                        : { serviceId: params.serviceId }),
+                    ...(params.since === undefined
+                        ? {}
+                        : { since: params.since }),
                     limit: params.limit,
                     offset: params.offset,
                 },
             },
         }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The service catalog for the incident filter picker.
+ *
+ * One bounded request (the contract caps it at 100 rows), not a per-project fan-out:
+ * the picker only needs the id and the name the operator already knows.
+ */
+export function useServiceCatalog() {
+    return useQuery({
+        ...orpc.services.catalog.queryOptions({
+            input: { query: { limit: 100, offset: 0 } },
+        }),
+        staleTime: 60_000,
     })
 }
 

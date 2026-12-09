@@ -100,7 +100,9 @@ export const NODE_SILENCE_MS = 5 * 60_000
  * Approval, admission and deployment rows carry their own timestamp. Edge and mesh
  * state does not, and inventing `now` on every read would make the row's age
  * always zero. The service supplies the first time the process observed that
- * fingerprint; a test supplies a fixed clock.
+ * condition; a test supplies a fixed clock. The token is part of their fingerprint,
+ * so a condition that clears and returns is a NEW row even if the previous one was
+ * dismissed.
  *
  * ── WHY A RESOLVED SOURCE DISAPPEARS ────────────────────────────────────────
  * Nothing is stored: the next derivation only sees the sources as they are now.
@@ -129,7 +131,7 @@ export function deriveAttentionItems(
             detail: `${approval.requesterName ?? 'Unknown requester'} · ${String(approval.approvals)}/${String(approval.requiredApprovals)} · expires ${approval.expiresAt.toISOString()}`,
             // The inbox filter, not a dialog: the sheet is addressed by the
             // notification's `?approval=<id>` link (33 §3, route 02 owns it).
-            href: '/dashboard/operations?type=approval',
+            href: `/inbox?approval=${encodeURIComponent(approval.id)}`,
             owner: { capability: 'approval:approve' },
             createdAt: approval.createdAt.toISOString(),
             seenAt: null,
@@ -199,8 +201,9 @@ export function deriveAttentionItems(
     }
 
     // A node that stops answering is the most common outage and the one nobody
-    // used to hear about. The fingerprint is the node, not the minute: it enters
-    // once and disappears when the node reports again.
+    // used to hear about. The fingerprint is the node PLUS the last evidence: a row
+    // dismissed during one outage returns when the node reports and goes silent again,
+    // because the new `lastSeenAt` is a new fingerprint.
     for (const node of sources.nodes) {
         if (node.status === 'revoked') continue
         if (node.lastSeenAt === null) continue
@@ -213,7 +216,7 @@ export function deriveAttentionItems(
         )
         add({
             id: `node:${node.nodeId}`,
-            fingerprint: `node:${node.nodeId}:silent`,
+            fingerprint: `node:${node.nodeId}:silent:${node.lastSeenAt}`,
             kind: 'node',
             severity: 'action',
             title: `${node.displayName ?? node.nodeId} — not answering`,
@@ -233,10 +236,13 @@ export function deriveAttentionItems(
         edge !== undefined &&
         edge.status.health !== 'healthy'
     ) {
-        const fingerprint = `edge:${edge.providerId}:${edge.status.health}:${String(edge.status.provisioned)}`
+        const base = `edge:${edge.providerId}:${edge.status.health}:${String(edge.status.provisioned)}`
+        // The edge state carries no clock: the generation is when this process first
+        // saw the condition. Including it makes a new outage a new row.
+        const generation = firstSeenAt(base)
         add({
             id: `edge:${edge.providerId}`,
-            fingerprint,
+            fingerprint: `${base}@${generation}`,
             kind: 'edge',
             severity:
                 edge.status.health === 'down' || !edge.status.provisioned
@@ -246,7 +252,7 @@ export function deriveAttentionItems(
             detail: edge.status.detail ?? `Provider ${edge.providerId}`,
             href: '/dashboard/network',
             owner: { capability: 'edge:manage' },
-            createdAt: firstSeenAt(fingerprint),
+            createdAt: generation,
             seenAt: null,
             snoozedUntil: null,
         })
@@ -255,50 +261,53 @@ export function deriveAttentionItems(
     const mesh = sources.ingress?.mesh
     if (mesh !== undefined) {
         if (mesh.lastError !== null && mesh.lastError.length > 0) {
-            const fingerprint = `mesh:error:${mesh.lastError}`
+            const base = `mesh:error:${mesh.lastError}`
+            const generation = firstSeenAt(base)
             add({
                 id: 'mesh:error',
-                fingerprint,
+                fingerprint: `${base}@${generation}`,
                 kind: 'mesh',
                 severity: 'action',
                 title: 'Mesh reported an error',
                 detail: mesh.lastError,
                 href: '/dashboard/network',
                 owner: { capability: 'mesh:operate' },
-                createdAt: firstSeenAt(fingerprint),
+                createdAt: generation,
                 seenAt: null,
                 snoozedUntil: null,
             })
         }
         if (mesh.available && !mesh.interfaceUp) {
-            const fingerprint = 'mesh:interface:down'
+            const base = 'mesh:interface:down'
+            const generation = firstSeenAt(base)
             add({
                 id: 'mesh:interface',
-                fingerprint,
+                fingerprint: `${base}@${generation}`,
                 kind: 'mesh',
                 severity: 'blocking',
                 title: 'Mesh interface is down',
                 detail: 'Nodes cannot reach each other until the interface is up.',
                 href: '/dashboard/network',
                 owner: { capability: 'mesh:operate' },
-                createdAt: firstSeenAt(fingerprint),
+                createdAt: generation,
                 seenAt: null,
                 snoozedUntil: null,
             })
         }
         for (const door of mesh.doors) {
             if (door.state !== 'failed') continue
-            const fingerprint = `mesh:door:${door.container}:failed`
+            const base = `mesh:door:${door.container}:failed`
+            const generation = firstSeenAt(base)
             add({
                 id: `mesh:door:${door.container}`,
-                fingerprint,
+                fingerprint: `${base}@${generation}`,
                 kind: 'mesh',
                 severity: 'action',
                 title: `Mesh door failed: ${door.container}`,
                 detail: door.detail ?? 'The container is not running.',
                 href: '/dashboard/network',
                 owner: { capability: 'mesh:operate' },
-                createdAt: firstSeenAt(fingerprint),
+                createdAt: generation,
                 seenAt: null,
                 snoozedUntil: null,
             })

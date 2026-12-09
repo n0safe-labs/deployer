@@ -29,6 +29,7 @@ import {
     useDismiss,
     useInbox,
     useMarkSeen,
+    useRestore,
     useSnooze,
 } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
@@ -62,15 +63,15 @@ const LIST = {
 const STATE_COPY = {
     open: {
         title: 'Nothing needs you right now',
-        hint: 'Approvals, capacity requests, failed releases, silent nodes and edge or mesh faults show up here the moment they happen.',
+        hint: 'Access approvals, capacity requests, failed releases, silent nodes and edge or mesh faults appear here. The list refreshes when you open or focus this page, and with Refresh.',
     },
     snoozed: {
         title: 'No snoozed rows',
-        hint: 'Snooze a row from the open list to quiet it for up to a day. It comes back when the time is up.',
+        hint: 'Snooze a row from the open list to quiet it for up to a day. It comes back when the time is up, or restore it now.',
     },
     dismissed: {
         title: 'No dismissed rows',
-        hint: 'Dismiss a row from the open list to quiet it until its evidence changes. A dismissed row stays here, and a changed one returns to the open list.',
+        hint: 'Dismiss a row from the open list to quiet it until its evidence changes. A dismissed row stays here, and a changed one returns to the open list. You can also restore it now.',
     },
 } as const
 
@@ -80,6 +81,7 @@ export default function InboxPage() {
     const markSeen = useMarkSeen()
     const snooze = useSnooze()
     const dismiss = useDismiss()
+    const restore = useRestore()
     const [dismissing, setDismissing] = useState<InboxItem | null>(null)
 
     const data = query.data
@@ -101,7 +103,21 @@ export default function InboxPage() {
 
     const rowActions = (row: InboxItem): ActionMenuItem[] => {
         const open: ActionMenuItem = { label: 'Open', href: row.to }
-        if (state.state !== 'open') return [open]
+        if (state.state === 'snoozed' || state.state === 'dismissed') {
+            return [
+                open,
+                {
+                    label:
+                        state.state === 'snoozed'
+                            ? 'Unsnooze and return to open'
+                            : 'Restore to open',
+                    separatorBefore: true,
+                    onSelect: () => {
+                        restore.mutate({ fingerprint: row.fingerprint })
+                    },
+                },
+            ]
+        }
         if (!row.quietable) {
             return [
                 open,
@@ -139,9 +155,14 @@ export default function InboxPage() {
         <PageFrame>
             <PageHeader
                 title="Inbox"
-                description="Everything that needs a person: decisions, capacity requests and faults the platform found."
+                description="Access approvals, capacity requests and platform faults that need a person. Release approvals parked before production are in Releases."
                 actions={
                     <>
+                        <Button asChild variant="secondary">
+                            <AppLink href="/releases">
+                                Release approvals
+                            </AppLink>
+                        </Button>
                         <Button
                             variant="secondary"
                             loading={query.isFetching}

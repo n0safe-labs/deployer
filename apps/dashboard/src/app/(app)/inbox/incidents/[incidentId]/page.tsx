@@ -16,6 +16,7 @@ import {
     FormSheet,
     InlineAlert,
     KeyValueList,
+    Missing,
     MonoId,
     NotChecked,
     PageFrame,
@@ -48,6 +49,10 @@ import {
 } from '../../_components/inbox-model'
 import { IncidentReportButton } from '../../_components/incident-report-button'
 import { PostmortemPanel } from '../../_components/postmortem-panel'
+import {
+    isForbiddenError,
+    isMissingError,
+} from '../_components/incident-errors'
 
 const NOTE_MAX = 4000
 const REASON_MAX = 500
@@ -159,7 +164,25 @@ export default function IncidentPage() {
         return (
             <PageFrame>
                 <PageHeader title="Incident" breadcrumbs={crumbs} />
-                {query.isError ? (
+                {isForbiddenError(query.error) ? (
+                    <InlineAlert
+                        tone="danger"
+                        title="You cannot read this incident"
+                    >
+                        Incidents are platform-wide, so they need an operations
+                        role. Ask an administrator for access, or go back to the
+                        inbox.
+                    </InlineAlert>
+                ) : isMissingError(query.error) ? (
+                    <Missing
+                        what="incident with this id"
+                        hint="It was pruned, or the link was never a whole incident. The inbox lists what is retained."
+                        action={{
+                            label: 'Back to incidents',
+                            href: '/inbox/incidents',
+                        }}
+                    />
+                ) : query.isError ? (
                     <div className="space-y-3">
                         <ReadError what="this incident" onRetry={retry} />
                         <InlineAlert tone="danger" title="What the API said">
@@ -207,6 +230,12 @@ export default function IncidentPage() {
                             onClick={() => {
                                 acknowledge.mutate({ params: { incidentId } })
                             }}
+                            disabled={!open}
+                            title={
+                                open
+                                    ? undefined
+                                    : 'This incident is closed; acknowledgement is only for live incidents.'
+                            }
                         >
                             Acknowledge incident
                         </Button>
@@ -442,6 +471,32 @@ export default function IncidentPage() {
                                     label: 'Resource',
                                     value: data.incident.key,
                                     mono: true,
+                                },
+                                {
+                                    label: 'Service',
+                                    value:
+                                        data.incident.serviceId === null ? (
+                                            'Not a service incident'
+                                        ) : (
+                                            <AppLink
+                                                href={`/services/${encodeURIComponent(data.incident.serviceId)}`}
+                                                className="hover:underline"
+                                            >
+                                                Open the service
+                                            </AppLink>
+                                        ),
+                                },
+                                {
+                                    label: 'Platform audit',
+                                    value: (
+                                        <AppLink
+                                            href={`/audit?q=${encodeURIComponent(incidentId)}`}
+                                            className="hover:underline"
+                                        >
+                                            Search this incident in the audit
+                                            log
+                                        </AppLink>
+                                    ),
                                 },
                             ]}
                         />

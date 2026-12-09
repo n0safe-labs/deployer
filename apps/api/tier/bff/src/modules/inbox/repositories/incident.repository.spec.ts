@@ -44,15 +44,29 @@ const listRows = (
             .pipe(Effect.provideService(DatabasePort, { db } as never))
     )
 
+const campaignRow = (index: number) => ({
+    id: `row-${String(index)}`,
+    channelId: 'channel-1',
+    resourceKey: `service:11111111-1111-4111-8111-111111111111`,
+    eventType: 'deployment.failed',
+    state: 'open' as const,
+    createdAt: new Date('2026-12-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    notifyCount: 1,
+})
+
 describe('IncidentRepository.listRows tenant scope', () => {
     it('reads no rows at all for a page that publishes no service', async () => {
         const select = vi.fn(() => {
             throw new Error('an empty scope must not query')
         })
 
-        const rows = await listRows({ since: null, serviceIds: [] }, { select })
+        const result = await listRows(
+            { since: null, serviceIds: [] },
+            { select }
+        )
 
-        expect(rows).toEqual([])
+        expect(result).toEqual({ rows: [], truncated: false })
         expect(select).not.toHaveBeenCalled()
     })
 
@@ -77,5 +91,25 @@ describe('IncidentRepository.listRows tenant scope', () => {
         )
         // The window is a separate predicate: scoping the page must not widen it.
         expect(query.sql).toMatch(/created_at[\s\S]*>=/i)
+    })
+
+    it('says the page was truncated when the store hit its row cap', async () => {
+        const { db } = makeFakeDb(
+            Array.from({ length: 2_000 }, (_, index) => campaignRow(index))
+        )
+
+        const result = await listRows({ since: null }, db)
+
+        expect(result.rows).toHaveLength(2_000)
+        expect(result.truncated).toBe(true)
+    })
+
+    it('does not claim truncation below the cap', async () => {
+        const { db } = makeFakeDb([campaignRow(0)])
+
+        const result = await listRows({ since: null }, db)
+
+        expect(result.rows).toHaveLength(1)
+        expect(result.truncated).toBe(false)
     })
 })

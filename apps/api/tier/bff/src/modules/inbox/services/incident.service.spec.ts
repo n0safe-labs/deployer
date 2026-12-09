@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionClientsPort } from '../../attention/attention.ports'
+import { incidentIdOf } from '../incident-read-model'
 import { IncidentRepository } from '../repositories/incident.repository'
 
 import { IncidentService } from './incident.service'
@@ -33,28 +34,37 @@ const rows: readonly IncidentRowView[] = [
  * A repository that filters exactly as the SQL does: an undefined `serviceIds` is the whole
  * tenant, an empty list is nothing, and otherwise the page's `service:<id>` keys are kept.
  */
-function makeRepository() {
+function makeRepository(overrides: { rows?: IncidentRowView[] } = {}) {
     const listRows = vi.fn(
         (input: {
             readonly since: string | null
             readonly serviceIds?: readonly string[]
         }) =>
-            Effect.succeed(
-                input.serviceIds === undefined
-                    ? [...rows]
-                    : input.serviceIds.length === 0
-                      ? []
-                      : rows.filter((candidate) =>
-                            input.serviceIds?.some(
-                                (id) =>
-                                    candidate.resourceKey === `service:${id}`
-                            )
-                        )
-            )
+            Effect.succeed({
+                rows:
+                    input.serviceIds === undefined
+                        ? [...(overrides.rows ?? rows)]
+                        : input.serviceIds.length === 0
+                          ? []
+                          : (overrides.rows ?? rows).filter((candidate) =>
+                                input.serviceIds?.some(
+                                    (id) =>
+                                        candidate.resourceKey ===
+                                        `service:${id}`
+                                )
+                            ),
+                truncated: false,
+            })
     )
     return {
         listRows,
         listAuditEntries: () => Effect.succeed([]),
+        findRowsByResourceKey: vi.fn(
+            (_key: string): Effect.Effect<IncidentRowView[], unknown> =>
+                Effect.succeed([])
+        ),
+        recordAuditEntry: vi.fn(() => Effect.succeed(1)),
+        acknowledgeEscalations: vi.fn(() => Effect.succeed(0)),
     }
 }
 
@@ -115,5 +125,118 @@ describe('IncidentService.list service scope', () => {
             expect.not.objectContaining({ serviceIds: expect.anything() })
         )
         expect(result.items).toHaveLength(2)
+    })
+})
+
+describe('IncidentService.list truncation', () => {
+    it('passes the store’s truncated flag through to the screen', async () => {
+        const repository = makeRepository()
+        repository.listRows.mockReturnValue(
+            Effect.succeed({ rows: [...rows], truncated: true })
+        )
+
+        const result = await list(repository, { limit: 10, offset: 0 })
+
+        expect(result.truncated).toBe(true)
+    })
+})
+
+describe('IncidentService.ack', () => {
+    it('refuses to acknowledge a resolved incident', async () => {
+        const resolved: IncidentRowView = {
+            ...row(`service:${SERVICE_A}`, 'row-resolved'),
+            state: 'resolved',
+            updatedAt: '2026-12-01T00:05:00.000Z',
+        }
+        const repository = makeRepository({ rows: [resolved] })
+        repository.findRowsByResourceKey.mockReturnValue(
+            Effect.succeed([resolved])
+        )
+        const incidentId = incidentIdOf(
+            resolved.resourceKey,
+            resolved.createdAt
+        )
+
+        await expect(
+            Effect.runPromise(
+                new IncidentService.live().ack('user-1', incidentId).pipe(
+                    Effect.provideService(
+                        IncidentRepository,
+                        repository as never
+                    ),
+                    Effect.provideService(DatabasePort, {
+                        db: {},
+                    } as never)
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'IncidentClosedError' })
+        expect(repository.recordAuditEntry).not.toHaveBeenCalled()
+    })
+})
+
+describe('IncidentService.verify', () => {
+    it('probes the service health URL even when no run succeeded', async () => {
+        const open = row(`service:${SERVICE_A}`, 'row-open')
+        const repository = makeRepository({ rows: [open] })
+        repository.findRowsByResourceKey.mockReturnValue(Effect.succeed([open]))
+        const probeHealth = vi.fn(() =>
+            Effect.succeed({
+                url: 'https://app.example.test/health',
+                ok: true,
+                statusCode: 200,
+                checkedAt: '2026-12-09T12:00:00.000Z',
+                error: null,
+                refused: false,
+            })
+        )
+        const runtime = {
+            list: () =>
+                Effect.succeed({
+                    data: [
+                        {
+                            id: 'run-failed',
+                            serviceId: SERVICE_A,
+                            status: 'failed',
+                            environment: 'production',
+                            createdAt: '2026-12-09T11:00:00.000Z',
+                            errorMessage: 'health check failed',
+                            healthCheckUrl: 'https://app.example.test/health',
+                            metadata: null,
+                        },
+                    ],
+                    meta: { total: 1, limit: 100, offset: 0 },
+                }),
+            probeHealth,
+            containers: {
+                list: () =>
+                    Effect.succeed({
+                        data: [{ status: 'running' }, { status: 'running' }],
+                        meta: { total: 2, limit: 500, offset: 0 },
+                    }),
+            },
+        }
+
+        const result = await Effect.runPromise(
+            new IncidentService.live()
+                .verify(incidentIdOf(open.resourceKey, open.createdAt))
+                .pipe(
+                    Effect.provideService(
+                        IncidentRepository,
+                        repository as never
+                    ),
+                    Effect.provideService(AttentionClientsPort, {
+                        effectFor: () => runtime,
+                    } as never),
+                    Effect.provideService(DatabasePort, { db: {} } as never)
+                )
+        )
+
+        expect(probeHealth).toHaveBeenCalledWith({
+            params: { id: 'run-failed' },
+        })
+        expect(result).toMatchObject({
+            verified: true,
+            replicas: { running: 2, total: 2 },
+        })
     })
 })

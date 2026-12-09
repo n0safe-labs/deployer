@@ -30,6 +30,7 @@ import {
     usePlatformAudit,
     useVerifyPlatformAudit,
 } from '@/domains/platform-audit/hooks'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -135,7 +136,7 @@ export default function PlatformAuditPage() {
         <PageFrame>
             <PageHeader
                 title="Audit"
-                description="Every privileged change the platform made, in order, with a hash chain that makes an altered row visible."
+                description="Privileged changes made through the console and API, in order, with a hash chain that makes an altered row visible."
                 actions={
                     <>
                         <Button
@@ -160,6 +161,19 @@ export default function PlatformAuditPage() {
                 }
             />
 
+            <InlineAlert tone="info" title="This is the platform change log">
+                The hash-chained log records privileged mutations made through
+                the console and API. Sign-in, session and authorization events
+                live in{' '}
+                <AppLink
+                    href="/access/audit"
+                    className="font-medium underline underline-offset-2"
+                >
+                    Access audit
+                </AppLink>
+                , a separate store that is not part of this chain.
+            </InlineAlert>
+
             {verify.data ? (
                 <InlineAlert
                     tone={verify.data.ok ? 'info' : 'danger'}
@@ -183,15 +197,35 @@ export default function PlatformAuditPage() {
                         </>
                     ) : (
                         <>
-                            Event{' '}
-                            <span className="font-mono">
-                                {verify.data.broken.id}
-                            </span>{' '}
-                            ({verify.data.broken.action}) failed with{' '}
+                            {verify.data.broken.checkpointId === undefined ? (
+                                <>
+                                    Event{' '}
+                                    <span className="font-mono">
+                                        {verify.data.broken.id}
+                                    </span>{' '}
+                                    ({verify.data.broken.action}) failed
+                                    with{' '}
+                                </>
+                            ) : (
+                                <>
+                                    Checkpoint{' '}
+                                    <span className="font-mono">
+                                        {verify.data.broken.checkpointId}
+                                    </span>{' '}
+                                    failed with{' '}
+                                </>
+                            )}
                             <span className="font-mono">
                                 {verify.data.broken.reason}
                             </span>
-                            . Everything before it verified.
+                            {verify.data.broken.checkpointId === undefined ? (
+                                <>. Everything before it verified.</>
+                            ) : (
+                                <>
+                                    . A checkpoint is the retention anchor, so
+                                    the rows it covers are no longer proven.
+                                </>
+                            )}
                         </>
                     )}
                 </InlineAlert>

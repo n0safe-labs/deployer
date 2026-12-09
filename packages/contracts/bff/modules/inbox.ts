@@ -133,6 +133,22 @@ export const inboxDismissContract = inboxDismissOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const inboxRestoreOps = standard.zod(inboxAckSchema, 'inboxRestore')
+
+/**
+ * Undo a snooze or a dismissal: the row goes back to the open list now.
+ *
+ * Restoring is its own write because the state store has no "remove" edge otherwise;
+ * a caller cannot spell it with `snooze` (that would still leave a dismissed entry).
+ */
+export const inboxRestoreContract = inboxRestoreOps
+    .create()
+    .path('/inbox/restore')
+    .input((b) => b.body(z.object({ fingerprint: z.string().min(1) })))
+    .output(inboxAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── Approvals ───────────────────────────────────────────────────────────────
 
 export const inboxApprovalSchema = z.object({
@@ -222,6 +238,7 @@ export const inboxIncidentTimelineKindSchema = z.enum([
     'rollback',
     'note',
     'recovery',
+    'close',
 ])
 
 /** One entry of the incident's history. Every `at` is a server timestamp. */
@@ -272,6 +289,12 @@ export const inboxIncidentListSchema = z.object({
         offset: z.number().int(),
         hasMore: z.boolean(),
     }),
+    /**
+     * True when the store stopped at its row cap, so older campaigns may be missing.
+     * Optional so a read from an older server is still parseable; absent means the
+     * server did not report a cap.
+     */
+    truncated: z.boolean().optional(),
     notChecked: z.array(inboxIncidentListSourceSchema),
     generatedAt: z.string(),
 })
@@ -813,6 +836,7 @@ export const inboxContract = oc.router({
     markSeen: inboxMarkSeenContract,
     snooze: inboxSnoozeContract,
     dismiss: inboxDismissContract,
+    restore: inboxRestoreContract,
     approvalList: inboxApprovalListContract,
     approvalDecide: inboxApprovalDecideContract,
     incidentList: inboxIncidentListContract,

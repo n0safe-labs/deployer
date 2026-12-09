@@ -6,6 +6,7 @@ import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
 import {
     DatabasePort,
     storage,
+    StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
 /**
@@ -58,6 +59,24 @@ class AttentionStateServiceImpl {
 
     /** The user's state, or the empty state when absent/unreadable. Never fails. */
     load(userId: string): Effect.Effect<AttentionState, never, DatabasePort> {
+        return this.read(userId).pipe(
+            Effect.catch((cause: unknown) =>
+                Effect.logWarning(
+                    `Ignoring unreadable attention state: ${describe(cause)}`
+                ).pipe(Effect.as(this.empty))
+            )
+        )
+    }
+
+    /**
+     * The same read with the failure kept.
+     *
+     * A write must not proceed on a state it could not read: overwriting the stored
+     * blob with the empty state would silently erase the user's dismissals.
+     */
+    private read(
+        userId: string
+    ): Effect.Effect<AttentionState, StorageFailure, DatabasePort> {
         return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
             const rows = yield* storage(database, (db) =>
@@ -66,33 +85,21 @@ class AttentionStateServiceImpl {
                     .from(appConfig)
                     .where(eq(appConfig.key, this.key(userId)))
                     .limit(1)
-            ).pipe(
-                Effect.catch((cause: unknown) =>
-                    Effect.logWarning(
-                        `Failed to load attention state: ${describe(cause)}`
-                    ).pipe(Effect.as([] as { value: string }[]))
-                )
             )
 
             const value = rows[0]?.value
             if (value === undefined) return this.empty
             return yield* Effect.try({
                 try: () => attentionStateSchema.parse(JSON.parse(value)),
-                catch: (cause) => cause,
-            }).pipe(
-                Effect.catch((cause: unknown) =>
-                    Effect.logWarning(
-                        `Ignoring unreadable attention state: ${describe(cause)}`
-                    ).pipe(Effect.as(this.empty))
-                )
-            )
+                catch: (cause) => new StorageFailure({ cause }),
+            })
         })
     }
 
     private save(
         userId: string,
         state: AttentionState
-    ): Effect.Effect<void, never, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, DatabasePort> {
         return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
             const value = JSON.stringify(state)
@@ -113,21 +120,17 @@ class AttentionStateServiceImpl {
                             updatedBy: userId,
                         },
                     })
-            ).pipe(
-                Effect.catch((cause: unknown) =>
-                    Effect.logWarning(
-                        `Failed to save attention state: ${describe(cause)}`
-                    )
-                )
             )
         })
     }
 
     /** One write: the new watermark for the whole queue. */
-    markSeen(userId: string): Effect.Effect<string, never, DatabasePort> {
+    markSeen(
+        userId: string
+    ): Effect.Effect<string, StorageFailure, DatabasePort> {
         return Effect.gen({ self: this }, function* () {
             const seenAt = new Date().toISOString()
-            const state = yield* this.load(userId)
+            const state = yield* this.read(userId)
             yield* this.save(userId, { ...state, seenAt })
             return seenAt
         })
@@ -138,9 +141,9 @@ class AttentionStateServiceImpl {
         userId: string,
         fingerprint: string,
         until: string
-    ): Effect.Effect<void, never, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, DatabasePort> {
         return Effect.gen({ self: this }, function* () {
-            const state = yield* this.load(userId)
+            const state = yield* this.read(userId)
             const now = Date.now()
             const snoozed = Object.fromEntries(
                 Object.entries(state.snoozed).filter(
@@ -158,14 +161,45 @@ class AttentionStateServiceImpl {
     dismiss(
         userId: string,
         fingerprint: string
-    ): Effect.Effect<void, never, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, DatabasePort> {
         return Effect.gen({ self: this }, function* () {
-            const state = yield* this.load(userId)
+            const state = yield* this.read(userId)
             if (state.dismissed.includes(fingerprint)) return
             yield* this.save(userId, {
                 ...state,
                 dismissed: [...state.dismissed, fingerprint],
             })
+        })
+    }
+
+    /**
+     * Put one fingerprint back in the open list: remove it from both quieted sets.
+     *
+     * Both are cleared in ONE write: a fingerprint can be snoozed and dismissed at
+     * different times, and restoring must not leave the other entry behind.
+     */
+    restore(
+        userId: string,
+        fingerprint: string
+    ): Effect.Effect<void, StorageFailure, DatabasePort> {
+        return Effect.gen({ self: this }, function* () {
+            const state = yield* this.read(userId)
+            const snoozed = Object.fromEntries(
+                Object.entries(state.snoozed).filter(
+                    ([key]) => key !== fingerprint
+                )
+            )
+            const dismissed = state.dismissed.filter(
+                (key) => key !== fingerprint
+            )
+            if (
+                dismissed.length === state.dismissed.length &&
+                Object.keys(snoozed).length ===
+                    Object.keys(state.snoozed).length
+            ) {
+                return
+            }
+            yield* this.save(userId, { ...state, snoozed, dismissed })
         })
     }
 }

@@ -22,6 +22,11 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useApprovePostmortem,
+    usePublishPostmortem,
+    useUpdatePostmortem,
+} from './postmortem-hooks'
+import {
     canApprove,
     canEdit,
     canPublish,
@@ -32,11 +37,6 @@ import {
     postmortemStatusMark,
     splitList,
 } from './postmortem-model'
-import {
-    useApprovePostmortem,
-    usePublishPostmortem,
-    useUpdatePostmortem,
-} from './postmortem-hooks'
 
 const TITLE_MAX = 200
 const LONG_MAX = 20_000

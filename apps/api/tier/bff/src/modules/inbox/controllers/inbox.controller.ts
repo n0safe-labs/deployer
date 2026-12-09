@@ -77,6 +77,20 @@ export class InboxController {
             })
     }
 
+    @Implement(bffContract.inbox.restore)
+    restore() {
+        return procedure(bffContract.inbox.restore)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context, input }) {
+                const inbox = yield* InboxService
+                return yield* inbox.restore(
+                    context.auth.requireAuth().user.id,
+                    input.fingerprint
+                )
+            })
+    }
+
     @Implement(bffContract.inbox.approvalList)
     approvalList() {
         return procedure(bffContract.inbox.approvalList)

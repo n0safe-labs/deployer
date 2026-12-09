@@ -34,11 +34,33 @@ describe('toInboxItem', () => {
         expect(row.quietable).toBe(false)
     })
 
-    it('translates an old-app link to the dashboard route that owns it', () => {
+    it('sends a node row to the node it names, not the fleet root', () => {
         const row = toInboxItem(item({}))
         expect(row.approvalId).toBeNull()
-        expect(row.to).toBe('/fleet')
+        expect(row.to).toBe('/fleet/nodes/n1')
         expect(row.quietable).toBe(true)
+    })
+
+    it('sends an admission row to the admissions queue', () => {
+        const row = toInboxItem(
+            item({
+                id: 'admission:a1',
+                kind: 'admission',
+                href: '/dashboard/nodes',
+            })
+        )
+        expect(row.to).toBe('/fleet/admissions')
+    })
+
+    it('translates a legacy ingress link to the network screen', () => {
+        const row = toInboxItem(
+            item({
+                id: 'edge:edge-1',
+                kind: 'edge',
+                href: '/dashboard/network',
+            })
+        )
+        expect(row.to).toBe('/network')
     })
 })
 

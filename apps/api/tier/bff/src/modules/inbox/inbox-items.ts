@@ -6,6 +6,28 @@ import { toDashboardRoute } from '../dashboard-routes'
 // Kept as a re-export so existing importers of this module keep working.
 export { approvalIdOf }
 
+const NODE_PREFIX = 'node:'
+
+/**
+ * Where a non-approval row lands.
+ *
+ * The legacy sentence the derivation still carries for the Board (`/dashboard/nodes/…`)
+ * loses the node id when translated generically, and points admissions at the fleet
+ * root. The inbox knows the real v3 routes, so it names them here instead of accepting
+ * the generic translation.
+ */
+export function inboxTargetOf(item: AttentionItem): string {
+    if (item.kind === 'node' && item.id.startsWith(NODE_PREFIX)) {
+        const nodeId = item.id.slice(NODE_PREFIX.length)
+        if (nodeId !== '') {
+            return `/fleet/nodes/${encodeURIComponent(nodeId)}`
+        }
+    }
+    if (item.kind === 'admission') return '/fleet/admissions'
+    if (item.kind === 'edge' || item.kind === 'mesh') return '/network'
+    return toDashboardRoute(item.href)
+}
+
 /**
  * One attention row as the Inbox screen renders it.
  *
@@ -19,7 +41,7 @@ export function toInboxItem(item: AttentionItem): InboxItem {
         ...item,
         to:
             approvalId === null
-                ? toDashboardRoute(item.href)
+                ? inboxTargetOf(item)
                 : `/inbox?approval=${encodeURIComponent(approvalId)}`,
         approvalId,
         quietable: item.severity !== 'blocking',

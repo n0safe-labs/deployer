@@ -124,6 +124,7 @@ const ENTRY_KIND_WORDS = {
     rollback: 'Rollback',
     note: 'Note',
     recovery: 'Recovery',
+    close: 'Close',
 } as const
 
 export function entryKindWord(kind: keyof typeof ENTRY_KIND_WORDS): string {

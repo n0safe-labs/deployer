@@ -8,7 +8,8 @@ import type {
     InboxIncidentVerification,
 } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
-import { deploymentContract, dockerContract } from '@deployer/runtime-contracts'
+import { deploymentContract } from '@deployer/runtime-contracts/modules/deployment'
+import { dockerContract } from '@deployer/runtime-contracts/modules/docker'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionClientsPort } from '../../attention/attention.ports'
@@ -17,7 +18,7 @@ import {
     type Section,
 } from '../../shared/services/screen-read.service'
 import { failedSources } from '../inbox-items'
-import { IncidentNotFoundError } from '../inbox.errors'
+import { IncidentClosedError, IncidentNotFoundError } from '../inbox.errors'
 import { toPostmortemSummary } from '../incident-postmortem.model'
 import {
     buildTimeline,
@@ -26,10 +27,13 @@ import {
     incidentIdOf,
     incidentSeverityOf,
     judgeVerification,
+    latestProbeOf,
     parseIncidentId,
     parseResourceKey,
+    probeTargetOf,
     toIncident,
     type IncidentGeneration,
+    type TimelineClose,
     type TimelineDeployment,
     type TimelineRollback,
 } from '../incident-read-model'
@@ -141,6 +145,12 @@ const asNoteBody = (entry: IncidentAuditEntryView): string => {
     return typeof body === 'string' ? body : ''
 }
 
+/** The close reason as stored, or null when it was omitted. */
+const asCloseReason = (entry: IncidentAuditEntryView): string | null => {
+    const reason = entry.detail.reason
+    return typeof reason === 'string' && reason.trim() !== '' ? reason : null
+}
+
 /** The `metadata.healthProbe` the probe endpoint stored, or null when it never ran. */
 const storedProbeOf = (
     metadata: Record<string, unknown>
@@ -165,6 +175,7 @@ const toTimelineDeployment = (deployment: Deployment): TimelineDeployment => ({
     environment: deployment.environment,
     createdAt: new Date(deployment.createdAt).toISOString(),
     errorMessage: deployment.errorMessage,
+    healthCheckUrl: deployment.healthCheckUrl ?? null,
     healthProbe: storedProbeOf(deployment.metadata ?? {}),
 })
 
@@ -175,6 +186,44 @@ const closingDeployment = (
     [...deployments]
         .filter((deployment) => deployment.status === 'success')
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+
+/**
+ * The page shape the deployment router returns.
+ *
+ * The composed runtime router is at the compiler's serialization limit, so its
+ * `.list` result is `any` at this call site. The cast at the boundary keeps the
+ * unsafe value out of the rest of this service; the fields named here are the ones
+ * the timeline reads.
+ */
+type DeploymentPage = { readonly data: readonly Deployment[] }
+
+/**
+ * Every run of a service, newest first.
+ *
+ * Module-level so both the incident window and the recovery check call the same
+ * read without going through `this`: the deployment router's `.list` result is
+ * `any` at the compiler's serialization limit, and the cast at this boundary is
+ * the one place that unsafe value is handled.
+ */
+function listServiceDeployments(
+    serviceId: string
+): Effect.Effect<TimelineDeployment[], unknown, AttentionClientsPort> {
+    return Effect.gen(function* () {
+        const clients = yield* AttentionClientsPort
+        const page = (yield* clients
+            .effectFor('runtime', deploymentContract)
+            .list({
+                query: {
+                    limit: WINDOW_DEPLOYMENT_LIMIT,
+                    offset: 0,
+                    filter: {
+                        serviceId: { operator: 'eq', value: serviceId },
+                    },
+                },
+            })) as DeploymentPage
+        return page.data.map((deployment) => toTimelineDeployment(deployment))
+    })
+}
 
 /**
  * The incident ledger and detail, composed on read.
@@ -248,21 +297,10 @@ class IncidentServiceImpl implements IncidentServiceShape {
         since: string
     ): Effect.Effect<TimelineDeployment[], unknown, AttentionClientsPort> {
         return Effect.gen(function* () {
-            const clients = yield* AttentionClientsPort
-            const page = yield* clients
-                .effectFor('runtime', deploymentContract)
-                .list({
-                    query: {
-                        limit: WINDOW_DEPLOYMENT_LIMIT,
-                        offset: 0,
-                        filter: {
-                            serviceId: { operator: 'eq', value: serviceId },
-                        },
-                    },
-                })
-            return page.data
-                .map((deployment) => toTimelineDeployment(deployment))
-                .filter((deployment) => deployment.createdAt >= since)
+            const deployments = yield* listServiceDeployments(serviceId)
+            return deployments.filter(
+                (deployment) => deployment.createdAt >= since
+            )
         })
     }
 
@@ -378,20 +416,20 @@ class IncidentServiceImpl implements IncidentServiceShape {
 
             // The ledger itself: if this read fails the whole call fails (a read error, not a
             // partial one), because there is nothing honest to show without the rows.
-            const rows = yield* repository.listRows({
+            const ledger = yield* repository.listRows({
                 since,
                 ...(filter.serviceIds === undefined
                     ? {}
                     : { serviceIds: filter.serviceIds }),
             })
-            let generations = groupIncidents(rows)
+            let generations = groupIncidents(ledger.rows)
 
             if (filter.serviceId !== undefined) {
                 // A `deployment:` key is this service's outage too: resolve the service's run
                 // ids once and match both spellings, so the filter is honest.
                 const serviceId = filter.serviceId
                 const clients = yield* AttentionClientsPort
-                const page = yield* optional(
+                const page = (yield* optional(
                     sections,
                     'deployments',
                     clients.effectFor('runtime', deploymentContract).list({
@@ -406,7 +444,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                             },
                         },
                     })
-                )
+                )) as DeploymentPage | null
                 const keys = new Set<string>([`service:${serviceId}`])
                 for (const deployment of page?.data ?? []) {
                     keys.add(`deployment:${deployment.id}`)
@@ -439,7 +477,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
             const ids = page.map((generation) =>
                 incidentIdOf(generation.resourceKey, generation.openedAt)
             )
-            const audit = yield* optional(
+            const audit: IncidentAuditEntryView[] | null = yield* optional(
                 sections,
                 'audit',
                 repository.listAuditEntries(ids)
@@ -462,6 +500,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                     offset: filter.offset,
                     hasMore: filter.offset + filter.limit < filtered.length,
                 },
+                truncated: ledger.truncated,
                 notChecked: failedSources(sections, LIST_SOURCES),
                 generatedAt: new Date().toISOString(),
             }
@@ -572,6 +611,18 @@ class IncidentServiceImpl implements IncidentServiceShape {
                     createdAt: entry.createdAt,
                 }))
 
+            const closes: TimelineClose[] = (audit ?? [])
+                .filter(
+                    (entry) =>
+                        entry.targetId === incidentId &&
+                        entry.action === INCIDENT_CLOSE_ACTION
+                )
+                .map((entry) => ({
+                    actorId: entry.actorId,
+                    reason: asCloseReason(entry),
+                    createdAt: entry.createdAt,
+                }))
+
             const incident = toIncident(generation, {
                 // The resource id is what the stores agree on; a service NAME would need a
                 // project read, so the screen shows the id it can prove.
@@ -581,19 +632,20 @@ class IncidentServiceImpl implements IncidentServiceShape {
             })
 
             // The close block shows the LAST recorded probe, not a new one: a read must not
-            // send traffic. A run with no recorded probe is `null` (unknown), never a verdict.
-            const closing = closingDeployment(windowDeployments)
+            // send traffic. Any run can carry one (the independent verify probes the newest
+            // run that recorded a URL, which need not have succeeded).
+            const probed = latestProbeOf(windowDeployments)
             const verification =
-                closing?.healthProbe == null
+                probed?.healthProbe == null
                     ? null
                     : judgeVerification({
-                          checkedAt: closing.healthProbe.checkedAt,
+                          checkedAt: probed.healthProbe.checkedAt,
                           replicas,
                           url: {
                               url: null,
-                              ok: closing.healthProbe.ok,
-                              statusCode: closing.healthProbe.statusCode,
-                              error: closing.healthProbe.ok
+                              ok: probed.healthProbe.ok,
+                              statusCode: probed.healthProbe.statusCode,
+                              error: probed.healthProbe.ok
                                   ? null
                                   : 'The recorded probe did not answer 2xx.',
                               refused: false,
@@ -607,6 +659,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                     deployments: windowDeployments,
                     rollbacks: rollbacks ?? [],
                     notes,
+                    closes,
                 }),
                 deliveries: deliveries ?? [],
                 verification,
@@ -623,6 +676,9 @@ class IncidentServiceImpl implements IncidentServiceShape {
     ): ReturnType<IncidentServiceShape['ack']> {
         return Effect.gen({ self: this }, function* () {
             const generation = yield* this.load(incidentId)
+            if (generation.state === 'resolved') {
+                return yield* new IncidentClosedError({ incidentId })
+            }
             const repository = yield* IncidentRepository
             const acknowledgedAt = new Date().toISOString()
             yield* repository.recordAuditEntry({
@@ -731,61 +787,80 @@ class IncidentServiceImpl implements IncidentServiceShape {
             const deployments = yield* optional(
                 sections,
                 'deployments',
-                this.listWindowDeployments(serviceId, generation.openedAt)
+                listServiceDeployments(serviceId)
             )
             if (deployments === null) {
                 return nothing(
                     'The service’s runs could not be read, so recovery is not verified.'
                 )
             }
-            const closing = closingDeployment(deployments)
+            // The fallback is the newest successful run after the incident opened (the
+            // stored probe it may carry). The LIVE probe does not need one: any run that
+            // recorded a health URL can be asked, even a failed one, so an incident with
+            // no successful deploy is still verifiable.
+            const closing = closingDeployment(
+                deployments.filter(
+                    (deployment) => deployment.createdAt >= generation.openedAt
+                )
+            )
+            const target = probeTargetOf(deployments)
             const clients = yield* AttentionClientsPort
 
             const [replicas, probe] = yield* Effect.all([
                 optional(sections, 'replicas', this.countReplicas(serviceId)),
-                closing === null
+                target === null
                     ? Effect.succeed(null)
                     : optional(
                           sections,
                           'probe',
                           clients
                               .effectFor('runtime', deploymentContract)
-                              .probeHealth({ params: { id: closing.id } })
+                              .probeHealth({ params: { id: target.id } })
                       ),
             ] as const)
 
-            if (closing === null) {
-                return {
-                    checkedAt: new Date().toISOString(),
-                    verified: false,
+            if (probe !== null) {
+                return judgeVerification({
+                    checkedAt: probe.checkedAt,
                     replicas,
-                    url: null,
-                    reason: 'No successful run is recorded in this window, so there is nothing serving to verify.',
-                }
-            }
-            // `probeHealth` answers a missing URL as a result, so `null` here means the probe
-            // CALL failed, never "there was nothing to probe".
-            if (probe === null) {
-                return {
-                    checkedAt: new Date().toISOString(),
-                    verified: false,
-                    replicas,
-                    url: null,
-                    reason: 'The health probe could not be run, so recovery is not verified.',
-                }
+                    url: {
+                        url: probe.url,
+                        ok: probe.ok,
+                        statusCode: probe.statusCode,
+                        error: probe.error,
+                        refused: probe.refused,
+                    },
+                })
             }
 
-            return judgeVerification({
-                checkedAt: probe.checkedAt,
+            // The stored observation is older evidence, but it is still evidence; say it
+            // is the stored one by using its own `checkedAt`.
+            if (closing?.healthProbe != null) {
+                return judgeVerification({
+                    checkedAt: closing.healthProbe.checkedAt,
+                    replicas,
+                    url: {
+                        url: null,
+                        ok: closing.healthProbe.ok,
+                        statusCode: closing.healthProbe.statusCode,
+                        error: closing.healthProbe.ok
+                            ? null
+                            : 'The recorded probe did not answer 2xx.',
+                        refused: false,
+                    },
+                })
+            }
+
+            return {
+                checkedAt: new Date().toISOString(),
+                verified: false,
                 replicas,
-                url: {
-                    url: probe.url,
-                    ok: probe.ok,
-                    statusCode: probe.statusCode,
-                    error: probe.error,
-                    refused: probe.refused,
-                },
-            })
+                url: null,
+                reason:
+                    target === null
+                        ? 'No deployment for this service recorded a health URL, so serving is not observed.'
+                        : 'The health probe could not be run, so recovery is not verified.',
+            }
         })
     }
 }
