@@ -60,6 +60,26 @@ export default function DevicePage() {
         setBusy(true)
         setError(null)
         try {
+            // RFC 8628: the approval binds the code to the signed-in user.
+            // Better Auth's GET /device is what writes that claim, and both
+            // POST /device/approve and /device/deny reject a code nobody has
+            // claimed (DEVICE_CODE_NOT_CLAIMED). Verify first, then decide.
+            const claim = await authClient.$fetch(
+                `/device?user_code=${encodeURIComponent(userCode)}`,
+                { method: 'GET' }
+            )
+            if (claim.error) {
+                setError(claim.error.message ?? 'The code was not accepted.')
+                return
+            }
+            const claimedStatus = (
+                claim.data as { status?: string } | null | undefined
+            )?.status
+            if (claimedStatus === 'approved' || claimedStatus === 'denied') {
+                setStatus(claimedStatus)
+                return
+            }
+
             const response = await authClient.$fetch(`/device/${decision}`, {
                 method: 'POST',
                 body: { userCode },

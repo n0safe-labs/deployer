@@ -174,11 +174,28 @@ export interface UseDeviceAuthorizationOptions {
  * betterAuth({ plugins: [useDeviceAuthorization()] })
  * ```
  */
+/**
+ * The device approval page lives on the console origin, not the API origin.
+ * Better Auth resolves a relative `verificationUri` against its own `baseURL`
+ * (the API), which printed `api.<domain>/device` to the CLI even though only
+ * `web.<domain>/device` exists. Prefer the public app origin; keep the relative
+ * path as the fallback for an install that has not set it.
+ */
+function deviceVerificationUri(): string {
+    const appOrigin = process.env.NEXT_PUBLIC_APP_URL ?? process.env.APP_URL
+    if (appOrigin === undefined || appOrigin.length === 0) return '/device'
+    try {
+        return new URL('/device', appOrigin).toString()
+    } catch {
+        return '/device'
+    }
+}
+
 export function useDeviceAuthorization(): ReturnType<
     typeof deviceAuthorization<undefined>
 > {
     return deviceAuthorization({
-        verificationUri: '/device',
+        verificationUri: deviceVerificationUri(),
         // `TimeString` is a template-literal type (`'30m'`, `'1h'`), not a number.
         expiresIn: '30m',
         userCodeLength: 8,
