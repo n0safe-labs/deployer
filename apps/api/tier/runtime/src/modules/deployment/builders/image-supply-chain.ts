@@ -24,6 +24,7 @@ import {
 } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 const execFileAsync = promisify(execFile)
 
@@ -253,8 +254,8 @@ export class ImageSupplyChain {
                 directory,
                 `${imageFileName(input.image)}-${digest.slice(0, 12)}.spdx.json`
             )
-            const persisted = yield* Effect.tryPromise({
-                try: async () => {
+            const persisted = yield* fromAbortable(
+                async () => {
                     await makeDir(directory, { recursive: true })
                     await writeSbom(
                         file,
@@ -263,9 +264,9 @@ export class ImageSupplyChain {
                     )
                     return true
                 },
-                catch: (cause) =>
-                    cause instanceof Error ? cause.message : String(cause),
-            }).pipe(
+                (cause) =>
+                    cause instanceof Error ? cause.message : String(cause)
+            ).pipe(
                 Effect.map(() => ({ ok: true as const, reason: null })),
                 Effect.catch((failure) =>
                     Effect.succeed({ ok: false as const, reason: failure })

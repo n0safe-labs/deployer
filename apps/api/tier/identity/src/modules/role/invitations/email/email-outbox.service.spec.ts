@@ -44,13 +44,17 @@ const run = <A, E>(
 
 describe('invitation URL', () => {
     const original = process.env.APP_URL
+    const originalPublic = process.env.NEXT_PUBLIC_APP_URL
     afterEach(() => {
         if (original === undefined) delete process.env.APP_URL
         else process.env.APP_URL = original
+        if (originalPublic === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+        else process.env.NEXT_PUBLIC_APP_URL = originalPublic
     })
 
     it('builds from APP_URL and refuses without one', () => {
         process.env.APP_URL = 'https://deployer.example.com/'
+        delete process.env.NEXT_PUBLIC_APP_URL
         expect(invitationUrl('a b')).toBe(
             'https://deployer.example.com/invite/a%20b'
         )
@@ -132,10 +136,17 @@ describe('EmailOutboxService', () => {
 
     it('uses the copy-link fallback when APP_URL is absent', async () => {
         delete process.env.APP_URL
+        delete process.env.NEXT_PUBLIC_APP_URL
         const repo = repository()
         const service = new EmailOutboxService.live(
             repo as unknown as EmailOutboxRepositoryShape,
-            { resolveConfig: vi.fn(), send: vi.fn() }
+            {
+                resolveConfig: () => ({
+                    status: 'unconfigured',
+                    reason: 'no smtp configured',
+                }),
+                send: vi.fn(),
+            } as never
         )
         const result = await run(service, service.queueInvitation(invitation))
 

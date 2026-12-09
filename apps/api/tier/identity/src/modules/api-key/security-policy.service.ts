@@ -14,6 +14,7 @@ import {
     SecurityPolicyInvalid,
     SecurityPolicyUnavailable,
 } from './security-policy.errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 const DEFAULT_POLICY: MfaPolicyView = {
     enabled: false,
@@ -57,16 +58,16 @@ function toView(row: typeof authMfaPolicy.$inferSelect): MfaPolicyView {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, SecurityPolicyUnavailable> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) =>
+    return fromAbortable(
+        operation,
+        (cause) =>
             new SecurityPolicyUnavailable({
                 reason:
                     cause instanceof Error
                         ? cause.message
                         : 'the security policy row could not be read',
-            }),
-    })
+            })
+    )
 }
 
 /**

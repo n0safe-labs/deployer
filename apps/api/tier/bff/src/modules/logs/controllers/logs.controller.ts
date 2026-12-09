@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { logsExplorerContract } from '@deployer/bff-contracts/modules/logs'
+import { bffLogsExplorerContract } from '@deployer/bff-contracts/modules/logs'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
@@ -20,9 +20,9 @@ const DELEGATED =
  */
 @Controller()
 export class LogsController {
-    @Implement(logsExplorerContract)
+    @Implement(bffLogsExplorerContract)
     explore() {
-        return procedure(logsExplorerContract)
+        return procedure(bffLogsExplorerContract)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {

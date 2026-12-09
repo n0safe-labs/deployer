@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { Effect } from 'effect'
 
 import { DockerUnavailable, type DockerError } from '../../errors/errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 const execFileAsync = promisify(execFile)
 
@@ -135,16 +136,16 @@ function execute(
     argv: readonly string[],
     tolerateMissingBinary: boolean
 ): Effect.Effect<FirewallCommandResult, DockerError> {
-    return Effect.tryPromise({
-        try: () => run(argv),
-        catch: (cause) =>
+    return fromAbortable(
+        () => run(argv),
+        (cause) =>
             cause instanceof DockerUnavailable
                 ? cause
                 : new DockerUnavailable({
                       reason: `iptables ${argv.join(' ')} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
                       cause,
-                  }),
-    }).pipe(
+                  })
+    ).pipe(
         Effect.catchIf(
             (error) =>
                 tolerateMissingBinary &&

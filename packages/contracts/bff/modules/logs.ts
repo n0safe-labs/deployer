@@ -95,7 +95,7 @@ export type LogsExplorer = z.output<typeof logsExplorerSchema>
 
 const logsExplorerOps = standard.zod(logsExplorerSchema, 'logsExplorer')
 
-export const logsExplorerContract = logsExplorerOps
+export const bffLogsExplorerContract = logsExplorerOps
     .list()
     .path('/logs/explore')
     .summary('Read logs across the services a caller can see')
@@ -104,8 +104,8 @@ export const logsExplorerContract = logsExplorerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const logsContract = oc
+export const bffLogsContract = oc
     .meta(openapi({ tags: ['Logs'] }))
-    .router({ explore: logsExplorerContract })
+    .router({ explore: bffLogsExplorerContract })
 
-export type LogsContract = typeof logsContract
+export type BffLogsContract = typeof bffLogsContract

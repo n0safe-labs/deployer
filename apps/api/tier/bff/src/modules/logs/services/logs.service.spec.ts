@@ -59,7 +59,7 @@ function run(
 
 describe('the log explorer screen read', () => {
     it('sends only the services the caller can see to the runtime', async () => {
-        const explore = vi.fn(() =>
+        const explore = vi.fn((_input: unknown) =>
             Effect.succeed({
                 lines: [
                     {
@@ -85,7 +85,8 @@ describe('the log explorer screen read', () => {
 
         const page = await run(explore, SERVICES)
 
-        expect(explore).toHaveBeenCalledWith({
+        expect(explore).toHaveBeenCalledTimes(1)
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
             query: { serviceIds: [VISIBLE] },
         })
         expect(page.lines[0]).toMatchObject({

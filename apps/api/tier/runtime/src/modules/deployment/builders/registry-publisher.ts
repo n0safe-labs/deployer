@@ -19,6 +19,7 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import { ImageSupplyChain } from './image-supply-chain'
 import { registryPushConfig, type RegistryPushConfig } from './registry-config'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** What a build hands the publisher once its image exists. */
 export type PublishArtifactInput = {
@@ -204,14 +205,14 @@ export class RegistryPublisher {
             })
             const evidence = verified.evidence
             if (recorder.recordReleaseSupplyChain !== undefined) {
-                yield* Effect.tryPromise({
-                    try: () =>
+                yield* fromAbortable(
+                    () =>
                         recorder.recordReleaseSupplyChain?.(
                             input.deploymentId,
                             evidence
                         ) ?? Promise.resolve(),
-                    catch: (cause) => cause,
-                }).pipe(
+                    (cause) => cause
+                ).pipe(
                     Effect.catch((cause) =>
                         Effect.logWarning(
                             `Supply-chain evidence for ${published.image} could not be merged into the release plan: ${cause instanceof Error ? cause.message : String(cause)}`
@@ -220,8 +221,8 @@ export class RegistryPublisher {
                 )
             }
             if (recorder.recordImageSupplyChain !== undefined) {
-                yield* Effect.tryPromise({
-                    try: () =>
+                yield* fromAbortable(
+                    () =>
                         recorder.recordImageSupplyChain?.({
                             deploymentId: input.deploymentId,
                             serviceId: input.serviceId ?? '',
@@ -230,8 +231,8 @@ export class RegistryPublisher {
                             evidence,
                             document: verified.document,
                         }) ?? Promise.resolve(),
-                    catch: (cause) => cause,
-                }).pipe(
+                    (cause) => cause
+                ).pipe(
                     Effect.catch((cause) =>
                         Effect.logWarning(
                             `SBOM row for ${published.image} could not be persisted: ${cause instanceof Error ? cause.message : String(cause)}`

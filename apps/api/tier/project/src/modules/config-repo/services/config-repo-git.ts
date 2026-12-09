@@ -444,22 +444,22 @@ export class ConfigRepoGit extends Context.Service<
                         )
                     }
                 }
-                yield* Effect.tryPromise({
-                    try: async () => {
+                yield* fromAbortable(
+                    async () => {
                         for (const file of files) {
                             const full = `${root}/${file.path}`
                             await mkdir(dirname(full), { recursive: true })
                             await writeFile(full, file.content, 'utf8')
                         }
                     },
-                    catch: (error) =>
+                    (error) =>
                         new ConfigRepoUnavailable({
                             reason:
                                 error instanceof Error
                                     ? error.message
                                     : String(error),
-                        }),
-                })
+                        })
+                )
                 yield* this.git(['add', '--all'])
                 yield* this.git([
                     '-c',

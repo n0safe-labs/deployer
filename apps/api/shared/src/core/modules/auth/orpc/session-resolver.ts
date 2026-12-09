@@ -1,4 +1,5 @@
 import { Context, Data, Effect } from 'effect'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { mfaPolicyApplies, mfaSatisfies } from '@deployer/auth/authz'
 import { apiKeyFromHeaders } from '@deployer/auth/server'
@@ -69,8 +70,8 @@ export class SessionResolver extends Context.Service<
         resolve(headers: Headers): ReturnType<SessionResolverShape['resolve']> {
             const auth = this.auth
             const readCredential = this.readCredential
-            return Effect.tryPromise({
-                try: async (): Promise<UserSession | null> => {
+            return fromAbortable(
+                async (): Promise<UserSession | null> => {
                     const isKeyRequest = apiKeyFromHeaders(headers) !== null
                     const session = await getSession(auth, headers)
                     if (session === null) return null
@@ -116,8 +117,8 @@ export class SessionResolver extends Context.Service<
                     }
                     return resolved
                 },
-                catch: (cause) => new SessionLookupFailed({ cause }),
-            })
+                (cause) => new SessionLookupFailed({ cause })
+            )
         }
     }
 }

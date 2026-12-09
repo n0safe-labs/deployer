@@ -7,11 +7,6 @@
             "line": 82
         },
         {
-            "file": "apps/api/shared/src/core/modules/auth/orpc/session-resolver.ts",
-            "hash": "af3869e50197423aaae2c50b9968cd2ac4d3964bc3390d24d5062c0218ac078a",
-            "line": 49
-        },
-        {
             "file": "apps/api/shared/src/core/modules/database/services/bootstrap-advisory-lock.service.ts",
             "hash": "b30b7d38298ceabf59f88a9257e7b860e04b7fe21bc72c31483ecc1dc027e1e8",
             "line": 80
@@ -74,7 +69,7 @@
         {
             "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
             "hash": "8d3c63561cdef36d88a131d3b01ad8469683396ed4976e96ef39cdffa6e5dd2a",
-            "line": 427
+            "line": 437
         },
         {
             "file": "apps/api/shared/src/core/modules/git/github/services/github.service.ts",
@@ -129,7 +124,7 @@
         {
             "file": "apps/api/shared/src/core/modules/setup/services/local-initialization.service.ts",
             "hash": "bba392f87293047621d8db0ad206ba0f9c5fe40035d0f2277d0428c9fd01d640",
-            "line": 818
+            "line": 826
         },
         {
             "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
@@ -289,17 +284,12 @@
         {
             "file": "apps/api/tier/identity/src/modules/analytics/repositories/analytics.repository.ts",
             "hash": "aeb9116e27b9f1572d27980f93fa4f22048be4bee2ce831de2146d4c86d6d318",
-            "line": 583
+            "line": 757
         },
         {
             "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
             "hash": "b90a35361e7aec99f4e7d0879525aba3d6cbd9449d4b788476c84b61dd7e9a60",
-            "line": 76
-        },
-        {
-            "file": "apps/api/tier/identity/src/modules/api-key/api-key.service.ts",
-            "hash": "23e88d2b4070296a53714368050b7e4c710255d0d8e5c7a57a6f9f5e89dbb336",
-            "line": 112
+            "line": 146
         },
         {
             "file": "apps/api/tier/identity/src/modules/approval/approval.repository.ts",
@@ -384,7 +374,7 @@
         {
             "file": "apps/api/tier/node-agent/src/network/doors/docker-engine.ts",
             "hash": "01e2571cc9f99ee1d4d2f4c08a6a523a1de49f9e4516a99b62f22f532bbe2b74",
-            "line": 124
+            "line": 208
         },
         {
             "file": "apps/api/tier/node-agent/src/network/wireguard.service.ts",
@@ -424,32 +414,32 @@
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "e1755ba063fcad635e931fcef2bf868dcfde5c3c6ac9ddadc95f92fa9ffa6f41",
-            "line": 105
+            "line": 129
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "cb9abd7021020269c9a349b368a4bb641032aaa53a91640d7274d7a944852563",
-            "line": 127
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "27bb55eee58981f3ee736418473d26dfdbf679f239881512317bfd2d42b5bb3c",
             "line": 151
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "27bb55eee58981f3ee736418473d26dfdbf679f239881512317bfd2d42b5bb3c",
+            "line": 175
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "395e27b55e70c36aa8f2eeb2e5086a198019d51c821ec91310d841bab9f550c9",
-            "line": 194
+            "line": 218
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "9a3d08ff7ba6a0762318a38a3b1c52004cb0c9e9a4c55dd0e0335d879f997de5",
-            "line": 316
+            "line": 340
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "8e27c7a5464526a2eb6eaf701e13f6d6b54bcfd21eef1598bd06cb4649f3e68d",
-            "line": 371
+            "line": 395
         },
         {
             "file": "apps/api/tier/project/src/modules/project/project-effects.ts",
@@ -499,7 +489,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
             "hash": "f47be1378f6eaea59347e87397fd85ebf4ac8e716e3e0c11e3b201986d301179",
-            "line": 179
+            "line": 184
         },
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
@@ -519,7 +509,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher.ts",
             "hash": "6a4a4caef8948fb9fddefebd26c23d99a5c9b851a1016f598014d0249bc1ce3d",
-            "line": 152
+            "line": 251
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder.strategy.ts",

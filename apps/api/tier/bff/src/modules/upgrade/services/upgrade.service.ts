@@ -10,6 +10,7 @@ import {
     UpgradeReleaseSourcePort,
 } from '../upgrade.ports'
 import { buildUpgradeUpdates } from '../upgrade.updates'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 function nonEmptyString(value: unknown): string | null {
     if (typeof value !== 'string') return null
@@ -75,13 +76,13 @@ class UpgradeServiceImpl {
             const reads = yield* Effect.forEach(
                 source.urls,
                 (url) =>
-                    Effect.tryPromise({
-                        try: () => source.read(url),
-                        catch: (cause) =>
+                    fromAbortable(
+                        () => source.read(url),
+                        (cause) =>
                             cause instanceof Error
                                 ? cause.message
-                                : 'the request failed',
-                    }).pipe(
+                                : 'the request failed'
+                    ).pipe(
                         Effect.catch((reason) =>
                             Effect.succeed({ ok: false as const, reason })
                         ),

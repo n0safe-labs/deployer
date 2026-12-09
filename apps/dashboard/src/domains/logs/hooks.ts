@@ -6,7 +6,7 @@ import { OpenAPILink } from '@orpc/openapi/fetch'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
-import { logsContract } from '@deployer/bff-contracts/modules/logs'
+import { bffLogsContract } from '@deployer/bff-contracts/modules/logs'
 
 import { browserApiOrigin } from '@/lib/api-url'
 import { useInfiniteQuery } from '@/lib/query'
@@ -25,14 +25,14 @@ import type { RouterContractClient } from '@orpc/contract'
  * namespace is registered the hook can switch to `orpc.logs` with no shape
  * change.
  */
-const link = new OpenAPILink(logsContract, {
+const link = new OpenAPILink(bffLogsContract, {
     origin: browserApiOrigin(),
     fetch(url, init) {
         return fetch(url, { ...init, credentials: 'include' })
     },
 })
 
-const logsClient: RouterContractClient<typeof logsContract> =
+const logsClient: RouterContractClient<typeof bffLogsContract> =
     createORPCClient(link)
 
 export const logsOrpc = createTanstackQueryUtils(logsClient)
