@@ -63,6 +63,12 @@ export type IncidentFilter = {
     readonly state?: 'open' | 'resolved'
     readonly severity?: 'blocking' | 'action'
     readonly serviceId?: string
+    /**
+     * The published page's scope: only incidents of these services. The inbox leaves it
+     * undefined, so it reads the whole tenant; an empty list is a page with no service and
+     * therefore no incident.
+     */
+    readonly serviceIds?: readonly string[]
     readonly since?: string
     readonly limit: number
     readonly offset: number
@@ -353,7 +359,12 @@ class IncidentServiceImpl implements IncidentServiceShape {
 
             // The ledger itself: if this read fails the whole call fails (a read error, not a
             // partial one), because there is nothing honest to show without the rows.
-            const rows = yield* repository.listRows({ since })
+            const rows = yield* repository.listRows({
+                since,
+                ...(filter.serviceIds === undefined
+                    ? {}
+                    : { serviceIds: filter.serviceIds }),
+            })
             let generations = groupIncidents(rows)
 
             if (filter.serviceId !== undefined) {

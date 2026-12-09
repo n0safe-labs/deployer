@@ -16,6 +16,7 @@ import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import {
     EmailTaken,
+    UserConflict,
     UserForbidden,
     UserInvalid,
     UserNotFound,
@@ -830,6 +831,15 @@ export class UserService extends Context.Service<
                 // Deleting the last usable owner is a lockout (`SEC-081`), before any approval is consumed.
                 yield* this.assertOwnerRemains(current)
 
+                // A delete cascades through what this account owns. Refuse before approval and
+                // before any credential is touched: a guard that runs after the write is not one.
+                const owned = yield* users.countOwnedResources(id)
+                if (owned > 0) {
+                    return yield* new UserConflict({
+                        reason: `transfer ownership of ${String(owned)} owned resources first`,
+                    })
+                }
+
                 // Deleting an account destroys its data. Whoever holds `user:delete` (the danger bundle) may do it; anyone
                 // else needs a second person's approval for THIS id, consumed atomically at the moment of the write.
                 const approvals = yield* ApprovalService
@@ -847,6 +857,8 @@ export class UserService extends Context.Service<
                         )
                     )
 
+                // Credentials first: the sessions and keys are cascaded by the row, but revoking makes the window explicit.
+                yield* users.revokeCredentials(id)
                 yield* users.delete(id)
 
                 const audit = yield* AuditService

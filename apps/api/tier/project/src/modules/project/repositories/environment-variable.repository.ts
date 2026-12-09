@@ -16,6 +16,7 @@ import {
     type ServiceDependencyTargetConfig,
 } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectDb } from '@project/core/database/project-db'
 
@@ -157,6 +158,10 @@ export class EnvironmentVariableStoreImpl {
                                 environmentVariables.environmentId,
                                 environmentId
                             ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
+                            ),
                             ...(serviceId === undefined
                                 ? []
                                 : serviceId === null
@@ -189,6 +194,10 @@ export class EnvironmentVariableStoreImpl {
                                 environmentVariables.environmentId,
                                 environmentId
                             ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
+                            ),
                             serviceId === null
                                 ? isNull(environmentVariables.serviceId)
                                 : eq(environmentVariables.serviceId, serviceId)
@@ -214,6 +223,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -238,6 +251,7 @@ export class EnvironmentVariableStoreImpl {
                     .insert(environmentVariables)
                     .values({
                         id: randomUUID(),
+                        organizationId: currentOrganizationId(),
                         environmentId,
                         serviceId,
                         key: variable.key,
@@ -289,6 +303,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -334,6 +352,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -368,6 +390,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -395,6 +421,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -425,6 +455,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -486,6 +520,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -532,6 +570,10 @@ export class EnvironmentVariableStoreImpl {
                             eq(
                                 environmentVariables.environmentId,
                                 environmentId
+                            ),
+                            eq(
+                                environmentVariables.organizationId,
+                                currentOrganizationId()
                             )
                         )
                     )
@@ -563,6 +605,10 @@ export class EnvironmentVariableStoreImpl {
                                     eq(
                                         environmentVariables.environmentId,
                                         environmentId
+                                    ),
+                                    eq(
+                                        environmentVariables.organizationId,
+                                        currentOrganizationId()
                                     ),
                                     // A bulk replace is the ENVIRONMENT editor's
                                     // operation; service-scoped rows are not its
@@ -616,8 +662,11 @@ export class EnvironmentVariableStoreImpl {
                             continue
                         }
                         yield* database.use((tx) =>
-                            tx.insert(environmentVariables).values({
+                            tx
+                            .insert(environmentVariables)
+                            .values({
                                 id: randomUUID(),
+                                organizationId: currentOrganizationId(),
                                 environmentId,
                                 serviceId: null,
                                 key: variable.key,
@@ -651,9 +700,15 @@ export class EnvironmentVariableStoreImpl {
                             .select()
                             .from(environmentVariables)
                             .where(
-                                eq(
-                                    environmentVariables.environmentId,
-                                    environmentId
+                                and(
+                                    eq(
+                                        environmentVariables.environmentId,
+                                        environmentId
+                                    ),
+                                    eq(
+                                        environmentVariables.organizationId,
+                                        currentOrganizationId()
+                                    )
                                 )
                             )
                             .orderBy(asc(environmentVariables.key))
@@ -683,7 +738,15 @@ export class EnvironmentVariableStoreImpl {
                             services.environmentVariableScopes,
                     })
                     .from(services)
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             if (!row) return null

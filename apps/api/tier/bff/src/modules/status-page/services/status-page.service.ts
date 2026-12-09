@@ -191,6 +191,11 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                             state: 'open',
                             // An incident stays on the public page until it is closed, however old.
                             since: '1970-01-01T00:00:00.000Z',
+                            // The page publishes its own services: an incident of any OTHER
+                            // tenant service is not this page's to disclose.
+                            serviceIds: project.services.map(
+                                (service) => service.id
+                            ),
                             limit: OPEN_INCIDENT_LIMIT,
                             offset: 0,
                         })

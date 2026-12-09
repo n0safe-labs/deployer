@@ -97,9 +97,16 @@ const toAuditView = (
 })
 
 export type IncidentRepositoryShape = {
-    /** Every campaign row in the window, newest first, bounded. */
+    /**
+     * Every campaign row in the window, newest first, bounded.
+     *
+     * `serviceIds` is the public page's own scope: when it is set, only incidents whose
+     * resource key names one of those services are read. The inbox leaves it undefined and
+     * sees the whole tenant.
+     */
     readonly listRows: (input: {
         readonly since: string | null
+        readonly serviceIds?: readonly string[]
     }) => Effect.Effect<IncidentRowView[], unknown, DatabasePort>
     /** Every row of one resource, so the generation fold sees the whole history. */
     readonly findRowsByResourceKey: (
@@ -144,7 +151,12 @@ export class IncidentRepository extends Context.Service<
     static readonly live = class IncidentRepositoryImpl implements IncidentRepositoryShape {
         listRows(input: {
             readonly since: string | null
+            readonly serviceIds?: readonly string[]
         }): ReturnType<IncidentRepositoryShape['listRows']> {
+            // A page that publishes no service shows no incident. `inArray(col, [])` is already
+            // `false`, but answering without a query makes the empty scope explicit.
+            if (input.serviceIds?.length === 0)
+                return Effect.succeed([])
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* storage(database, async () => {
@@ -152,12 +164,22 @@ export class IncidentRepository extends Context.Service<
                         .select()
                         .from(notificationIncidents)
                         .where(
-                            input.since === null
-                                ? undefined
-                                : gte(
-                                      notificationIncidents.createdAt,
-                                      new Date(input.since)
-                                  )
+                            and(
+                                input.since === null
+                                    ? undefined
+                                    : gte(
+                                          notificationIncidents.createdAt,
+                                          new Date(input.since)
+                                      ),
+                                input.serviceIds === undefined
+                                    ? undefined
+                                    : inArray(
+                                          notificationIncidents.resourceKey,
+                                          input.serviceIds.map(
+                                              (id) => `service:${id}`
+                                          )
+                                      )
+                            )
                         )
                         .orderBy(desc(notificationIncidents.createdAt))
                         .limit(LIST_ROW_CAP)

@@ -5,6 +5,9 @@ import { Effect, Exit, Fiber } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import {
+    DEFAULT_ORGANIZATION_ID,
+} from '@deployer/nest-schema/global/identity/index'
+import {
     projects,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
@@ -66,6 +69,7 @@ describe('RuntimeDb e2e: transactions and cancellation', () => {
         const [project] = await database.db
             .insert(projects)
             .values({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 name: `e2e-tx-${randomUUID()}`,
                 description: 'transactions e2e',
                 baseDomain: 'e2e.example.test',
@@ -76,6 +80,7 @@ describe('RuntimeDb e2e: transactions and cancellation', () => {
         const [service] = await database.db
             .insert(services)
             .values({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 projectId: project.id,
                 name: 'tx-service',
                 description: 'transactions e2e',

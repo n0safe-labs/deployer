@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
+import {
+    ACTIVE_ORGANIZATION_HEADER,
+    currentOrganizationId,
+} from '@deployer/shared/core/modules/tenant/tenant-context'
 
 /**
  * The CALLER's identity, carried to the service clients the BFF fans out with.
@@ -72,5 +76,7 @@ export function serviceAuthHeaders(audience?: string): Record<string, string> {
     if (auth.authorization) headers.authorization = auth.authorization
     // The services' key plugin reads `x-api-key`; forwarding the caller's own keeps a key usable through the BFF.
     if (auth.apiKey) headers['x-api-key'] = auth.apiKey
+    // The tenant selection is the BFF's, not a client header: the services resolve every row against it.
+    headers[ACTIVE_ORGANIZATION_HEADER] = currentOrganizationId()
     return headers
 }

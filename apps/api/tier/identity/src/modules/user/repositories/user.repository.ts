@@ -11,6 +11,14 @@ import {
     user,
 } from '@deployer/nest-schema/global/identity/auth'
 import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
+import { projects } from '@deployer/nest-schema/global/project/deployment'
+import {
+    environmentTemplates,
+    environments,
+    environmentVariables,
+    variableTemplates,
+} from '@deployer/nest-schema/global/project/environment'
+import { groups } from '@deployer/nest-schema/global/project/group'
 import {
     buildFilterCondition,
     listBuilder,
@@ -123,6 +131,16 @@ export type UserRepositoryShape = {
     readonly countActiveByRole: (
         role: string
     ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
+    /**
+     * How many rows a deletion would cascade away because this account owns them.
+     *
+     * The six tables are the ones a person owns outright: projects and groups by owner, and the
+     * environment/variable records they created. A non-zero answer means the account cannot be
+     * deleted until that work is handed to someone else.
+     */
+    readonly countOwnedResources: (
+        userId: string
+    ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
     readonly exportFor: (
         userId: string
     ) => Effect.Effect<SelfExportData, UserRepositoryFailure, DatabasePort>
@@ -207,6 +225,48 @@ export class UserRepository extends Context.Service<
                             )
                         )
                     return rows[0]?.value ?? 0
+                })
+            })
+        }
+
+        countOwnedResources(
+            userId: string
+        ): ReturnType<UserRepositoryShape['countOwnedResources']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    // One parallel read: a delete must not walk six tables serially to find out it
+                    // is refused, and a failure of any read refuses the delete rather than guess.
+                    const owned = await Promise.all([
+                        db
+                            .select({ value: count() })
+                            .from(projects)
+                            .where(eq(projects.ownerId, userId)),
+                        db
+                            .select({ value: count() })
+                            .from(groups)
+                            .where(eq(groups.ownerId, userId)),
+                        db
+                            .select({ value: count() })
+                            .from(environmentTemplates)
+                            .where(eq(environmentTemplates.createdBy, userId)),
+                        db
+                            .select({ value: count() })
+                            .from(environments)
+                            .where(eq(environments.createdBy, userId)),
+                        db
+                            .select({ value: count() })
+                            .from(environmentVariables)
+                            .where(eq(environmentVariables.createdBy, userId)),
+                        db
+                            .select({ value: count() })
+                            .from(variableTemplates)
+                            .where(eq(variableTemplates.createdBy, userId)),
+                    ])
+                    return owned.reduce(
+                        (total, rows) => total + (rows[0]?.value ?? 0),
+                        0
+                    )
                 })
             })
         }

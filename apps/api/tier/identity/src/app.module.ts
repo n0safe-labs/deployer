@@ -24,6 +24,7 @@ import { AnalyticsDomainModule } from './modules/analytics/analytics.module'
 import { ApiKeyDomainModule } from './modules/api-key/api-key.module'
 import { ApprovalDomainModule } from './modules/approval/approval.module'
 import { AuditDomainModule } from './modules/audit/audit.module'
+import { OrganizationDomainModule } from './modules/organization/organization.module'
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
 import { RoleDomainModule } from './modules/role/role.module'
@@ -99,6 +100,7 @@ export class IdentityServiceModule extends createModuleContext({
         ApiKeyDomainModule,
         ApprovalDomainModule,
         AuditDomainModule,
+        OrganizationDomainModule,
         RoleDomainModule,
         RoleSeedModule,
         SsoDomainModule,

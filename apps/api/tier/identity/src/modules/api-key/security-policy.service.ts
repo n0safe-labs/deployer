@@ -1,6 +1,13 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import {
+    CurrentActor,
+    fromAbortable,
+    type Ambient,
+} from '@n0safe-labs/effect-core'
+
+import { isPlatformAdministrator } from '@deployer/auth/authz'
 import type {
     MfaPolicy as MfaPolicyView,
     MfaPolicyUpdate,
@@ -9,12 +16,13 @@ import { authMfaPolicy } from '@deployer/nest-schema/global/identity/mfa-policy'
 import { roleExists } from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'
+import { actorFromCurrent } from '@identity/core/utils/actor.utils'
 
 import {
+    SecurityPolicyForbidden,
     SecurityPolicyInvalid,
     SecurityPolicyUnavailable,
 } from './security-policy.errors'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 const DEFAULT_POLICY: MfaPolicyView = {
     enabled: false,
@@ -36,8 +44,8 @@ export type SecurityPolicyServiceShape = {
         updatedBy: string
     ) => Effect.Effect<
         MfaPolicyView,
-        SecurityPolicyInvalid | SecurityPolicyUnavailable,
-        DatabasePort
+        SecurityPolicyInvalid | SecurityPolicyUnavailable | SecurityPolicyForbidden,
+        DatabasePort | Ambient
     >
 }
 
@@ -102,6 +110,14 @@ export class SecurityPolicyService extends Context.Service<
             updatedBy: string
         ): ReturnType<SecurityPolicyServiceShape['updateMfaPolicy']> {
             return Effect.gen(function* () {
+                // The policy gates every account's sign-in, so it is a platform-administrator
+                // action even when the capability middleware is off (`AUTHZ_MODE=off`). The
+                // role is read from the actor the request boundary resolved, never from input.
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!isPlatformAdministrator(actor.role)) {
+                    return yield* new SecurityPolicyForbidden({})
+                }
+
                 const unknown = input.roles.find((role) => !roleExists(role))
                 if (unknown !== undefined) {
                     return yield* new SecurityPolicyInvalid({

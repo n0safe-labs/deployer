@@ -2,11 +2,11 @@ import type {
     projectRoleSchema,
     ProjectPlan,
 } from '@deployer/contracts-entities'
+import type { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import type {
     projectCollaborators,
     projects,
 } from '@deployer/nest-schema/global/project/deployment'
-import type { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
 import type {
     environments,
     variableTemplates,

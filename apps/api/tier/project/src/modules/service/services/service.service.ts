@@ -42,6 +42,10 @@ import {
     isFileManagedServiceMetadata,
 } from '@/modules/project/domain/managed'
 import {
+    checkServiceCreation,
+    effectiveServiceLimit,
+} from '@/modules/project/domain/plan.policy'
+import {
     projectRules,
     type ProjectAccess,
 } from '@/modules/project/domain/project.entity'
@@ -51,10 +55,6 @@ import {
     ProjectEntitlementExceeded,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
-import {
-    checkServiceCreation,
-    effectiveServiceLimit,
-} from '@/modules/project/domain/plan.policy'
 import { configurationRule } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 

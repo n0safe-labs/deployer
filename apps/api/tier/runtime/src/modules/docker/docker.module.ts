@@ -8,6 +8,8 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
+import { RuntimeDatabasePort } from '../../core/database/runtime-db'
+
 import { DockerCatalogModule } from './catalog/docker-catalog.module'
 import { DockerCommonModule } from './common/docker-common.module'
 import { DockerSwarmDataController } from './controllers/docker-swarm-data.controller'
@@ -63,5 +65,9 @@ export class DockerDomainModule extends createModuleContext(
             ContainerTenancy,
         ],
     },
-    ApprovalGuard
+    ApprovalGuard,
+    // `ContainerTenancy` reads the service's organization and the actor's
+    // organization membership before it allows a container operation; the port
+    // is that real read, not a decorative requirement.
+    RuntimeDatabasePort
 ) {}

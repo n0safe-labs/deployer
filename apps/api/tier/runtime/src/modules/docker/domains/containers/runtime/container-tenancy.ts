@@ -13,12 +13,19 @@
  * never "everyone's".
  */
 import { Context, Effect } from 'effect'
+import { and, eq } from 'drizzle-orm'
+
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { ProjectRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
+import { organizationMember } from '@deployer/nest-schema/global/identity/index'
+import { services } from '@deployer/nest-schema/global/project/deployment'
 import type { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
+import { RuntimeDatabasePort } from '../../../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
@@ -67,7 +74,10 @@ export type ContainerTenancyShape = {
     ) => Effect.Effect<
         void,
         RuntimeForbidden | RuntimeNotFound | RuntimeInvalid,
-        DockerEngine | ProjectAccessService | ProjectAccessRepository
+        | DockerEngine
+        | ProjectAccessService
+        | ProjectAccessRepository
+        | RuntimeDatabasePort
     >
 }
 
@@ -78,14 +88,6 @@ export class ContainerTenancy extends Context.Service<
     static readonly live = class ContainerTenancyImpl implements ContainerTenancyShape {
         assertAccess = (input: ContainerTenancyInput) =>
             Effect.gen(function* () {
-                if (
-                    input.actor.role !== null &&
-                    input.actor.role !== undefined &&
-                    CONTAINER_TENANCY_BYPASS_ROLES.includes(input.actor.role)
-                ) {
-                    return
-                }
-
                 const docker = yield* DockerEngine
                 const inspected = yield* docker.containers
                     .inspect(input.containerId)
@@ -117,6 +119,76 @@ export class ContainerTenancy extends Context.Service<
 
                 const labels: Record<string, string> =
                     inspected.info.Config.Labels
+
+                // The TENANT gate comes before every role shortcut. The active
+                // organization must own the service this container belongs to,
+                // and the actor must be a member of it. A platform operator does
+                // not bypass this: operators switch organizations instead.
+                const serviceId = labels['deployer.service_id']
+                if (serviceId !== undefined && serviceId !== '') {
+                    const database = yield* RuntimeDatabasePort
+                    const organizationId = currentOrganizationId()
+                    const [service] = yield* fromAbortable(
+                        () =>
+                            database.db
+                                .select({
+                                    organizationId: services.organizationId,
+                                })
+                                .from(services)
+                                .where(eq(services.id, serviceId))
+                                .limit(1),
+                        (cause) =>
+                            new RuntimeInvalid({
+                                reason: `Service tenant check failed: ${String(cause)}`,
+                            })
+                    )
+                    if (
+                        service?.organizationId !== organizationId
+                    ) {
+                        return yield* new RuntimeNotFound({
+                            reason: `Service '${serviceId}' not found`,
+                        })
+                    }
+                    const [member] = yield* fromAbortable(
+                        () =>
+                            database.db
+                                .select({ id: organizationMember.id })
+                                .from(organizationMember)
+                                .where(
+                                    and(
+                                        eq(
+                                            organizationMember.organizationId,
+                                            organizationId
+                                        ),
+                                        eq(
+                                            organizationMember.userId,
+                                            input.actor.id
+                                        )
+                                    )
+                                )
+                                .limit(1),
+                        (cause) =>
+                            new RuntimeInvalid({
+                                reason: `Organization membership check failed: ${String(cause)}`,
+                            })
+                    )
+                    if (member === undefined) {
+                        return yield* new RuntimeForbidden({
+                            reason: 'You are not a member of this organization',
+                        })
+                    }
+                }
+
+                // Platform operators keep the bypass for platform-owned (or
+                // unlabelled) containers, after the tenant gate above.
+                if (
+                    input.actor.role !== null &&
+                    input.actor.role !== undefined &&
+                    CONTAINER_TENANCY_BYPASS_ROLES.includes(input.actor.role)
+                ) {
+                    return
+                }
+
                 const projectId = labels['deployer.project_id']
                 if (!projectId) {
                     return yield* new RuntimeForbidden({

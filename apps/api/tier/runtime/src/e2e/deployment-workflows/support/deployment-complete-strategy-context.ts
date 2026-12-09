@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { user } from '@deployer/nest-schema/global/identity/auth'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import { projects } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
@@ -60,6 +61,7 @@ export class DeploymentFixtures {
         const [created] = await this.database.db
             .insert(projects)
             .values({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 name: overrides.name ?? `e2e-project-${randomUUID()}`,
                 description: 'E2E deployment fixture',
                 baseDomain: overrides.baseDomain ?? 'e2e.example.test',
@@ -73,6 +75,7 @@ export class DeploymentFixtures {
         // them `deployment.triggerDeployment` refuses the request as an unknown env.
         await this.database.db.insert(environments).values(
             DEFAULT_ENVIRONMENT_NAMES.map((name) => ({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 projectId: created.id,
                 name,
                 slug: name,
@@ -99,6 +102,7 @@ export class DeploymentFixtures {
         const [created] = await this.database.db
             .insert(services)
             .values({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 projectId,
                 name: overrides.name ?? `svc-${randomUUID()}`,
                 description: 'E2E service fixture',

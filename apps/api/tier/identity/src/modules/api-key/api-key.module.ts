@@ -3,6 +3,7 @@ import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
+import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
 import { ApiKeyController } from './api-key.controller'
 import { ApiKeyRepository } from './api-key.repository'
@@ -14,7 +15,7 @@ import { SecurityPolicyService } from './security-policy.service'
 export class ApiKeyDomainModule extends createModuleContext(
     {
         controllers: [ApiKeyController, SecurityPolicyController],
-        imports: [AuthModule, AuditDomainModule],
+        imports: [AuthModule, AuditDomainModule, StepUpDomainModule],
         providers: [
             {
                 provide: ApiKeyService,

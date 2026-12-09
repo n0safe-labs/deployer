@@ -119,6 +119,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     authz_policies: 'identity',
     auth_audit_events: 'identity',
     roles: 'identity',
+    organization: 'identity',
+    organization_member: 'identity',
+    organization_invitation: 'identity',
+    organization_role_binding: 'identity',
     step_up_events: 'identity',
     analytics_reports: 'identity',
     analytics_report_configs: 'identity',
@@ -325,6 +329,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
  * the exceptions carry their justification.
  */
 export const SHARED_TABLES: readonly SharedTable[] = [
+    {
+        table: 'organization_member',
+        writer: 'identity',
+        readers: ['project', 'runtime', 'bff'],
+        reason: 'Every tier that scopes a query by the caller’s organization must read the membership row to prove the caller belongs to it; identity is the only writer.',
+    },
     {
         table: 'service_compose_reviews',
         writer: 'project',

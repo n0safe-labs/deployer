@@ -150,6 +150,12 @@ export const ADMIN: readonly NavItem[] = [
         description: 'People, roles, invitations and API keys',
     },
     {
+        href: '/organizations',
+        label: 'Organizations',
+        icon: Building2,
+        description: 'Tenants, memberships and organization invitations',
+    },
+    {
         href: '/audit',
         label: 'Audit',
         icon: FileClock,
@@ -446,6 +452,18 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         label: 'API keys',
         icon: KeyRound,
         keywords: ['token', 'pat'],
+    },
+    {
+        group: 'Access',
+        href: '/organizations',
+        label: 'Organizations',
+        icon: Building2,
+        keywords: [
+            'tenants',
+            'memberships',
+            'invitations',
+            'switch organization',
+        ],
     },
     {
         group: 'Access',

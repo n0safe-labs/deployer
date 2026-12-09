@@ -46,8 +46,12 @@ import {
 } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    buildFilterCondition,
+    listBuilder,
+} from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import {
@@ -450,8 +454,9 @@ async function insertChildrenRecursive(
         const [row] = await tx
             .insert(services)
             .values({
-                // Children inherit their parent's project — the request's copy is
-                // never trusted (the service layer also rejects a mismatch).
+                // Children inherit their parent's tenant and project — the
+                // request's copy is never trusted.
+                organizationId: parent.organizationId,
                 projectId: parent.projectId,
                 name: child.name,
                 type: child.type,
@@ -630,15 +635,26 @@ export class ServiceStoreImpl {
                 // Column targets: the contract's advertised operators are
                 // applied generically (`eq`/`in` for projectId, `eq`/`isNull`
                 // for parentId), so no per-field switch can drift from it.
+                const filters = {
+                    id: services.id,
+                    projectId: services.projectId,
+                    name: services.name,
+                    type: services.type,
+                    isActive: services.isActive,
+                    parentId: services.parentId,
+                }
+                // The tenant condition is unconditional: a page can never mix
+                // organizations, whichever filter the caller sent.
                 const result = await listBuilder(input.filter)
-                    .filter({
-                        id: services.id,
-                        projectId: services.projectId,
-                        name: services.name,
-                        type: services.type,
-                        isActive: services.isActive,
-                        parentId: services.parentId,
-                    })
+                    .where(
+                        and(
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            ),
+                            buildFilterCondition(input.filter, filters)
+                        )
+                    )
                     .order(
                         sort,
                         direction,
@@ -801,7 +817,15 @@ export class ServiceStoreImpl {
                 const [row] = await db
                     .select()
                     .from(services)
-                    .where(eq(services.id, id))
+                    .where(
+                        and(
+                            eq(services.id, id),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 if (!row) return null
                 const patches = await loadServicePatches(db, [row.id])
@@ -826,6 +850,10 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.projectId, projectId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            ),
                             eq(services.name, name)
                         )
                     )
@@ -846,7 +874,15 @@ export class ServiceStoreImpl {
                 const [row] = await db
                     .select({ settings: projects.settings })
                     .from(projects)
-                    .where(eq(projects.id, projectId))
+                    .where(
+                        and(
+                            eq(projects.id, projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 return row?.settings ?? null
             })
@@ -868,7 +904,15 @@ export class ServiceStoreImpl {
                         platformPlans,
                         eq(platformPlans.id, projects.planId)
                     )
-                    .where(eq(projects.id, projectId))
+                    .where(
+                        and(
+                            eq(projects.id, projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 if (!row) return null
                 return projectPlanSchema.parse({
@@ -899,7 +943,15 @@ export class ServiceStoreImpl {
                 const [row] = await db
                     .select({ value: count() })
                     .from(services)
-                    .where(eq(services.projectId, projectId))
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                 return row?.value ?? 0
             })
         })
@@ -921,7 +973,15 @@ export class ServiceStoreImpl {
                 const [row] = await db
                     .select({ parentPath: services.parentPath })
                     .from(services)
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 if (!row?.parentPath) {
                     return []
@@ -967,6 +1027,26 @@ export class ServiceStoreImpl {
                     database.use(async (db) => {
                         return (async (tx: typeof db) => {
                             const now = new Date().toISOString()
+                            // A service can only be created under a project of the
+                            // ACTIVE organization. The DB trigger enforces the same
+                            // rule; this check turns a cross-tenant attempt into a
+                            // clean refusal instead of a driver exception.
+                            const [tenantProject] = await tx
+                                .select({ id: projects.id })
+                                .from(projects)
+                                .where(
+                                    and(
+                                        eq(projects.id, input.projectId),
+                                        eq(
+                                            projects.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
+                                .limit(1)
+                            if (!tenantProject) {
+                                return []
+                            }
                             // 1) Resolve the parent row (if any) to compute path/depth.
                             let parentRow: ServiceRow | undefined
                             if (input.parentId) {
@@ -1006,6 +1086,7 @@ export class ServiceStoreImpl {
                             const [created] = await tx
                                 .insert(services)
                                 .values({
+                                    organizationId: currentOrganizationId(),
                                     projectId: input.projectId,
                                     name: input.name,
                                     type: input.type,
@@ -1135,7 +1216,15 @@ export class ServiceStoreImpl {
                 const result = await db
                     .select()
                     .from(services)
-                    .where(eq(services.parentId, parentId))
+                    .where(
+                        and(
+                            eq(services.parentId, parentId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .orderBy(asc(services.name))
                 const patches = await loadServicePatches(
                     db,
@@ -1159,7 +1248,15 @@ export class ServiceStoreImpl {
                 const [root] = await db
                     .select()
                     .from(services)
-                    .where(eq(services.id, id))
+                    .where(
+                        and(
+                            eq(services.id, id),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 if (!root) {
                     return null
@@ -1243,7 +1340,15 @@ export class ServiceStoreImpl {
                             const [current] = await tx
                                 .select()
                                 .from(services)
-                                .where(eq(services.id, id))
+                                .where(
+                                    and(
+                                        eq(services.id, id),
+                                        eq(
+                                            services.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
                                 .limit(1)
                             if (!current) {
                                 return []
@@ -1313,7 +1418,18 @@ export class ServiceStoreImpl {
                                     const [parent] = await tx
                                         .select()
                                         .from(services)
-                                        .where(eq(services.id, input.parentId))
+                                        .where(
+                                            and(
+                                                eq(
+                                                    services.id,
+                                                    input.parentId
+                                                ),
+                                                eq(
+                                                    services.organizationId,
+                                                    currentOrganizationId()
+                                                )
+                                            )
+                                        )
                                         .limit(1)
                                     if (!parent) {
                                         return []
@@ -1362,7 +1478,15 @@ export class ServiceStoreImpl {
                                         : {}),
                                     updatedAt: new Date(),
                                 })
-                                .where(eq(services.id, id))
+                                .where(
+                                    and(
+                                        eq(services.id, id),
+                                        eq(
+                                            services.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
                                 .returning()
 
                             if (!updated) {
@@ -1430,7 +1554,15 @@ export class ServiceStoreImpl {
                         const [existing] = await tx
                             .select()
                             .from(services)
-                            .where(eq(services.id, id))
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                             .limit(1)
 
                         // A parent delete cascades the whole subtree. The runtime
@@ -1458,7 +1590,17 @@ export class ServiceStoreImpl {
                                   )
                             : []
 
-                        await tx.delete(services).where(eq(services.id, id))
+                        await tx
+                            .delete(services)
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
 
                         if (!existing) {
                             return
@@ -1502,7 +1644,15 @@ export class ServiceStoreImpl {
                         const [updated] = await tx
                             .update(services)
                             .set({ isActive, updatedAt: new Date() })
-                            .where(eq(services.id, id))
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                             .returning()
 
                         if (!updated) {
@@ -1567,7 +1717,15 @@ export class ServiceStoreImpl {
                         deployHookRotatedAt: new Date(),
                         updatedAt: new Date(),
                     })
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .returning({
                         deployHookTokenPrefix: services.deployHookTokenPrefix,
                         deployHookRotatedAt: services.deployHookRotatedAt,
@@ -1593,7 +1751,15 @@ export class ServiceStoreImpl {
                         rotatedAt: services.deployHookRotatedAt,
                     })
                     .from(services)
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 if (!row) return null
                 return {
@@ -1618,7 +1784,15 @@ export class ServiceStoreImpl {
                         deployHookRotatedAt: null,
                         updatedAt: new Date(),
                     })
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .returning({ id: services.id })
                 return row !== undefined
             })
@@ -1647,7 +1821,15 @@ export class ServiceStoreImpl {
                         services,
                         eq(serviceDependencies.dependsOnServiceId, services.id)
                     )
-                    .where(eq(serviceDependencies.serviceId, serviceId))
+                    .where(
+                        and(
+                            eq(serviceDependencies.serviceId, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
 
                 return rows.map((r) => ({
                     id: r.dep.id,
@@ -1686,7 +1868,15 @@ export class ServiceStoreImpl {
                         services,
                         eq(services.id, serviceDependencies.dependsOnServiceId)
                     )
-                    .where(eq(services.projectId, projectId))
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
 
                 // The consumer's own row is not joined above (the join binds the
                 // target), so read the project's names once and map them in.

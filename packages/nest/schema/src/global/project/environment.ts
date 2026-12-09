@@ -29,6 +29,7 @@ import {
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
 import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
+import { organization } from '../identity/organization'
 // Environment kinds (the primitive TYPE: stable | preview | ephemeral)
 export const environmentKindEnum = pgEnum('environment_kind', [
     ...zodEnumToPgEnumValues(environmentKindSchema),
@@ -125,6 +126,10 @@ export const environments = pgTable(
     'environments',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary, auto-stamped from `project_id` by migration 0121's trigger. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         name: text('name').notNull(),
         slug: text('slug').notNull(), // URL-safe identifier
         description: text('description'),
@@ -216,6 +221,7 @@ export const environments = pgTable(
             table.projectId,
             table.name
         ),
+        index('environments_organization_id_idx').on(table.organizationId),
         uniqueIndex('environments_project_slug_uniq').on(
             table.projectId,
             table.slug
@@ -267,6 +273,10 @@ export const environmentVariables = pgTable(
     'environment_variables',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary, auto-stamped from `environment_id` by migration 0121's trigger. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         environmentId: uuid('environment_id')
             .notNull()
             .references(() => environments.id, { onDelete: 'cascade' }),
@@ -346,6 +356,9 @@ export const environmentVariables = pgTable(
         index('environment_variables_environment_service_idx').on(
             table.environmentId,
             table.serviceId
+        ),
+        index('environment_variables_organization_id_idx').on(
+            table.organizationId
         ),
     ]
 )

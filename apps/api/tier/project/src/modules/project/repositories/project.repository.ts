@@ -34,7 +34,9 @@ import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
+    buildFilterCondition,
     listBuilder,
     existsIn,
 } from '@deployer/shared/core/utils/drizzle-filter.utils'
@@ -133,31 +135,40 @@ export class ProjectStoreImpl {
                 const limit = input.limit
                 const offset = input.offset
 
-                // Membership = owner OR collaborator. The correlated EXISTS keeps
-                // the filter in SQL, so pagination and the count stay correct
-                // without loading every accessible id first. Built per call
-                // because the subquery needs the request's connection.
+                // The tenant condition is unconditional: a page can never mix
+                // organizations, whichever filter the caller sent.
                 const result = await listBuilder(input.filter)
-                    .filter({
-                        id: projects.id,
-                        name: projects.name,
-                        ownerId: projects.ownerId,
-                        memberId: ({ value }) =>
-                            or(
-                                eq(projects.ownerId, value),
-                                existsIn(
-                                    db,
-                                    projectCollaborators,
-                                    and(
-                                        eq(
-                                            projectCollaborators.projectId,
-                                            projects.id
-                                        ),
-                                        eq(projectCollaborators.userId, value)
-                                    )
-                                )
+                    .where(
+                        and(
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
                             ),
-                    })
+                            buildFilterCondition(input.filter, {
+                                id: projects.id,
+                                name: projects.name,
+                                ownerId: projects.ownerId,
+                                memberId: ({ value }) =>
+                                    or(
+                                        eq(projects.ownerId, value),
+                                        existsIn(
+                                            db,
+                                            projectCollaborators,
+                                            and(
+                                                eq(
+                                                    projectCollaborators.projectId,
+                                                    projects.id
+                                                ),
+                                                eq(
+                                                    projectCollaborators.userId,
+                                                    value
+                                                )
+                                            )
+                                        )
+                                    ),
+                            })
+                        )
+                    )
                     .order(
                         sort,
                         direction,
@@ -186,7 +197,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select()
                     .from(projects)
-                    .where(eq(projects.id, id))
+                    .where(
+                        and(
+                            eq(projects.id, id),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 return row ? transformProject(row) : null
             })
@@ -223,7 +242,15 @@ export class ProjectStoreImpl {
                         platformPlans,
                         eq(platformPlans.id, projects.planId)
                     )
-                    .where(eq(projects.id, projectId))
+                    .where(
+                        and(
+                            eq(projects.id, projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 return row ? transformPlan(row.plan) : null
             })
@@ -238,7 +265,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select({ planId: projects.planId })
                     .from(projects)
-                    .where(eq(projects.ownerId, ownerId))
+                    .where(
+                        and(
+                            eq(projects.ownerId, ownerId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .orderBy(desc(projects.createdAt))
                     .limit(1)
                 return row?.planId ?? null
@@ -257,6 +292,10 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.ownerId, ownerId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            ),
                             sql`${projects.metadata}->>'archivedAt' is null`
                         )
                     )
@@ -307,11 +346,31 @@ export class ProjectStoreImpl {
                 const owned = await db
                     .select({ id: projects.id })
                     .from(projects)
-                    .where(eq(projects.ownerId, userId))
+                    .where(
+                        and(
+                            eq(projects.ownerId, userId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                 const shared = await db
                     .select({ id: projectCollaborators.projectId })
                     .from(projectCollaborators)
-                    .where(eq(projectCollaborators.userId, userId))
+                    .innerJoin(
+                        projects,
+                        eq(projects.id, projectCollaborators.projectId)
+                    )
+                    .where(
+                        and(
+                            eq(projectCollaborators.userId, userId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                 return [...new Set([...owned, ...shared].map((row) => row.id))]
             })
         })
@@ -328,6 +387,7 @@ export class ProjectStoreImpl {
                             .insert(projects)
                             .values({
                                 id: randomUUID(),
+                                organizationId: currentOrganizationId(),
                                 name: data.name,
                                 description: data.description ?? null,
                                 baseDomain: data.baseDomain ?? null,
@@ -412,7 +472,15 @@ export class ProjectStoreImpl {
                         tx
                             .update(projects)
                             .set(updates)
-                            .where(eq(projects.id, id))
+                            .where(
+                                and(
+                                    eq(projects.id, id),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                             .returning()
                     )
                     if (!updated) return undefined
@@ -469,7 +537,15 @@ export class ProjectStoreImpl {
                         )}::jsonb`,
                         updatedAt: new Date(),
                     })
-                    .where(eq(projects.id, id))
+                    .where(
+                        and(
+                            eq(projects.id, id),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .returning()
             )
             return row ? transformProject(row) : null
@@ -485,12 +561,30 @@ export class ProjectStoreImpl {
                         tx
                             .select()
                             .from(projects)
-                            .where(eq(projects.id, id))
+                            .where(
+                                and(
+                                    eq(projects.id, id),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                             .limit(1)
                     )
 
                     yield* database.use((tx) =>
-                        tx.delete(projects).where(eq(projects.id, id))
+                        tx
+                            .delete(projects)
+                            .where(
+                                and(
+                                    eq(projects.id, id),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                     )
 
                     if (!existing) return
@@ -523,7 +617,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select({ count: count() })
                     .from(services)
-                    .where(eq(services.projectId, projectId))
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                 return row?.count ?? 0
             })
         })
@@ -796,7 +898,15 @@ export class ProjectStoreImpl {
                         tx
                             .select({ id: projects.id })
                             .from(projects)
-                            .where(eq(projects.id, data.projectId))
+                            .where(
+                                and(
+                                    eq(projects.id, data.projectId),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                             .for('update')
                     )
                     if (!project) {
@@ -939,7 +1049,11 @@ export class ProjectStoreImpl {
                             .where(
                                 and(
                                     eq(projects.id, projectId),
-                                    eq(projects.ownerId, fromUserId)
+                                    eq(projects.ownerId, fromUserId),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
                                 )
                             )
                             .returning()
@@ -1038,7 +1152,13 @@ export class ProjectStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const conditions = [eq(environments.projectId, projectId)]
+                const conditions = [
+                    eq(environments.projectId, projectId),
+                    eq(
+                        environments.organizationId,
+                        currentOrganizationId()
+                    ),
+                ]
                 if (kind) {
                     conditions.push(
                         eq(
@@ -1064,7 +1184,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select()
                     .from(environments)
-                    .where(eq(environments.id, environmentId))
+                    .where(
+                        and(
+                            eq(environments.id, environmentId),
+                            eq(
+                                environments.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 return row ? transformEnvironment(row) : null
             })
@@ -1095,6 +1223,10 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(environments.projectId, projectId),
+                            eq(
+                                environments.organizationId,
+                                currentOrganizationId()
+                            ),
                             or(
                                 eq(environments.name, name),
                                 eq(environments.slug, slug)
@@ -1221,6 +1353,10 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(deployments.environmentId, environmentId),
+                            eq(
+                                deployments.organizationId,
+                                currentOrganizationId()
+                            ),
                             eq(deployments.status, 'success'),
                             ...(serviceId === undefined || serviceId === null
                                 ? []
@@ -1248,7 +1384,15 @@ export class ProjectStoreImpl {
                 await db
                     .update(environments)
                     .set({ status, updatedAt: new Date() })
-                    .where(eq(environments.id, environmentId))
+                    .where(
+                        and(
+                            eq(environments.id, environmentId),
+                            eq(
+                                environments.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
             })
         })
     }
@@ -1263,6 +1407,7 @@ export class ProjectStoreImpl {
                         .insert(environments)
                         .values({
                             id: randomUUID(),
+                            organizationId: currentOrganizationId(),
                             projectId: data.projectId,
                             name: data.name,
                             slug,
@@ -1342,7 +1487,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .update(environments)
                     .set(updates)
-                    .where(eq(environments.id, environmentId))
+                    .where(
+                        and(
+                            eq(environments.id, environmentId),
+                            eq(
+                                environments.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .returning()
                 return row ? transformEnvironment(row) : null
             })
@@ -1355,7 +1508,15 @@ export class ProjectStoreImpl {
             yield* attempt(async () => {
                 await db
                     .delete(environments)
-                    .where(eq(environments.id, environmentId))
+                    .where(
+                        and(
+                            eq(environments.id, environmentId),
+                            eq(
+                                environments.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
             })
         })
     }
@@ -1372,7 +1533,15 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select({ projectId: services.projectId })
                     .from(services)
-                    .where(eq(services.id, serviceId))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
                 return row?.projectId ?? null
             })
@@ -1404,7 +1573,15 @@ export class ProjectStoreImpl {
                         environments,
                         eq(environments.id, serviceEnvironments.environmentId)
                     )
-                    .where(eq(services.projectId, projectId))
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .orderBy(asc(environments.name), asc(services.name))
             })
         })

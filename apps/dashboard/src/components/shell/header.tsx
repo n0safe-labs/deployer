@@ -10,6 +10,7 @@ import { useSession } from '@/lib/auth'
 import { INBOX } from '@/lib/nav'
 
 import { ConsoleNodeChip } from './console-node-chip'
+import { OrganizationSwitcher } from './organization-switcher'
 import { ThemeToggle } from './theme-toggle'
 
 /**
@@ -72,6 +73,7 @@ export function ShellHeader({
             </div>
 
             <div className="ml-auto flex items-center gap-1">
+                <OrganizationSwitcher className="mr-1 hidden md:inline-flex" />
                 <ConsoleNodeChip className="mr-1 hidden md:inline-flex" />
                 <Button
                     size="sm"

@@ -25,6 +25,7 @@ import { DatabaseModule } from '@/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'
+import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
@@ -39,8 +40,8 @@ import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { GroupAccessModule } from './modules/group-access/group-access.module'
 import { GroupsModule } from './modules/groups/groups.module'
-import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
+import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
@@ -50,9 +51,9 @@ import { MeshModule } from './modules/mesh/mesh.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
-import { AlertsModule } from './modules/alerts/alerts.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
+import { OrganizationsModule } from './modules/organizations/organizations.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
 import { PlatformMetricsModule } from './modules/platform-metrics/platform-metrics.module'
@@ -227,6 +228,7 @@ export class BffModule extends createModuleContext({
         TemplateModule,
         StatusPageModule,
         InboxModule,
+        OrganizationsModule,
         IntegrationsModule,
         OnCallModule,
         LogDrainsModule,

@@ -33,6 +33,7 @@ import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-en
 
 import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
 import { traefikConfigBuilder } from '../../codecs/codec-registry'
+import { organization } from '../identity/organization'
 
 /** JSONB column hint only: the zod schema in contracts-entities is the real validation. */
 type PreviewDatabaseStrategyValue = PreviewDatabaseStrategy
@@ -62,6 +63,10 @@ export const projects = pgTable(
     'projects',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary. Writers stamp it explicitly; the migration backfilled legacy rows. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         name: text('name').notNull(),
         description: text('description'),
         baseDomain: text('base_domain'), // e.g., "myapp.example.com"
@@ -110,7 +115,10 @@ export const projects = pgTable(
             .$defaultFn(() => new Date())
             .notNull(),
     },
-    (table) => [index('projects_plan_id_idx').on(table.planId)]
+    (table) => [
+        index('projects_plan_id_idx').on(table.planId),
+        index('projects_organization_id_idx').on(table.organizationId),
+    ]
 )
 
 // Services table - individual deployable components within projects
@@ -122,6 +130,10 @@ export const services = pgTable(
         // IDENTITY & RELATIONSHIP
         // ==========================================
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary, auto-stamped from `project_id` by migration 0121's trigger. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         projectId: uuid('project_id')
             .notNull()
             .references(() => projects.id, { onDelete: 'cascade' }),
@@ -421,6 +433,7 @@ export const services = pgTable(
             table.name
         ),
         index('services_group_idx').on(table.groupId),
+        index('services_organization_id_idx').on(table.organizationId),
     ]
 )
 
@@ -572,25 +585,35 @@ export const webhooks = pgTable('webhooks', {
 })
 
 // API keys for programmatic access
-export const apiKeys = pgTable('api_keys', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: text('user_id')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    projectId: uuid('project_id').references(() => projects.id, {
-        onDelete: 'cascade',
-    }), // Optional: project-specific key
-    name: text('name').notNull(),
-    keyHash: text('key_hash').notNull().unique(), // Hashed API key
-    keyPreview: text('key_preview').notNull(), // First few chars for display
-    scopes: jsonb('scopes').$type<string[]>(), // e.g., ["deploy", "read", "logs"]
-    lastUsed: timestamp('last_used'),
-    expiresAt: timestamp('expires_at'),
-    isActive: boolean('is_active').default(true).notNull(),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const apiKeys = pgTable(
+    'api_keys',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary, stamped by the project API-key writer. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        projectId: uuid('project_id').references(() => projects.id, {
+            onDelete: 'cascade',
+        }), // Optional: project-specific key
+        name: text('name').notNull(),
+        keyHash: text('key_hash').notNull().unique(), // Hashed API key
+        keyPreview: text('key_preview').notNull(), // First few chars for display
+        scopes: jsonb('scopes').$type<string[]>(), // e.g., ["deploy", "read", "logs"]
+        lastUsed: timestamp('last_used'),
+        expiresAt: timestamp('expires_at'),
+        isActive: boolean('is_active').default(true).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        index('api_keys_organization_id_idx').on(table.organizationId),
+    ]
+)

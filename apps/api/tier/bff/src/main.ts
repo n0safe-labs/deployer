@@ -6,6 +6,7 @@ import 'reflect-metadata'
 import '@/core/orpc/context'
 
 import { waitForGate } from '@deployer/orchestrator'
+import { tenantEdge } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     bootstrapApiServer,
     DependencyNotReadyError,
@@ -37,7 +38,10 @@ const start = () =>
         // as them. A plain function, not a Nest middleware: see `service-auth-context.edge.ts`.
         // The proxy runs before every parser: a provider's signed body must reach the fleet as it arrived.
         preHandlers: [webhookProxyHandler(), previewWakePageHandler()],
-        edge: [serviceAuthContextEdge()],
+        // The tenant is seeded before the caller's identity: every fan-out the
+        // auth edge makes happens on behalf of the organization the browser
+        // selected, and the BFF forwards it as `x-organization-id`.
+        edge: [tenantEdge(), serviceAuthContextEdge()],
     })
 
 void (

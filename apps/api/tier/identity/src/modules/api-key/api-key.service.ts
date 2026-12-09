@@ -9,6 +9,7 @@ import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/aut
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
+import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import {
     ApiKeyForbidden,
@@ -56,6 +57,7 @@ export type ApiKeyServiceShape = {
         | ApiKeyRepository
         | AuditService
         | AuthCoreService
+        | StepUpService
     >
     readonly list: (
         filter?: ApiKeyListFilter
@@ -86,13 +88,18 @@ export type ApiKeyServiceShape = {
         | ApiKeyRepository
         | AuditService
         | AuthCoreService
+        | StepUpService
     >
     readonly revoke: (
         id: string
     ) => Effect.Effect<
         void,
         ApiKeyFailure,
-        Ambient | DatabasePort | ApiKeyRepository | AuditService
+        | Ambient
+        | DatabasePort
+        | ApiKeyRepository
+        | AuditService
+        | StepUpService
     >
 }
 
@@ -212,6 +219,28 @@ export class ApiKeyService extends Context.Service<
             })
         }
 
+        /**
+         * Minting, rotating and revoking a credential are critical: a stolen session must prove a
+         * fresh passkey before it can create or destroy one (`AUTH-062`).
+         */
+        private assertStepUp(): Effect.Effect<
+            void,
+            ApiKeyFailure,
+            CurrentActor | DatabasePort | StepUpService
+        > {
+            return Effect.gen(function* () {
+                const stepUp = yield* StepUpService
+                yield* stepUp.assertCritical().pipe(
+                    Effect.mapError(
+                        () =>
+                            new ApiKeyForbidden({
+                                reason: 'step-up required: verify with a passkey and retry',
+                            })
+                    )
+                )
+            })
+        }
+
         /** Mint one replacement row through Better Auth, then annotate its scope. */
         private mint(
             input: {
@@ -263,26 +292,21 @@ export class ApiKeyService extends Context.Service<
                 )
 
                 const columns = scopeColumns(input.scope)
-                if (columns.scopeType !== 'platform') {
-                    yield* repository.updateCredentials(
-                        created.id,
-                        actorUserId,
-                        {
-                            scopeType: columns.scopeType,
-                            scopeId: columns.scopeId,
-                            scopeProjectId: columns.scopeProjectId,
-                            ...(input.rotatedFromId === undefined
-                                ? {}
-                                : { rotatedFromId: input.rotatedFromId }),
-                        }
-                    )
-                } else if (input.rotatedFromId !== undefined) {
-                    yield* repository.updateCredentials(
-                        created.id,
-                        actorUserId,
-                        { rotatedFromId: input.rotatedFromId }
-                    )
-                }
+                // Always annotate the row Better Auth just created: this is also
+                // where the ACTIVE organization is stamped, so a platform-scoped
+                // key is not left without a tenant.
+                yield* repository.updateCredentials(
+                    created.id,
+                    actorUserId,
+                    {
+                        scopeType: columns.scopeType,
+                        scopeId: columns.scopeId,
+                        scopeProjectId: columns.scopeProjectId,
+                        ...(input.rotatedFromId === undefined
+                            ? {}
+                            : { rotatedFromId: input.rotatedFromId }),
+                    }
+                )
 
                 const roleForRow = yield* repository.findPlatformRole(
                     input.role
@@ -314,6 +338,7 @@ export class ApiKeyService extends Context.Service<
         ): ReturnType<ApiKeyServiceShape['create']> {
             return Effect.gen({ self: this }, function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
+                yield* this.assertStepUp()
                 const name = input.name.trim()
                 if (name === '') {
                     return yield* new ApiKeyInvalid({
@@ -433,6 +458,7 @@ export class ApiKeyService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const repository = this.repository
                 const actor = actorFromCurrent(yield* CurrentActor)
+                yield* this.assertStepUp()
                 const current = yield* repository.findById(id, actor.userId)
                 if (current === null) {
                     return yield* new ApiKeyNotFound({ id })
@@ -539,8 +565,9 @@ export class ApiKeyService extends Context.Service<
 
         revoke(id: string): ReturnType<ApiKeyServiceShape['revoke']> {
             const repository = this.repository
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
+                yield* this.assertStepUp()
                 const outcome = yield* repository.updateCredentials(
                     id,
                     actor.userId,

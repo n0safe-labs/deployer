@@ -46,6 +46,7 @@ import type {
     GroupSettingView,
     GroupTreeView,
 } from '@deployer/project-contracts'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
@@ -207,7 +208,15 @@ class GroupStoreImpl {
                 db
                     .select()
                     .from(groups)
-                    .where(eq(groups.ownerId, ownerId))
+                    .where(
+                        and(
+                            eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .orderBy(asc(groups.createdAt))
             )
         })
@@ -221,7 +230,14 @@ class GroupStoreImpl {
                     .select()
                     .from(groups)
                     .where(
-                        and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))
+                        and(
+                            eq(groups.id, groupId),
+                            eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
                     )
                     .limit(1)
             )
@@ -445,6 +461,7 @@ class GroupStoreImpl {
                         .insert(groups)
                         .values({
                             ownerId,
+                            organizationId: currentOrganizationId(),
                             name: 'Company',
                             slug: 'company',
                             parentId: null,
@@ -469,6 +486,7 @@ class GroupStoreImpl {
                         .insert(groups)
                         .values({
                             ownerId,
+                            organizationId: currentOrganizationId(),
                             name: '_internal',
                             slug: '_internal',
                             parentId: root.id,
@@ -504,9 +522,15 @@ class GroupStoreImpl {
                     .select({ id: projects.id, name: projects.name })
                     .from(projects)
                     .where(
-                        or(
-                            eq(projects.ownerId, ownerId),
-                            inArray(projects.id, granted)
+                        and(
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            ),
+                            or(
+                                eq(projects.ownerId, ownerId),
+                                inArray(projects.id, granted)
+                            )
                         )
                     )
             )
@@ -527,6 +551,7 @@ class GroupStoreImpl {
                             .insert(groups)
                             .values({
                                 ownerId,
+                                organizationId: currentOrganizationId(),
                                 parentId: root.id,
                                 projectId: project.id,
                                 name: project.name,
@@ -599,6 +624,7 @@ class GroupStoreImpl {
                     .insert(groups)
                     .values({
                         ownerId,
+                        organizationId: currentOrganizationId(),
                         parentId: parent?.id ?? null,
                         name: input.name.trim(),
                         slug,
@@ -1278,11 +1304,20 @@ class GroupStoreImpl {
                                     description: group.description,
                                     updatedAt: new Date(),
                                 })
-                                .where(eq(groups.id, group.id))
+                                .where(
+                                    and(
+                                        eq(groups.id, group.id),
+                                        eq(
+                                            groups.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
                         } else {
                             await tx.insert(groups).values({
                                 id: group.id,
                                 ownerId,
+                                organizationId: currentOrganizationId(),
                                 parentId: group.parentId,
                                 name: group.name,
                                 slug: group.slug,
@@ -1297,6 +1332,10 @@ class GroupStoreImpl {
                             .where(
                                 and(
                                     eq(groups.ownerId, ownerId),
+                                    eq(
+                                        groups.organizationId,
+                                        currentOrganizationId()
+                                    ),
                                     notInArray(groups.id, [...ids])
                                 )
                             )

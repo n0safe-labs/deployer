@@ -14,18 +14,50 @@ export const roleNameSchema = z
         'lowercase letters, digits, - and _, starting with a letter'
     )
 
-const roleBodySchema = z.object({
-    name: roleNameSchema,
+/**
+ * The role fields, without create-time defaults.
+ *
+ * The defaults belong to CREATE only. A patch is the caller's delta: an absent field must stay
+ * absent all the way to the repository, or a label-only edit silently resets rank/scope.
+ */
+const roleFields = {
     /** `global` is the platform level; the rest bind the role to one resource kind. */
-    scope: roleScopeSchema.default('global'),
+    scope: roleScopeSchema,
     /** One project/environment/node id; null means "assignable anywhere at its scope". */
-    resourceId: z.string().min(1).max(128).nullable().default(null),
-    rank: z.coerce.number().int().min(-1).max(10).default(0),
+    resourceId: z.string().min(1).max(128).nullable(),
+    rank: z.coerce.number().int().min(-1).max(10),
     label: z.string().min(2).max(64),
-    description: z.string().max(280).nullable().default(null),
-    color: z.string().max(32).nullable().default(null),
+    description: z.string().max(280).nullable(),
+    color: z.string().max(32).nullable(),
     /** Catalog permission strings; the service refuses any the actor does not hold itself. */
     permissions: z.array(z.string().min(3)).max(200),
+}
+
+/** The create body: the same fields, with the defaults a new role starts from. */
+export const roleBodySchema = z.object({
+    name: roleNameSchema,
+    scope: roleFields.scope.default('global'),
+    resourceId: roleFields.resourceId.default(null),
+    rank: roleFields.rank.default(0),
+    label: roleFields.label,
+    description: roleFields.description.default(null),
+    color: roleFields.color.default(null),
+    permissions: roleFields.permissions,
+})
+
+/**
+ * The patch body: EVERY field optional and NO defaults, so `{ label: 'Ops' }` parses to exactly
+ * `{ label: 'Ops' }`. `.partial()` on the create body would keep its defaults and inject them on a
+ * label-only PATCH; that is the defect this schema exists to prevent.
+ */
+export const rolePatchBodySchema = z.object({
+    scope: roleFields.scope.optional(),
+    resourceId: roleFields.resourceId.optional(),
+    rank: roleFields.rank.optional(),
+    label: roleFields.label.optional(),
+    description: roleFields.description.optional(),
+    color: roleFields.color.optional(),
+    permissions: roleFields.permissions.optional(),
 })
 
 const roleOps = standard.zod(roleSchema, 'role')
@@ -59,7 +91,7 @@ export const roleUpdateContract = roleOps
     .input((b) =>
         b
             .params(z.object({ id: z.uuid() }))
-            .body(roleBodySchema.omit({ name: true }).partial())
+            .body(rolePatchBodySchema)
     )
     .output(roleSchema)
     .tags('Roles')

@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { InboxIncidentList } from '@deployer/bff-contracts'
+import type { InboxIncident, InboxIncidentList } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionClientsPort } from '../attention/attention.ports'
@@ -187,5 +187,109 @@ describe('the public status page composes checks', () => {
                 certificate: { state: 'unknown', expiresAt: null },
             },
         ])
+    })
+})
+
+const SERVICE_B = '22222222-2222-4222-8222-222222222222'
+
+const incidentFor = (serviceId: string): InboxIncident => {
+    const openedAt = '2026-12-08T12:00:00.000Z'
+    return {
+        id: `service:${serviceId}@${String(Date.parse(openedAt))}`,
+        key: `service:${serviceId}`,
+        resourceType: 'service',
+        resourceId: serviceId,
+        serviceId,
+        severity: 'blocking',
+        state: 'open',
+        title: `Deployment failed on ${serviceId.slice(0, 8)}`,
+        openedAt,
+        closedAt: null,
+        ownerId: null,
+        acknowledgedAt: null,
+        noteCount: 0,
+        channelCount: 1,
+        notifyCount: 1,
+    }
+}
+
+interface PublicIncidentsView {
+    readonly incidents: { readonly title: string }[]
+}
+
+/** One page, composed over a ledger that filters exactly as the repository does. */
+function pageFor(
+    serviceIds: readonly string[],
+    incidents: readonly InboxIncident[]
+): Promise<PublicIncidentsView> {
+    const list = (filter: { readonly serviceIds?: readonly string[] }) =>
+        Effect.succeed({
+            items: incidents.filter(
+                (incident) =>
+                    filter.serviceIds === undefined ||
+                    filter.serviceIds.includes(incident.serviceId ?? '')
+            ),
+            meta: {
+                total: incidents.length,
+                limit: 100,
+                offset: 0,
+                hasMore: false,
+            },
+            notChecked: [],
+            generatedAt: '2026-12-08T12:00:00.000Z',
+        })
+
+    const service = new StatusPageService.live()
+    return Effect.runPromise(
+        service.get(SLUG).pipe(
+            Effect.provideService(StatusPageProjectPort, {
+                read: () =>
+                    Effect.succeed({
+                        settings: {
+                            slug: SLUG,
+                            title: 'Acme status',
+                            message: '',
+                        },
+                        settingsUpdatedAt: null,
+                        services: serviceIds.map((id) => ({
+                            id,
+                            name: id === SERVICE_ID ? 'Web' : 'API',
+                            active: true,
+                        })),
+                    }),
+            }),
+            Effect.provideService(StatusPageChecksPort, checks()),
+            Effect.provideService(IncidentService, { list } as never),
+            Effect.provideService(IncidentRepository, {} as never),
+            Effect.provideService(AttentionClientsPort, {} as never),
+            Effect.provideService(StatusPageClientsPort, {} as never),
+            Effect.provideService(DatabasePort, { db: {} as never })
+        ) as unknown as Effect.Effect<PublicIncidentsView>
+    )
+}
+
+describe('the public status page scopes incidents to its own services', () => {
+    it('shows the incident of the published service and not its sibling’s', async () => {
+        const view = await pageFor([SERVICE_ID], [
+            incidentFor(SERVICE_ID),
+            incidentFor(SERVICE_B),
+        ])
+
+        expect(view.incidents).toEqual([
+            {
+                title: 'Deployment failed on Web',
+                severity: 'blocking',
+                openedAt: '2026-12-08T12:00:00.000Z',
+            },
+        ])
+    })
+
+    it('shows no incident at all when the page publishes no service', async () => {
+        const view = await pageFor([], [
+            incidentFor(SERVICE_ID),
+            incidentFor(SERVICE_B),
+        ])
+
+        expect(view.incidents).toEqual([])
     })
 })

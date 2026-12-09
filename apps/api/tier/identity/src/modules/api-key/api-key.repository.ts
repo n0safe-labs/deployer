@@ -1,7 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { apikey, roles } from '@deployer/nest-schema/global/identity/index'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
@@ -168,6 +169,10 @@ export class ApiKeyRepository extends Context.Service<
                         .where(
                             and(
                                 eq(apikey.referenceId, ownerId),
+                                eq(
+                                    apikey.organizationId,
+                                    currentOrganizationId()
+                                ),
                                 ...(filter?.scopeType === undefined
                                     ? []
                                     : [eq(apikey.scopeType, filter.scopeType)]),
@@ -195,7 +200,11 @@ export class ApiKeyRepository extends Context.Service<
                         .where(
                             and(
                                 eq(apikey.id, id),
-                                eq(apikey.referenceId, ownerId)
+                                eq(apikey.referenceId, ownerId),
+                                eq(
+                                    apikey.organizationId,
+                                    currentOrganizationId()
+                                )
                             )
                         )
                         .limit(1)
@@ -216,6 +225,7 @@ export class ApiKeyRepository extends Context.Service<
                     const updated = await db
                         .update(apikey)
                         .set({
+                            organizationId: currentOrganizationId(),
                             ...(patch.name === undefined
                                 ? {}
                                 : { name: patch.name }),
@@ -251,7 +261,17 @@ export class ApiKeyRepository extends Context.Service<
                         .where(
                             and(
                                 eq(apikey.id, id),
-                                eq(apikey.referenceId, ownerId)
+                                eq(apikey.referenceId, ownerId),
+                                // A fresh Better Auth row has no organization yet:
+                                // the first annotate claims it. A row that already
+                                // belongs to another organization never matches.
+                                or(
+                                    eq(
+                                        apikey.organizationId,
+                                        currentOrganizationId()
+                                    ),
+                                    isNull(apikey.organizationId)
+                                )
                             )
                         )
                         .returning({ id: apikey.id })

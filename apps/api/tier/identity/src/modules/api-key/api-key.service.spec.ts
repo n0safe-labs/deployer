@@ -9,6 +9,7 @@ import {
     systemRequest,
     type Ambient,
 } from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
 
 import {
     clearRoleSnapshot,
@@ -18,6 +19,7 @@ import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/aut
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditService } from '@identity/modules/audit/audit.service'
+import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { ApiKeyForbidden, ApiKeyNotFound } from './api-key.errors'
 import {
@@ -91,7 +93,9 @@ describe('ApiKeyService.create', () => {
             | ApiKeyRepository
             | AuditService
             | AuthCoreService
-        >
+            | StepUpService
+        >,
+        stepUp: 'ok' | 'missing' = 'ok'
     ): Effect.Effect<A, E> =>
         Effect.gen(function* () {
             const keys = yield* ApiKeyService
@@ -114,7 +118,16 @@ describe('ApiKeyService.create', () => {
                     Layer.succeed(HttpRequest, systemRequest),
                     Layer.succeed(DatabasePort, {} as never),
                     Layer.succeed(AuditService, audit as never),
-                    Layer.succeed(AuthCoreService, auth as never)
+                    Layer.succeed(AuthCoreService, auth as never),
+                    Layer.succeed(StepUpService, {
+                        assertCritical: () =>
+                            stepUp === 'ok'
+                                ? Effect.void
+                                : Effect.fail(
+                                      new ForbiddenError('step-up required')
+                                  ),
+                        status: () => Effect.die(new Error('unused')),
+                    } as unknown as StepUpService['Service'])
                 )
             )
         )
@@ -148,6 +161,25 @@ describe('ApiKeyService.create', () => {
         expect(audit.record).toHaveBeenCalledWith(
             expect.objectContaining({ action: 'api-key-created' })
         )
+    })
+
+    it('refuses to mint a key without a fresh passkey proof', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(
+                    Actor.user('a1', 'admin'),
+                    (keys) => keys.create(body),
+                    'missing'
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(ApiKeyForbidden)
+        expect(outcome).toMatchObject({
+            reason: 'step-up required: verify with a passkey and retry',
+        })
+        expect(createApiKey).not.toHaveBeenCalled()
+        expect(audit.record).not.toHaveBeenCalled()
     })
 
     it('refuses a ceiling at or above the caller’s own role', async () => {
@@ -251,7 +283,9 @@ describe('ApiKeyService rotation and lifecycle', () => {
             | ApiKeyRepository
             | AuditService
             | AuthCoreService
-        >
+            | StepUpService
+        >,
+        stepUp: 'ok' | 'missing' = 'ok'
     ): Effect.Effect<A, E> =>
         Effect.gen(function* () {
             const keys = yield* ApiKeyService
@@ -274,7 +308,16 @@ describe('ApiKeyService rotation and lifecycle', () => {
                     Layer.succeed(HttpRequest, systemRequest),
                     Layer.succeed(DatabasePort, {} as never),
                     Layer.succeed(AuditService, audit as never),
-                    Layer.succeed(AuthCoreService, auth as never)
+                    Layer.succeed(AuthCoreService, auth as never),
+                    Layer.succeed(StepUpService, {
+                        assertCritical: () =>
+                            stepUp === 'ok'
+                                ? Effect.void
+                                : Effect.fail(
+                                      new ForbiddenError('step-up required')
+                                  ),
+                        status: () => Effect.die(new Error('unused')),
+                    } as unknown as StepUpService['Service'])
                 )
             )
         )
@@ -423,6 +466,69 @@ describe('ApiKeyService rotation and lifecycle', () => {
         expect(audit.record).toHaveBeenCalledWith(
             expect.objectContaining({ action: 'api-key-revoked' })
         )
+    })
+
+    it('refuses to rotate without a fresh passkey proof', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(
+                    Actor.user('a1', 'admin'),
+                    (keys) => keys.rotate('k1'),
+                    'missing'
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(ApiKeyForbidden)
+        expect(outcome).toMatchObject({
+            reason: 'step-up required: verify with a passkey and retry',
+        })
+        expect(createApiKey).not.toHaveBeenCalled()
+        expect(repo.updateCredentials).not.toHaveBeenCalled()
+    })
+
+    it('refuses to revoke without a fresh passkey proof', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(
+                    Actor.user('a1', 'admin'),
+                    (keys) => keys.revoke('k1'),
+                    'missing'
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(ApiKeyForbidden)
+        expect(repo.updateCredentials).not.toHaveBeenCalled()
+        expect(audit.record).not.toHaveBeenCalled()
+    })
+
+    it('rotates after a fresh passkey proof', async () => {
+        const result = await Effect.runPromise(
+            run(
+                Actor.user('a1', 'admin'),
+                (keys) => keys.rotate('k1'),
+                'ok'
+            )
+        )
+
+        expect(result.key).toBe('dk_new_secret')
+        expect(createApiKey).toHaveBeenCalled()
+    })
+
+    it('renames without a passkey proof: a label is not a credential mutation', async () => {
+        const renamed = await Effect.runPromise(
+            run(
+                Actor.user('a1', 'admin'),
+                (keys) => keys.rename('k1', 'deploy-bot'),
+                'missing'
+            )
+        )
+
+        expect(renamed.name).toBe('deploy-bot')
+        expect(repo.updateCredentials).toHaveBeenCalledWith('k1', 'a1', {
+            name: 'deploy-bot',
+        })
     })
 
     it('answers not found for another account’s key id', async () => {

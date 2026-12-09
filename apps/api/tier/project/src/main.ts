@@ -10,6 +10,7 @@ import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
 import { waitForGate } from '@deployer/orchestrator'
 import { projectServiceContract } from '@deployer/project-contracts'
+import { tenantEdge } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,
@@ -50,6 +51,9 @@ void (
               port: PORT,
               name: NAME,
               dependencies: DEPENDENCIES.database,
+              // The active organization rides the internal header the BFF forwards; a direct
+              // call without one falls back to the default organization.
+              edge: [tenantEdge()],
           })
         : waitForGate({ baseUrl: gateUrl, service: 'project' }).then(() =>
               bootstrapApiServer({
@@ -57,6 +61,7 @@ void (
                   port: PORT,
                   name: NAME,
                   dependencies: DEPENDENCIES.database,
+                  edge: [tenantEdge()],
               })
           )
 )

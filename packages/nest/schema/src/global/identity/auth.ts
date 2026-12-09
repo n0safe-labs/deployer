@@ -63,6 +63,14 @@ export const session = pgTable(
             .references(() => user.id, { onDelete: 'cascade' }),
         impersonatedBy: text('impersonated_by'),
         impersonationWrites: boolean('impersonation_writes').default(false),
+        /**
+         * The tenant a session acts in (`B01`). A session is scoped to one
+         * organization; switching tenants updates this column. Deliberately a
+         * plain nullable column with NO Drizzle reference: `organization.ts`
+         * imports `user` from this file, and a reference back would create an
+         * import cycle. The SQL migration carries the guarded FK instead.
+         */
+        activeOrganizationId: text('active_organization_id'),
     },
     (table) => [index('session_userId_idx').on(table.userId)]
 )
@@ -191,6 +199,12 @@ export const apikey = pgTable(
         scopeId: text('scope_id'),
         /** The project an environment-scoped key belongs to (the environment id is `scopeId`). */
         scopeProjectId: text('scope_project_id'),
+        /**
+         * Tenant boundary (`B01`). Nullable because Better Auth writes this row
+         * itself (plugins create keys outside our writer) and a platform-scoped
+         * key has no project to derive it from. SQL carries the guarded FK.
+         */
+        organizationId: text('organization_id'),
         /** Rotation lineage: the old key names its successor and vice versa. */
         rotatedFromId: text('rotated_from_id'),
         rotatedToId: text('rotated_to_id'),
@@ -208,6 +222,7 @@ export const apikey = pgTable(
         index('apikey_referenceId_idx').on(table.referenceId),
         index('apikey_key_idx').on(table.key),
         index('apikey_scope_idx').on(table.scopeType, table.scopeId),
+        index('apikey_organization_id_idx').on(table.organizationId),
     ]
 )
 

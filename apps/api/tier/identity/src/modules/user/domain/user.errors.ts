@@ -39,6 +39,24 @@ export class UserInvalid extends domainError('UserInvalid', 'validation')<{
     }
 }
 
+/**
+ * The account still owns rows a delete would cascade away.
+ *
+ * Refusing is the point: an account deletion that silently takes projects and environments with
+ * it destroys work no approval covered. The owner must transfer it first.
+ */
+export class UserConflict extends domainError('UserConflict', 'conflict')<{
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** Every failure a user use case can raise on purpose. */
 export type UserDomainFailure =
-    UserNotFound | EmailTaken | UserForbidden | UserInvalid
+    | UserNotFound
+    | EmailTaken
+    | UserForbidden
+    | UserInvalid
+    | UserConflict

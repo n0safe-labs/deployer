@@ -28,6 +28,7 @@ import { environments } from '@deployer/nest-schema/global/project/environment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
 import { encryptedJson } from '../../codecs/codec-registry'
+import { organization } from '../identity/organization'
 
 export const deploymentStatusEnum = pgEnum('deployment_status', [
     ...zodEnumToPgEnumValues(deploymentStatusSchema),
@@ -57,6 +58,10 @@ export const deployments = pgTable(
     'deployments',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary, auto-stamped from `service_id` by migration 0121's trigger. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         serviceId: uuid('service_id')
             .notNull()
             .references(() => services.id, { onDelete: 'cascade' }),
@@ -189,6 +194,7 @@ export const deployments = pgTable(
             table.createdAt
         ),
         index('deployments_created_idx').on(table.createdAt),
+        index('deployments_organization_id_idx').on(table.organizationId),
     ]
 )
 

@@ -21,6 +21,7 @@ import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import {
     EmailTaken,
+    UserConflict,
     UserForbidden,
     UserInvalid,
     UserNotFound,
@@ -70,11 +71,14 @@ function makeRepository() {
         exportFor: vi.fn(),
         countByRole: vi.fn(),
         countActiveByRole: vi.fn(),
+        countOwnedResources: vi.fn(),
     }
     for (const fn of Object.values(repo))
         fn.mockImplementation(() => Effect.succeed(undefined))
     // A deployment with more than one owner: a test that exercises the lock-out guard overrides this.
     repo.countActiveByRole.mockImplementation(() => Effect.succeed(2))
+    // Most accounts own nothing; the cascade-guard tests override this.
+    repo.countOwnedResources.mockImplementation(() => Effect.succeed(0))
     repo.applySecurityChange.mockImplementation((id: string, patch: object) =>
         Effect.succeed(userRow({ id, ...patch }))
     )
@@ -1048,6 +1052,39 @@ describe('UserService', () => {
             await run(service.delete(admin, 'user-1'))
 
             expect(repo.delete).toHaveBeenCalledWith('user-1')
+        })
+
+        it('revokes the credentials before deleting the row', async () => {
+            const calls: string[] = []
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.revokeCredentials.mockImplementation(() => {
+                calls.push('revokeCredentials')
+                return Effect.void
+            })
+            repo.delete.mockImplementation(() => {
+                calls.push('delete')
+                return Effect.void
+            })
+
+            await run(service.delete(admin, 'user-1'))
+
+            expect(calls).toEqual(['revokeCredentials', 'delete'])
+        })
+
+        it('refuses while the account still owns resources, without touching credentials', async () => {
+            repo.findById.mockReturnValue(Effect.succeed(userRow()))
+            repo.countOwnedResources.mockReturnValue(Effect.succeed(3))
+
+            const outcome = await failureOf(service.delete(admin, 'user-1'))
+
+            expect(outcome).toBeInstanceOf(UserConflict)
+            expect(outcome).toMatchObject({
+                kind: 'conflict',
+                reason: 'transfer ownership of 3 owned resources first',
+            })
+            expect(repo.countOwnedResources).toHaveBeenCalledWith('user-1')
+            expect(repo.revokeCredentials).not.toHaveBeenCalled()
+            expect(repo.delete).not.toHaveBeenCalled()
         })
 
         it("forbids deleting one's own account and answers not found for an unknown one", async () => {

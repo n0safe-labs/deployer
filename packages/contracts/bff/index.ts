@@ -24,6 +24,7 @@ import { bffMeteringContract } from './modules/metering'
 import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
 import { notificationsContract } from './modules/notifications'
+import { organizationsContract } from './modules/organizations'
 import { alertsContract } from './modules/alerts'
 import { onCallContract } from './modules/on-call'
 import { platformAuditContract } from './modules/platform-audit'
@@ -90,6 +91,7 @@ type BffContractShape = {
     backups: typeof backupsContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
+    organizations: typeof organizationsContract
     integrations: typeof integrationsContract
     onCall: typeof onCallContract
     logDrains: typeof logDrainsContract
@@ -140,6 +142,7 @@ export const bffContract: BffContractShape = oc.router({
     backups: backupsContract,
     settings: settingsContract,
     inbox: inboxContract,
+    organizations: organizationsContract,
     integrations: integrationsContract,
     onCall: onCallContract,
     logDrains: logDrainsContract,
@@ -194,6 +197,7 @@ export * from './modules/alerts'
 export * from './modules/backups'
 export * from './modules/settings'
 export * from './modules/inbox'
+export * from './modules/organizations'
 export * from './modules/integrations'
 export * from './modules/on-call'
 export * from './modules/projects'

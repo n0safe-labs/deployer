@@ -19,14 +19,20 @@ import {
 } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
 import { groups } from '@deployer/nest-schema/global/project/group'
-import type { ConfigRepoAppliedProject } from '@deployer/project-contracts'
+import { serviceReleasePolicies } from '@deployer/nest-schema/global/project/release-policy'
+import {
+    normalizeReleasePolicy,
+    type ConfigRepoAppliedProject,
+} from '@deployer/project-contracts'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
     projectGroupTree,
     slugOf,
     uniqueSlug,
 } from '@/modules/group/repositories/group.repository'
+import { upsertReleasePolicy } from '@/modules/manifest/repositories/release-policy-write'
 import type {
     ManifestDiff,
     ManifestState,
@@ -137,6 +143,7 @@ class ConfigRepoStoreImpl {
                 serviceRows,
                 dependencyRows,
                 groupRows,
+                releasePolicyRows,
             ] = yield* Effect.promise(() =>
                 Promise.all([
                     db.select().from(projects),
@@ -144,6 +151,19 @@ class ConfigRepoStoreImpl {
                     db.select().from(services),
                     db.select().from(serviceDependencies),
                     db.select().from(groups),
+                    db
+                        .select({
+                            serviceId: serviceReleasePolicies.serviceId,
+                            policy: serviceReleasePolicies.policy,
+                        })
+                        .from(serviceReleasePolicies),
+                ])
+            )
+
+            const releasePolicyByService = new Map(
+                releasePolicyRows.map((row) => [
+                    row.serviceId,
+                    normalizeReleasePolicy(row.policy),
                 ])
             )
 
@@ -211,6 +231,7 @@ class ConfigRepoStoreImpl {
                     healthCheckRetries: row.healthCheckRetries,
                     customDomains: row.customDomains ?? null,
                     preview: row.preview,
+                    release: releasePolicyByService.get(row.id) ?? null,
                     metadata: row.metadata ?? null,
                     dependsOn: dependenciesByService.get(row.id) ?? [],
                 })),
@@ -404,7 +425,15 @@ async function applyProject(
                   await db
                       .select()
                       .from(projects)
-                      .where(eq(projects.id, projectId))
+                      .where(
+                          and(
+                              eq(projects.id, projectId),
+                              eq(
+                                  projects.organizationId,
+                                  currentOrganizationId()
+                              )
+                          )
+                      )
                       .limit(1)
               )[0]
 
@@ -413,6 +442,7 @@ async function applyProject(
             .insert(projects)
             .values({
                 id: randomUUID(),
+                organizationId: currentOrganizationId(),
                 name: write.project,
                 description: write.diff.projectWrite?.description ?? null,
                 baseDomain: write.diff.projectWrite?.baseDomain ?? null,
@@ -454,7 +484,12 @@ async function applyProject(
     const ownedGroups = await db
         .select()
         .from(groups)
-        .where(eq(groups.ownerId, write.ownerId))
+        .where(
+            and(
+                eq(groups.ownerId, write.ownerId),
+                eq(groups.organizationId, currentOrganizationId())
+            )
+        )
     let projectGroup = ownedGroups.find((row) => row.projectId === projectId)
     if (!projectGroup) {
         let root = ownedGroups.find((row) => row.parentId === null)
@@ -463,6 +498,7 @@ async function applyProject(
                 .insert(groups)
                 .values({
                     ownerId: write.ownerId,
+                    organizationId: currentOrganizationId(),
                     name: 'Company',
                     slug: 'company',
                     parentId: null,
@@ -480,6 +516,7 @@ async function applyProject(
                 .insert(groups)
                 .values({
                     ownerId: write.ownerId,
+                    organizationId: currentOrganizationId(),
                     parentId: root.id,
                     projectId,
                     name: write.project,
@@ -516,6 +553,7 @@ async function applyProject(
             .insert(groups)
             .values({
                 ownerId: write.ownerId,
+                organizationId: currentOrganizationId(),
                 parentId,
                 name: group.name,
                 slug: uniqueSlug(slugOf(group.name), siblingSlugs),
@@ -543,7 +581,12 @@ async function applyProject(
                 description: group.description,
                 updatedAt: new Date(),
             })
-            .where(eq(groups.id, group.id))
+            .where(
+                and(
+                    eq(groups.id, group.id),
+                    eq(groups.organizationId, currentOrganizationId())
+                )
+            )
         groupIdByName.set(group.name, group.id)
         appliedChanges.push({
             entity: 'group',
@@ -559,6 +602,7 @@ async function applyProject(
             .insert(environments)
             .values({
                 id: randomUUID(),
+                organizationId: currentOrganizationId(),
                 projectId,
                 name: environment.name,
                 slug: environment.name,
@@ -597,6 +641,10 @@ async function applyProject(
             .where(
                 and(
                     eq(environments.projectId, projectId),
+                    eq(
+                        environments.organizationId,
+                        currentOrganizationId()
+                    ),
                     eq(environments.name, environment.name)
                 )
             )
@@ -615,6 +663,10 @@ async function applyProject(
                 .where(
                     and(
                         eq(services.projectId, projectId),
+                        eq(
+                            services.organizationId,
+                            currentOrganizationId()
+                        ),
                         eq(services.name, service.name)
                     )
                 )
@@ -626,6 +678,7 @@ async function applyProject(
             if (!create) continue
             await db.insert(services).values({
                 id: randomUUID(),
+                organizationId: currentOrganizationId(),
                 projectId,
                 name: create.name,
                 type: create.type as typeof services.$inferInsert.type,
@@ -681,7 +734,12 @@ async function applyProject(
                 metadata: service.metadata,
                 updatedAt: new Date(),
             })
-            .where(eq(services.id, current.id))
+            .where(
+                and(
+                    eq(services.id, current.id),
+                    eq(services.organizationId, currentOrganizationId())
+                )
+            )
         appliedChanges.push({
             entity: 'service',
             name: service.name,
@@ -693,10 +751,34 @@ async function applyProject(
     const serviceRows = await db
         .select({ id: services.id, name: services.name })
         .from(services)
-        .where(eq(services.projectId, projectId))
+        .where(
+            and(
+                eq(services.projectId, projectId),
+                eq(services.organizationId, currentOrganizationId())
+            )
+        )
     const idByName = new Map(
         serviceRows.map((row) => [row.name, row.id] as const)
     )
+
+    // Release policies are their own rows plus a mirror onto the service's
+    // provider/builder config and service_settings. A release-only edit emits
+    // no service write, so this must run after the names resolve and before
+    // the edges — the policy only needs its service row, and the whole apply
+    // shares this transaction.
+    for (const release of write.diff.releaseWrites) {
+        const serviceId = idByName.get(release.service)
+        if (!serviceId) continue
+        await upsertReleasePolicy(db, serviceId, release.policy, {
+            updatedBy: write.appliedBy,
+        })
+        appliedChanges.push({
+            entity: 'release',
+            name: release.service,
+            action: release.action,
+        })
+    }
+
     const serviceIds = serviceRows.map((row) => row.id)
     const existingEdges =
         serviceIds.length === 0

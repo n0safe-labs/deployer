@@ -368,6 +368,31 @@ describe('RoleService', () => {
         expect(outcome).toBeInstanceOf(RoleForbidden)
     })
 
+    it('applies a label-only edit without writing the other fields', async () => {
+        repo.findById.mockImplementation(() =>
+            Effect.succeed(
+                roleRow({
+                    id: 'role-2',
+                    name: 'auditor',
+                    scope: 'platform',
+                    rank: 0,
+                    isSystem: false,
+                    source: 'custom',
+                    permissions: ['role:read'],
+                })
+            )
+        )
+
+        await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (r) =>
+                r.update('role-2', { label: 'Ops' })
+            )
+        )
+
+        // A patch is the caller's delta: an absent rank/scope/resourceId is not reset.
+        expect(repo.update).toHaveBeenCalledWith('role-2', { label: 'Ops' })
+    })
+
     it('refuses to delete a role an account still holds (the DELETE itself refuses)', async () => {
         repo.findById.mockImplementation(() =>
             Effect.succeed(

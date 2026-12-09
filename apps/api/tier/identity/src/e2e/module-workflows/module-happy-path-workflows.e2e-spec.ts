@@ -19,6 +19,7 @@ import {
 } from '@n0safe-labs/effect-core'
 
 import { user } from '@deployer/nest-schema/global/identity/auth'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
 import {
     projects,
     services,
@@ -191,6 +192,7 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
         const [project] = await database.db
             .insert(projects)
             .values({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 name: `e2e-analytics-${randomUUID()}`,
                 description: 'E2E analytics fixture',
                 baseDomain: 'e2e.example.test',
@@ -202,6 +204,7 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
 
         await database.db.insert(services).values(
             ['api', 'cache'].map((name) => ({
+                organizationId: DEFAULT_ORGANIZATION_ID,
                 projectId: project.id,
                 name,
                 description: 'E2E analytics fixture',

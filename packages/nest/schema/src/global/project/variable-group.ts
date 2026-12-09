@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
     boolean,
+    index,
     integer,
     pgTable,
     text,
@@ -17,6 +18,7 @@ import {
 import { environments } from '@deployer/nest-schema/global/project/environment'
 
 import { encryptedText } from '../../codecs/codec-registry'
+import { organization } from '../identity/organization'
 
 /**
  * SHARED VARIABLE GROUPS (PROJ-026).
@@ -27,23 +29,33 @@ import { encryptedText } from '../../codecs/codec-registry'
  * environment of them), and resolves as the `group` layer — above the
  * environment's own rows and BELOW the service's own values.
  */
-export const variableGroups = pgTable('variable_groups', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id').references(() => projects.id, {
-        onDelete: 'cascade',
-    }),
-    name: text('name').notNull(),
-    description: text('description'),
-    createdBy: text('created_by').references(() => user.id, {
-        onDelete: 'set null',
-    }),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const variableGroups = pgTable(
+    'variable_groups',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary. `project_id` may be null, so the writer stamps this explicitly. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
+        projectId: uuid('project_id').references(() => projects.id, {
+            onDelete: 'cascade',
+        }),
+        name: text('name').notNull(),
+        description: text('description'),
+        createdBy: text('created_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        index('variable_groups_organization_id_idx').on(table.organizationId),
+    ]
+)
 
 /** One variable in a group. The value is sealed exactly like the env rows. */
 export const variableGroupVariables = pgTable(

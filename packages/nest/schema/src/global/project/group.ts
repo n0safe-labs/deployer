@@ -15,6 +15,7 @@ import {
 
 import { user } from '@deployer/nest-schema/global/identity/auth'
 
+import { organization } from '../identity/organization'
 import { projects } from './deployment'
 
 /**
@@ -29,6 +30,10 @@ export const groups = pgTable(
     'groups',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** Tenant boundary. No parent trigger: a group's project may be null, so writers stamp it. */
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organization.id, { onDelete: 'restrict' }),
         parentId: uuid('parent_id').references((): AnyPgColumn => groups.id, {
             onDelete: 'cascade',
         }),
@@ -56,6 +61,7 @@ export const groups = pgTable(
         index('groups_parent_idx').on(table.parentId),
         index('groups_owner_idx').on(table.ownerId),
         index('groups_project_idx').on(table.projectId),
+        index('groups_organization_id_idx').on(table.organizationId),
         uniqueIndex('groups_owner_parent_slug_idx').on(
             table.ownerId,
             sql`coalesce(${table.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,

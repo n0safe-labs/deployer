@@ -23,7 +23,13 @@ export class RoleDomainModule extends createModuleContext(
     {
         controllers: [RoleController, InvitationController],
         imports: [AuditDomainModule, StepUpDomainModule],
-        exports: [RoleService, RoleRepository, InvitationService],
+        exports: [
+            RoleService,
+            RoleRepository,
+            InvitationService,
+            EmailOutboxService,
+            EmailOutboxRepository,
+        ],
         providers: [
             // The service takes its repository as a constructor argument (see the class doc).
             {

@@ -22,6 +22,18 @@ export const PLATFORM_AUDIT_ACTIONS = [
     'service-deleted',
     'node-down',
     'node-up',
+    'organization-created',
+    'organization-updated',
+    'organization-deleted',
+    'organization-switched',
+    'organization-member-role-changed',
+    'organization-member-removed',
+    'organization-member-left',
+    'organization-ownership-transferred',
+    'organization-invitation-created',
+    'organization-invitation-revoked',
+    'organization-invitation-accepted',
+    'organization-invitation-declined',
 ] as const
 
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number]

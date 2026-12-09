@@ -15,6 +15,7 @@ import type {
     VariableGroupAttachment,
     VariableGroupVariable,
 } from '@deployer/project-contracts/modules/project/variable-groups/shared'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectDb } from '@project/core/database/project-db'
 
@@ -112,9 +113,15 @@ export class VariableGroupStoreImpl {
                     .select()
                     .from(variableGroups)
                     .where(
-                        or(
-                            eq(variableGroups.projectId, projectId),
-                            isNull(variableGroups.projectId)
+                        and(
+                            eq(
+                                variableGroups.organizationId,
+                                currentOrganizationId()
+                            ),
+                            or(
+                                eq(variableGroups.projectId, projectId),
+                                isNull(variableGroups.projectId)
+                            )
                         )
                     )
                     .orderBy(asc(variableGroups.name))
@@ -157,7 +164,15 @@ export class VariableGroupStoreImpl {
                 db
                     .select()
                     .from(variableGroups)
-                    .where(eq(variableGroups.id, groupId))
+                    .where(
+                        and(
+                            eq(variableGroups.id, groupId),
+                            eq(
+                                variableGroups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             if (!group) return null
@@ -218,6 +233,10 @@ export class VariableGroupStoreImpl {
                     )
                     .where(
                         and(
+                            eq(
+                                variableGroups.organizationId,
+                                currentOrganizationId()
+                            ),
                             or(
                                 eq(variableGroups.projectId, input.projectId),
                                 isNull(variableGroups.projectId)
@@ -290,6 +309,7 @@ export class VariableGroupStoreImpl {
                             .insert(variableGroups)
                             .values({
                                 id: randomUUID(),
+                                organizationId: currentOrganizationId(),
                                 projectId: input.projectId,
                                 name: input.name,
                                 description: input.description,
@@ -363,7 +383,11 @@ export class VariableGroupStoreImpl {
                             .where(
                                 and(
                                     eq(variableGroups.id, groupId),
-                                    eq(variableGroups.projectId, projectId)
+                                    eq(variableGroups.projectId, projectId),
+                                    eq(
+                                        variableGroups.organizationId,
+                                        currentOrganizationId()
+                                    )
                                 )
                             )
                             .returning()
@@ -481,7 +505,11 @@ export class VariableGroupStoreImpl {
                             .where(
                                 and(
                                     eq(variableGroups.id, groupId),
-                                    eq(variableGroups.projectId, projectId)
+                                    eq(variableGroups.projectId, projectId),
+                                    eq(
+                                        variableGroups.organizationId,
+                                        currentOrganizationId()
+                                    )
                                 )
                             )
                             .limit(1)
@@ -503,7 +531,15 @@ export class VariableGroupStoreImpl {
                     yield* database.use((db) =>
                         db
                             .delete(variableGroups)
-                            .where(eq(variableGroups.id, groupId))
+                            .where(
+                                and(
+                                    eq(variableGroups.id, groupId),
+                                    eq(
+                                        variableGroups.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
                     )
                     return {
                         deleted: true as const,

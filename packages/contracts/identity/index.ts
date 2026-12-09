@@ -9,6 +9,7 @@ export * from './modules/api-key'
 export * from './modules/approval'
 export * from './modules/audit'
 export * from './modules/invitation'
+export * from './modules/organization'
 export * from './modules/role'
 export * from './modules/security'
 export * from './modules/step-up'
@@ -26,6 +27,7 @@ import { apiKeyContract } from './modules/api-key'
 import { approvalContract } from './modules/approval'
 import { auditContract } from './modules/audit'
 import { invitationContract } from './modules/invitation'
+import { organizationContract } from './modules/organization'
 import { pushContract } from './modules/push'
 import { roleContract } from './modules/role'
 import { securityContract } from './modules/security'
@@ -51,6 +53,7 @@ export const identityContract = oc.router({
     approval: approvalContract,
     audit: auditContract,
     invitation: invitationContract,
+    organization: organizationContract,
     role: roleContract,
     security: securityContract,
     sso: ssoContract,

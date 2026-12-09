@@ -36,6 +36,7 @@ import {
     serviceSchedules,
     type ScheduleStepDefinition,
 } from '@deployer/nest-schema/global/runtime/schedule'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectDb } from '@project/core/database/project-db'
 
@@ -72,7 +73,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select()
                     .from(projects)
-                    .where(eq(projects.id, projectId))
+                    .where(
+                        and(
+                            eq(projects.id, projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             const projectRow = project[0]
@@ -86,7 +95,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select()
                     .from(groups)
-                    .where(eq(groups.ownerId, projectRow.ownerId))
+                    .where(
+                        and(
+                            eq(groups.ownerId, projectRow.ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .orderBy(asc(groups.name))
             )
             const root = ownerGroups.find(
@@ -398,7 +415,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select()
                     .from(groups)
-                    .where(eq(groups.projectId, projectId))
+                    .where(
+                        and(
+                            eq(groups.projectId, projectId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             if (existing) return existing
@@ -410,6 +435,10 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            ),
                             isNull(groups.parentId)
                         )
                     )
@@ -421,6 +450,7 @@ export class ProjectTransferRepositoryImpl {
                         .insert(groups)
                         .values({
                             ownerId,
+                            organizationId: currentOrganizationId(),
                             parentId: null,
                             name: 'Company',
                             slug: 'company',
@@ -444,6 +474,10 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            ),
                             eq(groups.parentId, root.id)
                         )
                     )
@@ -457,6 +491,7 @@ export class ProjectTransferRepositoryImpl {
                     .insert(groups)
                     .values({
                         ownerId,
+                        organizationId: currentOrganizationId(),
                         parentId: root.id,
                         projectId,
                         name: projectName,
@@ -482,7 +517,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select()
                     .from(groups)
-                    .where(eq(groups.projectId, projectId))
+                    .where(
+                        and(
+                            eq(groups.projectId, projectId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             return row ?? null
@@ -497,7 +540,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select()
                     .from(projects)
-                    .where(eq(projects.id, projectId))
+                    .where(
+                        and(
+                            eq(projects.id, projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
                     .limit(1)
             )
             return row ?? null
@@ -527,7 +578,11 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.parentId, parentId),
-                            eq(groups.slug, slug)
+                            eq(groups.slug, slug),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
                         )
                     )
                     .limit(1)
@@ -559,7 +614,19 @@ export class ProjectTransferRepositoryImpl {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const [row] = yield* database.use((db) =>
-                db.select().from(groups).where(eq(groups.id, groupId)).limit(1)
+                db
+                    .select()
+                    .from(groups)
+                    .where(
+                        and(
+                            eq(groups.id, groupId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
+                    .limit(1)
             )
             return row ?? null
         })
@@ -573,7 +640,15 @@ export class ProjectTransferRepositoryImpl {
                 db
                     .select({ slug: groups.slug })
                     .from(groups)
-                    .where(eq(groups.parentId, parentId))
+                    .where(
+                        and(
+                            eq(groups.parentId, parentId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
             )
             return new Set(rows.map((row) => row.slug))
         })
@@ -590,7 +665,13 @@ export class ProjectTransferRepositoryImpl {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const [row] = yield* database.use((db) =>
-                db.insert(groups).values(input).returning()
+                db
+                    .insert(groups)
+                    .values({
+                        ...input,
+                        organizationId: currentOrganizationId(),
+                    })
+                    .returning()
             )
             if (!row) {
                 return yield* Effect.fail(
@@ -865,7 +946,18 @@ export class ProjectTransferRepositoryImpl {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const rows = yield* database.use((db) =>
-                db.select().from(groups).where(eq(groups.ownerId, ownerId))
+                db
+                    .select()
+                    .from(groups)
+                    .where(
+                        and(
+                            eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
             )
             const ids = groupIdsBelow(rows, rootId)
             return rows.filter((row) => ids.has(row.id))
@@ -1099,7 +1191,18 @@ export class ProjectTransferRepositoryImpl {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const rows = yield* database.use((db) =>
-                db.select().from(groups).where(eq(groups.ownerId, ownerId))
+                db
+                    .select()
+                    .from(groups)
+                    .where(
+                        and(
+                            eq(groups.ownerId, ownerId),
+                            eq(
+                                groups.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
             )
             const byId = new Map(rows.map((row) => [row.id, row]))
             let cursor: GroupRow | undefined = byId.get(groupId)

@@ -90,6 +90,7 @@ import {
     type GlobalDatabaseServiceShape,
     type GlobalDatabase,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     buildFilterCondition,
     listBuilder,
@@ -451,8 +452,17 @@ export class DeploymentRepository {
             DEPLOYMENT_FILTERS
         )
         const hasNodeFilter = input.filter?.nodeId !== undefined
-        const conditions: SQL[] =
-            filterClause === undefined ? [] : [filterClause]
+        // The tenant condition is unconditional and applies to BOTH the page
+        // and the total: a count that ignored it would leak the existence of
+        // another organization's deployments.
+        const organizationClause = eq(
+            deployments.organizationId,
+            currentOrganizationId()
+        )
+        const conditions: SQL[] = [
+            organizationClause,
+            ...(filterClause === undefined ? [] : [filterClause]),
+        ]
 
         const sortColumn =
             sort === 'updatedAt'
@@ -539,7 +549,9 @@ export class DeploymentRepository {
                 )
                 .limit(pageLimit)
                 .offset(keyset ? 0 : input.offset),
-            filterClause ? countQuery.where(filterClause) : countQuery,
+            filterClause
+                ? countQuery.where(and(organizationClause, filterClause))
+                : countQuery.where(organizationClause),
         ])
 
         const total = totalResult[0]?.count ?? 0
@@ -976,7 +988,15 @@ export class DeploymentRepository {
         const [row] = await db
             .select({ name: services.name })
             .from(services)
-            .where(eq(services.id, serviceId))
+            .where(
+                and(
+                    eq(services.id, serviceId),
+                    eq(
+                        services.organizationId,
+                        currentOrganizationId()
+                    )
+                )
+            )
             .limit(1)
         return row?.name ?? null
     }
@@ -986,7 +1006,15 @@ export class DeploymentRepository {
         const [row] = await db
             .select()
             .from(deployments)
-            .where(eq(deployments.id, id))
+            .where(
+                and(
+                    eq(deployments.id, id),
+                    eq(
+                        deployments.organizationId,
+                        currentOrganizationId()
+                    )
+                )
+            )
             .limit(1)
         return row ? toDto(row) : null
     }
@@ -1078,7 +1106,15 @@ export class DeploymentRepository {
         const [row] = await db
             .select({ projectId: services.projectId })
             .from(services)
-            .where(eq(services.id, serviceId))
+            .where(
+                and(
+                    eq(services.id, serviceId),
+                    eq(
+                        services.organizationId,
+                        currentOrganizationId()
+                    )
+                )
+            )
             .limit(1)
         return row?.projectId ?? null
     }
@@ -1806,6 +1842,10 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(environmentVariables.environmentId, environmentId),
+                    eq(
+                        environmentVariables.organizationId,
+                        currentOrganizationId()
+                    ),
                     serviceId === undefined
                         ? undefined
                         : or(
@@ -1842,10 +1882,29 @@ export class DeploymentRepository {
         tx: GlobalDatabase,
         data: DeploymentCreateInput
     ): Promise<DeploymentRow | null> {
+        // A deployment can only be created for a service of the active
+        // organization. The trigger enforces the same at the database; this
+        // check turns a cross-tenant attempt into a clean "conflict".
+        const [service] = await tx
+            .select({ id: services.id })
+            .from(services)
+            .where(
+                and(
+                    eq(services.id, data.serviceId),
+                    eq(
+                        services.organizationId,
+                        currentOrganizationId()
+                    )
+                )
+            )
+            .limit(1)
+        if (!service) return null
+
         const [created] = await tx
             .insert(deployments)
             .values({
                 ...(data.id ? { id: data.id } : {}),
+                organizationId: currentOrganizationId(),
                 serviceId: data.serviceId,
                 triggeredBy: data.triggeredBy,
                 status: data.status ?? 'queued',
