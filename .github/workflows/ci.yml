@@ -209,11 +209,15 @@ jobs:
             NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
         steps:
             - uses: useblacksmith/checkout@v1
-            - uses: oven-sh/setup-bun@v2
+            # The org action sets the registry auth and installs in one step; the
+            # bare setup-bun left bun downloading org packages with the wrong
+            # credential (403) after the lockfile gained the latest deps.
+            - uses: n0safe-labs/.github/actions/setup-bun@main
               with:
                   bun-version: 1.4.4
-            - name: Install
-              run: bun install --frozen-lockfile
+                  working-directory: .
+                  frozen-lockfile: true
+                  node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
             - name: Chromium
               run: bunx playwright install --with-deps chromium
             - name: Hosted setup
