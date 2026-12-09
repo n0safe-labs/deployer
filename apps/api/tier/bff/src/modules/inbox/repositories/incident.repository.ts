@@ -155,8 +155,7 @@ export class IncidentRepository extends Context.Service<
         }): ReturnType<IncidentRepositoryShape['listRows']> {
             // A page that publishes no service shows no incident. `inArray(col, [])` is already
             // `false`, but answering without a query makes the empty scope explicit.
-            if (input.serviceIds?.length === 0)
-                return Effect.succeed([])
+            if (input.serviceIds?.length === 0) return Effect.succeed([])
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* storage(database, async () => {

@@ -10,7 +10,10 @@ import { domainError } from '@n0safe-labs/effect-core'
 export class ComplianceRecordNotFoundError extends domainError(
     'ComplianceRecordNotFoundError',
     'not_found'
-)<{ readonly record: 'evidence bundle' | 'DSAR request'; readonly id: string }>() {
+)<{
+    readonly record: 'evidence bundle' | 'DSAR request'
+    readonly id: string
+}>() {
     override publicMessage() {
         return `That ${this.record} does not exist (${this.id}).`
     }

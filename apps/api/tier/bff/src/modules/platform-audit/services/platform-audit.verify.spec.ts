@@ -64,11 +64,9 @@ describe('platform audit verification at the retention edge', () => {
             }),
         }
 
-        const verification = verifyPlatformAuditChain(
-            [held, later],
-            null,
-            [checkpoint]
-        )
+        const verification = verifyPlatformAuditChain([held, later], null, [
+            checkpoint,
+        ])
 
         expect(verification).toEqual({
             checked: 2,
@@ -98,11 +96,9 @@ describe('platform audit verification at the retention edge', () => {
             }),
         }
 
-        const verification = verifyPlatformAuditChain(
-            [firstRetained],
-            null,
-            [checkpoint]
-        )
+        const verification = verifyPlatformAuditChain([firstRetained], null, [
+            checkpoint,
+        ])
 
         expect(verification.ok).toBe(false)
         expect(verification.broken?.reason).toBe('checkpoint-gap')

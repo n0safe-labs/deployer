@@ -23,7 +23,9 @@ const hold = (patch: Partial<LegalHoldWindow> = {}): LegalHoldWindow => ({
     ...patch,
 })
 
-const event = (patch: Partial<HoldableAuditEvent> = {}): HoldableAuditEvent => ({
+const event = (
+    patch: Partial<HoldableAuditEvent> = {}
+): HoldableAuditEvent => ({
     scope: 'platform_audit',
     actorUserId: 'user-1',
     resourceType: 'service',
@@ -57,18 +59,18 @@ describe('the legal-hold matcher', () => {
     })
 
     it('rejects an event that misses one named selector', () => {
-        expect(
-            holdCoversEvent(hold({ actorUserId: 'user-2' }), event())
-        ).toBe(false)
+        expect(holdCoversEvent(hold({ actorUserId: 'user-2' }), event())).toBe(
+            false
+        )
         expect(
             holdCoversEvent(
                 hold({ resourceType: 'service', resourceId: 'svc-2' }),
                 event()
             )
         ).toBe(false)
-        expect(
-            holdCoversEvent(hold({ projectId: 'project-2' }), event())
-        ).toBe(false)
+        expect(holdCoversEvent(hold({ projectId: 'project-2' }), event())).toBe(
+            false
+        )
         expect(
             holdCoversEvent(hold({ resourceType: 'deployment' }), event())
         ).toBe(false)
@@ -114,9 +116,9 @@ describe('the legal-hold matcher', () => {
     })
 
     it('never matches across scopes', () => {
-        expect(
-            holdCoversEvent(hold({ scope: 'auth_audit' }), event())
-        ).toBe(false)
+        expect(holdCoversEvent(hold({ scope: 'auth_audit' }), event())).toBe(
+            false
+        )
     })
 
     it('requires at least one subject selector, and resource type is not one', () => {
@@ -133,9 +135,9 @@ describe('the legal-hold matcher', () => {
         expect(
             legalHoldWindowIsOrdered({ windowFrom: AT, windowTo: null })
         ).toBe(true)
-        expect(
-            legalHoldWindowIsOrdered({ windowFrom: AT, windowTo: AT })
-        ).toBe(true)
+        expect(legalHoldWindowIsOrdered({ windowFrom: AT, windowTo: AT })).toBe(
+            true
+        )
         expect(
             legalHoldWindowIsOrdered({
                 windowFrom: new Date(AT.getTime() + 1),

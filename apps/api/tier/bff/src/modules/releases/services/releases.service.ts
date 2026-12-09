@@ -1491,7 +1491,10 @@ class ReleasesServiceImpl {
     readReleasePolicy(projectId: string, serviceId: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const projects = clients.effectFor('project', projectServiceContract)
+            const projects = clients.effectFor(
+                'project',
+                projectServiceContract
+            )
             return yield* projects.manifest.releasePolicy.read({
                 params: { id: projectId, projectId, serviceId },
             })
@@ -1506,7 +1509,10 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const projects = clients.effectFor('project', projectServiceContract)
+            const projects = clients.effectFor(
+                'project',
+                projectServiceContract
+            )
             return yield* projects.manifest.releasePolicy.write({
                 params: { projectId, serviceId },
                 body,

@@ -27,8 +27,7 @@ import {
 /** The tick interval; six hours is frequent enough to bound growth without churn. */
 export const PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_ENV =
     'PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_MS'
-export const PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_DEFAULT_MS =
-    6 * 60 * 60 * 1000
+export const PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_DEFAULT_MS = 6 * 60 * 60 * 1000
 export const PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_MIN_MS = 60_000
 
 /** The actor a scheduled run records; no person asked for that tick. */
@@ -96,7 +95,7 @@ function messageOf(cause: unknown): string {
                 'message' in cause &&
                 typeof (cause as { readonly message?: unknown }).message ===
                     'string'
-              ? ((cause as { readonly message: string }).message)
+              ? (cause as { readonly message: string }).message
               : String(cause)
     const text = raw.trim() === '' ? String(cause) : raw
     return text.length > 1000 ? `${text.slice(0, 1000)}…` : text
@@ -327,7 +326,9 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 if (result.skippedByLock) return null
 
                 const status =
-                    result.blockedByHold > 0 ? ('partial' as const) : ('succeeded' as const)
+                    result.blockedByHold > 0
+                        ? ('partial' as const)
+                        : ('succeeded' as const)
                 const run = yield* retentionRepository.recordRun({
                     scope: PLATFORM_AUDIT_RETENTION_SCOPE,
                     trigger: input.trigger,

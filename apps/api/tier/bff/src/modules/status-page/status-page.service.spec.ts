@@ -270,10 +270,10 @@ function pageFor(
 
 describe('the public status page scopes incidents to its own services', () => {
     it('shows the incident of the published service and not its sibling’s', async () => {
-        const view = await pageFor([SERVICE_ID], [
-            incidentFor(SERVICE_ID),
-            incidentFor(SERVICE_B),
-        ])
+        const view = await pageFor(
+            [SERVICE_ID],
+            [incidentFor(SERVICE_ID), incidentFor(SERVICE_B)]
+        )
 
         expect(view.incidents).toEqual([
             {
@@ -285,10 +285,10 @@ describe('the public status page scopes incidents to its own services', () => {
     })
 
     it('shows no incident at all when the page publishes no service', async () => {
-        const view = await pageFor([], [
-            incidentFor(SERVICE_ID),
-            incidentFor(SERVICE_B),
-        ])
+        const view = await pageFor(
+            [],
+            [incidentFor(SERVICE_ID), incidentFor(SERVICE_B)]
+        )
 
         expect(view.incidents).toEqual([])
     })

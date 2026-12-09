@@ -20,7 +20,9 @@ export function sanitizePlatformAuditMetadata(
             ? (metadata as Record<string, unknown>)
             : {}
     const reason =
-        typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : ''
+        typeof input.reason === 'string'
+            ? input.reason.trim().slice(0, 2000)
+            : ''
     return {
         ...(typeof method === 'string' ? { method } : {}),
         ...(typeof path === 'string' ? { path } : {}),

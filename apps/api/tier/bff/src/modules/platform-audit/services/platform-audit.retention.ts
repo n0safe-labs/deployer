@@ -206,9 +206,10 @@ export function resolvePlatformAuditRetention(input: {
     const config = readPlatformAuditRetentionConfig(env, now)
     return {
         ...config,
-        source: env[PLATFORM_AUDIT_RETENTION_ENV] === undefined
-            ? 'disabled'
-            : 'environment',
+        source:
+            env[PLATFORM_AUDIT_RETENTION_ENV] === undefined
+                ? 'disabled'
+                : 'environment',
         maxRows: null,
     }
 }

@@ -152,14 +152,13 @@ export function toReleaseSetRollback(
 ): ReleaseSetRollbackResult {
     const restored = results.rolledBack.length
     const refused = results.failed.length
-    const inProgress =
-        results.rolledBack.some(
-            (entry) =>
-                entry.status === undefined ||
-                entry.status === 'queued' ||
-                entry.status === 'awaiting_approval' ||
-                entry.status === 'running'
-        )
+    const inProgress = results.rolledBack.some(
+        (entry) =>
+            entry.status === undefined ||
+            entry.status === 'queued' ||
+            entry.status === 'awaiting_approval' ||
+            entry.status === 'running'
+    )
     const allSucceeded =
         restored > 0 &&
         results.rolledBack.every((entry) => entry.status === 'succeeded')

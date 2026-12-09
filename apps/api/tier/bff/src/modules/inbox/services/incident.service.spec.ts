@@ -35,7 +35,10 @@ const rows: readonly IncidentRowView[] = [
  */
 function makeRepository() {
     const listRows = vi.fn(
-        (input: { readonly since: string | null; readonly serviceIds?: readonly string[] }) =>
+        (input: {
+            readonly since: string | null
+            readonly serviceIds?: readonly string[]
+        }) =>
             Effect.succeed(
                 input.serviceIds === undefined
                     ? [...rows]
@@ -43,7 +46,8 @@ function makeRepository() {
                       ? []
                       : rows.filter((candidate) =>
                             input.serviceIds?.some(
-                                (id) => candidate.resourceKey === `service:${id}`
+                                (id) =>
+                                    candidate.resourceKey === `service:${id}`
                             )
                         )
             )
@@ -59,11 +63,13 @@ const list = (
     filter: Parameters<IncidentService['Service']['list']>[0]
 ) =>
     Effect.runPromise(
-        new IncidentService.live().list(filter).pipe(
-            Effect.provideService(IncidentRepository, repository as never),
-            Effect.provideService(AttentionClientsPort, {} as never),
-            Effect.provideService(DatabasePort, { db: {} } as never)
-        )
+        new IncidentService.live()
+            .list(filter)
+            .pipe(
+                Effect.provideService(IncidentRepository, repository as never),
+                Effect.provideService(AttentionClientsPort, {} as never),
+                Effect.provideService(DatabasePort, { db: {} } as never)
+            )
     )
 
 describe('IncidentService.list service scope', () => {
