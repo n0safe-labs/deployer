@@ -1,4 +1,5 @@
 import { Context, Effect } from 'effect'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ServiceClient } from '@deployer/shared/server'
@@ -53,8 +54,8 @@ export class EnvironmentVariableRotationTarget extends Context.Service<
                     return { status: 'failed' as const, reason: peer.reason }
                 }
 
-                const rotated = yield* Effect.tryPromise({
-                    try: () =>
+                const rotated = yield* fromAbortable(
+                    () =>
                         peer.client.rotateEnvironmentVariableScheduled({
                             params: {
                                 id: context.target.projectId,
@@ -67,8 +68,8 @@ export class EnvironmentVariableRotationTarget extends Context.Service<
                             query: {},
                             headers: {},
                         }),
-                    catch: (cause) => rotationReason(cause),
-                }).pipe(Effect.result)
+                    (cause) => rotationReason(cause)
+                ).pipe(Effect.result)
 
                 if (rotated._tag === 'Failure') {
                     return {

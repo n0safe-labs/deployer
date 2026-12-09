@@ -2,6 +2,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { BillingProviderStatus } from '@deployer/bff-contracts/modules/billing'
 
@@ -346,23 +347,23 @@ class StripeProviderImpl implements StripeProviderShape {
                 form.set('customer_email', input.customerEmail)
             }
 
-            const payload = yield* Effect.tryPromise({
-                try: () =>
+            const payload = yield* fromAbortable(
+                () =>
                     this.request(
                         'POST',
                         '/v1/checkout/sessions',
                         form,
                         input.idempotencyKey
                     ),
-                catch: (error) =>
+                (error) =>
                     error instanceof BillingDependencyMissingError ||
                     error instanceof BillingProviderError
                         ? error
                         : providerError(
                               'create a checkout session',
                               error instanceof Error ? error.message : 'Unknown'
-                          ),
-            })
+                          )
+            )
             const id = stringField(payload, 'id')
             const url = stringField(payload, 'url')
             if (id === null || url === null) {
@@ -391,22 +392,22 @@ class StripeProviderImpl implements StripeProviderShape {
         BillingDependencyMissingError | BillingProviderError
     > {
         return Effect.gen({ self: this }, function* () {
-            yield* Effect.tryPromise({
-                try: () =>
+            yield* fromAbortable(
+                () =>
                     this.request(
                         'DELETE',
                         `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`,
                         new URLSearchParams()
                     ),
-                catch: (error) =>
+                (error) =>
                     error instanceof BillingDependencyMissingError ||
                     error instanceof BillingProviderError
                         ? error
                         : providerError(
                               'cancel the provider subscription',
                               error instanceof Error ? error.message : 'Unknown'
-                          ),
-            })
+                          )
+            )
         })
     }
 
@@ -417,22 +418,22 @@ class StripeProviderImpl implements StripeProviderShape {
         BillingDependencyMissingError | BillingProviderError
     > {
         return Effect.gen({ self: this }, function* () {
-            yield* Effect.tryPromise({
-                try: () =>
+            yield* fromAbortable(
+                () =>
                     this.request(
                         'POST',
                         `/v1/invoices/${encodeURIComponent(providerInvoiceId)}/pay`,
                         new URLSearchParams()
                     ),
-                catch: (error) =>
+                (error) =>
                     error instanceof BillingDependencyMissingError ||
                     error instanceof BillingProviderError
                         ? error
                         : providerError(
                               'pay the provider invoice',
                               error instanceof Error ? error.message : 'Unknown'
-                          ),
-            })
+                          )
+            )
         })
     }
 }

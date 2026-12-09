@@ -1,4 +1,5 @@
 import { Clock, Context, Duration, Effect } from 'effect'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
@@ -773,10 +774,10 @@ export class RunbookExecutor extends Context.Service<
                 }
 
                 const response = result.success
-                const responseText = yield* Effect.tryPromise({
-                    try: () => response.text(),
-                    catch: () => new Error('response body could not be read'),
-                }).pipe(Effect.orElseSucceed(() => ''))
+                const responseText = yield* fromAbortable(
+                    () => response.text(),
+                    () => new Error('response body could not be read')
+                ).pipe(Effect.orElseSucceed(() => ''))
                 const preview = boundedText(
                     redactText(responseText.slice(0, 8_192)),
                     MAX_WEBHOOK_RESPONSE_CHARS
