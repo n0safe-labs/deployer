@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import { EffectRuntime } from '@deployer/nest-effect'
+import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
 import { BillingWebhookService } from '../services/billing-webhook.service'
 
@@ -36,9 +36,7 @@ import type { Request } from 'express'
  */
 @Controller()
 export class BillingWebhookController {
-    constructor(
-        @Inject(EffectRuntime) private readonly runtime: EffectRuntime
-    ) {}
+    constructor(@Inject(EffectHost) private readonly host: EffectHostShape) {}
 
     @Post('billing/webhooks/stripe')
     @HttpCode(200)
@@ -46,7 +44,7 @@ export class BillingWebhookController {
         @Req() request: Request & { rawBody?: Buffer },
         @Headers('stripe-signature') signature: string | undefined
     ): Promise<Readonly<Record<string, unknown>>> {
-        const result = await this.runtime.runPromiseUnwrapped(
+        const result = await this.host.runUnwrapped(
             Effect.gen(function* () {
                 const webhooks = yield* BillingWebhookService
                 return yield* webhooks.handle(request.rawBody, signature)
