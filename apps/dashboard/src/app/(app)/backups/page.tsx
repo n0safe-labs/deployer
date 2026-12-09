@@ -21,12 +21,14 @@ import {
     PageHeader,
     Panel,
     ReadError,
+    Skeleton,
     StatusMark,
     Time,
     formatBytes,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import {
     useBackups,
     useCopyPlatformBackupToDestination,
@@ -37,17 +39,22 @@ import {
     useRestorePlatformBackup,
 } from '@/domains/backups/hooks'
 import {
+    backupArchiveCounts,
     backupEncryptionStatus,
+    backupNeedsCopy,
+    backupReadSource,
     backupRemoteStatus,
     backupStatus,
-    copyCountsSummary,
+    copySourceLabel,
+    copySpreadSummary,
     destinationLabel,
     drillDetail,
     drillStatus,
     encryptionKeyStatus,
     shortChecksum,
-    totalBackupBytes,
+    sourceDestinationLabel,
 } from '@/domains/backups/model'
+import { AppLink } from '@/lib/app-link'
 
 const columns: DataTableColumn<BackupsItem>[] = [
     {
@@ -83,6 +90,7 @@ const columns: DataTableColumn<BackupsItem>[] = [
         cell: (backup) => {
             const primary = backupRemoteStatus(backup.remote.status)
             const secondary = backupRemoteStatus(backup.secondary.status)
+            const source = sourceDestinationLabel(backup.sourceDestination)
             return (
                 <span className="flex flex-col gap-1">
                     <span className="flex flex-wrap items-center gap-2">
@@ -90,6 +98,16 @@ const columns: DataTableColumn<BackupsItem>[] = [
                             Primary
                         </span>
                         <StatusMark tone={primary.tone} word={primary.word} />
+                        {backup.remote.status === 'ok' &&
+                        backup.remote.uploadedAt !== null ? (
+                            <span className="text-muted-foreground text-xs">
+                                Verified at{' '}
+                                <Time
+                                    value={backup.remote.uploadedAt}
+                                    mode="absolute"
+                                />
+                            </span>
+                        ) : null}
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                         <span className="text-muted-foreground text-xs">
@@ -99,12 +117,20 @@ const columns: DataTableColumn<BackupsItem>[] = [
                             tone={secondary.tone}
                             word={secondary.word}
                         />
+                        {backup.secondary.status === 'ok' &&
+                        backup.secondary.uploadedAt !== null ? (
+                            <span className="text-muted-foreground text-xs">
+                                Verified at{' '}
+                                <Time
+                                    value={backup.secondary.uploadedAt}
+                                    mode="absolute"
+                                />
+                            </span>
+                        ) : null}
                     </span>
-                    {backup.source === 'remote' ? (
+                    {backup.source === 'remote' && source !== null ? (
                         <span className="text-muted-foreground text-xs">
-                            {backup.sourceDestination === 'secondary'
-                                ? 'secondary only'
-                                : 'primary only'}
+                            {source}
                         </span>
                     ) : null}
                 </span>
@@ -167,14 +193,14 @@ const columns: DataTableColumn<BackupsItem>[] = [
 ]
 
 /**
- * Platform database backups: the global Postgres snapshots kept in the
+ * Platform database backups: the control-plane Postgres snapshots kept in the
  * `deployer-db-backups` Docker volume.
  *
- * "Back up now" is one manual `pg_dump`. Restore is the destructive path: it
- * runs `pg_restore --clean --if-exists` against the platform's own database and
- * is behind a confirmation dialog, which sends `confirm: true`. Delete removes
- * one archive; the newest completed backup is kept by automatic retention, but
- * an operator can still delete it explicitly.
+ * "Back up now" is one manual `pg_dump` that runs inside the request. Restore
+ * is the destructive path: it runs `pg_restore --clean --if-exists` against the
+ * platform's own database and is behind a confirmation dialog, which sends
+ * `confirm: true`. Delete removes the local archive and asks the destinations
+ * to remove their copies; the runtime does not report per-destination results.
  */
 export default function BackupsPage() {
     const query = useBackups()
@@ -186,55 +212,83 @@ export default function BackupsPage() {
     const drill = useDrillPlatformBackup()
     const [restoreTarget, setRestoreTarget] = useState<BackupsItem | null>(null)
     const [deleteTarget, setDeleteTarget] = useState<BackupsItem | null>(null)
+    const [downloadTarget, setDownloadTarget] = useState<BackupsItem | null>(
+        null
+    )
 
-    const rows = query.data?.backups ?? []
-    const last = query.data?.lastBackup ?? null
-    const total = query.data?.totalSizeBytes ?? totalBackupBytes(rows)
-    const destination = query.data?.destination ?? null
-    const secondaryDestination = query.data?.secondaryDestination ?? null
+    const data = query.data
+    const rows = data?.backups ?? []
+    const last = data?.lastBackup ?? null
+    const destination = data?.destination ?? null
+    const secondaryDestination = data?.secondaryDestination ?? null
+    const counts = backupArchiveCounts(rows)
+    const busy =
+        create.pending ||
+        restore.pending ||
+        remove.pending ||
+        download.pending ||
+        copy.pending ||
+        drill.pending
+    // A denied read cannot succeed on retry, so it is a role statement, not a
+    // retryable outage. The header stays, without actions.
+    const denied =
+        query.isError && data === undefined && isForbiddenError(query.error)
 
     return (
         <PageFrame>
             <PageHeader
-                title="Backups"
-                description="Full dumps of this platform's global Postgres database, kept in a dedicated Docker volume and optionally copied to a primary and a secondary S3-compatible destination."
+                title="Platform database backups"
+                description="These are the platform's own control-plane Postgres snapshots, not tenant databases; managed database backups live under each database. Dumps are kept in a dedicated Docker volume and optionally copied to a primary and a secondary S3-compatible destination."
                 actions={
-                    <>
-                        <Button
-                            variant="secondary"
-                            onClick={() => {
-                                void query.refetch()
-                            }}
-                            loading={query.isFetching}
-                        >
-                            <RefreshCw aria-hidden />
-                            Refresh
-                        </Button>
-                        <Button
-                            onClick={() => {
-                                create.mutate()
-                            }}
-                            loading={create.pending}
-                        >
-                            <DatabaseBackup aria-hidden />
-                            Back up now
-                        </Button>
-                    </>
+                    denied ? undefined : (
+                        <>
+                            <Button variant="quiet" asChild>
+                                <AppLink href="/databases">
+                                    Managed databases
+                                </AppLink>
+                            </Button>
+                            <Button variant="quiet" asChild>
+                                <AppLink href="/audit?action=backup.restore">
+                                    Audit history
+                                </AppLink>
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    void query.refetch()
+                                }}
+                                loading={query.isFetching}
+                                disabled={busy}
+                            >
+                                <RefreshCw aria-hidden />
+                                Refresh
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    create.mutate()
+                                }}
+                                loading={create.pending}
+                                disabled={busy}
+                            >
+                                <DatabaseBackup aria-hidden />
+                                Back up now
+                            </Button>
+                        </>
+                    )
                 }
             />
 
-            <InlineAlert tone="warn" title="A restore overwrites the platform">
-                Restoring runs{' '}
-                <span className="font-mono">
-                    pg_restore --clean --if-exists
-                </span>{' '}
-                against the platform's own database. Data written after the
-                backup is lost, and the platform can be unusable until the
-                restore finishes. Restores are never automatic and always ask
-                for confirmation.
-            </InlineAlert>
-
-            {query.isError ? (
+            {query.isPending ? (
+                <div className="space-y-6" aria-busy="true">
+                    <Skeleton className="h-48 w-full" />
+                    <Skeleton className="h-64 w-full" />
+                </div>
+            ) : denied ? (
+                <EmptyState
+                    title="Platform operators only"
+                    hint="Reading and changing platform database backups requires a platform administrator or operator role."
+                />
+            ) : query.isError || data === undefined ? (
                 <ReadError
                     what="the platform database backups"
                     onRetry={() => {
@@ -243,10 +297,37 @@ export default function BackupsPage() {
                 />
             ) : (
                 <>
+                    <InlineAlert
+                        tone="warn"
+                        title="A restore overwrites the platform"
+                    >
+                        Restoring runs{' '}
+                        <span className="font-mono">
+                            pg_restore --clean --if-exists
+                        </span>{' '}
+                        against the platform's own database. Data written after
+                        the backup is lost, the schema and migration state are
+                        rolled back to the backup, and the platform can be
+                        unusable until the restore finishes. Restores are never
+                        automatic and always ask for confirmation.
+                    </InlineAlert>
+
                     <Panel
                         title="Platform database"
                         padded
-                        description="The last successful dump, its age and the configured retention. The dump connects with the same credentials the platform itself uses; the password is passed to the one-shot container as an environment variable, never on its command line."
+                        description={
+                            <>
+                                The last successful dump, its age and the
+                                configured retention. Automatic backups are
+                                configured on the server by{' '}
+                                <span className="font-mono">
+                                    PLATFORM_DB_BACKUP_INTERVAL_SECONDS
+                                </span>
+                                ; this screen does not read the schedule. Only
+                                the newest backup's drill is shown; the contract
+                                does not expose a drill history.
+                            </>
+                        }
                     >
                         <KeyValueList
                             items={[
@@ -268,17 +349,35 @@ export default function BackupsPage() {
                                 {
                                     label: 'Archives',
                                     value: (
-                                        <span className="flex flex-wrap items-center gap-2">
-                                            {String(rows.length)}
-                                            <span className="text-muted-foreground">
-                                                {formatBytes(total)} on disk
+                                        <span className="flex flex-wrap items-center gap-x-2">
+                                            <span>
+                                                {String(counts.local)}{' '}
+                                                {counts.local === 1
+                                                    ? 'local archive'
+                                                    : 'local archives'}
                                             </span>
+                                            <span className="text-muted-foreground">
+                                                {formatBytes(counts.localBytes)}{' '}
+                                                on disk
+                                            </span>
+                                            {counts.remoteOnly === 0 ? null : (
+                                                <span className="text-muted-foreground">
+                                                    {String(counts.remoteOnly)}{' '}
+                                                    remote only
+                                                </span>
+                                            )}
+                                            {counts.failed === 0 ? null : (
+                                                <span className="text-muted-foreground">
+                                                    {String(counts.failed)}{' '}
+                                                    failed
+                                                </span>
+                                            )}
                                         </span>
                                     ),
                                 },
                                 {
                                     label: 'Retention',
-                                    value: `${String(query.data?.retentionKeep ?? 7)} newest completed backups; the newest is never pruned`,
+                                    value: `${String(data.retentionKeep)} newest completed backups; the newest is never pruned`,
                                 },
                                 {
                                     label: 'Format',
@@ -290,17 +389,10 @@ export default function BackupsPage() {
                                 },
                                 {
                                     label: 'Encryption',
-                                    value: encryptionKeyStatus(
-                                        query.data?.encryption ?? {
-                                            configured: false,
-                                            misconfigured: false,
-                                            algorithm: null,
-                                            reason: null,
-                                        }
-                                    ),
+                                    value: encryptionKeyStatus(data.encryption),
                                 },
                                 {
-                                    label: 'Last drill',
+                                    label: "Newest backup's drill",
                                     value:
                                         last === null
                                             ? 'No successful backup yet'
@@ -312,14 +404,14 @@ export default function BackupsPage() {
                                     label: 'Destination',
                                     value:
                                         destination === null
-                                            ? 'Local only'
+                                            ? 'Not configured'
                                             : destination.configured
                                               ? destinationLabel(
                                                     `s3://${destination.bucket ?? ''}/${destination.prefix ?? ''}`
                                                 )
                                               : destination.misconfigured
                                                 ? 'Misconfigured'
-                                                : 'Local only',
+                                                : 'Not configured',
                                 },
                                 {
                                     label: 'Destination health',
@@ -333,40 +425,30 @@ export default function BackupsPage() {
                                 },
                                 {
                                     label: 'Secondary destination',
-                                    value:
-                                        query.data === undefined
-                                            ? null
-                                            : query.data.secondaryDestination
-                                                    .configured
-                                              ? destinationLabel(
-                                                    `s3://${query.data.secondaryDestination.bucket ?? ''}/${query.data.secondaryDestination.prefix ?? ''}`
-                                                )
-                                              : query.data.secondaryDestination
-                                                      .misconfigured
-                                                ? `Misconfigured: ${query.data.secondaryDestination.reason ?? 'check the BACKUP_S3_SECONDARY_* variables'}`
-                                                : 'Not configured',
+                                    value: data.secondaryDestination.configured
+                                        ? destinationLabel(
+                                              `s3://${data.secondaryDestination.bucket ?? ''}/${data.secondaryDestination.prefix ?? ''}`
+                                          )
+                                        : data.secondaryDestination
+                                                .misconfigured
+                                          ? `Misconfigured: ${data.secondaryDestination.reason ?? 'check the BACKUP_S3_SECONDARY_* variables'}`
+                                          : 'Not configured',
                                 },
                                 {
                                     label: 'Secondary health',
-                                    value: query.data?.secondaryDestination
-                                        .configured
-                                        ? query.data.secondaryDestination
-                                              .healthy === true
+                                    value: data.secondaryDestination.configured
+                                        ? data.secondaryDestination.healthy ===
+                                          true
                                             ? 'Healthy'
-                                            : query.data.secondaryDestination
+                                            : data.secondaryDestination
                                                     .healthy === false
-                                              ? `Unreachable: ${query.data.secondaryDestination.reason ?? 'the health check failed'}`
+                                              ? `Unreachable: ${data.secondaryDestination.reason ?? 'the health check failed'}`
                                               : 'Not checked yet'
                                         : null,
                                 },
                                 {
                                     label: 'Copy spread',
-                                    value:
-                                        query.data === undefined
-                                            ? null
-                                            : copyCountsSummary(
-                                                  query.data.copyCounts
-                                              ),
+                                    value: copySpreadSummary(rows),
                                 },
                             ]}
                         />
@@ -374,8 +456,8 @@ export default function BackupsPage() {
 
                     <Panel
                         title="Backup history"
-                        meta={`${String(rows.length)} ${rows.length === 1 ? 'archive' : 'archives'}`}
-                        description="Newest first. Restore from a local archive or, when the local copy is gone, from the off-host destination. A remote copy is only called verified when the destination returned the uploaded checksum."
+                        meta={`${String(counts.completed)} completed ${counts.completed === 1 ? 'backup' : 'backups'}`}
+                        description="Newest first. Restore from a local archive or, when the local copy is gone, from the off-host destination. A remote copy is only called verified when the destination returned the uploaded checksum. Back up now runs the dump inside the request; a row appears when it finishes."
                     >
                         <DataTable
                             caption="Platform database backups"
@@ -391,39 +473,40 @@ export default function BackupsPage() {
                                 />
                             }
                             rowActions={(backup) => {
+                                const needsCopy = backupNeedsCopy(backup, {
+                                    primary: destination?.configured === true,
+                                    secondary:
+                                        secondaryDestination?.configured ===
+                                        true,
+                                })
+                                const retryCopy =
+                                    (destination?.configured === true &&
+                                        backup.remote.status === 'failed') ||
+                                    (secondaryDestination?.configured ===
+                                        true &&
+                                        backup.secondary.status === 'failed')
                                 const actions = [
                                     {
-                                        label: 'Download',
+                                        label: 'Download…',
                                         icon: <Download aria-hidden />,
                                         onSelect: () => {
-                                            download.mutate(backup.id)
+                                            setDownloadTarget(backup)
                                         },
                                         disabled:
-                                            backup.status !== 'completed' ||
-                                            download.pending,
+                                            busy ||
+                                            backup.status !== 'completed',
                                     },
-                                    ...(backup.source === 'local' &&
-                                    ((destination?.configured &&
-                                        backup.remote.status !== 'ok') ||
-                                        (secondaryDestination?.configured &&
-                                            backup.secondary.status !== 'ok'))
+                                    ...(needsCopy
                                         ? [
                                               {
-                                                  label:
-                                                      backup.remote.status ===
-                                                          'failed' ||
-                                                      backup.secondary
-                                                          .status === 'failed'
-                                                          ? 'Retry copy…'
-                                                          : 'Copy missing copy',
+                                                  label: retryCopy
+                                                      ? 'Retry copy…'
+                                                      : 'Copy to destination…',
                                                   icon: <Copy aria-hidden />,
                                                   onSelect: () => {
                                                       copy.mutate(backup.id)
                                                   },
-                                                  disabled:
-                                                      backup.status !==
-                                                          'completed' ||
-                                                      copy.pending,
+                                                  disabled: busy,
                                               },
                                           ]
                                         : []),
@@ -434,8 +517,8 @@ export default function BackupsPage() {
                                             drill.mutate(backup.id)
                                         },
                                         disabled:
-                                            backup.status !== 'completed' ||
-                                            drill.pending,
+                                            busy ||
+                                            backup.status !== 'completed',
                                     },
                                     {
                                         label: 'Restore…',
@@ -443,7 +526,9 @@ export default function BackupsPage() {
                                         onSelect: () => {
                                             setRestoreTarget(backup)
                                         },
-                                        disabled: backup.status !== 'completed',
+                                        disabled:
+                                            busy ||
+                                            backup.status !== 'completed',
                                     },
                                     {
                                         label: 'Delete…',
@@ -452,6 +537,7 @@ export default function BackupsPage() {
                                         onSelect: () => {
                                             setDeleteTarget(backup)
                                         },
+                                        disabled: busy,
                                     },
                                 ]
                                 return actions
@@ -463,6 +549,37 @@ export default function BackupsPage() {
                     </Panel>
                 </>
             )}
+
+            <ConfirmDialog
+                open={downloadTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDownloadTarget(null)
+                }}
+                title={
+                    downloadTarget === null
+                        ? 'Download platform database backup?'
+                        : `Download the backup from ${new Date(downloadTarget.createdAt).toLocaleString()}?`
+                }
+                consequence={
+                    downloadTarget === null
+                        ? 'The dump is downloaded to this browser.'
+                        : `${copySourceLabel(backupReadSource(downloadTarget))}. The dump contains every platform table and must be treated as a secret. Downloads are limited to 64 MiB; a larger archive is refused.`
+                }
+                confirmLabel="Download archive"
+                destructive={false}
+                pending={download.pending}
+                onConfirm={async () => {
+                    if (downloadTarget === null) return
+                    await download.mutateAsync(downloadTarget.id)
+                    setDownloadTarget(null)
+                }}
+            >
+                <p className="text-muted-foreground text-sm">
+                    The browser saves the file. Anyone who can read it can read
+                    every row of the platform database, including credentials
+                    the platform stores.
+                </p>
+            </ConfirmDialog>
 
             <ConfirmDialog
                 open={restoreTarget !== null}
@@ -477,8 +594,9 @@ export default function BackupsPage() {
                 consequence={
                     restoreTarget === null
                         ? 'The platform database is overwritten.'
-                        : `pg_restore --clean --if-exists overwrites the platform database '${restoreTarget.database}'. Data written after this backup is lost; the platform may be unusable until the restore finishes. This cannot be undone.`
+                        : `pg_restore --clean --if-exists overwrites the platform database '${restoreTarget.database}'. Data written after this backup is lost; the platform may be unusable until the restore finishes. This cannot be undone. The schema and migration state are rolled back to this backup, so run migrations or upgrade after the restore. The restore runs inside the request and can outlive a timeout, so do not retry until you check the platform. The archive records only the database name, so confirm it belongs to this platform: a same-named backup from another environment would overwrite this one.`
                 }
+                confirmPhrase={restoreTarget?.database}
                 confirmLabel="Restore platform database"
                 pending={restore.pending}
                 onConfirm={async () => {
@@ -490,11 +608,14 @@ export default function BackupsPage() {
                     setRestoreTarget(null)
                 }}
             >
-                <p className="text-muted-foreground text-sm">
-                    Every service that holds a database connection may need a
-                    restart after the restore. Do this only during a maintenance
-                    window.
-                </p>
+                {restoreTarget === null ? null : (
+                    <p className="text-muted-foreground text-sm">
+                        {copySourceLabel(backupReadSource(restoreTarget))}.
+                        Every service that holds a database connection may need
+                        a restart after the restore. Do this only during a
+                        maintenance window.
+                    </p>
+                )}
             </ConfirmDialog>
 
             <ConfirmDialog
@@ -507,7 +628,12 @@ export default function BackupsPage() {
                         ? 'Delete platform database backup?'
                         : `Delete the backup from ${new Date(deleteTarget.createdAt).toLocaleString()}?`
                 }
-                consequence="The archive and its metadata are removed from the platform backup volume. The platform database itself is not changed."
+                consequence={
+                    deleteTarget !== null && deleteTarget.source === 'remote'
+                        ? 'The archive is removed from the configured destinations; this row has no local archive. The platform database is not changed.'
+                        : 'The local archive and metadata are removed; deletion is requested from the configured primary and secondary destinations. The platform database is not changed.'
+                }
+                confirmPhrase={deleteTarget?.database}
                 confirmLabel="Delete backup"
                 pending={remove.pending}
                 onConfirm={async () => {
@@ -515,7 +641,13 @@ export default function BackupsPage() {
                     await remove.mutateAsync(deleteTarget.id)
                     setDeleteTarget(null)
                 }}
-            />
+            >
+                <p className="text-muted-foreground text-sm">
+                    The server does not report per-destination results: a copy
+                    remains when the destination refuses the delete. Check the
+                    destination after deleting.
+                </p>
+            </ConfirmDialog>
         </PageFrame>
     )
 }

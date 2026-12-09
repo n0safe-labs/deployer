@@ -62,9 +62,31 @@ export function useCopyPlatformBackupToDestination() {
     return useMutationToast({
         label: 'Copy backup to destination',
         success: (result) => result.message,
-        mutationFn: (backupId: string) =>
-            orpcClient.backups.copy({ params: { backupId } }),
+        mutationFn: async (backupId: string) => {
+            const result = await orpcClient.backups.copy({
+                params: { backupId },
+            })
+            // A resolved copy is not a success when no configured destination
+            // answered "ok", and an unverified upload is reported as a warning
+            // even when another destination verified: that checksum was not
+            // proven.
+            const statuses = [
+                result.backup.remote.status,
+                result.backup.secondary.status,
+            ].filter((status) => status !== 'not-configured')
+            const verified = statuses.filter((status) => status === 'ok').length
+            if (verified === 0 || statuses.includes('unverified')) {
+                throw new Error(result.message)
+            }
+            return result
+        },
         invalidate: [orpc.backups.key()],
+        onError: () => {
+            // The throw above skips `onSuccess`; refresh the row states anyway.
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.key(),
+            })
+        },
         onSuccess: () => {
             void queryClient.invalidateQueries({
                 queryKey: orpc.backups.key(),
@@ -99,7 +121,14 @@ export function useDeletePlatformBackup() {
     const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Delete platform database backup',
-        success: (result) => result.message,
+        // The runtime stops reporting once the local archive is gone and
+        // ignores a destination delete failure, so this must not claim that
+        // every off-host copy was removed. A remote-only row has no local
+        // archive, and the runtime says so in its message.
+        success: (result) =>
+            result.message.includes('off-host destination')
+                ? 'Archive deleted from the off-host destination. Other configured copies are deleted only when the destination answers; check the destination.'
+                : 'Local archive deleted. Configured off-host copies are deleted only when the destination answers; check the destination.',
         mutationFn: (backupId: string) =>
             orpcClient.backups.delete({ params: { backupId } }),
         invalidate: [orpc.backups.key()],

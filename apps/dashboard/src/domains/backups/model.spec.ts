@@ -3,26 +3,45 @@ import { describe, expect, it } from 'vitest'
 import type { BackupsItem } from '@deployer/bff-contracts'
 
 import {
+    backupArchiveCounts,
+    backupCopySpread,
     backupEncryptionStatus,
+    backupNeedsCopy,
+    backupReadSource,
+    backupRemoteStatus,
     backupStatus,
-    copyCountsSummary,
     copySourceLabel,
+    copySpreadSummary,
     drillDetail,
     drillStatus,
     encryptionKeyStatus,
     lastCompletedBackup,
     shortChecksum,
     sortBackupsNewestFirst,
-    totalBackupBytes,
+    sourceDestinationLabel,
 } from './model'
 
 const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+
+const remoteState = (
+    status: BackupsItem['remote']['status'] = 'not-configured',
+    uploadedAt: string | null = null
+): BackupsItem['remote'] => ({
+    status,
+    destination: status === 'not-configured' ? null : 's3://bucket/prefix',
+    objectKey: null,
+    uploadedAt,
+    sizeBytes: null,
+    etag: null,
+    error: status === 'failed' ? 'boom' : null,
+})
 
 const backup = (
     id: string,
     createdAt: string,
     status: BackupsItem['status'] = 'completed',
-    sizeBytes = 100
+    sizeBytes = 100,
+    overrides: Partial<BackupsItem> = {}
 ): BackupsItem => ({
     id,
     createdAt,
@@ -42,24 +61,9 @@ const backup = (
     lastDrill: null,
     source: 'local',
     sourceDestination: null,
-    remote: {
-        status: 'not-configured',
-        destination: null,
-        objectKey: null,
-        uploadedAt: null,
-        sizeBytes: null,
-        etag: null,
-        error: null,
-    },
-    secondary: {
-        status: 'not-configured',
-        destination: null,
-        objectKey: null,
-        uploadedAt: null,
-        sizeBytes: null,
-        etag: null,
-        error: null,
-    },
+    remote: remoteState(),
+    secondary: remoteState(),
+    ...overrides,
 })
 
 describe('the backups screen model', () => {
@@ -87,13 +91,23 @@ describe('the backups screen model', () => {
         expect(lastCompletedBackup([])).toBeNull()
     })
 
-    it('sums every listed archive size and shortens a checksum', () => {
-        expect(
-            totalBackupBytes([
-                backup('a', '', 'completed', 100),
-                backup('b', '', 'completed', 23),
-            ])
-        ).toBe(123)
+    it('counts only completed local archives on disk and names remote-only rows', () => {
+        const rows = [
+            backup('a', '', 'completed', 100),
+            backup('b', '', 'completed', 23),
+            backup('c', '', 'completed', 500, {
+                source: 'remote',
+                sourceDestination: 'primary',
+            }),
+            backup('d', '', 'failed', 900),
+        ]
+        expect(backupArchiveCounts(rows)).toEqual({
+            completed: 3,
+            local: 2,
+            localBytes: 123,
+            remoteOnly: 1,
+            failed: 1,
+        })
         expect(shortChecksum(SHA)).toBe(SHA.slice(0, 12))
         expect(shortChecksum(null)).toBe('—')
     })
@@ -145,25 +159,130 @@ describe('the backups screen model', () => {
         ).toBe('Enabled (aes-256-gcm, key v2; 2 versions available)')
     })
 
-    it('labels the copy source and the cross-copy spread', () => {
-        expect(copySourceLabel('local')).toBe('Local archive')
-        expect(copySourceLabel('primary')).toBe('Primary destination')
-        expect(copySourceLabel('secondary')).toBe('Secondary destination')
-        expect(
-            copyCountsSummary({
-                total: 4,
-                local: 2,
-                primary: 3,
-                secondary: 2,
-                localOnly: 1,
-                primaryOnly: 1,
-                secondaryOnly: 0,
-                bothRemote: 1,
-                remoteOnly: 2,
-            })
-        ).toBe(
-            '1 local only · 1 primary only · 0 secondary only · 1 on both destinations'
+    it('calls an unset destination not configured, never local only', () => {
+        expect(backupRemoteStatus('not-configured')).toEqual({
+            tone: 'motion',
+            word: 'Not configured',
+        })
+        expect(backupRemoteStatus('ok').word).toBe('Verified')
+        expect(backupRemoteStatus('unverified').word).toBe('Unverified')
+    })
+
+    it('labels the copy source and the read source a row records', () => {
+        expect(copySourceLabel('local')).toBe('Read from the local archive')
+        expect(copySourceLabel('primary')).toBe(
+            'Read from the primary destination'
         )
+        expect(copySourceLabel('secondary')).toBe(
+            'Read from the secondary destination'
+        )
+        expect(copySourceLabel(null)).toBe('Read source not recorded')
+        expect(backupReadSource(backup('a', ''))).toBe('local')
+        expect(
+            backupReadSource(
+                backup('b', '', 'completed', 100, {
+                    source: 'remote',
+                    sourceDestination: 'secondary',
+                })
+            )
+        ).toBe('secondary')
+        expect(
+            backupReadSource(
+                backup('c', '', 'completed', 100, { source: 'remote' })
+            )
+        ).toBeNull()
+        expect(sourceDestinationLabel('primary')).toBe('Read from primary')
+        expect(sourceDestinationLabel('secondary')).toBe('Read from secondary')
+        expect(sourceDestinationLabel(null)).toBeNull()
+    })
+
+    it('computes the copy spread from completed rows only', () => {
+        const rows = [
+            backup('local-only', '', 'completed', 100, {
+                remote: remoteState('failed'),
+            }),
+            backup('primary-only', '', 'completed', 100, {
+                remote: remoteState('ok'),
+            }),
+            backup('secondary-only', '', 'completed', 100, {
+                secondary: remoteState('ok'),
+            }),
+            backup('both', '', 'completed', 100, {
+                remote: remoteState('ok'),
+                secondary: remoteState('unverified'),
+            }),
+            backup('remote', '', 'completed', 100, {
+                source: 'remote',
+                sourceDestination: 'primary',
+                remote: remoteState('ok'),
+                secondary: remoteState('ok'),
+            }),
+            backup('failed', '', 'failed', 100),
+            backup('creating', '', 'creating', 100),
+        ]
+        expect(backupCopySpread(rows)).toEqual({
+            localOnly: 1,
+            primaryOnly: 1,
+            secondaryOnly: 1,
+            bothDestinations: 1,
+            remoteOnly: 1,
+        })
+        expect(copySpreadSummary(rows)).toBe(
+            '1 local only · 1 primary only · 1 secondary only · 1 on both destinations · 1 remote only'
+        )
+    })
+
+    it('offers a copy only for a local archive with a configured destination that failed or was never set', () => {
+        const configured = { primary: true, secondary: false }
+        expect(
+            backupNeedsCopy(
+                backup('failed', '', 'completed', 100, {
+                    remote: remoteState('failed'),
+                }),
+                configured
+            )
+        ).toBe(true)
+        expect(
+            backupNeedsCopy(
+                backup('unset', '', 'completed', 100, {
+                    remote: remoteState('not-configured'),
+                }),
+                configured
+            )
+        ).toBe(true)
+        expect(
+            backupNeedsCopy(
+                backup('unverified', '', 'completed', 100, {
+                    remote: remoteState('unverified'),
+                }),
+                configured
+            )
+        ).toBe(false)
+        expect(
+            backupNeedsCopy(
+                backup('ok', '', 'completed', 100, {
+                    remote: remoteState('ok'),
+                }),
+                configured
+            )
+        ).toBe(false)
+        expect(
+            backupNeedsCopy(
+                backup('remote', '', 'completed', 100, {
+                    source: 'remote',
+                    remote: remoteState('failed'),
+                }),
+                configured
+            )
+        ).toBe(false)
+        expect(
+            backupNeedsCopy(
+                backup('no-destination', '', 'completed', 100, {
+                    remote: remoteState('failed'),
+                }),
+                { primary: false, secondary: false }
+            )
+        ).toBe(false)
     })
 
     it('describes the last drill and its verified count', () => {
