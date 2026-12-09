@@ -44,7 +44,9 @@ export type SecurityPolicyServiceShape = {
         updatedBy: string
     ) => Effect.Effect<
         MfaPolicyView,
-        SecurityPolicyInvalid | SecurityPolicyUnavailable | SecurityPolicyForbidden,
+        | SecurityPolicyInvalid
+        | SecurityPolicyUnavailable
+        | SecurityPolicyForbidden,
         DatabasePort | Ambient
     >
 }

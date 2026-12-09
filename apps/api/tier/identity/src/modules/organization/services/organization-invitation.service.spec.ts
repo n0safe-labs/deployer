@@ -78,8 +78,14 @@ const organization = (
 
 const seedUsers = (): Map<string, UserAccount> =>
     new Map([
-        ['u-owner', { id: 'u-owner', email: 'owner@example.com', name: 'Owner' }],
-        ['u-admin', { id: 'u-admin', email: 'admin@example.com', name: 'Admin' }],
+        [
+            'u-owner',
+            { id: 'u-owner', email: 'owner@example.com', name: 'Owner' },
+        ],
+        [
+            'u-admin',
+            { id: 'u-admin', email: 'admin@example.com', name: 'Admin' },
+        ],
         [
             'u-member',
             { id: 'u-member', email: 'member@example.com', name: 'Member' },
@@ -88,7 +94,10 @@ const seedUsers = (): Map<string, UserAccount> =>
             'u-invitee',
             { id: 'u-invitee', email: 'invitee@example.com', name: 'Invitee' },
         ],
-        ['u-other', { id: 'u-other', email: 'other@example.com', name: 'Other' }],
+        [
+            'u-other',
+            { id: 'u-other', email: 'other@example.com', name: 'Other' },
+        ],
     ])
 
 const seedMemberships = (): Map<string, OrganizationRole> =>
@@ -332,7 +341,10 @@ describe('OrganizationInvitationService', () => {
     let invitations: FakeInvitationRepository
     let organizations: FakeOrganizationRepository
     let mailer: FakeMailer
-    let audit: { events: unknown[]; record: (event: unknown) => Effect.Effect<void> }
+    let audit: {
+        events: unknown[]
+        record: (event: unknown) => Effect.Effect<void>
+    }
 
     beforeEach(() => {
         users = seedUsers()
@@ -387,10 +399,7 @@ describe('OrganizationInvitationService', () => {
                     Layer.succeed(HttpRequest, systemRequest),
                     Layer.succeed(DatabasePort, {} as never),
                     Layer.succeed(AuditService, audit as never),
-                    Layer.succeed(
-                        OrganizationEmailService,
-                        mailer as never
-                    )
+                    Layer.succeed(OrganizationEmailService, mailer as never)
                 )
             )
         )
@@ -422,7 +431,9 @@ describe('OrganizationInvitationService', () => {
         )
         expect(invitations.rows[0]?.tokenHash).not.toBe(issued.token)
         expect(audit.events).toContainEqual(
-            expect.objectContaining({ action: 'organization-invitation-created' })
+            expect.objectContaining({
+                action: 'organization-invitation-created',
+            })
         )
         expect(mailer.calls).toHaveLength(1)
     })

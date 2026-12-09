@@ -58,9 +58,7 @@ const updateAs = (role: string) =>
 describe('SecurityPolicyService.updateMfaPolicy', () => {
     it('refuses a viewer and a user', async () => {
         for (const role of ['viewer', 'user']) {
-            const outcome = await Effect.runPromise(
-                Effect.flip(updateAs(role))
-            )
+            const outcome = await Effect.runPromise(Effect.flip(updateAs(role)))
 
             expect(outcome).toBeInstanceOf(SecurityPolicyForbidden)
             expect(outcome).toMatchObject({ kind: 'forbidden' })

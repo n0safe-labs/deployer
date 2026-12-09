@@ -164,8 +164,9 @@ describe('the auth audit retention scheduler', () => {
     })
 
     it('records a disabled policy as a successful no-op', async () => {
-        const { runs, run } = harness({ enabled: false, retentionDays: 30 }, () =>
-            Effect.die(new Error('prune must not run'))
+        const { runs, run } = harness(
+            { enabled: false, retentionDays: 30 },
+            () => Effect.die(new Error('prune must not run'))
         )
 
         await run()

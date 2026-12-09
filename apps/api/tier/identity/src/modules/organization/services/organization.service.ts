@@ -89,10 +89,11 @@ export type OrganizationServiceShape = {
         | AuditService
         | StepUpService
     >
-    readonly switchContext: (
-        id: string
-    ) => Effect.Effect<
-        { readonly organization: OrganizationWithRole; readonly role: OrganizationRole },
+    readonly switchContext: (id: string) => Effect.Effect<
+        {
+            readonly organization: OrganizationWithRole
+            readonly role: OrganizationRole
+        },
         OrganizationFailure,
         Ambient | DatabasePort | OrganizationRepository | AuditService
     >
@@ -352,9 +353,7 @@ export class OrganizationService extends Context.Service<
             })
         }
 
-        get(
-            id: string
-        ): ReturnType<OrganizationServiceShape['get']> {
+        get(id: string): ReturnType<OrganizationServiceShape['get']> {
             return Effect.gen({ self: this }, function* () {
                 const scope = yield* this.scopeFor(id)
                 const organization = yield* this.requireOrganization(id)
@@ -424,9 +423,7 @@ export class OrganizationService extends Context.Service<
             })
         }
 
-        remove(
-            id: string
-        ): ReturnType<OrganizationServiceShape['remove']> {
+        remove(id: string): ReturnType<OrganizationServiceShape['remove']> {
             return Effect.gen({ self: this }, function* () {
                 const scope = yield* this.scopeFor(id)
                 // Deletion is owner-only and never platform-admin-bypassed: an
@@ -574,7 +571,9 @@ export class OrganizationService extends Context.Service<
                 })
 
                 const members = yield* repository.members(organizationId)
-                const updated = members.find((member) => member.userId === userId)
+                const updated = members.find(
+                    (member) => member.userId === userId
+                )
                 if (updated === undefined) {
                     return yield* new OrganizationMemberNotFound({ userId })
                 }

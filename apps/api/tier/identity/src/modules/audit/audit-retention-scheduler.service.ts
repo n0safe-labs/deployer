@@ -12,13 +12,11 @@ import { AuditRetentionRepository } from './audit-retention.repository'
 
 export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_ENV =
     'AUTH_AUDIT_ENFORCEMENT_INTERVAL_MS'
-export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_DEFAULT_MS =
-    6 * 60 * 60 * 1000
+export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_DEFAULT_MS = 6 * 60 * 60 * 1000
 export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_MIN_MS = 60_000
 
 export type AuthAuditRetentionRequirements =
-    | AuditRetentionRepository
-    | DatabasePort
+    AuditRetentionRepository | DatabasePort
 
 export type AuthAuditRetentionSchedulerShape =
     ServiceLifecycleShape<AuthAuditRetentionRequirements> & {

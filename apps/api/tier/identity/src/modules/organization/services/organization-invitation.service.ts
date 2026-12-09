@@ -78,7 +78,10 @@ export type OrganizationInvitationServiceShape = {
     ) => Effect.Effect<
         OrganizationInvitationRow[],
         OrganizationFailure,
-        Ambient | DatabasePort | OrganizationRepository | OrganizationInvitationRepository
+        | Ambient
+        | DatabasePort
+        | OrganizationRepository
+        | OrganizationInvitationRepository
     >
     readonly revoke: (
         organizationId: string,
@@ -86,7 +89,11 @@ export type OrganizationInvitationServiceShape = {
     ) => Effect.Effect<
         void,
         OrganizationFailure,
-        Ambient | DatabasePort | OrganizationRepository | OrganizationInvitationRepository | AuditService
+        | Ambient
+        | DatabasePort
+        | OrganizationRepository
+        | OrganizationInvitationRepository
+        | AuditService
     >
     readonly preview: (
         token: string
@@ -100,14 +107,22 @@ export type OrganizationInvitationServiceShape = {
     ) => Effect.Effect<
         { readonly organizationId: string; readonly role: OrganizationRole },
         OrganizationFailure,
-        Ambient | DatabasePort | OrganizationRepository | OrganizationInvitationRepository | AuditService
+        | Ambient
+        | DatabasePort
+        | OrganizationRepository
+        | OrganizationInvitationRepository
+        | AuditService
     >
     readonly decline: (
         token: string
     ) => Effect.Effect<
         void,
         OrganizationFailure,
-        Ambient | DatabasePort | OrganizationRepository | OrganizationInvitationRepository | AuditService
+        | Ambient
+        | DatabasePort
+        | OrganizationRepository
+        | OrganizationInvitationRepository
+        | AuditService
     >
 }
 
@@ -205,11 +220,7 @@ export class OrganizationInvitationService extends Context.Service<
                 }
                 const now = new Date()
                 if (
-                    yield* invitations.pendingExists(
-                        organizationId,
-                        email,
-                        now
-                    )
+                    yield* invitations.pendingExists(organizationId, email, now)
                 ) {
                     return yield* new OrganizationConflict({
                         reason: 'that email already has a pending invitation',

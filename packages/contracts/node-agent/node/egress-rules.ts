@@ -94,7 +94,10 @@ function cidrRange(value: string): { start: number; end: number } | null {
     const [address, prefixText] = value.split('/')
     if (address === undefined || prefixText === undefined) return null
     const octets = address.split('.').map(Number)
-    if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet))) {
+    if (
+        octets.length !== 4 ||
+        octets.some((octet) => !Number.isInteger(octet))
+    ) {
         return null
     }
     const prefix = Number(prefixText)
@@ -158,7 +161,8 @@ function chainNameFor(key: string): string {
 }
 
 function networkName(value: string | null | undefined): string | null {
-    if (value === undefined || value === null || value.trim() === '') return null
+    if (value === undefined || value === null || value.trim() === '')
+        return null
     const trimmed = value.trim()
     if (
         trimmed.length > MAX_NETWORK_NAME_LENGTH ||
@@ -640,13 +644,19 @@ export function parseWorkloadEgressPolicy(
 ): WorkloadEgressPolicyParse {
     const raw = labels[WORKLOAD_EGRESS_POLICY_LABEL]
     if (raw === undefined) {
-        return { ok: false, reason: 'The workload carries no egress policy label' }
+        return {
+            ok: false,
+            reason: 'The workload carries no egress policy label',
+        }
     }
     let value: unknown
     try {
         value = JSON.parse(raw)
     } catch {
-        return { ok: false, reason: 'The egress policy label is not valid JSON' }
+        return {
+            ok: false,
+            reason: 'The egress policy label is not valid JSON',
+        }
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return { ok: false, reason: 'The egress policy must be a JSON object' }
@@ -665,7 +675,10 @@ export function parseWorkloadEgressPolicy(
     ) {
         return { ok: false, reason: 'The egress policy mode is unknown' }
     }
-    if (typeof record.chain !== 'string' || !isWorkloadEgressChain(record.chain)) {
+    if (
+        typeof record.chain !== 'string' ||
+        !isWorkloadEgressChain(record.chain)
+    ) {
         return { ok: false, reason: 'The egress policy chain is invalid' }
     }
     if (typeof record.serviceName !== 'string') {

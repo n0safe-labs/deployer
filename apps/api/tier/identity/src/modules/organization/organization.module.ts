@@ -31,11 +31,7 @@ export class OrganizationDomainModule extends createModuleContext(
             OrganizationMemberController,
             OrganizationInvitationController,
         ],
-        imports: [
-            AuditDomainModule,
-            StepUpDomainModule,
-            RoleDomainModule,
-        ],
+        imports: [AuditDomainModule, StepUpDomainModule, RoleDomainModule],
         exports: [
             OrganizationService,
             OrganizationInvitationService,

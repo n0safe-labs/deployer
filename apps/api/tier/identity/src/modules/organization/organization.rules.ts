@@ -73,7 +73,10 @@ export function canChangeRole(actorRole: string, targetRole: string): boolean {
  * invariant the service applies separately. An administrator may remove only
  * strictly below itself. Nobody may remove themselves here: `leave` is the route.
  */
-export function canRemoveMember(actorRole: string, targetRole: string): boolean {
+export function canRemoveMember(
+    actorRole: string,
+    targetRole: string
+): boolean {
     if (!isOrganizationRole(targetRole)) return false
     const actor = rankOf(actorRole)
     if (actor === ORGANIZATION_ROLE_RANK.owner) return true
@@ -127,7 +130,9 @@ export function normalizeOrganizationSlug(raw: string): string | null {
 }
 
 /** A name's shape is a domain rule, not only the contract's schema. */
-export function assertOrganizationName(name: string): OrganizationInvalid | null {
+export function assertOrganizationName(
+    name: string
+): OrganizationInvalid | null {
     const trimmed = name.trim()
     if (trimmed.length < 1 || trimmed.length > 80) {
         return new OrganizationInvalid({

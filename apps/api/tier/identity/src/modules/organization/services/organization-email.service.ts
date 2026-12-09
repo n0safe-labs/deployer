@@ -51,8 +51,12 @@ export class OrganizationEmailService extends Context.Service<
         }
 
         queueOrganizationInvitation(
-            input: Parameters<OrganizationEmailServiceShape['queueOrganizationInvitation']>[0]
-        ): ReturnType<OrganizationEmailServiceShape['queueOrganizationInvitation']> {
+            input: Parameters<
+                OrganizationEmailServiceShape['queueOrganizationInvitation']
+            >[0]
+        ): ReturnType<
+            OrganizationEmailServiceShape['queueOrganizationInvitation']
+        > {
             const outbox = this.outbox
             return Effect.gen(function* () {
                 return yield* outbox

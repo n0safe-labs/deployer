@@ -505,11 +505,7 @@ describe('ApiKeyService rotation and lifecycle', () => {
 
     it('rotates after a fresh passkey proof', async () => {
         const result = await Effect.runPromise(
-            run(
-                Actor.user('a1', 'admin'),
-                (keys) => keys.rotate('k1'),
-                'ok'
-            )
+            run(Actor.user('a1', 'admin'), (keys) => keys.rotate('k1'), 'ok')
         )
 
         expect(result.key).toBe('dk_new_secret')

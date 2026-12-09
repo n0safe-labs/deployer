@@ -61,11 +61,7 @@ export type AuditRetentionRepositoryShape = {
     /** Append one enforcement ledger row. */
     readonly recordRun: (
         input: AuthAuditRunRecord
-    ) => Effect.Effect<
-        RetentionEnforcementRunRow,
-        unknown,
-        DatabasePort
-    >
+    ) => Effect.Effect<RetentionEnforcementRunRow, unknown, DatabasePort>
 }
 
 const AUTH_RETENTION_LOCK = sql`SELECT pg_try_advisory_xact_lock(hashtext('auth_audit_retention_enforcement')) AS locked`
@@ -127,9 +123,7 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
                             retentionDays: retentionPolicies.retentionDays,
                         })
                         .from(retentionPolicies)
-                        .where(
-                            eq(retentionPolicies.scope, 'auth_audit')
-                        )
+                        .where(eq(retentionPolicies.scope, 'auth_audit'))
                         .limit(1)
                     signal.throwIfAborted()
                     return rows[0] ?? null
@@ -139,13 +133,11 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
         })
     }
 
-    prune(
-        input: {
-            readonly cutoff: Date
-            readonly rowCap: number
-            readonly skipIfLocked: boolean
-        }
-    ): ReturnType<AuditRetentionRepositoryShape['prune']> {
+    prune(input: {
+        readonly cutoff: Date
+        readonly rowCap: number
+        readonly skipIfLocked: boolean
+    }): ReturnType<AuditRetentionRepositoryShape['prune']> {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* fromAbortable(
@@ -164,9 +156,7 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
                         })
 
                         if (input.skipIfLocked) {
-                            const lock = await tx.execute(
-                                AUTH_RETENTION_LOCK
-                            )
+                            const lock = await tx.execute(AUTH_RETENTION_LOCK)
                             const acquired =
                                 (
                                     lock as unknown as {
@@ -211,13 +201,15 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
                         signal.throwIfAborted()
                         const deleted = await tx
                             .delete(authAuditEvents)
-                            .where(sql`${authAuditEvents.id} IN (
+                            .where(
+                                sql`${authAuditEvents.id} IN (
                                 SELECT "id" FROM "auth_audit_events"
                                 WHERE "created_at" < ${input.cutoff}
                                   AND NOT ${AUTH_AUDIT_HOLD}
                                 ORDER BY "id" ASC
                                 LIMIT ${rowCap}
-                            )`)
+                            )`
+                            )
                             .returning({ id: authAuditEvents.id })
                         signal.throwIfAborted()
 

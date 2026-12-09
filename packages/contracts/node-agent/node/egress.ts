@@ -86,8 +86,7 @@ export const workloadEgressEnforcementSchema = z.object({
 export type WorkloadEgressEnforcement = z.infer<
     typeof workloadEgressEnforcementSchema
 >
-export type WorkloadEgressEnforcementState =
-    WorkloadEgressEnforcement['state']
+export type WorkloadEgressEnforcementState = WorkloadEgressEnforcement['state']
 export type WorkloadEgressScope = WorkloadEgressEnforcement['scope']
 
 export const workloadEgressApplyInputSchema = z.object({

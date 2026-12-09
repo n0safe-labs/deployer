@@ -49,7 +49,10 @@ export type AcceptedOrganizationInvitation = {
 }
 
 export type AcceptOutcome =
-    | { readonly kind: 'accepted'; readonly accepted: AcceptedOrganizationInvitation }
+    | {
+          readonly kind: 'accepted'
+          readonly accepted: AcceptedOrganizationInvitation
+      }
     | { readonly kind: 'not_pending' }
     | { readonly kind: 'already_member' }
     | { readonly kind: 'email_mismatch' }
@@ -153,8 +156,7 @@ export function deriveInvitationStatus(
     expiresAt: Date,
     now: Date
 ): OrganizationInvitationStatus {
-    return status === 'pending' &&
-        expiresAt.getTime() <= now.getTime()
+    return status === 'pending' && expiresAt.getTime() <= now.getTime()
         ? 'expired'
         : status
 }
@@ -186,7 +188,9 @@ export class OrganizationInvitationRepository extends Context.Service<
 >()('identity/OrganizationInvitationRepository') {
     static readonly live = class OrganizationInvitationRepositoryImpl implements OrganizationInvitationRepositoryShape {
         insert(
-            input: Parameters<OrganizationInvitationRepositoryShape['insert']>[0]
+            input: Parameters<
+                OrganizationInvitationRepositoryShape['insert']
+            >[0]
         ): ReturnType<OrganizationInvitationRepositoryShape['insert']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -245,11 +249,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                         )
                         .orderBy(desc(organizationInvitation.createdAt))
                     return rows.map((row) =>
-                        toRow(
-                            row.invitation,
-                            row.inviterEmail ?? null,
-                            now
-                        )
+                        toRow(row.invitation, row.inviterEmail ?? null, now)
                     )
                 })
             })
@@ -304,18 +304,12 @@ export class OrganizationInvitationRepository extends Context.Service<
                                 organizationInvitation.organizationId
                             )
                         )
-                        .where(
-                            eq(
-                                organizationInvitation.tokenHash,
-                                tokenHash
-                            )
-                        )
+                        .where(eq(organizationInvitation.tokenHash, tokenHash))
                         .limit(1)
                     const found = rows[0]
                     if (found === undefined) return null
-                    const status =
-                        found.invitation
-                            .status as OrganizationInvitationStatus
+                    const status = found.invitation
+                        .status as OrganizationInvitationStatus
                     return {
                         organizationId: found.invitation.organizationId,
                         organizationName: found.organizationName,
@@ -386,10 +380,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                                             organizationMember.organizationId,
                                             invitation.organizationId
                                         ),
-                                        eq(
-                                            organizationMember.userId,
-                                            userId
-                                        )
+                                        eq(organizationMember.userId, userId)
                                     )
                                 )
                                 .limit(1)
@@ -475,10 +466,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                         .from(organizationInvitation)
                         .where(
                             and(
-                                eq(
-                                    organizationInvitation.tokenHash,
-                                    tokenHash
-                                ),
+                                eq(organizationInvitation.tokenHash, tokenHash),
                                 eq(organizationInvitation.status, 'pending'),
                                 gt(organizationInvitation.expiresAt, now)
                             )
@@ -488,9 +476,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                     if (found === undefined) {
                         return 'not_pending' as const
                     }
-                    if (
-                        found.email.toLowerCase() !== email.toLowerCase()
-                    ) {
+                    if (found.email.toLowerCase() !== email.toLowerCase()) {
                         return 'email_mismatch' as const
                     }
                     const rows = await db
@@ -502,10 +488,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                         })
                         .where(
                             and(
-                                eq(
-                                    organizationInvitation.tokenHash,
-                                    tokenHash
-                                ),
+                                eq(organizationInvitation.tokenHash, tokenHash),
                                 eq(organizationInvitation.status, 'pending'),
                                 gt(organizationInvitation.expiresAt, now)
                             )
@@ -541,10 +524,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                                     organizationInvitation.organizationId,
                                     organizationId
                                 ),
-                                eq(
-                                    organizationInvitation.id,
-                                    invitationId
-                                ),
+                                eq(organizationInvitation.id, invitationId),
                                 eq(organizationInvitation.status, 'pending'),
                                 gt(organizationInvitation.expiresAt, now)
                             )
@@ -561,10 +541,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                                     organizationInvitation.organizationId,
                                     organizationId
                                 ),
-                                eq(
-                                    organizationInvitation.id,
-                                    invitationId
-                                )
+                                eq(organizationInvitation.id, invitationId)
                             )
                         )
                         .limit(1)
@@ -580,10 +557,7 @@ export class OrganizationInvitationRepository extends Context.Service<
                                     organizationInvitation.organizationId,
                                     organizationId
                                 ),
-                                eq(
-                                    organizationInvitation.id,
-                                    invitationId
-                                ),
+                                eq(organizationInvitation.id, invitationId),
                                 eq(organizationInvitation.status, 'pending'),
                                 lte(organizationInvitation.expiresAt, now)
                             )

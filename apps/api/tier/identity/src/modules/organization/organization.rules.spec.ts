@@ -141,7 +141,9 @@ describe('organization slug and name rules', () => {
     })
 
     it('normalizes an operator-supplied slug and refuses illegal shapes', () => {
-        expect(normalizeOrganizationSlug('  Acme-Rockets ')).toBe('acme-rockets')
+        expect(normalizeOrganizationSlug('  Acme-Rockets ')).toBe(
+            'acme-rockets'
+        )
         expect(normalizeOrganizationSlug('a')).toBeNull()
         expect(normalizeOrganizationSlug('has spaces')).toBeNull()
         expect(normalizeOrganizationSlug('-leading')).toBeNull()

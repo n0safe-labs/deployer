@@ -42,12 +42,18 @@ type State = {
 const users = new Map<string, UserAccount>([
     ['u-owner', { id: 'u-owner', email: 'owner@example.com', name: 'Owner' }],
     ['u-admin', { id: 'u-admin', email: 'admin@example.com', name: 'Admin' }],
-    ['u-member', { id: 'u-member', email: 'member@example.com', name: 'Member' }],
+    [
+        'u-member',
+        { id: 'u-member', email: 'member@example.com', name: 'Member' },
+    ],
     [
         'u-outsider',
         { id: 'u-outsider', email: 'outsider@example.com', name: 'Outsider' },
     ],
-    ['u-owner2', { id: 'u-owner2', email: 'owner2@example.com', name: 'Second' }],
+    [
+        'u-owner2',
+        { id: 'u-owner2', email: 'owner2@example.com', name: 'Second' },
+    ],
 ])
 
 const organizationRecord = (
@@ -69,13 +75,22 @@ class FakeOrganizationRepository {
     state: State = {
         organizations: new Map(),
         memberships: new Map(),
-        sessions: new Map([['session-1', null], ['session-2', null]]),
+        sessions: new Map([
+            ['session-1', null],
+            ['session-2', null],
+        ]),
         nextId: 3,
     }
 
     constructor() {
-        this.state.organizations.set('org-1', organizationRecord('org-1', 'Acme', 'acme'))
-        this.state.organizations.set('org-2', organizationRecord('org-2', 'Beta', 'beta'))
+        this.state.organizations.set(
+            'org-1',
+            organizationRecord('org-1', 'Acme', 'acme')
+        )
+        this.state.organizations.set(
+            'org-2',
+            organizationRecord('org-2', 'Beta', 'beta')
+        )
         this.state.memberships.set(
             'org-1',
             new Map([
@@ -104,7 +119,9 @@ class FakeOrganizationRepository {
     }
 
     memberCount(organizationId: string) {
-        return Effect.succeed(this.state.memberships.get(organizationId)?.size ?? 0)
+        return Effect.succeed(
+            this.state.memberships.get(organizationId)?.size ?? 0
+        )
     }
 
     listForUser(userId: string): Effect.Effect<OrganizationWithRole[]> {
@@ -332,10 +349,7 @@ describe('OrganizationService authorization', () => {
                         OrganizationService,
                         new OrganizationService.live()
                     ),
-                    Layer.succeed(
-                        OrganizationRepository,
-                        repository as never
-                    ),
+                    Layer.succeed(OrganizationRepository, repository as never),
                     Layer.succeed(CurrentActor, actor),
                     Layer.succeed(Correlation, { id: 'test' }),
                     Layer.succeed(HttpRequest, systemRequest),
@@ -354,8 +368,7 @@ describe('OrganizationService authorization', () => {
 
     it('refuses a non-member every read and mutation of a tenant', async () => {
         for (const call of [
-            (service: OrganizationService['Service']) =>
-                service.get('org-1'),
+            (service: OrganizationService['Service']) => service.get('org-1'),
             (service: OrganizationService['Service']) =>
                 service.listMembers('org-1'),
             (service: OrganizationService['Service']) =>
@@ -499,7 +512,9 @@ describe('OrganizationService authorization', () => {
 
         stepUp.ok = true
         await Effect.runPromise(
-            run(owner, (service) => service.transferOwnership('org-1', 'u-member'))
+            run(owner, (service) =>
+                service.transferOwnership('org-1', 'u-member')
+            )
         )
         expect(repository.state.memberships.get('org-1')?.get('u-member')).toBe(
             'owner'
@@ -526,9 +541,9 @@ describe('OrganizationService authorization', () => {
         )
         expect(created.role).toBe('owner')
         expect(created.slug).toBe('acme-2')
-        expect(repository.state.memberships.get(created.id)?.get('u-member')).toBe(
-            'owner'
-        )
+        expect(
+            repository.state.memberships.get(created.id)?.get('u-member')
+        ).toBe('owner')
 
         const explicit = await Effect.runPromise(
             Effect.flip(
@@ -548,7 +563,9 @@ describe('OrganizationService authorization', () => {
         expect(repository.state.sessions.get('session-1')).toBe('org-1')
 
         const refused = await Effect.runPromise(
-            Effect.flip(run(outsider, (service) => service.switchContext('org-1')))
+            Effect.flip(
+                run(outsider, (service) => service.switchContext('org-1'))
+            )
         )
         expect(refused).toBeInstanceOf(OrganizationForbidden)
 

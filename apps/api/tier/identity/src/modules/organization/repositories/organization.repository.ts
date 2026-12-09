@@ -220,9 +220,7 @@ function isUniqueViolation(cause: unknown): boolean {
     )
 }
 
-function toRecord(
-    row: typeof organization.$inferSelect
-): OrganizationRecord {
+function toRecord(row: typeof organization.$inferSelect): OrganizationRecord {
     return {
         id: row.id,
         name: row.name,
@@ -362,8 +360,7 @@ export class OrganizationRepository extends Context.Service<
                     return rows.map((row) => ({
                         ...toRecord(row.organization),
                         role: row.role as OrganizationRole,
-                        memberCount:
-                            totalById.get(row.organization.id) ?? 0,
+                        memberCount: totalById.get(row.organization.id) ?? 0,
                     }))
                 })
             })
@@ -442,10 +439,7 @@ export class OrganizationRepository extends Context.Service<
                             name: user.name,
                         })
                         .from(organizationMember)
-                        .innerJoin(
-                            user,
-                            eq(user.id, organizationMember.userId)
-                        )
+                        .innerJoin(user, eq(user.id, organizationMember.userId))
                         .where(
                             eq(
                                 organizationMember.organizationId,
@@ -473,10 +467,7 @@ export class OrganizationRepository extends Context.Service<
                             role: organizationMember.role,
                         })
                         .from(organizationMember)
-                        .innerJoin(
-                            user,
-                            eq(user.id, organizationMember.userId)
-                        )
+                        .innerJoin(user, eq(user.id, organizationMember.userId))
                         .where(
                             and(
                                 eq(
@@ -592,9 +583,7 @@ export class OrganizationRepository extends Context.Service<
             })
         }
 
-        delete(
-            id: string
-        ): ReturnType<OrganizationRepositoryShape['delete']> {
+        delete(id: string): ReturnType<OrganizationRepositoryShape['delete']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -641,10 +630,7 @@ export class OrganizationRepository extends Context.Service<
                                     organizationMember.organizationId,
                                     input.organizationId
                                 ),
-                                eq(
-                                    organizationMember.userId,
-                                    input.userId
-                                )
+                                eq(organizationMember.userId, input.userId)
                             )
                         )
                         .limit(1)
@@ -772,10 +758,7 @@ export class OrganizationRepository extends Context.Service<
                                         organizationMember.organizationId,
                                         organizationId
                                     ),
-                                    eq(
-                                        organizationMember.userId,
-                                        fromUserId
-                                    )
+                                    eq(organizationMember.userId, fromUserId)
                                 )
                             )
                         await tx
@@ -787,10 +770,7 @@ export class OrganizationRepository extends Context.Service<
                                         organizationMember.organizationId,
                                         organizationId
                                     ),
-                                    eq(
-                                        organizationMember.userId,
-                                        toUserId
-                                    )
+                                    eq(organizationMember.userId, toUserId)
                                 )
                             )
                         return 'transferred'
@@ -821,7 +801,9 @@ export class OrganizationRepository extends Context.Service<
 
         activeOrganizationForSession(
             sessionId: string
-        ): ReturnType<OrganizationRepositoryShape['activeOrganizationForSession']> {
+        ): ReturnType<
+            OrganizationRepositoryShape['activeOrganizationForSession']
+        > {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -878,10 +860,7 @@ export class OrganizationRepository extends Context.Service<
                                             organizationMember.organizationId,
                                             DEFAULT_ORGANIZATION_ID
                                         ),
-                                        eq(
-                                            organizationMember.userId,
-                                            userId
-                                        ),
+                                        eq(organizationMember.userId, userId),
                                         ne(organizationMember.role, 'owner')
                                     )
                                 )
