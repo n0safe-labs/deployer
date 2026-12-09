@@ -1,0 +1,6 @@
+[run]
+# The docs build must run Next under Node: fumadocs-mdx 16 evaluates MDX through
+# `module.registerHooks`, which Bun's runtime does not provide. The root bunfig
+# forces scripts onto Bun; this workspace opts out so `node .../next build` is
+# really Node.
+bun = false
