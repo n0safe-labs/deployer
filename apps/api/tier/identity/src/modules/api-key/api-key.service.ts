@@ -1,6 +1,10 @@
 import { Context, Effect } from 'effect'
 
-import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
+import {
+    CurrentActor,
+    fromAbortable,
+    type Ambient,
+} from '@n0safe-labs/effect-core'
 
 import { isPermission, platformRoleRank } from '@deployer/auth/authz'
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
@@ -25,7 +29,6 @@ import {
     type ApiKeyScopeRecord,
 } from './api-key.repository'
 import { statementOfScopes } from './api-key.utils'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** What `create` answers: the row plus the raw key, which is shown exactly once. */
 export type IssuedApiKey = {
@@ -489,6 +492,21 @@ export class ApiKeyService extends Context.Service<
                         reason: 'a revoked key cannot be rotated',
                     })
                 }
+                // A rotated key already has its successor; rotating it again would fork the
+                // lineage and leave two live replacements. Rotate the successor instead.
+                if (current.rotatedToId !== null) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'this key was already rotated; rotate its successor instead',
+                    })
+                }
+                if (
+                    current.rotationEndsAt !== null &&
+                    current.rotationEndsAt <= new Date()
+                ) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'the rotation window for this key has ended',
+                    })
+                }
                 if (
                     current.expiresAt !== null &&
                     current.expiresAt <= new Date()
@@ -599,6 +617,21 @@ export class ApiKeyService extends Context.Service<
                 if (!current.enabled || current.revokedAt !== null) {
                     return yield* new ApiKeyForbidden({
                         reason: 'a revoked key cannot be rotated',
+                    })
+                }
+                // A rotated key already has its successor; rotating it again would fork the
+                // lineage and leave two live replacements. Rotate the successor instead.
+                if (current.rotatedToId !== null) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'this key was already rotated; rotate its successor instead',
+                    })
+                }
+                if (
+                    current.rotationEndsAt !== null &&
+                    current.rotationEndsAt <= new Date()
+                ) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'the rotation window for this key has ended',
                     })
                 }
                 if (

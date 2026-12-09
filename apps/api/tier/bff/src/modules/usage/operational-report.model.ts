@@ -224,14 +224,17 @@ export function renderJson(document: OperationalReportDocument): string {
     return `${JSON.stringify(document, null, 2)}\n`
 }
 
-const escapeCsv = (value: unknown): string => {
+/** The scalar types a CSV cell can hold; `String` is only called on the safe ones. */
+type CsvScalar = string | number | boolean | null | undefined
+
+const escapeCsv = (value: CsvScalar): string => {
     if (value === null || value === undefined) return ''
     const text =
         typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value)
     return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
-const csvLine = (values: readonly unknown[]): string =>
+const csvLine = (values: readonly CsvScalar[]): string =>
     values.map(escapeCsv).join(',')
 
 /**

@@ -288,7 +288,7 @@ export function validatePostmortemFields(fields: PostmortemFields): string[] {
         }
     }
     text('the title', fields.title, POSTMORTEM_LIMITS.title)
-    if (fields.title !== undefined && fields.title.trim() === '') {
+    if (fields.title?.trim() === '') {
         problems.push('the title cannot be empty')
     }
     text('the summary', fields.summary, POSTMORTEM_LIMITS.summary)
@@ -345,7 +345,7 @@ export function validateActionFields(input: {
             `the action title is longer than ${String(POSTMORTEM_LIMITS.actionTitle)} characters`
         )
     }
-    if (input.title !== undefined && input.title.trim() === '') {
+    if (input.title?.trim() === '') {
         problems.push('the action title cannot be empty')
     }
     if (

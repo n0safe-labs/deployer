@@ -8,15 +8,16 @@ import { AttentionClientsPort } from '../../attention/attention.ports'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
 import { IncidentService } from '../../inbox/services/incident.service'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
+import { OperationalReportRepository } from '../repositories/operational-report.repository'
+import { UsageClientsPort } from '../usage.ports'
+
+import { UsageService } from './usage.service'
+
 import type {
     NewOperationalReport,
     OperationalReportRepositoryShape,
     OperationalReportView,
 } from '../repositories/operational-report.repository'
-import { OperationalReportRepository } from '../repositories/operational-report.repository'
-import { UsageClientsPort } from '../usage.ports'
-
-import { UsageService } from './usage.service'
 
 const INCIDENT_ID = 'service:11111111-1111-4111-8111-111111111111@1764547200000'
 

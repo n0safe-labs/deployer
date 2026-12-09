@@ -126,10 +126,10 @@ describe('SLO report rendering', () => {
         const [header = [], row = []] = splitCsv(csv)
 
         expect(header).toContain('observed_p95_ms')
-        expect(row?.[0]).toBe(GENERATED_AT)
-        expect(row?.[1]).toBe(PERIOD.start)
-        expect(row?.[header.indexOf('key')]).toBe(objective().key)
-        expect(row?.[header.indexOf('observed_p95_ms')]).toBe('')
+        expect(row[0]).toBe(GENERATED_AT)
+        expect(row[1]).toBe(PERIOD.start)
+        expect(row[header.indexOf('key')]).toBe(objective().key)
+        expect(row[header.indexOf('observed_p95_ms')]).toBe('')
     })
 
     it('quotes a subject that contains a comma', () => {
@@ -166,11 +166,11 @@ describe('incident report rendering', () => {
         const [header = [], row = []] = splitCsv(csv)
 
         expect(header).toContain('note_count')
-        expect(row?.[header.indexOf('id')]).toBe(incident().id)
-        expect(row?.[header.indexOf('state')]).toBe('resolved')
+        expect(row[header.indexOf('id')]).toBe(incident().id)
+        expect(row[header.indexOf('state')]).toBe('resolved')
         // `audit` did not answer, so the count is unknown, not zero.
-        expect(row?.[header.indexOf('note_count')]).toBe('')
-        expect(row?.[header.indexOf('acknowledged_at')]).toBe('')
+        expect(row[header.indexOf('note_count')]).toBe('')
+        expect(row[header.indexOf('acknowledged_at')]).toBe('')
     })
 
     it('states coverage and truncation in JSON instead of hiding them', () => {

@@ -11,6 +11,14 @@ import type {
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
+    IncidentPostmortemActionNotFoundError,
+    IncidentPostmortemExistsError,
+    IncidentPostmortemInvalidError,
+    IncidentPostmortemNotFoundError,
+    IncidentPostmortemStateError,
+    IncidentPostmortemStaleError,
+} from '../inbox.errors'
+import {
     areActionsEditable,
     checkApproval,
     checkDraftTransition,
@@ -26,18 +34,11 @@ import {
     type PostmortemFields,
     type PostmortemRecord,
 } from '../incident-postmortem.model'
-import {
-    IncidentPostmortemActionNotFoundError,
-    IncidentPostmortemExistsError,
-    IncidentPostmortemInvalidError,
-    IncidentPostmortemNotFoundError,
-    IncidentPostmortemStateError,
-    IncidentPostmortemStaleError,
-} from '../inbox.errors'
 import { IncidentPostmortemRepository } from '../repositories/incident-postmortem.repository'
-import type { IncidentRepository } from '../repositories/incident.repository'
 
 import { IncidentService } from './incident.service'
+
+import type { IncidentRepository } from '../repositories/incident.repository'
 
 /**
  * The postmortem editor.

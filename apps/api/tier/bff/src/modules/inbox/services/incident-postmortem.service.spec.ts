@@ -3,10 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import type {
-    PostmortemActionRecord,
-    PostmortemRecord,
-} from '../incident-postmortem.model'
 import {
     IncidentPostmortemRepository,
     type IncidentPostmortemRepositoryShape,
@@ -17,8 +13,13 @@ import {
 } from '../repositories/incident-postmortem.repository'
 import { IncidentRepository } from '../repositories/incident.repository'
 
-import { IncidentService } from './incident.service'
 import { IncidentPostmortemService } from './incident-postmortem.service'
+import { IncidentService } from './incident.service'
+
+import type {
+    PostmortemActionRecord,
+    PostmortemRecord,
+} from '../incident-postmortem.model'
 
 const INCIDENT_ID = 'service:22222222-2222-4222-8222-222222222222@1764547200000'
 const RESOURCE_KEY = 'service:22222222-2222-4222-8222-222222222222'
@@ -87,7 +88,7 @@ function makeRepository(seed: PostmortemRecord | null) {
     })
     const update = vi.fn(
         (id: string, patch: PostmortemPatch, expectedRowVersion: number) => {
-            if (stored === null || stored.id !== id) return Effect.succeed(null)
+            if (stored?.id !== id) return Effect.succeed(null)
             if (stored.rowVersion !== expectedRowVersion) {
                 return Effect.succeed(null)
             }
