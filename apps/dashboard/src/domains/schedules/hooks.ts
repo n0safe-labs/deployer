@@ -39,10 +39,6 @@ export function useServiceScheduleRuns(
             },
         }),
         enabled: serviceId !== '' && scheduleId !== undefined,
-        // A run started here (or by the clock) settles on the server; poll while the panel is
-        // open so a `running` row becomes `success`/`failed` without a window focus.
-        refetchInterval: 5_000,
-        refetchIntervalInBackground: false,
     })
 }
 

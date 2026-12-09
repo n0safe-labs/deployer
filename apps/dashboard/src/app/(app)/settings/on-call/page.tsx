@@ -83,7 +83,7 @@ export default function OnCallPage() {
         setSheet(null)
     }
 
-    // The overview polls in the background; only an explicit Refresh should show progress.
+    // Only an explicit Refresh shows progress; the read is not a live stream.
     const refresh = async () => {
         setRefreshing(true)
         try {
