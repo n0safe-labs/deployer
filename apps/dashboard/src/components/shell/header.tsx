@@ -5,6 +5,8 @@ import { Bell, Menu, Search, X } from 'lucide-react'
 import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
 
 import { useInbox } from '@/domains/inbox/hooks'
+import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
+import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
 import { INBOX } from '@/lib/nav'
@@ -19,6 +21,7 @@ import { ThemeToggle } from './theme-toggle'
  * title and actions, so nothing here competes with them.
  */
 function InboxLink() {
+    const t = useT()
     const { data: session } = useSession()
     // No confirmed session, nobody to ask for an inbox: firing the list during the auth
     // gate's check returns 401 and would bounce a valid session to sign-in.
@@ -27,8 +30,10 @@ function InboxLink() {
     const count = query.data?.items.length
     const label =
         count === undefined || count === 0
-            ? 'Inbox'
-            : `Inbox, ${String(count)} ${count === 1 ? 'item needs' : 'items need'} you`
+            ? t('shell.inbox')
+            : t(count === 1 ? 'shell.inboxCountOne' : 'shell.inboxCountMany', {
+                  count,
+              })
     return (
         <IconButton aria-label={label} asChild className="relative">
             <AppLink href={INBOX.href}>
@@ -55,12 +60,15 @@ export function ShellHeader({
     onToggleNav: () => void
     onOpenSearch: () => void
 }) {
+    const t = useT()
     return (
         <header className="bg-background/90 border-border sticky top-0 z-30 flex h-12 items-center gap-2 border-b px-4 backdrop-blur sm:px-8">
             <div className="flex items-center gap-2 md:hidden">
                 <IconButton
                     aria-label={
-                        navOpen ? 'Close navigation' : 'Open navigation'
+                        navOpen
+                            ? t('shell.closeNavigation')
+                            : t('shell.openNavigation')
                     }
                     aria-expanded={navOpen}
                     tooltip={false}
@@ -80,12 +88,15 @@ export function ShellHeader({
                     onClick={onOpenSearch}
                     iconStart={<Search aria-hidden />}
                     className="text-muted-foreground mr-1"
-                    aria-label="Search and commands"
+                    aria-label={t('shell.searchAndCommands')}
                 >
-                    <span className="max-sm:sr-only">Search</span>
+                    <span className="max-sm:sr-only">{t('shell.search')}</span>
                     <Shortcut keys={['⌘', 'K']} className="max-sm:hidden" />
                 </Button>
                 <InboxLink />
+                <div className="hidden sm:block">
+                    <LocaleSwitcher compact />
+                </div>
                 <ThemeToggle />
             </div>
         </header>

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 
 import { Logo } from '@deployer/ui/dashboard'
 
+import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/app-link'
 import { authClient, useSession } from '@/lib/auth'
 import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav'
@@ -18,6 +19,7 @@ function NavLink({
     active: boolean
     onNavigate?: () => void
 }) {
+    const t = useT()
     const Icon = item.icon
     return (
         <AppLink
@@ -38,7 +40,7 @@ function NavLink({
                 />
             ) : null}
             <Icon className="size-[18px] shrink-0" aria-hidden />
-            {item.label}
+            {t(item.labelKey)}
             {item.key ? (
                 <span
                     aria-hidden
@@ -56,6 +58,7 @@ function NavLink({
  * top, administration below, the signed-in person at the foot.
  */
 export function Rail({ onNavigate }: { onNavigate?: () => void }) {
+    const t = useT()
     const pathname = usePathname()
     const router = useRouter()
     const { data: session } = useSession()
@@ -72,14 +75,17 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
                 <AppLink
                     href="/"
                     onClick={onNavigate}
-                    aria-label="Deployer, home"
+                    aria-label={t('shell.home')}
                     className="focus-visible:ring-sidebar-ring block w-fit rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                 >
                     <Logo tone="on-ink" title={null} className="h-6" />
                 </AppLink>
             </div>
 
-            <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3">
+            <nav
+                aria-label={t('shell.mainNav')}
+                className="flex flex-1 flex-col gap-1 px-3"
+            >
                 {WORK.map((item) => (
                     <NavLink
                         key={item.href}
@@ -114,7 +120,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
                     onClick={() => void signOut()}
                     className="text-sidebar-foreground/70 hover:text-sidebar-accent-foreground hover:bg-sidebar-accent/60 h-9 w-full rounded-md px-3 text-left text-sm transition-colors"
                 >
-                    Sign out
+                    {t('shell.signOut')}
                 </button>
             </div>
         </div>

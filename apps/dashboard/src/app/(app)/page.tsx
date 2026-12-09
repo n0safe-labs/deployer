@@ -22,6 +22,7 @@ import { useFleetOverview } from '@/domains/fleet/hooks'
 import { ReleaseActivityPanel } from '@/domains/insights/components/release-activity-panel'
 import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
 import { SetupChecklist } from '@/domains/insights/components/setup-checklist'
+import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/app-link'
 import { humanizeStamps } from '@/lib/humanize'
 
@@ -69,6 +70,7 @@ function ReleaseList({
 }
 
 function NeedsYouRow({ item }: { item: NeedsYou }) {
+    const t = useT()
     const blocking = item.severity === 'blocking'
     return (
         <li>
@@ -80,7 +82,11 @@ function NeedsYouRow({ item }: { item: NeedsYou }) {
                     <span className="font-medium">{item.title}</span>
                     <StatusMark
                         tone={blocking ? 'fault' : 'idle'}
-                        word={blocking ? 'Blocking' : 'Needs action'}
+                        word={
+                            blocking
+                                ? t('board.blocking')
+                                : t('board.needsAction')
+                        }
                         className="shrink-0"
                     />
                 </div>
@@ -113,6 +119,7 @@ function BoardHeadline({
     /** The last read failed: the numbers are the last known ones, not the current ones. */
     stale: boolean
 }) {
+    const t = useT()
     const quiet = rolling === 0 && needs === 0
     return (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -123,7 +130,7 @@ function BoardHeadline({
                     className="text-muted-foreground text-sm font-medium"
                     aria-live="polite"
                 >
-                    All quiet
+                    {t('board.allQuiet')}
                 </span>
             ) : (
                 <span
@@ -139,7 +146,11 @@ function BoardHeadline({
                             {rolling}
                         </span>
                         <span className="text-muted-foreground text-sm">
-                            rolling out
+                            {t(
+                                rolling === 1
+                                    ? 'board.rollingOutOne'
+                                    : 'board.rollingOutMany'
+                            )}
                         </span>
                     </span>
                     <span aria-hidden className="text-muted-foreground/50">
@@ -150,7 +161,11 @@ function BoardHeadline({
                             {needs}
                         </span>
                         <span className="text-muted-foreground text-sm">
-                            {needs === 1 ? 'needs you' : 'need you'}
+                            {t(
+                                needs === 1
+                                    ? 'board.needsYouOne'
+                                    : 'board.needsYouMany'
+                            )}
                         </span>
                     </span>
                 </span>
@@ -159,10 +174,10 @@ function BoardHeadline({
                 {stale ? (
                     // A read that failed must not keep claiming to be current.
                     <span className="text-fault font-medium">
-                        Not updating since{' '}
+                        {t('board.notUpdating')}{' '}
                     </span>
                 ) : (
-                    'Updated '
+                    <>{t('board.updated')} </>
                 )}
                 <Time value={generatedAt} />
             </p>
@@ -171,6 +186,7 @@ function BoardHeadline({
 }
 
 export default function BoardPage() {
+    const t = useT()
     const query = useBoard()
     const [starting, setStarting] = useState(false)
     const board = query.data
@@ -205,7 +221,7 @@ export default function BoardPage() {
     return (
         <PageFrame>
             <PageHeader
-                title="Board"
+                title={t('board.title')}
                 actions={
                     <>
                         <Button
@@ -214,7 +230,7 @@ export default function BoardPage() {
                             onClick={refresh}
                         >
                             <RefreshCw aria-hidden />
-                            Refresh
+                            {t('board.refresh')}
                         </Button>
                         <Button
                             variant="primary"
@@ -222,7 +238,7 @@ export default function BoardPage() {
                                 setStarting(true)
                             }}
                         >
-                            New deployment
+                            {t('board.newDeployment')}
                         </Button>
                     </>
                 }
@@ -250,10 +266,12 @@ export default function BoardPage() {
                     {neverShipped ? null : (
                         <>
                             <Panel
-                                title="Rolling out"
+                                title={t('board.rollingOut')}
                                 meta={
                                     board && !releasesUnread
-                                        ? `${String(board.rollingOut.length)} now`
+                                        ? t('board.rollingOutMeta', {
+                                              count: board.rollingOut.length,
+                                          })
                                         : undefined
                                 }
                             >
@@ -268,15 +286,15 @@ export default function BoardPage() {
                                     <ReleaseList
                                         runs={board?.rollingOut ?? []}
                                         empty={{
-                                            title: 'Nothing is rolling out',
-                                            hint: 'When you ship a service, its deployment appears here while it builds and rolls out.',
+                                            title: t('board.emptyRollingTitle'),
+                                            hint: t('board.emptyRollingHint'),
                                             action: (
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"
                                                     onClick={startRelease}
                                                 >
-                                                    New deployment
+                                                    {t('board.newDeployment')}
                                                 </Button>
                                             ),
                                         }}
@@ -285,10 +303,13 @@ export default function BoardPage() {
                             </Panel>
 
                             <Panel
-                                title="Just left"
+                                title={t('board.recent')}
                                 meta={
                                     board && !releasesUnread
-                                        ? `${String(board.recent.items.length)} of ${String(board.recent.total)} deployments`
+                                        ? t('board.recentMeta', {
+                                              shown: board.recent.items.length,
+                                              total: board.recent.total,
+                                          })
                                         : undefined
                                 }
                                 actions={
@@ -296,7 +317,7 @@ export default function BoardPage() {
                                         href="/releases"
                                         className="text-primary text-sm font-medium hover:underline"
                                     >
-                                        All deployments
+                                        {t('board.allDeployments')}
                                     </AppLink>
                                 }
                             >
@@ -311,8 +332,8 @@ export default function BoardPage() {
                                     <ReleaseList
                                         runs={board?.recent.items ?? []}
                                         empty={{
-                                            title: 'No deployment has finished yet',
-                                            hint: 'Finished deployments (live, failed or cancelled) are listed here, newest first. Start one from New deployment above.',
+                                            title: t('board.emptyRecentTitle'),
+                                            hint: t('board.emptyRecentHint'),
                                         }}
                                     />
                                 )}
@@ -324,7 +345,7 @@ export default function BoardPage() {
 
                 <div className="space-y-6">
                     <Panel
-                        title="Needs you"
+                        title={t('board.needsYou')}
                         meta={
                             board && !needsYouUnread
                                 ? String(board.needsYou.length)
@@ -335,7 +356,7 @@ export default function BoardPage() {
                                 href="/inbox"
                                 className="text-primary text-sm font-medium hover:underline"
                             >
-                                Open inbox
+                                {t('board.openInbox')}
                             </AppLink>
                         }
                     >
@@ -345,8 +366,8 @@ export default function BoardPage() {
                             <ReadError what="what needs you" onRetry={retry} />
                         ) : (board?.needsYou.length ?? 0) === 0 ? (
                             <EmptyState
-                                title="Nothing is waiting on you"
-                                hint="Approvals, failed deployments and unhealthy machines show up here."
+                                title={t('board.emptyNeedsTitle')}
+                                hint={t('board.emptyNeedsHint')}
                             />
                         ) : (
                             <ul className="divide-border divide-y">

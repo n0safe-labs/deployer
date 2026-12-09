@@ -9,44 +9,56 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { shortcutGroups } from '@/domains/preferences/shortcuts'
+import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
+import { useT } from '@/i18n/provider'
 
 /**
  * Preferences: the honest version.
  *
  * The former density, motion, time/number format and landing-page controls had no
- * consumer, so they are gone rather than pretending. What remains is reference
- * material: the keyboard shortcuts and a pointer to the header theme toggle. Both
- * are local to the browser; no account preference is stored.
+ * consumer, so they are gone rather than pretending. What remains is the one real
+ * account preference (language) plus reference material: the keyboard shortcuts and
+ * a pointer to the header theme toggle. The theme and shortcuts are local to the
+ * browser; only the language is stored on the account.
  */
 export default function PreferencesPage() {
+    const t = useT()
     return (
         <PageFrame>
             <PageHeader
-                title="Preferences"
-                description="Keyboard shortcuts and where the theme lives. These are local to this browser; no account preference is stored."
+                title={t('preferences.title')}
+                description={t('preferences.description')}
             />
 
             <Panel
-                title="Appearance"
-                description="The console's theme is a browser-local choice, not an account setting."
+                title={t('preferences.languageTitle')}
+                description={t('preferences.languageDescription')}
+                padded
+            >
+                <div className="space-y-3">
+                    <LocaleSwitcher />
+                    <p className="text-muted-foreground text-sm">
+                        {t('preferences.languageHint')}
+                    </p>
+                </div>
+            </Panel>
+
+            <Panel
+                title={t('preferences.appearanceTitle')}
+                description={t('preferences.appearanceDescription')}
                 padded
             >
                 <p className="text-muted-foreground">
-                    Use the theme toggle in the header to switch between the
-                    system theme, light and dark. The console has no density,
-                    motion, timestamp, number-format or landing-page preference
-                    yet; those controls were removed because they did not change
-                    what you saw.
+                    {t('preferences.appearanceBody')}
                 </p>
             </Panel>
 
             <p className="text-muted-foreground text-sm">
-                Shortcuts work anywhere in the console. Press ? to open this
-                same list in a dialog.
+                {t('preferences.shortcutsNote')}
             </p>
 
             <DataTable
-                caption="Keyboard shortcuts"
+                caption={t('preferences.tableCaption')}
                 rows={shortcutGroups().flatMap((group) =>
                     group.items.map((entry) => ({
                         group: group.title,
@@ -57,7 +69,7 @@ export default function PreferencesPage() {
                 columns={[
                     {
                         id: 'keys',
-                        header: 'Keys',
+                        header: t('preferences.columnKeys'),
                         primary: true,
                         width: '8rem',
                         cell: (entry) => (
@@ -67,7 +79,7 @@ export default function PreferencesPage() {
                                 ))}
                                 {entry.sequence === true ? (
                                     <span className="text-muted-foreground text-xs">
-                                        then
+                                        {t('preferences.then')}
                                     </span>
                                 ) : null}
                             </span>
@@ -75,12 +87,12 @@ export default function PreferencesPage() {
                     },
                     {
                         id: 'label',
-                        header: 'Does',
+                        header: t('preferences.columnDoes'),
                         cell: (entry) => entry.label,
                     },
                     {
                         id: 'group',
-                        header: 'Where',
+                        header: t('preferences.columnWhere'),
                         width: '9rem',
                         hideBelow: 'md',
                         cell: (entry) => (
@@ -93,9 +105,7 @@ export default function PreferencesPage() {
             />
 
             <p className="text-muted-foreground text-xs">
-                There is no account-level preference to save. The theme is
-                remembered by this browser; the shortcut list is the same for
-                everyone.
+                {t('preferences.footer')}
             </p>
         </PageFrame>
     )

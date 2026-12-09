@@ -7,6 +7,7 @@ import { useTheme } from 'next-themes'
 import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
 
 import { useTreeSearch } from '@/domains/tree/components/use-tree-search'
+import { useT } from '@/i18n/provider'
 import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
 import { startNavigation } from '@/lib/navigation-progress'
 
@@ -27,6 +28,7 @@ export function CommandMenu({
 }) {
     const router = useRouter()
     const pathname = usePathname()
+    const t = useT()
     const { setTheme } = useTheme()
 
     /**
@@ -47,16 +49,16 @@ export function CommandMenu({
 
     const groups: CommandGroup[] = [
         {
-            heading: 'Go to',
+            heading: t('command.goTo'),
             items: [...WORK, ...ADMIN, INBOX].map((item) => {
                 const Icon = item.icon
                 return {
                     id: `go-${item.href}`,
-                    label: item.label,
+                    label: t(item.labelKey),
                     icon: <Icon aria-hidden />,
-                    ...(item.description === undefined
+                    ...(item.descriptionKey === undefined
                         ? {}
-                        : { hint: item.description }),
+                        : { hint: t(item.descriptionKey) }),
                     ...(item.key === undefined
                         ? {}
                         : { shortcut: ['g', item.key] }),
@@ -67,15 +69,16 @@ export function CommandMenu({
             }),
         },
         {
-            heading: 'Pages',
+            heading: t('command.pages'),
             items: DEEP_LINKS.map((link) => {
                 const Icon = link.icon
+                const group = t(link.groupKey)
                 return {
                     id: `page-${link.href}`,
-                    label: link.label,
-                    hint: link.group,
+                    label: t(link.labelKey),
+                    hint: group,
                     icon: <Icon aria-hidden />,
-                    keywords: [...(link.keywords ?? []), link.group],
+                    keywords: [...(link.keywords ?? []), group],
                     onSelect: () => {
                         go(link.href)
                     },
@@ -86,7 +89,7 @@ export function CommandMenu({
         ...(groupMatches.length > 0
             ? [
                   {
-                      heading: 'Groups',
+                      heading: t('command.groups'),
                       items: groupMatches.map((match) => ({
                           id: `group-${match.id}`,
                           label: match.name,
@@ -103,7 +106,7 @@ export function CommandMenu({
         ...(serviceMatches.length > 0
             ? [
                   {
-                      heading: 'Services',
+                      heading: t('command.services'),
                       items: serviceMatches.map((match) => ({
                           id: `service-${match.id}`,
                           label: match.name,
@@ -118,11 +121,11 @@ export function CommandMenu({
               ]
             : []),
         {
-            heading: 'Appearance',
+            heading: t('command.appearance'),
             items: [
                 {
                     id: 'theme-light',
-                    label: 'Light theme',
+                    label: t('command.lightTheme'),
                     icon: <Sun aria-hidden />,
                     keywords: ['theme', 'appearance'],
                     onSelect: () => {
@@ -131,7 +134,7 @@ export function CommandMenu({
                 },
                 {
                     id: 'theme-dark',
-                    label: 'Dark theme',
+                    label: t('command.darkTheme'),
                     icon: <Moon aria-hidden />,
                     keywords: ['theme', 'appearance'],
                     onSelect: () => {
@@ -140,7 +143,7 @@ export function CommandMenu({
                 },
                 {
                     id: 'theme-system',
-                    label: 'System theme',
+                    label: t('command.systemTheme'),
                     icon: <SunMoon aria-hidden />,
                     keywords: ['theme', 'appearance'],
                     onSelect: () => {

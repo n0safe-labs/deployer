@@ -1,5 +1,7 @@
 'use client'
 
+import { useT } from '@/i18n/provider'
+
 import { FocusTrap } from './focus-trap'
 import { Rail } from './rail'
 
@@ -17,18 +19,19 @@ export function NavDrawer({
     open: boolean
     onClose: () => void
 }) {
+    const t = useT()
     if (!open) return null
     return (
         <div className="fixed inset-0 z-40 md:hidden">
             <button
                 type="button"
-                aria-label="Close navigation"
+                aria-label={t('shell.closeNavigation')}
                 tabIndex={-1}
                 className="bg-sidebar/60 absolute inset-0"
                 onClick={onClose}
             />
             <FocusTrap
-                label="Navigation"
+                label={t('shell.navigation')}
                 onEscape={onClose}
                 className="absolute inset-y-0 left-0"
             >

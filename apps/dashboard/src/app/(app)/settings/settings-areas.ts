@@ -6,6 +6,7 @@ import {
     Building2,
     CreditCard,
     Fingerprint,
+    Flag,
     Gauge,
     Globe,
     Hammer,
@@ -148,6 +149,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         description:
             'Copy deployment and service logs to a webhook, Loki or an OTLP collector, with filters, batching and delivery history.',
         icon: Webhook,
+        group: 'platform',
+    },
+    {
+        href: '/settings/flags',
+        title: 'Feature flags',
+        description:
+            'Persisted typed flags with platform, project, environment and service scopes, rollout and an audit trail.',
+        icon: Flag,
         group: 'platform',
     },
     {

@@ -30,6 +30,10 @@ import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
 import { BillingModule } from './modules/billing/billing.module'
+import { CdnModule } from './modules/cdn/cdn.module'
+import { EdgeModule } from './modules/edge/edge.module'
+import { FlagsModule } from './modules/flags/flags.module'
+import { I18nModule } from './modules/i18n/i18n.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
@@ -224,6 +228,7 @@ export class BffModule extends createModuleContext({
         UsageModule,
         MeteringModule,
         BillingModule,
+        FlagsModule,
         RegistriesModule,
         RequestsModule,
         WebhooksModule,
@@ -235,12 +240,15 @@ export class BffModule extends createModuleContext({
         TemplateModule,
         StatusPageModule,
         InboxModule,
+        I18nModule,
         OrganizationsModule,
         IntegrationsModule,
         OnCallModule,
         LogDrainsModule,
         LogsModule,
         KubernetesModule,
+        EdgeModule,
+        CdnModule,
 
         // ── CLIENT SURFACE (public handshake + roll-up) ────────────────────
         AuthSessionModule,

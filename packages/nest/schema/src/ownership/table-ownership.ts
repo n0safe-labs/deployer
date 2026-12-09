@@ -245,6 +245,13 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     runbook_action_runs: 'runtime',
     runbook_approvals: 'runtime',
     runbook_events: 'runtime',
+    // B10: edge-function definitions, versions and the deploy/rollback ledger.
+    edge_functions: 'runtime',
+    edge_function_versions: 'runtime',
+    edge_function_deployments: 'runtime',
+    // B10: CDN cache policy and the purge ledger for hosts the ingress publishes.
+    cdn_configurations: 'runtime',
+    cdn_purges: 'runtime',
     // B09: scheduled secret rotation — policies, the credential leases they
     // issue, the run ledger, and the single scheduler-state row.
     secret_rotation_policies: 'runtime',
@@ -340,6 +347,11 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     access_review_campaign: 'bff',
     access_review_item: 'bff',
     access_review_event: 'bff',
+    // B10: persisted feature flags and their append-only audit trail.
+    feature_flags: 'bff',
+    feature_flag_events: 'bff',
+    // B10: per-user console locale.
+    user_locale_preferences: 'bff',
     // B08: the tenant's FinOps rows. The BFF writes price sheets, cost centres,
     // budgets, the billing account/subscription/checkout, invoices and dunning
     // attempts; no domain service owns them. `billing_webhook_event` is the

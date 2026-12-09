@@ -2,6 +2,8 @@ import './globals.css'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
 import { Providers } from '@/components/providers'
+import { LocaleProvider } from '@/i18n/provider'
+import { getRequestLocale } from '@/i18n/server'
 import { siteUrl } from '@/lib/site-url'
 import { cn } from '@/lib/utils'
 
@@ -50,10 +52,22 @@ export const viewport: Viewport = {
     viewportFit: 'cover',
 }
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+/**
+ * The root layout decides the request's locale once: the cookie the switcher wrote,
+ * or the browser's `Accept-Language`, resolved by the same contract helper the BFF
+ * uses. `<html lang>` and `LocaleProvider` therefore agree from the first byte, and
+ * every server-rendered string can use the same translator.
+ */
+export default async function RootLayout({
+    children,
+}: {
+    children: ReactNode
+}) {
+    const locale = await getRequestLocale()
     return (
         <html
-            lang="en"
+            lang={locale}
+            dir="ltr"
             suppressHydrationWarning
             className={cn(
                 barlow.variable,
@@ -62,7 +76,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             )}
         >
             <body className="bg-background text-foreground min-h-dvh antialiased">
-                <Providers>{children}</Providers>
+                <Providers>
+                    <LocaleProvider locale={locale}>{children}</LocaleProvider>
+                </Providers>
             </body>
         </html>
     )

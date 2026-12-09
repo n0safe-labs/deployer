@@ -8,6 +8,7 @@ import {
     CreditCard,
     Database,
     FileClock,
+    Flag,
     FolderTree,
     Gauge,
     Globe,
@@ -29,18 +30,21 @@ import {
     Workflow,
 } from 'lucide-react'
 
+import type { MessageKey } from '@/i18n/messages/en'
+
 import { isActivePath } from './active-path'
 
 import type { LucideIcon } from 'lucide-react'
 
 export interface NavItem {
     href: string
-    label: string
+    /** The message key for the section's name; resolved with `useT()` where it renders. */
+    labelKey: MessageKey
     icon: LucideIcon
     /** The key pressed after `g` to go there ("g g" for Groups). */
     key?: string
     /** One quiet line the command menu shows beside the label. */
-    description?: string
+    descriptionKey?: MessageKey
     /**
      * Additional route prefixes this section owns. A section can represent a
      * concept that has a direct route as well as its canonical tree; Groups
@@ -57,166 +61,169 @@ export interface NavItem {
 export const WORK: readonly NavItem[] = [
     {
         href: '/',
-        label: 'Board',
+        labelKey: 'nav.board',
         icon: LayoutDashboard,
         key: 'b',
-        description: 'What is rolling out and what needs you',
+        descriptionKey: 'nav.board.description',
     },
     {
         href: '/groups',
-        label: 'Groups',
+        labelKey: 'nav.groups',
         icon: FolderTree,
         key: 'g',
-        description: 'The tree of groups and services, from the company down',
+        descriptionKey: 'nav.groups.description',
         matches: ['/services'],
     },
     {
         href: '/infrastructure',
-        label: 'Infrastructure',
+        labelKey: 'nav.infrastructure',
         icon: Workflow,
         key: 'm',
-        description: 'The map of services and what they depend on',
+        descriptionKey: 'nav.infrastructure.description',
     },
     {
         href: '/shared',
-        label: 'Shared services',
+        labelKey: 'nav.shared',
         icon: Network,
         key: 'h',
-        description: 'Services other groups consume',
+        descriptionKey: 'nav.shared.description',
     },
     {
         href: '/databases',
-        label: 'Databases',
+        labelKey: 'nav.databases',
         icon: Database,
         key: 't',
-        description: 'Managed Postgres, MySQL, MariaDB, MongoDB and Redis',
+        descriptionKey: 'nav.databases.description',
     },
     {
         href: '/templates',
-        label: 'Templates',
+        labelKey: 'nav.templates',
         icon: LayoutTemplate,
         key: 'l',
-        description:
-            'One-click apps and databases with validation and upgrades',
+        descriptionKey: 'nav.templates.description',
     },
     {
         href: '/releases',
-        label: 'Deployments',
+        labelKey: 'nav.releases',
         icon: Rocket,
         key: 'r',
-        description: 'Rollouts, previews and approvals',
+        descriptionKey: 'nav.releases.description',
+    },
+    {
+        href: '/edge',
+        labelKey: 'nav.edge',
+        icon: Globe,
+        descriptionKey: 'nav.edge.description',
     },
     {
         href: '/fleet',
-        label: 'Fleet',
+        labelKey: 'nav.fleet',
         icon: Server,
         key: 'f',
-        description: 'Nodes, containers, images and volumes',
+        descriptionKey: 'nav.fleet.description',
     },
     {
         href: '/settings/webhooks',
-        label: 'Webhooks',
+        labelKey: 'nav.webhooks',
         icon: Webhook,
-        description: 'Signed outbound event deliveries',
+        descriptionKey: 'nav.webhooks.description',
     },
     {
         href: '/requests',
-        label: 'Requests',
+        labelKey: 'nav.requests',
         icon: Activity,
         key: 'q',
-        description: 'Traefik access-log traffic, errors and latency',
+        descriptionKey: 'nav.requests.description',
     },
     {
         href: '/logs',
-        label: 'Logs',
+        labelKey: 'nav.logs',
         icon: ScrollText,
         key: 'l',
-        description: 'Persisted output across every service you can see',
+        descriptionKey: 'nav.logs.description',
     },
     {
         href: '/network',
-        label: 'Network',
+        labelKey: 'nav.network',
         icon: Globe,
         key: 'n',
-        description: 'Providers, tunnels and DNS',
+        descriptionKey: 'nav.network.description',
     },
 ]
 
 export const ADMIN: readonly NavItem[] = [
     {
         href: '/access',
-        label: 'Access',
+        labelKey: 'nav.access',
         icon: ShieldCheck,
         key: 'a',
-        description: 'People, roles, invitations and API keys',
+        descriptionKey: 'nav.access.description',
     },
     {
         href: '/organizations',
-        label: 'Organizations',
+        labelKey: 'nav.organizations',
         icon: Building2,
-        description: 'Tenants, memberships and organization invitations',
+        descriptionKey: 'nav.organizations.description',
     },
     {
         href: '/audit',
-        label: 'Audit',
+        labelKey: 'nav.audit',
         icon: FileClock,
-        description: 'The tamper-evident log of privileged platform changes',
+        descriptionKey: 'nav.audit.description',
     },
     {
         href: '/metrics',
-        label: 'Metrics',
+        labelKey: 'nav.metrics',
         icon: Activity,
         key: 'o',
-        description: 'Operational counts and alert signals',
+        descriptionKey: 'nav.metrics.description',
     },
     {
         href: '/metrics/traces',
-        label: 'Traces',
+        labelKey: 'nav.traces',
         icon: Waypoints,
         key: 'e',
-        description: 'Search the collector for a distributed trace',
+        descriptionKey: 'nav.traces.description',
     },
     {
         href: '/metrics/dashboards',
-        label: 'Dashboards',
+        labelKey: 'nav.dashboards',
         icon: LayoutDashboard,
         key: 'c',
-        description: 'Saved metric views and panels',
+        descriptionKey: 'nav.dashboards.description',
     },
     {
         href: '/platform-health',
-        label: 'Platform health',
+        labelKey: 'nav.platformHealth',
         icon: Gauge,
-        description:
-            'The overall verdict: services, ingress, engine and artifacts',
+        descriptionKey: 'nav.platformHealth.description',
     },
     {
         href: '/backups',
-        label: 'Backups',
+        labelKey: 'nav.backups',
         icon: Archive,
         key: 'd',
-        description: 'Platform database snapshots, downloads and restores',
+        descriptionKey: 'nav.backups.description',
     },
     {
         href: '/upgrade',
-        label: 'Upgrade',
+        labelKey: 'nav.upgrade',
         icon: Rocket,
         key: 'u',
-        description:
-            'The platform upgrade journal: plan, begin, apply and rollback',
+        descriptionKey: 'nav.upgrade.description',
     },
     {
         href: '/settings',
-        label: 'Settings',
+        labelKey: 'nav.settings',
         icon: Settings,
         key: 's',
-        description: 'Your account, company defaults and the platform',
+        descriptionKey: 'nav.settings.description',
     },
     {
         href: '/settings/kubernetes',
-        label: 'Kubernetes',
+        labelKey: 'nav.kubernetes',
         icon: Boxes,
-        description: 'Clusters the runtime deploys to, and their default',
+        descriptionKey: 'nav.kubernetes.description',
     },
 ]
 
@@ -227,7 +234,7 @@ export const ADMIN: readonly NavItem[] = [
  */
 export const INBOX: NavItem = {
     href: '/inbox',
-    label: 'Inbox',
+    labelKey: 'nav.inbox',
     icon: Bell,
     key: 'i',
 }
@@ -261,18 +268,19 @@ export function activeNavHref(
 /**
  * Places below the sections that people look for by name: the palette offers them so
  * nobody has to remember which tab holds the audit log. Keywords are what someone might type
- * instead of the label.
+ * instead of the label; they stay in English as search aliases, like the data they name.
  */
 export interface DeepLink extends NavItem {
-    group: string
+    /** The translated palette group this destination is listed under. */
+    groupKey: MessageKey
     keywords?: readonly string[]
 }
 
 export const DEEP_LINKS: readonly DeepLink[] = [
     {
-        group: 'Infrastructure',
+        groupKey: 'deep.group.infrastructure',
         href: '/infrastructure',
-        label: 'Infrastructure map',
+        labelKey: 'deep.infrastructure',
         icon: Workflow,
         keywords: [
             'graph',
@@ -283,23 +291,23 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Infrastructure',
+        groupKey: 'deep.group.infrastructure',
         href: '/shared',
-        label: 'Shared services',
+        labelKey: 'deep.shared',
         icon: Network,
         keywords: ['global', 'grants', 'tools'],
     },
     {
-        group: 'Infrastructure',
+        groupKey: 'deep.group.infrastructure',
         href: '/services',
-        label: 'All services',
+        labelKey: 'deep.allServices',
         icon: Boxes,
         keywords: ['every group', 'list', 'pause', 'redeploy'],
     },
     {
-        group: 'Groups',
+        groupKey: 'deep.group.groups',
         href: '/groups',
-        label: 'All groups and services',
+        labelKey: 'deep.allGroups',
         icon: FolderTree,
         keywords: [
             'tree',
@@ -311,9 +319,9 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Databases',
+        groupKey: 'deep.group.databases',
         href: '/databases',
-        label: 'Managed databases',
+        labelKey: 'deep.managedDatabases',
         icon: Database,
         keywords: [
             'postgres',
@@ -333,66 +341,66 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Deployments',
+        groupKey: 'deep.group.deployments',
         href: '/releases/previews',
-        label: 'Preview deployments',
+        labelKey: 'deep.previews',
         icon: Rocket,
         keywords: ['pr', 'branch', 'preview'],
     },
     {
-        group: 'Deployments',
+        groupKey: 'deep.group.deployments',
         href: '/releases/insights',
-        label: 'Deployment insights',
+        labelKey: 'deep.insights',
         icon: Rocket,
         keywords: ['stats', 'success rate', 'dora'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/containers',
-        label: 'Containers',
+        labelKey: 'deep.containers',
         icon: Container,
         keywords: ['docker', 'shell', 'terminal', 'logs'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/images',
-        label: 'Images',
+        labelKey: 'deep.images',
         icon: HardDrive,
         keywords: ['docker', 'prune'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/volumes',
-        label: 'Volumes',
+        labelKey: 'deep.volumes',
         icon: Database,
         keywords: ['storage', 'disk'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/admissions',
-        label: 'Join requests',
+        labelKey: 'deep.joinRequests',
         icon: Server,
         keywords: ['admissions', 'nodes', 'token'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/membership',
-        label: 'Mesh membership',
+        labelKey: 'deep.meshMembership',
         icon: Waypoints,
         keywords: ['overlay', 'wireguard'],
     },
     {
-        group: 'Fleet',
+        groupKey: 'deep.group.fleet',
         href: '/fleet/activity',
-        label: 'Fleet activity',
+        labelKey: 'deep.fleetActivity',
         icon: FileClock,
         keywords: ['events'],
     },
     // Zones and tunnels live under an account, so there is no static route for them: they are found through Providers.
     {
-        group: 'Network',
+        groupKey: 'deep.group.network',
         href: '/network/providers',
-        label: 'Providers, zones and tunnels',
+        labelKey: 'deep.providers',
         icon: Waypoints,
         keywords: [
             'cloudflare',
@@ -408,9 +416,9 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Network',
+        groupKey: 'deep.group.network',
         href: '/network/middlewares',
-        label: 'Middleware',
+        labelKey: 'deep.middleware',
         icon: SlidersHorizontal,
         keywords: [
             'traefik',
@@ -423,9 +431,9 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Network',
+        groupKey: 'deep.group.network',
         href: '/network/routes',
-        label: 'Routes',
+        labelKey: 'deep.routes',
         icon: Route,
         keywords: [
             'host',
@@ -440,44 +448,44 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Network',
+        groupKey: 'deep.group.network',
         href: '/network/certificates',
-        label: 'Certificates',
+        labelKey: 'deep.certificates',
         icon: ShieldCheck,
         keywords: ['tls', 'https', 'issuer'],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/access/users',
-        label: 'People',
+        labelKey: 'deep.people',
         icon: Users,
         keywords: ['users', 'accounts'],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/access/roles',
-        label: 'Roles',
+        labelKey: 'deep.roles',
         icon: ShieldCheck,
         keywords: ['permissions'],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/access/invitations',
-        label: 'Invitations',
+        labelKey: 'deep.invitations',
         icon: Users,
         keywords: ['invite'],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/access/keys',
-        label: 'API keys',
+        labelKey: 'deep.apiKeys',
         icon: KeyRound,
         keywords: ['token', 'pat'],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/organizations',
-        label: 'Organizations',
+        labelKey: 'deep.organizations',
         icon: Building2,
         keywords: [
             'tenants',
@@ -487,23 +495,23 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Access',
+        groupKey: 'deep.group.access',
         href: '/access/audit',
-        label: 'Audit log',
+        labelKey: 'deep.auditLog',
         icon: FileClock,
         keywords: ['history', 'who did'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/account',
-        label: 'Your account',
+        labelKey: 'deep.account',
         icon: Users,
         keywords: ['password', '2fa', 'passkey', 'profile'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/company',
-        label: 'Company defaults',
+        labelKey: 'deep.company',
         icon: Building2,
         keywords: [
             'root group',
@@ -516,25 +524,24 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/node',
-        label: 'Console node',
+        labelKey: 'deep.node',
         icon: Server,
-        description:
-            'The web app, mesh agent and bootstrap configuration of the node this console talks to',
+        descriptionKey: 'deep.node.description',
         keywords: ['database', 'agent', 'web', 'bootstrap', 'this node'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/secrets',
-        label: 'Platform secrets',
+        labelKey: 'deep.secrets',
         icon: KeyRound,
         keywords: ['rotate'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/authentication',
-        label: 'Authentication',
+        labelKey: 'deep.authentication',
         icon: ShieldCheck,
         keywords: [
             'sso',
@@ -545,44 +552,51 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/integrations',
-        label: 'Integrations',
+        labelKey: 'deep.integrations',
         icon: Settings,
         keywords: ['github', 'gitlab', 'webhook', 'notifications', 'push'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/notifications',
-        label: 'Notifications',
+        labelKey: 'deep.notifications',
         icon: Bell,
         keywords: ['email', 'push', 'digest', 'quiet hours'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/status-page',
-        label: 'Status page',
+        labelKey: 'deep.statusPage',
         icon: Globe,
         keywords: ['public', 'incident', 'uptime'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/registries',
-        label: 'Image registries',
+        labelKey: 'deep.registries',
         icon: Container,
         keywords: ['docker hub', 'ghcr'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/log-drains',
-        label: 'Log drains',
+        labelKey: 'deep.logDrains',
         icon: Webhook,
         keywords: ['logs', 'loki', 'otlp', 'webhook', 'export'],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
+        href: '/settings/flags',
+        labelKey: 'deep.flags',
+        icon: Flag,
+        keywords: ['flags', 'rollout', 'kill switch', 'experiment', 'toggle'],
+    },
+    {
+        groupKey: 'deep.group.settings',
         href: '/settings/usage',
-        label: 'Usage, cost and billing',
+        labelKey: 'deep.usage',
         icon: FileClock,
         keywords: [
             'cost',
@@ -595,9 +609,9 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/usage/billing',
-        label: 'Billing and cost',
+        labelKey: 'deep.billing',
         icon: CreditCard,
         keywords: [
             'billing',
@@ -614,9 +628,9 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Settings',
+        groupKey: 'deep.group.settings',
         href: '/settings/metering',
-        label: 'Metering and quotas',
+        labelKey: 'deep.metering',
         icon: Gauge,
         keywords: ['cpu', 'memory', 'egress', 'storage', 'quota', 'limits'],
     },

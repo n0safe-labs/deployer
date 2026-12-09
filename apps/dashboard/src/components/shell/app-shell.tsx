@@ -6,6 +6,7 @@ import { SkeletonCard, useCommandShortcut } from '@deployer/ui/dashboard'
 
 import { ShortcutsDialog } from '@/domains/preferences/shortcuts-dialog'
 import { useTreeUndoShortcut } from '@/domains/tree/store'
+import { useT } from '@/i18n/provider'
 
 import { CommandMenu } from './command-menu'
 import { ShellHeader } from './header'
@@ -20,6 +21,7 @@ import { useGoToKeys } from './use-go-to-keys'
  * `useSearchParams` (URL state) without opting out of static rendering.
  */
 export function AppShell({ children }: { children: ReactNode }) {
+    const t = useT()
     useTreeUndoShortcut()
     const [navOpen, setNavOpen] = useState(false)
     const [searchOpen, setSearchOpen] = useState(false)
@@ -41,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 href="#main"
                 className="bg-card text-foreground border-border sr-only z-50 rounded-lg border px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
             >
-                Skip to content
+                {t('shell.skipToContent')}
             </a>
 
             <aside className="sticky top-0 hidden h-dvh shrink-0 md:block">

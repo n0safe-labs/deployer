@@ -23,6 +23,8 @@ export * from './modules/secrets-providers'
 export * from './modules/kubernetes-clusters'
 export * from './modules/automation'
 export * from './modules/secret-rotation'
+export * from './modules/edge'
+export * from './modules/cdn'
 
 import { oc } from '@orpc/contract'
 
@@ -37,6 +39,8 @@ import { dockerContract } from './modules/docker'
 import { kubernetesClusterContract } from './modules/kubernetes-clusters'
 import { runbookContract } from './modules/automation'
 import { secretRotationContract } from './modules/secret-rotation'
+import { edgeFunctionContract } from './modules/edge'
+import { cdnContract } from './modules/cdn'
 import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
 import { logsContract } from './modules/logs'
@@ -80,6 +84,8 @@ export const runtimeContract: {
     kubernetesClusters: typeof kubernetesClusterContract
     runbooks: typeof runbookContract
     secretRotation: typeof secretRotationContract
+    edgeFunctions: typeof edgeFunctionContract
+    cdn: typeof cdnContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -98,6 +104,8 @@ export const runtimeContract: {
     kubernetesClusters: kubernetesClusterContract,
     runbooks: runbookContract,
     secretRotation: secretRotationContract,
+    edgeFunctions: edgeFunctionContract,
+    cdn: cdnContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

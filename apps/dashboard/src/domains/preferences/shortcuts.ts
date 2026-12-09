@@ -1,3 +1,4 @@
+import { en } from '@/i18n/messages/en'
 import { ADMIN, INBOX, WORK } from '@/lib/nav'
 
 /**
@@ -27,7 +28,7 @@ export function shortcutGroups(): readonly ShortcutGroup[] {
                   {
                       keys: ['g', item.key],
                       sequence: true,
-                      label: `Go to ${item.label}`,
+                      label: `Go to ${en[item.labelKey]}`,
                   } satisfies ShortcutEntry,
               ]
     )
