@@ -18,6 +18,7 @@ import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { EmailOutboxService } from './email/email-outbox.service'
 import {
+    InvitationAlreadyPending,
     InvitationForbidden,
     InvitationInvalid,
     InvitationNotFound,
@@ -42,6 +43,8 @@ const invitation = (overrides: Partial<InvitationRow> = {}): InvitationRow => ({
     usedAt: null,
     revokedAt: null,
     status: 'pending',
+    invitedBy: 'Ada',
+    emailDelivered: true,
     ...overrides,
 })
 
@@ -63,6 +66,7 @@ describe('InvitationService', () => {
         insert: vi.fn(),
         list: vi.fn(),
         emailTaken: vi.fn(),
+        pendingForEmail: vi.fn(),
         pendingByToken: vi.fn(),
         previewByToken: vi.fn(),
         inviterRole: vi.fn(),
@@ -77,6 +81,7 @@ describe('InvitationService', () => {
         repo.insert.mockImplementation(() => Effect.succeed(invitation()))
         repo.list.mockImplementation(() => Effect.succeed([invitation()]))
         repo.emailTaken.mockImplementation(() => Effect.succeed(false))
+        repo.pendingForEmail.mockImplementation(() => Effect.succeed(false))
         repo.pendingByToken.mockImplementation(() =>
             Effect.succeed({
                 id: '11111111-1111-4111-8111-111111111111',
@@ -218,6 +223,8 @@ describe('InvitationService', () => {
         )
 
         expect(issued.invitation).toMatchObject(invitation())
+        expect(issued.invitation.emailDelivered).toBe(true)
+        expect(issued.emailDelivered).toBe(true)
         expect(issued.token.length).toBeGreaterThanOrEqual(40)
         expect(repo.insert).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -249,6 +256,24 @@ describe('InvitationService', () => {
         )
         expect(taken).toBeInstanceOf(InvitationInvalid)
         expect(repo.insert).not.toHaveBeenCalled()
+    })
+
+    it('refuses a second pending invitation for the same address, case-insensitively', async () => {
+        repo.pendingForEmail.mockImplementationOnce(() => Effect.succeed(true))
+
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) =>
+                    i.create({ email: 'NEW@example.com', role: 'operator' })
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(InvitationAlreadyPending)
+        expect(outcome).toMatchObject({ email: 'new@example.com' })
+        expect(repo.pendingForEmail).toHaveBeenCalledWith('new@example.com')
+        expect(repo.insert).not.toHaveBeenCalled()
+        expect(audit.record).not.toHaveBeenCalled()
     })
 
     it('lists only for an actor holding `user:list`', async () => {

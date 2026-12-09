@@ -18,6 +18,7 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
@@ -75,6 +76,24 @@ export default function PeoplePage() {
         )
     }
 
+    if (caps.known && caps.viewer?.administrator === false) {
+        return (
+            <EmptyState
+                title="You may not administer accounts"
+                hint="Reading the account directory and changing people requires a platform administrator role, even when your role holds user:list. Ask an administrator for access."
+            />
+        )
+    }
+
+    if (query.isError && isForbiddenError(query.error)) {
+        return (
+            <EmptyState
+                title="You may not administer accounts"
+                hint="The server refused this read. Reading the account directory requires a platform administrator role, even when your role holds user:list."
+            />
+        )
+    }
+
     const filtered =
         state.q !== '' || state.role !== '' || state.status !== 'all'
     const roleOptions = [
@@ -109,7 +128,7 @@ export default function PeoplePage() {
                 caption="People"
                 rows={data?.items ?? []}
                 getRowId={(row) => row.id}
-                minWidth={720}
+                minWidth={900}
                 columns={[
                     {
                         id: 'name',
@@ -152,6 +171,33 @@ export default function PeoplePage() {
                                 <StatusMark tone="fault" word="Suspended" />
                             ) : (
                                 <StatusMark tone="live" word="Active" />
+                            ),
+                    },
+                    {
+                        id: 'mfa',
+                        header: 'MFA',
+                        hideBelow: 'md',
+                        cell: (row) =>
+                            row.twoFactorEnabled === null
+                                ? 'Not checked'
+                                : row.twoFactorEnabled
+                                  ? 'On'
+                                  : 'Off',
+                    },
+                    {
+                        id: 'lastActive',
+                        header: 'Last active',
+                        align: 'end',
+                        hideBelow: 'lg',
+                        cell: (row) =>
+                            row.lastActiveAt === null ? (
+                                data?.notChecked.includes('security') ? (
+                                    'Not checked'
+                                ) : (
+                                    'Never'
+                                )
+                            ) : (
+                                <Time value={row.lastActiveAt} />
                             ),
                     },
                     {

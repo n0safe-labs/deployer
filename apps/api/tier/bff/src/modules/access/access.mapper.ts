@@ -4,6 +4,7 @@ import {
     capabilitiesOfRole,
     isPermission,
     isPermissionAllowedAtScope,
+    isPlatformAdministrator,
     isSystemOnly,
     type RoleScope,
 } from '@deployer/auth/authz'
@@ -190,6 +191,7 @@ export function viewerOf(
         userId,
         role,
         rank: row?.rank ?? null,
+        administrator: isPlatformAdministrator(role),
         capabilities: [...capabilities],
     }
 }
@@ -283,6 +285,10 @@ export function toUserRow(
     viewerId: string,
     security: DirectoryUserSecurity | null = null
 ): AccessUserRow {
+    const roleRow =
+        user.role === undefined
+            ? undefined
+            : roles.find((entry) => entry.name === user.role)
     return {
         id: user.id,
         name: user.name,
@@ -295,6 +301,7 @@ export function toUserRow(
         twoFactorEnabled: security === null ? null : security.twoFactorEnabled,
         lastActiveAt:
             security === null ? null : toIsoOrNull(security.lastActiveAt),
+        roleRank: roleRow?.rank ?? null,
         isYou: user.id === viewerId,
     }
 }
@@ -368,6 +375,8 @@ export interface LedgerInvitation {
     expiresAt: DateLike
     usedAt: DateLike | null
     revokedAt: DateLike | null
+    invitedBy?: string | null
+    emailDelivered?: boolean | null
 }
 
 export function toInvitationRow(
@@ -384,6 +393,8 @@ export function toInvitationRow(
         expiresAt: toIso(invitation.expiresAt),
         usedAt: toIsoOrNull(invitation.usedAt),
         revokedAt: toIsoOrNull(invitation.revokedAt),
+        invitedBy: invitation.invitedBy ?? null,
+        emailDelivered: invitation.emailDelivered ?? null,
     }
 }
 
@@ -423,11 +434,21 @@ export function apiKeyState(
     return 'active'
 }
 
+/** Names a scope read could resolve; absent means the screen has only the id. */
+export interface ApiKeyScopeNames {
+    projects?: ReadonlyMap<string, string>
+    environments?: ReadonlyMap<string, string>
+}
+
 export function toApiKeyRow(
     key: LedgerApiKey,
     roles: readonly CatalogueRole[],
-    now: number
+    now: number,
+    names: ApiKeyScopeNames = {}
 ): AccessApiKey {
+    const projectId = key.scope.type === 'platform' ? null : key.scope.projectId
+    const environmentId =
+        key.scope.type === 'environment' ? key.scope.environmentId : null
     return {
         id: key.id,
         name: key.name,
@@ -435,20 +456,19 @@ export function toApiKeyRow(
         role: key.role,
         roleLabel: roleLabelOf(roles, key.role) ?? key.role,
         permissions: [...key.permissions],
-        scope:
-            key.scope.type === 'platform'
-                ? { type: 'platform', projectId: null, environmentId: null }
-                : key.scope.type === 'project'
-                  ? {
-                        type: 'project',
-                        projectId: key.scope.projectId,
-                        environmentId: null,
-                    }
-                  : {
-                        type: 'environment',
-                        projectId: key.scope.projectId,
-                        environmentId: key.scope.environmentId,
-                    },
+        scope: {
+            type: key.scope.type,
+            projectId,
+            environmentId,
+            projectName:
+                projectId === null
+                    ? null
+                    : (names.projects?.get(projectId) ?? null),
+            environmentName:
+                environmentId === null
+                    ? null
+                    : (names.environments?.get(environmentId) ?? null),
+        },
         rotatedFromId: key.rotatedFromId,
         rotatedToId: key.rotatedToId,
         rotationEndsAt: toIsoOrNull(key.rotationEndsAt),

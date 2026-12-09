@@ -23,6 +23,14 @@ export const invitationSchema = z.object({
     usedAt: z.coerce.date().nullable(),
     revokedAt: z.coerce.date().nullable(),
     status: invitationStatusSchema,
+    /** The inviter's display name; null when that account no longer exists. */
+    invitedBy: z.string().nullable(),
+    /**
+     * The last recorded delivery answer: true when SMTP accepted the message, false only when
+     * an attempt is recorded as failed, null when no result was recorded or delivery is still
+     * pending.
+     */
+    emailDelivered: z.boolean().nullable(),
 })
 
 export type Invitation = z.infer<typeof invitationSchema>

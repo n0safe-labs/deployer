@@ -8,10 +8,13 @@ import {
     platformRoles,
     redactDetail,
     roleLabelOf,
+    toApiKeyRow,
     toAssignmentRow,
     toAuditEntry,
+    toInvitationRow,
     toIso,
     toRoleBase,
+    toUserRow,
     userFilter,
     viewerOf,
     type CatalogueRole,
@@ -123,6 +126,14 @@ describe('viewerOf', () => {
         const viewer = viewerOf('u1', 'ops', roles)
         expect(viewer.capabilities).toEqual(['user:list'])
         expect(viewer.rank).toBe(5)
+        expect(viewer.administrator).toBe(false)
+    })
+
+    it('marks only admin and superAdmin as platform administrators', () => {
+        expect(viewerOf('u1', 'admin', null).administrator).toBe(true)
+        expect(viewerOf('u1', 'superAdmin', null).administrator).toBe(true)
+        expect(viewerOf('u1', 'operator', null).administrator).toBe(false)
+        expect(viewerOf('u1', 'viewer', null).administrator).toBe(false)
     })
 
     it('has no rank and no grants for an unknown custom role when the catalogue is unreadable', () => {
@@ -133,6 +144,113 @@ describe('viewerOf', () => {
 
     it('has nothing without a role', () => {
         expect(viewerOf('u1', null, null).capabilities).toEqual([])
+    })
+})
+
+describe('toUserRow', () => {
+    it('carries the target role rank for the rank-aware action gate', () => {
+        const row = toUserRow(
+            {
+                id: 'u2',
+                name: 'Bea',
+                email: 'bea@example.com',
+                emailVerified: true,
+                role: 'admin',
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+            },
+            [role('admin', 2)],
+            'u1'
+        )
+
+        expect(row.roleRank).toBe(2)
+        expect(row.roleLabel).toBe('ADMIN')
+    })
+
+    it('leaves the rank null rather than guessing when the catalogue is missing', () => {
+        const row = toUserRow(
+            {
+                id: 'u2',
+                name: 'Bea',
+                email: 'bea@example.com',
+                emailVerified: true,
+                role: 'admin',
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+            },
+            [],
+            'u1'
+        )
+
+        expect(row.roleRank).toBeNull()
+    })
+})
+
+describe('invitation and key rows', () => {
+    const invitation = (
+        emailDelivered: boolean | null
+    ): Parameters<typeof toInvitationRow>[0] => ({
+        id: 'inv-1',
+        email: 'new@example.com',
+        role: 'operator',
+        status: 'pending',
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+        expiresAt: new Date('2026-12-04T00:00:00Z'),
+        usedAt: null,
+        revokedAt: null,
+        invitedBy: 'Ada',
+        emailDelivered,
+    })
+
+    it('keeps the inviter and an unrecorded delivery answer', () => {
+        const row = toInvitationRow(invitation(null), [])
+
+        expect(row.invitedBy).toBe('Ada')
+        expect(row.emailDelivered).toBeNull()
+    })
+
+    it('passes a sent or failed delivery answer through unchanged', () => {
+        expect(toInvitationRow(invitation(true), []).emailDelivered).toBe(true)
+        expect(toInvitationRow(invitation(false), []).emailDelivered).toBe(
+            false
+        )
+    })
+
+    it('resolves scope names only when the reads supplied them', () => {
+        const key = toApiKeyRow(
+            {
+                id: 'k1',
+                name: 'ci',
+                start: 'dk_abc',
+                role: 'viewer',
+                permissions: [],
+                scope: {
+                    type: 'environment',
+                    projectId: 'p1',
+                    environmentId: 'e1',
+                },
+                rotatedFromId: null,
+                rotatedToId: null,
+                rotationEndsAt: null,
+                expiresAt: null,
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+                lastUsedAt: null,
+                enabled: true,
+                revokedAt: null,
+            },
+            [],
+            Date.now(),
+            {
+                projects: new Map([['p1', 'Payments']]),
+                environments: new Map([['e1', 'Production']]),
+            }
+        )
+
+        expect(key.scope).toEqual({
+            type: 'environment',
+            projectId: 'p1',
+            environmentId: 'e1',
+            projectName: 'Payments',
+            environmentName: 'Production',
+        })
     })
 })
 

@@ -43,6 +43,26 @@ export function auditExportFilename(now: Date): string {
     return `audit-${now.toISOString().slice(0, 10)}.csv`
 }
 
+/**
+ * Did the failure mean "you may not read this" rather than "the server could not answer"?
+ *
+ * A denied read cannot succeed on retry, so the screen states the denial instead of the
+ * retryable `ReadError` box. oRPC carries the code on the error and sometimes the HTTP status
+ * under `data`.
+ */
+export function isForbiddenError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as {
+        code?: unknown
+        status?: unknown
+        data?: { status?: unknown; code?: unknown } | null
+    }
+    if (candidate.code === 'FORBIDDEN') return true
+    if (candidate.status === 403) return true
+    if (candidate.data?.status === 403) return true
+    return candidate.data?.code === 'FORBIDDEN'
+}
+
 /** The lifetimes offered when minting a key, capped by what the server allows. */
 export function expiryChoices(maxDays: number): number[] {
     return [7, 30, 90, 180, 365].filter((days) => days <= maxDays)

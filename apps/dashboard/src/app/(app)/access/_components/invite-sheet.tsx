@@ -30,9 +30,12 @@ export function InviteSheet({
     onClose: () => void
 }) {
     const invitations = useInvitations()
-    const [issued, setIssued] = useState<{ url: string; email: string } | null>(
-        null
-    )
+    const [issued, setIssued] = useState<{
+        url: string
+        email: string
+        emailDelivered: boolean
+        emailReason: string | null
+    } | null>(null)
     const options = invitations.data?.grantableRoles ?? []
     // The plain `user` role when it is on offer, otherwise the least powerful role.
     const defaultRole =
@@ -60,14 +63,25 @@ export function InviteSheet({
     const chosen = form.values.role || defaultRole
     const ttlHours = invitations.data?.ttlHours
 
-    const mutation = useInvite((token, address) => {
+    const mutation = useInvite((result) => {
         setIssued({
-            email: address,
-            url: `${window.location.origin}/invite/${encodeURIComponent(token)}`,
+            email: result.invitation.email,
+            url: `${window.location.origin}/invite/${encodeURIComponent(result.token)}`,
+            emailDelivered: result.emailDelivered,
+            emailReason: result.emailReason,
         })
         form.reset()
         onClose()
     })
+
+    const deliveryWords =
+        issued === null
+            ? ''
+            : issued.emailDelivered
+              ? `The email was accepted by the mail server for ${issued.email}. You can also send this link yourself.`
+              : issued.emailReason === null
+                ? 'The email was not delivered, and no reason was recorded. Send this link yourself.'
+                : `The email was not delivered (${issued.emailReason}). Send this link yourself.`
 
     return (
         <>
@@ -150,7 +164,7 @@ export function InviteSheet({
                     setIssued(null)
                 }}
                 title="Invitation created"
-                description={`If email is configured, it was sent to ${issued?.email ?? 'the person'}. You can also send this link yourself; it works once.`}
+                description={`${deliveryWords} The link works once.`}
                 label="Invitation link"
                 value={issued?.url ?? ''}
             />

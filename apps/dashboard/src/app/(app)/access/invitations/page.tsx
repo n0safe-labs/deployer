@@ -4,14 +4,19 @@ import { useMemo, useState } from 'react'
 
 import type { AccessInvitation } from '@deployer/bff-contracts'
 import {
+    Badge,
     Button,
     ConfirmDialog,
     DataTable,
     EmptyState,
+    KeyValueList,
     NotChecked,
     ReadError,
     SearchInput,
     SegmentedControl,
+    Sheet,
+    SheetClose,
+    SheetContent,
     StatusMark,
     Time,
     type SortState,
@@ -22,10 +27,12 @@ import {
     useInvitations,
     useRevokeInvitation,
 } from '@/domains/access/hooks'
+import { daysUntil } from '@/domains/access-extras/model'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 import { InviteSheet } from '../_components/invite-sheet'
+import { StepUpNotice } from '../_components/step-up'
 
 const STATUSES = ['all', 'pending', 'used', 'expired', 'revoked'] as const
 
@@ -45,6 +52,13 @@ const STATE_FILTER_LABEL: Record<(typeof STATUSES)[number], string> = {
     used: 'Accepted',
     expired: 'Expired',
     revoked: 'Revoked',
+}
+
+/** The delivery fact as a word; `null` means no result was recorded, never "not sent". */
+function deliveryWords(row: AccessInvitation): string {
+    if (row.emailDelivered === true) return 'Sent'
+    if (row.emailDelivered === false) return 'Not delivered'
+    return 'Not recorded'
 }
 
 const LIST = {
@@ -86,11 +100,13 @@ export default function InvitationsPage() {
     const caps = useAccessCapabilities()
     const [inviting, setInviting] = useState(false)
     const [target, setTarget] = useState<AccessInvitation | null>(null)
+    const [details, setDetails] = useState<AccessInvitation | null>(null)
     const revoke = useRevokeInvitation(() => {
         setTarget(null)
     })
     const data = query.data
     const canInvite = caps.can('user:create')
+    const now = new Date()
 
     const rows = useMemo(() => {
         const needle = state.q.trim().toLowerCase()
@@ -121,6 +137,7 @@ export default function InvitationsPage() {
 
     return (
         <>
+            <StepUpNotice quiet />
             {data && data.notChecked.length > 0 ? (
                 <NotChecked
                     sources={data.notChecked}
@@ -131,7 +148,7 @@ export default function InvitationsPage() {
                 caption="Invitations"
                 rows={rows}
                 getRowId={(row) => row.id}
-                minWidth={680}
+                minWidth={900}
                 columns={[
                     {
                         id: 'email',
@@ -147,6 +164,12 @@ export default function InvitationsPage() {
                         cell: (row) => row.roleLabel,
                     },
                     {
+                        id: 'invitedBy',
+                        header: 'Invited by',
+                        hideBelow: 'lg',
+                        cell: (row) => row.invitedBy ?? 'Not recorded',
+                    },
+                    {
                         id: 'state',
                         header: 'State',
                         sortable: true,
@@ -156,6 +179,12 @@ export default function InvitationsPage() {
                                 word={STATE[row.status].word}
                             />
                         ),
+                    },
+                    {
+                        id: 'delivery',
+                        header: 'Delivery',
+                        hideBelow: 'md',
+                        cell: (row) => deliveryWords(row),
                     },
                     {
                         id: 'issued',
@@ -171,7 +200,19 @@ export default function InvitationsPage() {
                         align: 'end',
                         sortable: true,
                         hideBelow: 'md',
-                        cell: (row) => <Time value={row.expiresAt} />,
+                        cell: (row) => {
+                            const days =
+                                row.status === 'pending'
+                                    ? daysUntil(row.expiresAt, now)
+                                    : null
+                            const soon = days !== null && days <= 1
+                            return (
+                                <span className="flex flex-wrap items-center justify-end gap-2">
+                                    {soon ? <Badge>Expiring soon</Badge> : null}
+                                    <Time value={row.expiresAt} />
+                                </span>
+                            )
+                        },
                     },
                 ]}
                 sort={state.sort}
@@ -253,19 +294,26 @@ export default function InvitationsPage() {
                         </p>
                     ) : undefined
                 }
-                rowActions={(row) =>
-                    row.status === 'pending' && canInvite
+                rowActions={(row) => [
+                    {
+                        label: 'View details',
+                        onSelect: () => {
+                            setDetails(row)
+                        },
+                    },
+                    ...(row.status === 'pending' && canInvite
                         ? [
                               {
                                   label: 'Revoke invitation',
-                                  tone: 'danger',
+                                  tone: 'danger' as const,
+                                  separatorBefore: true,
                                   onSelect: () => {
                                       setTarget(row)
                                   },
                               },
                           ]
-                        : []
-                }
+                        : []),
+                ]}
                 rowActionsLabel={(row) =>
                     `Actions for the invitation to ${row.email}`
                 }
@@ -291,6 +339,101 @@ export default function InvitationsPage() {
                         : revoke.mutateAsync({ params: { id: target.id } })
                 }
             />
+            <Sheet
+                open={details !== null}
+                onOpenChange={(next) => {
+                    if (!next) setDetails(null)
+                }}
+            >
+                <SheetContent
+                    title={
+                        details === null
+                            ? 'Invitation'
+                            : `Invitation to ${details.email}`
+                    }
+                    description="Who issued it, when it stops working and how it ended."
+                    size="lg"
+                    footer={
+                        <SheetClose asChild>
+                            <Button>Close</Button>
+                        </SheetClose>
+                    }
+                >
+                    {details === null ? null : (
+                        <KeyValueList
+                            items={[
+                                {
+                                    label: 'Email',
+                                    value: details.email,
+                                },
+                                {
+                                    label: 'Role',
+                                    value: details.roleLabel,
+                                },
+                                {
+                                    label: 'State',
+                                    value: (
+                                        <StatusMark
+                                            tone={STATE[details.status].tone}
+                                            word={STATE[details.status].word}
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: 'Invited by',
+                                    value: details.invitedBy ?? 'Not recorded',
+                                },
+                                {
+                                    label: 'Email delivery',
+                                    value: deliveryWords(details),
+                                },
+                                {
+                                    label: 'Issued',
+                                    value: (
+                                        <Time
+                                            value={details.createdAt}
+                                            mode="absolute"
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: 'Expires',
+                                    value: (
+                                        <Time
+                                            value={details.expiresAt}
+                                            mode="absolute"
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: 'Accepted',
+                                    value:
+                                        details.usedAt === null ? (
+                                            'Not used'
+                                        ) : (
+                                            <Time
+                                                value={details.usedAt}
+                                                mode="absolute"
+                                            />
+                                        ),
+                                },
+                                {
+                                    label: 'Revoked',
+                                    value:
+                                        details.revokedAt === null ? (
+                                            'Not revoked'
+                                        ) : (
+                                            <Time
+                                                value={details.revokedAt}
+                                                mode="absolute"
+                                            />
+                                        ),
+                                },
+                            ]}
+                        />
+                    )}
+                </SheetContent>
+            </Sheet>
         </>
     )
 }

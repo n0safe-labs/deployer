@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+} from '@/clients/service-clients.ports'
 
 import {
     AccessCredentialsService,
@@ -46,7 +49,13 @@ function makeService(
         effect.pipe(
             Effect.provideService(IdentityReadsPort, {
                 effect: { invitation: { preview, accept } },
-            } as unknown as IdentityReadsPort['Service'])
+            } as unknown as IdentityReadsPort['Service']),
+            // The service class also composes API-key scope names through this port; the
+            // invitation procedures never reach it, but the class's context names it.
+            Effect.provideService(
+                ProjectReadsPort,
+                {} as ProjectReadsPort['Service']
+            )
         )
     )
     return { service, preview, accept }

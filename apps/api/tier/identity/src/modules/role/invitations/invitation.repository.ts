@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, gt, isNotNull, isNull, lte } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { authEmailOutbox } from '@deployer/nest-schema/global/identity/auth-email'
 import {
     account,
     invitations,
@@ -27,6 +28,13 @@ export type InvitationRow = {
     readonly usedAt: Date | null
     readonly revokedAt: Date | null
     readonly status: InvitationStatus
+    /** The inviter's display name; null when that account was deleted or the read had none. */
+    readonly invitedBy: string | null
+    /**
+     * The last recorded delivery answer. `null` means no delivery result was recorded, never a
+     * guessed `false`.
+     */
+    readonly emailDelivered: boolean | null
 }
 
 /** What an accept writes besides the invitation row. */
@@ -73,6 +81,13 @@ export type InvitationRepositoryShape = {
         DatabasePort
     >
     readonly emailTaken: (
+        email: string
+    ) => Effect.Effect<boolean, InvitationRepositoryFailure, DatabasePort>
+    /**
+     * Is there an invitation for this email that is still pending? Case-insensitive and
+     * non-expired/non-revoked: a second link for the same address would be a duplicate grant.
+     */
+    readonly pendingForEmail: (
         email: string
     ) => Effect.Effect<boolean, InvitationRepositoryFailure, DatabasePort>
     /** The usable row a token names, or null. A read only: `accept` still spends it atomically. */
@@ -134,7 +149,25 @@ function statusOf(
     return 'pending'
 }
 
-function toRow(row: typeof invitations.$inferSelect, now: Date): InvitationRow {
+/**
+ * What a delivery status means to the reader.
+ *
+ * Only `sent` is a delivery and only `failed` is a recorded failure. `pending`/`sending` mean
+ * the outbox has not finished, and no row means nothing was recorded: both stay `null`, never a
+ * guessed "not delivered" before an attempt has happened.
+ */
+export function emailDeliveredOf(status: string | null): boolean | null {
+    if (status === 'sent') return true
+    if (status === 'failed') return false
+    return null
+}
+
+function toRow(
+    row: typeof invitations.$inferSelect,
+    now: Date,
+    invitedBy: string | null = null,
+    emailStatus: string | null = null
+): InvitationRow {
     return {
         id: row.id,
         email: row.email,
@@ -145,6 +178,8 @@ function toRow(row: typeof invitations.$inferSelect, now: Date): InvitationRow {
         usedAt: row.usedAt,
         revokedAt: row.revokedAt,
         status: statusOf(row, now),
+        invitedBy,
+        emailDelivered: emailDeliveredOf(emailStatus),
     }
 }
 
@@ -222,11 +257,33 @@ export class InvitationRepository extends Context.Service<
 
                 return yield* attempt(async () => {
                     const rows = await db
-                        .select()
+                        .select({
+                            invitation: invitations,
+                            inviterName: user.name,
+                            emailStatus: authEmailOutbox.status,
+                        })
                         .from(invitations)
+                        .leftJoin(user, eq(user.id, invitations.createdBy))
+                        .leftJoin(
+                            authEmailOutbox,
+                            and(
+                                eq(authEmailOutbox.kind, 'invite'),
+                                eq(
+                                    authEmailOutbox.dedupeKey,
+                                    sql`'invite:' || ${invitations.id} || ':' || ${invitations.email}`
+                                )
+                            )
+                        )
                         .where(condition)
                         .orderBy(desc(invitations.createdAt))
-                    return rows.map((row) => toRow(row, now))
+                    return rows.map((row) =>
+                        toRow(
+                            row.invitation,
+                            now,
+                            row.inviterName ?? null,
+                            row.emailStatus ?? null
+                        )
+                    )
                 })
             })
         }
@@ -241,6 +298,33 @@ export class InvitationRepository extends Context.Service<
                         .select({ id: user.id })
                         .from(user)
                         .where(eq(user.email, email))
+                        .limit(1)
+                    return rows.length > 0
+                })
+            })
+        }
+
+        pendingForEmail(
+            email: string
+        ): ReturnType<InvitationRepositoryShape['pendingForEmail']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const now = new Date()
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({ id: invitations.id })
+                        .from(invitations)
+                        .where(
+                            and(
+                                eq(
+                                    sql`lower(${invitations.email})`,
+                                    email.trim().toLowerCase()
+                                ),
+                                isNull(invitations.usedAt),
+                                isNull(invitations.revokedAt),
+                                gt(invitations.expiresAt, now)
+                            )
+                        )
                         .limit(1)
                     return rows.length > 0
                 })

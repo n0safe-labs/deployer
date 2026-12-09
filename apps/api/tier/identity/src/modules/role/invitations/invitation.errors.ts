@@ -26,6 +26,21 @@ export class InvitationInvalid extends domainError(
     }
 }
 
+/** A pending invitation already exists for that address. */
+export class InvitationAlreadyPending extends domainError(
+    'InvitationAlreadyPending',
+    'conflict'
+)<{
+    readonly email: string
+}>() {
+    override publicData() {
+        return { email: this.email }
+    }
+    override publicMessage() {
+        return `an invitation to ${this.email} is already pending`
+    }
+}
+
 export class InvitationNotFound extends domainError(
     'InvitationNotFound',
     'not_found'
@@ -50,5 +65,6 @@ export class InvitationRepositoryFailure extends Data.TaggedError(
 export type InvitationFailure =
     | InvitationForbidden
     | InvitationInvalid
+    | InvitationAlreadyPending
     | InvitationNotFound
     | InvitationRepositoryFailure

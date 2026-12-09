@@ -17,7 +17,12 @@ import {
     type AuditRepositoryShape,
     type AuditRow,
 } from './audit.repository'
-import { AuditService, auditRowsToCsv } from './audit.service'
+import {
+    AuditService,
+    AUDIT_EXPORT_ROW_LIMIT,
+    auditRowsToCsv,
+    redactAuditDetail,
+} from './audit.service'
 
 const row = (overrides: Partial<AuditRow> = {}): AuditRow => ({
     id: 7,
@@ -121,9 +126,81 @@ describe('AuditService', () => {
             'id,createdAt,action,actorId,targetId,result,ip,userAgent,detail'
         )
         expect(result.csv).toContain(',success,')
-        expect(listAll).toHaveBeenCalledWith({
-            limit: 2,
-            action: 'role-change',
+        expect(listAll).toHaveBeenCalledWith(
+            { limit: 2, action: 'role-change' },
+            AUDIT_EXPORT_ROW_LIMIT + 1
+        )
+    })
+
+    it('caps an export and says when more rows remained', async () => {
+        listAll.mockImplementation(() =>
+            Effect.succeed(
+                Array.from({ length: AUDIT_EXPORT_ROW_LIMIT + 1 }, (_, index) =>
+                    row({ id: index + 1 })
+                )
+            )
+        )
+
+        const result = await Effect.runPromise(
+            run({ userId: 'a1', role: 'admin' }, (audit) =>
+                audit.export({ limit: 1000 })
+            )
+        )
+
+        expect(result).toMatchObject({
+            rows: AUDIT_EXPORT_ROW_LIMIT,
+            truncated: true,
+        })
+        expect(result.csv.split('\n')).toHaveLength(AUDIT_EXPORT_ROW_LIMIT + 1)
+    })
+
+    it('does not mark an export truncated when it fits exactly at the cap', async () => {
+        listAll.mockImplementation(() =>
+            Effect.succeed(
+                Array.from({ length: AUDIT_EXPORT_ROW_LIMIT }, (_, index) =>
+                    row({ id: index + 1 })
+                )
+            )
+        )
+
+        const result = await Effect.runPromise(
+            run({ userId: 'a1', role: 'admin' }, (audit) =>
+                audit.export({ limit: 1000 })
+            )
+        )
+
+        expect(result).toMatchObject({
+            rows: AUDIT_EXPORT_ROW_LIMIT,
+            truncated: false,
+        })
+        expect(listAll).toHaveBeenCalledWith(
+            { limit: 1000 },
+            AUDIT_EXPORT_ROW_LIMIT + 1
+        )
+    })
+
+    it('redacts a sensitive detail key and escapes spreadsheet formulas', () => {
+        const csv = auditRowsToCsv([
+            row({
+                detail: { secret: 'do-not-export', note: 'ordinary' },
+                actorId: '+attacker',
+            }),
+        ])
+
+        expect(csv).not.toContain('do-not-export')
+        expect(csv).toContain('[redacted]')
+        // A cell that starts with a formula character is inert but still readable.
+        expect(csv).toContain(",'+attacker,")
+        expect(
+            redactAuditDetail({
+                apiKey: 'raw',
+                nested: { password: 'also-secret' },
+                list: ['first', 'second'],
+            })
+        ).toEqual({
+            apiKey: '[redacted]',
+            nested: '{…}',
+            list: 'first, second',
         })
     })
 

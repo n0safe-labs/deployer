@@ -11,7 +11,10 @@ import {
     INVITATION_TTL_HOURS,
 } from '@deployer/identity-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+} from '@/clients/service-clients.ports'
 
 import {
     optional,
@@ -83,6 +86,8 @@ class AccessCredentialsServiceImpl {
             return {
                 invitation: toInvitationRow(issued.invitation, []),
                 token: issued.token,
+                emailDelivered: issued.emailDelivered,
+                emailReason: issued.emailReason,
             }
         })
     }
@@ -135,6 +140,7 @@ class AccessCredentialsServiceImpl {
     keys(viewerId: string, roleName: string | null) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
+            const projects = yield* ProjectReadsPort
             const sections: Section[] = []
 
             const [ledger, roles] = yield* Effect.all(
@@ -148,9 +154,65 @@ class AccessCredentialsServiceImpl {
             const catalogue = roles ?? []
             const viewer = viewerOf(viewerId, roleName, roles)
             const now = Date.now()
+
+            // Resolve the scope labels the screen shows. A key's project/environment is a
+            // stored id, and a name is only shown when the owning service answered with it;
+            // an unreadable project read leaves `null` and names the source in `notChecked`.
+            const projectIds = new Set<string>()
+            const environmentProjectIds = new Set<string>()
+            for (const key of ledger.data) {
+                if (key.scope.type === 'project') {
+                    projectIds.add(key.scope.projectId)
+                } else if (key.scope.type === 'environment') {
+                    projectIds.add(key.scope.projectId)
+                    environmentProjectIds.add(key.scope.projectId)
+                }
+            }
+            const projectPage =
+                projectIds.size === 0
+                    ? null
+                    : yield* optional(
+                          sections,
+                          'projects',
+                          projects.effect.project.list({
+                              query: { limit: 100, offset: 0 },
+                          })
+                      )
+            const visibleProjects = (projectPage?.data ?? []).filter(
+                (project) => projectIds.has(project.id)
+            )
+            const projectNames = new Map(
+                visibleProjects.map((project) => [project.id, project.name])
+            )
+            const environmentNames = new Map<string, string>()
+            const environmentProjects = visibleProjects.filter((project) =>
+                environmentProjectIds.has(project.id)
+            )
+            const environmentPages = yield* Effect.all(
+                environmentProjects.map((project) =>
+                    optional(
+                        sections,
+                        'environments',
+                        projects.effect.project.listEnvironments({
+                            params: { id: project.id },
+                            query: {},
+                        })
+                    )
+                ),
+                { concurrency: 'unbounded' }
+            )
+            for (const page of environmentPages) {
+                for (const environment of page?.environments ?? []) {
+                    environmentNames.set(environment.id, environment.name)
+                }
+            }
+
             const answer: AccessApiKeys = {
                 items: ledger.data.map((key) =>
-                    toApiKeyRow(key, catalogue, now)
+                    toApiKeyRow(key, catalogue, now, {
+                        projects: projectNames,
+                        environments: environmentNames,
+                    })
                 ),
                 grantableRoles: platformRoles(catalogue)
                     .filter((role) => isGrantable(role, viewer.rank))
@@ -166,7 +228,7 @@ class AccessCredentialsServiceImpl {
         name: string,
         role: string,
         expiresInDays: number,
-        scope?:
+        scope:
             | { type: 'platform' }
             | { type: 'project'; projectId: string }
             | { type: 'environment'; projectId: string; environmentId: string }
@@ -177,7 +239,7 @@ class AccessCredentialsServiceImpl {
                 name,
                 role,
                 expiresInDays,
-                ...(scope === undefined ? {} : { scope }),
+                scope,
             })
             return {
                 apiKey: toApiKeyRow(minted.apiKey, [], Date.now()),

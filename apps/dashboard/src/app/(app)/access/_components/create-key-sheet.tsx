@@ -21,6 +21,7 @@ import {
     useKeyScopeProjects,
     useRoleCatalogue,
 } from '@/domains/access/hooks'
+import { defaultKeyScope, type KeyScopeType } from '@/domains/access/key-model'
 import { expiryPresets } from '@/domains/access-extras/model'
 
 const SCOPE_OPTIONS = [
@@ -61,18 +62,30 @@ export function CreateKeySheet({
 }) {
     const catalogue = useRoleCatalogue()
     const projects = useKeyScopeProjects()
-    const [scopeType, setScopeType] = useState<ScopeType>('platform')
+    const [scopeChoice, setScopeChoice] = useState<KeyScopeType | null>(null)
     const [scopeProjectId, setScopeProjectId] = useState('')
     const [scopeEnvironmentId, setScopeEnvironmentId] = useState('')
-    const environments = useKeyScopeEnvironments(scopeProjectId)
     const projectItems = projects.data?.items ?? []
+    // Least privilege first, and never a silent platform default: the narrowest scope the
+    // person can actually choose is preselected (environment, then project, then platform).
+    const scopeDefault = defaultKeyScope(projectItems)
+    const scopeType: ScopeType = scopeChoice ?? scopeDefault.type
+    const effectiveProjectId =
+        scopeProjectId !== '' ? scopeProjectId : (scopeDefault.projectId ?? '')
+    const environments = useKeyScopeEnvironments(
+        scopeType === 'environment' ? effectiveProjectId : ''
+    )
     const environmentItems = environments.data?.environments ?? []
+    const effectiveEnvironmentId =
+        scopeEnvironmentId !== ''
+            ? scopeEnvironmentId
+            : (environmentItems[0]?.id ?? '')
     const scopeProblem =
         scopeType === 'platform'
             ? undefined
-            : scopeProjectId === ''
+            : effectiveProjectId === ''
               ? 'Choose the project this key is for'
-              : scopeType === 'environment' && scopeEnvironmentId === ''
+              : scopeType === 'environment' && effectiveEnvironmentId === ''
                 ? 'Choose the environment this key is for'
                 : undefined
     const presets = expiryPresets(maxExpiryDays)
@@ -139,20 +152,24 @@ export function CreateKeySheet({
                           ? {
                                 scope: {
                                     type: 'project' as const,
-                                    projectId: scopeProjectId,
+                                    projectId: effectiveProjectId,
                                 },
                             }
                           : {
                                 scope: {
                                     type: 'environment' as const,
-                                    projectId: scopeProjectId,
-                                    environmentId: scopeEnvironmentId,
+                                    projectId: effectiveProjectId,
+                                    environmentId: effectiveEnvironmentId,
                                 },
                             }),
                 })
             })}
             pending={mint.pending}
-            submitDisabled={roles.length === 0 || scopeProblem !== undefined}
+            submitDisabled={
+                roles.length === 0 ||
+                scopeProblem !== undefined ||
+                projects.isPending
+            }
             error={mint.error ? errorMessage(mint.error) : undefined}
         >
             <div className="space-y-4">
@@ -198,7 +215,7 @@ export function CreateKeySheet({
                 <Field
                     label="Scope"
                     group
-                    hint="A label for where this credential belongs. The role still limits what it can do; scope never widens it."
+                    hint="The narrowest scope you can choose is selected first. A project or environment scope limits where the key can act; the role still caps what it can do there."
                 >
                     <SegmentedControl
                         aria-label="Key scope"
@@ -208,7 +225,7 @@ export function CreateKeySheet({
                                 (option) => option.value === value
                             )
                             if (next !== undefined) {
-                                setScopeType(next.value)
+                                setScopeChoice(next.value)
                                 setScopeEnvironmentId('')
                             }
                         }}
@@ -223,13 +240,13 @@ export function CreateKeySheet({
                         label="Project"
                         required
                         error={
-                            scopeProjectId === ''
+                            effectiveProjectId === ''
                                 ? 'Choose the project this key is for'
                                 : undefined
                         }
                     >
                         <Select
-                            value={scopeProjectId}
+                            value={effectiveProjectId}
                             onValueChange={(value) => {
                                 setScopeProjectId(value)
                                 setScopeEnvironmentId('')
@@ -247,13 +264,13 @@ export function CreateKeySheet({
                         label="Environment"
                         required
                         error={
-                            scopeEnvironmentId === ''
+                            effectiveEnvironmentId === ''
                                 ? 'Choose the environment this key is for'
                                 : undefined
                         }
                     >
                         <Select
-                            value={scopeEnvironmentId}
+                            value={effectiveEnvironmentId}
                             onValueChange={setScopeEnvironmentId}
                             placeholder={
                                 environments.isPending
@@ -304,6 +321,13 @@ export function CreateKeySheet({
                         {String(maxExpiryDays)} days, so this key will still
                         stop on {expiryDay(maxExpiryDays)}. Prefer 30 or 90 days
                         and replace the key on a schedule.
+                    </InlineAlert>
+                ) : null}
+                {projects.isError ? (
+                    <InlineAlert tone="warn" title="Projects not checked">
+                        The project list could not be read, so only the
+                        whole-account scope can be chosen. Reload the page to
+                        try again before minting a narrow key.
                     </InlineAlert>
                 ) : null}
                 {roles.length === 0 ? (

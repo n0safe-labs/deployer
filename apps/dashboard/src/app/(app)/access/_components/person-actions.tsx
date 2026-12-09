@@ -27,6 +27,10 @@ import {
     useSuspension,
     type AccessCapabilities,
 } from '@/domains/access/hooks'
+import {
+    mayAdministerPerson,
+    mayImpersonatePerson,
+} from '@/domains/access/person-model'
 import { authClient } from '@/lib/auth'
 import { generatePassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
 
@@ -59,6 +63,9 @@ export function personActionItems({
     onAction: (action: PersonAction) => void
 }): ActionMenuItem[] {
     if (person.isYou) return []
+    // The server refuses another account to a non-administrator and to an administrator who
+    // does not strictly outrank the target. Do not offer verbs that rule will reject.
+    if (!mayAdministerPerson(caps.viewer, person)) return []
     const items: ActionMenuItem[] = []
     if (caps.can('user:set-role') && caps.can('role:read')) {
         items.push({
@@ -87,7 +94,10 @@ export function personActionItems({
             },
         })
     }
-    if (caps.can('user:impersonate')) {
+    if (
+        caps.can('user:impersonate') &&
+        mayImpersonatePerson(caps.viewer, person)
+    ) {
         items.push({
             label: 'Impersonate',
             disabled: blocked,

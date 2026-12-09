@@ -1,10 +1,11 @@
 'use client'
 
 import { X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { AccessAuditEntry } from '@deployer/bff-contracts'
 import {
+    Badge,
     Button,
     DataTable,
     DropdownMenu,
@@ -14,6 +15,7 @@ import {
     EmptyState,
     Field,
     IconButton,
+    InlineAlert,
     KeyValueList,
     MonoId,
     Popover,
@@ -31,7 +33,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { auditExportFilename } from '@/domains/access/format'
+import { auditExportFilename, isForbiddenError } from '@/domains/access/format'
 import {
     useAccessCapabilities,
     useAuditExport,
@@ -56,6 +58,7 @@ import {
     upsertSavedFilter,
     type SavedFilter,
 } from '@/domains/access-extras/model'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -80,6 +83,61 @@ const RANGE_LABEL: Record<(typeof RANGES)[number], string> = {
 }
 
 const STORAGE_KEY = 'deployer.access.audit.saved-filters'
+
+/** The recorded keys an operator reads most; an unknown key keeps its raw name. */
+const DETAIL_LABEL: Readonly<Record<string, string>> = {
+    from: 'From',
+    to: 'To',
+    role: 'Role',
+    userId: 'Person',
+    targetId: 'Target',
+    subjectId: 'Subject',
+    sessionId: 'Session',
+    keyId: 'API key',
+    path: 'Path',
+    projectId: 'Project',
+    environmentId: 'Environment',
+    serviceId: 'Service',
+    result: 'Recorded result',
+}
+
+/**
+ * One detail value. A person id links to the account page because that route exists; ids with no
+ * detail route stay readable identifiers, and a redacted value never pretends to have content.
+ */
+function detailValue(
+    key: string,
+    value: string | null,
+    directory: ReadonlyMap<string, { name: string }>
+): ReactNode {
+    if (value === null) return '—'
+    if (['userId', 'targetId', 'subjectId', 'actorId'].includes(key)) {
+        const person = directory.get(value)
+        if (person !== undefined) {
+            return (
+                <AppLink
+                    href={`/access/users/${encodeURIComponent(value)}`}
+                    className="hover:underline"
+                >
+                    {person.name}
+                </AppLink>
+            )
+        }
+    }
+    if (key === 'path') return <MonoId value={value} />
+    if (key === 'serviceId') {
+        return (
+            <AppLink
+                href={`/services/${encodeURIComponent(value)}`}
+                className="hover:underline"
+            >
+                <MonoId value={value} short />
+            </AppLink>
+        )
+    }
+    if (key.endsWith('Id')) return <MonoId value={value} short />
+    return value
+}
 
 function readSaved(): SavedFilter[] {
     try {
@@ -168,6 +226,15 @@ export default function AuditPage() {
         )
     }
 
+    if (query.isError && loaded.length === 0 && isForbiddenError(query.error)) {
+        return (
+            <EmptyState
+                title="You can’t read this log"
+                hint="The server refused this read. Reading the audit log needs the audit:read capability; retrying will not change that."
+            />
+        )
+    }
+
     const people = [...names.directory.values()].sort((a, b) =>
         a.name.localeCompare(b.name)
     )
@@ -220,11 +287,27 @@ export default function AuditPage() {
     const exportRows = rows
     const csvFromServer = !viewFiltered
     const csvLabel = csvFromServer
-        ? 'CSV, every matching event'
+        ? 'CSV, every matching event (up to the server cap)'
         : `CSV, the ${String(exportRows.length)} events shown`
 
     return (
         <>
+            <InlineAlert
+                tone="info"
+                title="This is the authentication event log"
+                action={
+                    <AppLink
+                        href="/audit"
+                        className="text-primary text-sm font-medium hover:underline"
+                    >
+                        Open the platform audit log
+                    </AppLink>
+                }
+            >
+                Sign-ins, invitations, role changes and key changes for accounts
+                appear here. The platform audit log is a separate, hash-chained
+                record; this page is not a substitute for it.
+            </InlineAlert>
             <DataTable
                 caption="Audit log"
                 rows={rows}
@@ -349,7 +432,7 @@ export default function AuditPage() {
                             </Field>
                             <Field
                                 label="Kind of change"
-                                hint="Shown events only."
+                                hint="Applies to loaded rows."
                             >
                                 <div className="w-44">
                                     <Select
@@ -368,7 +451,10 @@ export default function AuditPage() {
                                     />
                                 </div>
                             </Field>
-                            <Field label="Resource" hint="Shown events only.">
+                            <Field
+                                label="Resource"
+                                hint="Applies to loaded rows."
+                            >
                                 <div className="w-44">
                                     <Select
                                         value={state.resource}
@@ -390,7 +476,11 @@ export default function AuditPage() {
                             </Field>
                         </div>
                         <div className="flex flex-wrap items-end gap-3">
-                            <Field label="Outcome" group>
+                            <Field
+                                label="Outcome"
+                                group
+                                hint="Applies to loaded rows."
+                            >
                                 <SegmentedControl
                                     aria-label="Outcome"
                                     value={state.outcome}
@@ -408,7 +498,11 @@ export default function AuditPage() {
                                     ]}
                                 />
                             </Field>
-                            <Field label="Date range" group>
+                            <Field
+                                label="Date range"
+                                group
+                                hint="Applies to loaded rows."
+                            >
                                 <SegmentedControl
                                     aria-label="Date range"
                                     value={state.range}
@@ -800,6 +894,44 @@ export default function AuditPage() {
                                     },
                                 ]}
                             />
+                            {open.detail.length === 0 ? null : (
+                                <section
+                                    className="space-y-2"
+                                    aria-labelledby="audit-recorded-detail"
+                                >
+                                    <h3
+                                        id="audit-recorded-detail"
+                                        className="font-medium"
+                                    >
+                                        Recorded detail (
+                                        {String(open.detail.length)})
+                                    </h3>
+                                    <KeyValueList
+                                        items={open.detail.map((entry) => ({
+                                            label:
+                                                DETAIL_LABEL[entry.key] ??
+                                                entry.key,
+                                            value: entry.redacted ? (
+                                                <Badge>Redacted</Badge>
+                                            ) : (
+                                                detailValue(
+                                                    entry.key,
+                                                    entry.value,
+                                                    names.directory
+                                                )
+                                            ),
+                                            mono:
+                                                !entry.redacted &&
+                                                (entry.key.endsWith('Id') ||
+                                                    entry.key === 'path'),
+                                        }))}
+                                    />
+                                    <p className="text-muted-foreground text-xs">
+                                        A redacted value is deliberately not
+                                        shown, even to a reader with audit:read.
+                                    </p>
+                                </section>
+                            )}
                         </div>
                     )}
                 </SheetContent>

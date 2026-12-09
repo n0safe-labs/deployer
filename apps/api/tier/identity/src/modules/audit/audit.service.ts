@@ -66,7 +66,50 @@ const CSV_HEADER = [
     'detail',
 ] as const
 
-/** One CSV cell: quotes doubled, the field wrapped only when it carries a separator. */
+/** The hard ceiling an export may write; the answer says `truncated` when it was reached. */
+export const AUDIT_EXPORT_ROW_LIMIT = 10_000
+
+/** A key that may hold a credential is never exported raw. Same policy as the BFF list read. */
+const SENSITIVE =
+    /(secret|password|passwd|token|api[-_]?key|private[-_]?key|credential|cookie|authorization|signature)/i
+const MAX_VALUE_LENGTH = 200
+
+function renderValue(value: unknown): string {
+    if (value === null || value === undefined) return 'null'
+    if (typeof value === 'string') {
+        return value.length > MAX_VALUE_LENGTH
+            ? `${value.slice(0, MAX_VALUE_LENGTH)}…`
+            : value
+    }
+    if (
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value)
+    }
+    if (Array.isArray(value)) {
+        return (value as unknown[]).map(renderValue).join(', ')
+    }
+    return Object.keys(value).length === 0 ? '{}' : '{…}'
+}
+
+/**
+ * The detail column, redacted by key BEFORE it reaches a CSV cell. The service is the last
+ * boundary the raw row crosses, so a producer that wrote a secret must not leak it through export
+ * just because the list path happens to redact too.
+ */
+export function redactAuditDetail(
+    detail: Record<string, unknown>
+): Record<string, string> {
+    const redacted: Record<string, string> = {}
+    for (const [key, value] of Object.entries(detail)) {
+        redacted[key] = SENSITIVE.test(key) ? '[redacted]' : renderValue(value)
+    }
+    return redacted
+}
+
+/** One CSV cell: quotes doubled, formula-leading text neutralised, wrapped only when needed. */
 function cell(value: unknown): string {
     const text =
         value === null || value === undefined
@@ -78,7 +121,10 @@ function cell(value: unknown): string {
                   typeof value === 'boolean'
                 ? String(value)
                 : JSON.stringify(value)
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    // Spreadsheet programs execute a cell that starts with =, +, - or @ (and tab/CR variants).
+    // Prefixing an apostrophe keeps the value visible but inert.
+    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
+    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 /** Pure so the shape of an export is testable without a database. */
@@ -93,7 +139,7 @@ export function auditRowsToCsv(rows: readonly AuditRow[]): string {
             row.result,
             row.ip,
             row.userAgent,
-            JSON.stringify(row.detail),
+            JSON.stringify(redactAuditDetail(row.detail)),
         ]
             .map(cell)
             .join(',')
@@ -173,14 +219,17 @@ export class AuditService extends Context.Service<
                         new ForbiddenError('actor lacks audit:export')
                     )
                 }
-                // Drain every page: `query.limit` bounds one read, not the export. The CSV is one
-                // string because the contract returns one; a trail larger than memory would need a
-                // streamed endpoint, which nothing asks for yet.
-                const rows = yield* repository.listAll(query)
+                // The contract's `limit` bounds one page, not the export. Read one row past the
+                // cap so the answer can say honestly whether more remained.
+                const rows = yield* repository.listAll(
+                    query,
+                    AUDIT_EXPORT_ROW_LIMIT + 1
+                )
+                const capped = rows.slice(0, AUDIT_EXPORT_ROW_LIMIT)
                 return {
-                    csv: auditRowsToCsv(rows),
-                    rows: rows.length,
-                    truncated: false,
+                    csv: auditRowsToCsv(capped),
+                    rows: capped.length,
+                    truncated: rows.length > AUDIT_EXPORT_ROW_LIMIT,
                 }
             })
         }

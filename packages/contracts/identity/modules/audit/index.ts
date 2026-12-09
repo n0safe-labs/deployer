@@ -56,7 +56,7 @@ export const auditListContract = auditOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** The same rows as CSV, drained in full; `limit` bounds one page, not the export. */
+/** The same rows as CSV, capped by the service; `truncated` says more rows remained. */
 export const auditExportContract = auditOps
     .list()
     .path('/audit/export')

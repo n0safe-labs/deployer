@@ -20,8 +20,8 @@ import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { EmailOutboxService } from './email/email-outbox.service'
-
 import {
+    InvitationAlreadyPending,
     InvitationForbidden,
     InvitationInvalid,
     InvitationNotFound,
@@ -217,6 +217,9 @@ export class InvitationService extends Context.Service<
                         reason: 'that email already belongs to an account',
                     })
                 }
+                if (yield* repository.pendingForEmail(email)) {
+                    return yield* new InvitationAlreadyPending({ email })
+                }
 
                 const token = mintInvitationToken()
                 const invitation = yield* repository.insert({
@@ -257,7 +260,10 @@ export class InvitationService extends Context.Service<
                     )
 
                 return {
-                    invitation,
+                    invitation: {
+                        ...invitation,
+                        emailDelivered: emailed.delivered,
+                    },
                     token,
                     emailDelivered: emailed.delivered,
                     emailReason: emailed.reason,

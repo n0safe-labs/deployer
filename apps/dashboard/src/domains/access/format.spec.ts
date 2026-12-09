@@ -4,6 +4,7 @@ import {
     auditExportFilename,
     describeDevice,
     expiryChoices,
+    isForbiddenError,
     ROLE_NAME_PATTERN,
     roleSlug,
 } from './format'
@@ -31,6 +32,16 @@ describe('export and expiry helpers', () => {
         expect(auditExportFilename(new Date('2026-11-20T23:00:00Z'))).toBe(
             'audit-2026-11-20.csv'
         )
+    })
+
+    it('tells a denial apart from a retryable read failure', () => {
+        expect(isForbiddenError({ code: 'FORBIDDEN' })).toBe(true)
+        expect(isForbiddenError({ status: 403 })).toBe(true)
+        expect(isForbiddenError({ data: { status: 403 } })).toBe(true)
+        expect(isForbiddenError({ data: { code: 'FORBIDDEN' } })).toBe(true)
+        expect(isForbiddenError({ code: 'INTERNAL_SERVER_ERROR' })).toBe(false)
+        expect(isForbiddenError('FORBIDDEN')).toBe(false)
+        expect(isForbiddenError(null)).toBe(false)
     })
 
     it('never offers a lifetime longer than the server allows', () => {

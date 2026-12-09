@@ -31,6 +31,7 @@ import {
     useRevokeKey,
     useRotateKey,
 } from '@/domains/access/hooks'
+import { scopeIdLabel } from '@/domains/access/key-model'
 import { ActorLabel } from '@/domains/access-extras/actor-label'
 import {
     daysUntil,
@@ -40,6 +41,7 @@ import {
 
 import { CreateKeySheet } from '../_components/create-key-sheet'
 import { SecretDialog } from '../_components/secret-dialog'
+import { StepUpNotice } from '../_components/step-up'
 
 const STATE: Record<
     AccessApiKey['state'],
@@ -60,11 +62,18 @@ function expiryWords(days: number | null): string {
 /** Where the credential belongs, as a short table label. */
 function scopeWords(key: AccessApiKey): string {
     if (key.scope.type === 'platform') return 'Whole account'
-    const id =
-        key.scope.type === 'project'
-            ? key.scope.projectId
-            : key.scope.environmentId
-    return `${key.scope.type === 'project' ? 'Project' : 'Environment'} ${id?.slice(0, 8) ?? ''}`
+    const project =
+        key.scope.projectName ?? scopeIdLabel('project', key.scope.projectId)
+    if (key.scope.type === 'project') return project
+    const environment =
+        key.scope.environmentName ??
+        scopeIdLabel('environment', key.scope.environmentId)
+    return `${environment} · ${project}`
+}
+
+/** A key can be rotated only while it is live and has no successor. */
+function canRotate(key: AccessApiKey): boolean {
+    return key.state === 'active' && key.rotatedToId === null
 }
 
 /** Rename one key. The secret, role and lifetime are untouched. */
@@ -140,7 +149,9 @@ export default function ApiKeysPage() {
 
     const now = new Date()
     const items = data?.items ?? []
-    const soon = expiringSoon(items, now)
+    const soon = expiringSoon(items, now).filter(
+        (key) => key.rotatedToId === null
+    )
     const firstSoon = soon[0]
 
     const createButton = (
@@ -156,13 +167,15 @@ export default function ApiKeysPage() {
 
     return (
         <>
+            <StepUpNotice quiet />
             {data && data.notChecked.length > 0 ? (
                 <NotChecked
                     sources={data.notChecked}
                     onRetry={() => void query.refetch()}
                 >
-                    Role names show as their stored slug, and no role can be
-                    offered for a new key, until the role list can be read.
+                    Role names show as their stored slug, scope names may show
+                    only an id, and no role can be offered for a new key, until
+                    the related lists can be read.
                 </NotChecked>
             ) : null}
             {firstSoon !== undefined ? (
@@ -172,10 +185,10 @@ export default function ApiKeysPage() {
                         <Button
                             size="sm"
                             onClick={() => {
-                                setTarget(firstSoon)
+                                setRotating(firstSoon)
                             }}
                         >
-                            {`Revoke ${firstSoon.name}`}
+                            {`Rotate ${firstSoon.name}`}
                         </Button>
                     }
                 >
@@ -184,8 +197,8 @@ export default function ApiKeysPage() {
                         : `${String(soon.length)} keys stop working within ${String(EXPIRING_SOON_DAYS)} days: ${soon
                               .map((key) => key.name)
                               .join(', ')}.`}{' '}
-                    Create a replacement first, then revoke the old key so
-                    nothing that uses it fails.
+                    Rotate it to create a replacement; the old key keeps working
+                    until the overlap ends, so nothing that uses it fails.
                 </Banner>
             ) : null}
             <DataTable
@@ -315,26 +328,27 @@ export default function ApiKeysPage() {
                             setDetails(row)
                         },
                     },
-                    ...(row.state === 'disabled'
-                        ? []
-                        : [
-                              {
-                                  label: 'Rename API key',
-                                  onSelect: () => {
-                                      setRenaming(row)
-                                  },
-                              },
+                    {
+                        label: 'Rename API key',
+                        onSelect: () => {
+                            setRenaming(row)
+                        },
+                    },
+                    ...(canRotate(row)
+                        ? [
                               {
                                   label: 'Rotate API key',
                                   onSelect: () => {
                                       setRotating(row)
                                   },
                               },
-                          ]),
+                          ]
+                        : []),
                     {
                         label: 'Revoke API key',
                         tone: 'danger' as const,
                         separatorBefore: true,
+                        disabled: row.state === 'disabled',
                         onSelect: () => {
                             setTarget(row)
                         },
@@ -371,8 +385,7 @@ export default function ApiKeysPage() {
                             <SheetClose asChild>
                                 <Button>Close</Button>
                             </SheetClose>
-                            {details !== null &&
-                            details.state !== 'disabled' ? (
+                            {details !== null ? (
                                 <>
                                     <Button
                                         onClick={() => {
@@ -381,16 +394,19 @@ export default function ApiKeysPage() {
                                     >
                                         Rename
                                     </Button>
-                                    <Button
-                                        onClick={() => {
-                                            setRotating(details)
-                                        }}
-                                    >
-                                        Rotate
-                                    </Button>
+                                    {canRotate(details) ? (
+                                        <Button
+                                            onClick={() => {
+                                                setRotating(details)
+                                            }}
+                                        >
+                                            Rotate
+                                        </Button>
+                                    ) : null}
                                 </>
                             ) : null}
-                            {details !== null && details.state === 'active' ? (
+                            {details !== null &&
+                            details.state !== 'disabled' ? (
                                 <Button
                                     variant="danger"
                                     onClick={() => {
@@ -422,14 +438,21 @@ export default function ApiKeysPage() {
                                         value: scopeWords(details),
                                     },
                                     {
-                                        label: 'Replaced',
+                                        label: 'Replaces',
                                         value:
                                             details.rotatedFromId === null
-                                                ? 'Not rotated'
-                                                : `Replaced ${details.rotatedFromId.slice(0, 8)}`,
+                                                ? 'Nothing'
+                                                : `Key ${details.rotatedFromId.slice(0, 8)}`,
                                     },
                                     {
-                                        label: 'Old key valid until',
+                                        label: 'Replaced by',
+                                        value:
+                                            details.rotatedToId === null
+                                                ? 'Not rotated'
+                                                : `Key ${details.rotatedToId.slice(0, 8)}`,
+                                    },
+                                    {
+                                        label: 'Rotation ends',
                                         value:
                                             details.rotationEndsAt === null ? (
                                                 '—'
@@ -450,6 +473,18 @@ export default function ApiKeysPage() {
                                                 word={STATE[details.state].word}
                                             />
                                         ),
+                                    },
+                                    {
+                                        label: 'Revoked',
+                                        value:
+                                            details.revokedAt === null ? (
+                                                'Not revoked'
+                                            ) : (
+                                                <Time
+                                                    value={details.revokedAt}
+                                                    mode="absolute"
+                                                />
+                                            ),
                                     },
                                     {
                                         label: 'Created',

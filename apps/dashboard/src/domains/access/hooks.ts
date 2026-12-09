@@ -5,6 +5,7 @@ import { keepPreviousData } from '@tanstack/react-query'
 import type {
     AccessApiKey,
     AccessAuditExport,
+    AccessInvitation,
     AccessOverview,
 } from '@deployer/bff-contracts'
 
@@ -68,7 +69,8 @@ export function usePerson(userId: string) {
         ...orpc.access.users.get.queryOptions({
             input: { params: { id: userId } },
         }),
-        placeholderData: keepPreviousData,
+        // No `keepPreviousData`: this query is keyed by id, so carrying the previous person
+        // across a navigation would render someone else's access facts under this URL.
     })
 }
 
@@ -357,14 +359,21 @@ export function useUnassignRole(onDone?: () => void) {
 
 // ── Invitation and key actions ───────────────────────────────────────────────
 
-export function useInvite(onIssued: (token: string, email: string) => void) {
+export function useInvite(
+    onIssued: (issued: {
+        token: string
+        invitation: AccessInvitation
+        emailDelivered: boolean
+        emailReason: string | null
+    }) => void
+) {
     return useMutationToast({
         ...orpc.access.invitations.create.mutationOptions(),
         label: 'Create invitation',
         success: 'Invitation created',
         invalidate: ACCESS_SCOPE(),
         onSuccess: (issued) => {
-            onIssued(issued.token, issued.invitation.email)
+            onIssued(issued)
         },
     })
 }

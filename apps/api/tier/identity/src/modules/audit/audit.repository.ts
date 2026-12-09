@@ -60,11 +60,12 @@ export type AuditRepositoryShape = {
         query: AuditQuery
     ) => Effect.Effect<AuditPage, never, DatabasePort>
     /**
-     * Every row the filters match, drained page by page. Export uses this so a cap on the request's
-     * `limit` bounds one page, not the whole trail.
+     * Rows the filters match, drained page by page up to `maxRows` when given. Export uses
+     * this so a cap on the request's `limit` bounds one page, not the whole trail.
      */
     readonly listAll: (
-        query: AuditQuery
+        query: AuditQuery,
+        maxRows?: number
     ) => Effect.Effect<readonly AuditRow[], never, DatabasePort>
     /** Append one event. Writes never read back; the trail is append-only by construction. */
     readonly append: (
@@ -157,16 +158,23 @@ export class AuditRepository extends Context.Service<
         }
 
         listAll(
-            query: AuditQuery
+            query: AuditQuery,
+            maxRows?: number
         ): ReturnType<AuditRepositoryShape['listAll']> {
             return Effect.gen({ self: this }, function* () {
                 const data: AuditRow[] = []
+                const ceiling =
+                    maxRows === undefined
+                        ? Number.POSITIVE_INFINITY
+                        : Math.max(0, maxRows)
                 let beforeId = query.beforeId
                 // Cursor on the id, not an offset: rows are append-only, so an export that runs for a
                 // while never skips or repeats one.
-                for (;;) {
+                while (data.length < ceiling) {
+                    const remaining = ceiling - data.length
                     const page = yield* this.list({
                         ...query,
+                        limit: Math.min(query.limit, remaining),
                         ...(beforeId === undefined ? {} : { beforeId }),
                     })
                     data.push(...page.data)
@@ -175,6 +183,7 @@ export class AuditRepository extends Context.Service<
                     if (last === undefined) return data
                     beforeId = last.id
                 }
+                return data
             })
         }
     }

@@ -81,7 +81,8 @@ export function StepUpNotice({ quiet = false }: { quiet?: boolean }) {
             }
         >
             Changing roles, suspending or deleting people, setting passwords,
-            ending sessions and editing roles need a passkey confirmation from
+            ending sessions, editing roles, minting, rotating or revoking API
+            keys and inviting a privileged role need a passkey confirmation from
             the last five minutes.{' '}
             {state.steppedUp
                 ? 'A one-time code does not count: it can be phished in real time.'

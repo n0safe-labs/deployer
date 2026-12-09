@@ -52,6 +52,12 @@ export const accessViewerSchema = z.object({
     role: z.string().nullable(),
     /** The role's rank in the catalogue; `null` when the catalogue could not be read. */
     rank: z.number().nullable(),
+    /**
+     * Whether the stored role may administer other accounts at all. This is the identity
+     * service's own rule (`admin`/`superAdmin`), so a screen can say "you may not administer
+     * accounts" instead of offering a list the server refuses.
+     */
+    administrator: z.boolean(),
     /** Permission keys such as `user:list`. */
     capabilities: z.array(z.string()),
 })
@@ -114,6 +120,8 @@ export const accessUserRowSchema = z.object({
     twoFactorEnabled: z.boolean().nullable(),
     /** Newest session activity; `null` when the person never signed in or the read failed. */
     lastActiveAt: z.string().nullable(),
+    /** The role's catalogue rank, for the rank-aware action gate; `null` when unknown. */
+    roleRank: z.number().nullable(),
     isYou: z.boolean(),
 })
 export type AccessUserRow = z.output<typeof accessUserRowSchema>
@@ -305,6 +313,14 @@ export const accessInvitationSchema = z.object({
     expiresAt: z.string(),
     usedAt: z.string().nullable(),
     revokedAt: z.string().nullable(),
+    /** The inviter's display name; `null` when the account was deleted or the read had no name. */
+    invitedBy: z.string().nullable(),
+    /**
+     * The last recorded delivery answer for this invitation. `true` only when SMTP accepted it,
+     * `false` only when a delivery attempt is recorded as failed, and `null` when no result was
+     * recorded or the outbox has not finished trying (pending/sending).
+     */
+    emailDelivered: z.boolean().nullable(),
 })
 export type AccessInvitation = z.output<typeof accessInvitationSchema>
 
@@ -376,6 +392,9 @@ export const accessApiKeySchema = z.object({
         type: z.enum(['platform', 'project', 'environment']),
         projectId: z.string().nullable(),
         environmentId: z.string().nullable(),
+        /** Resolved names when the screen's read could supply them; never invented. */
+        projectName: z.string().nullable(),
+        environmentName: z.string().nullable(),
     }),
     /** Rotation lineage: the key this one replaced, and its replacement. */
     rotatedFromId: z.string().nullable(),
@@ -457,6 +476,10 @@ const accessInvitationIssuedSchema = z.object({
     invitation: accessInvitationSchema,
     /** Shown once; nothing can read it back. */
     token: z.string(),
+    /** True when SMTP accepted the message during this request. */
+    emailDelivered: z.boolean(),
+    /** Why it was not mailed, safe to show; null when delivered. */
+    emailReason: z.string().nullable(),
 })
 const accessApiKeyMintedSchema = z.object({
     apiKey: accessApiKeySchema,
@@ -784,8 +807,11 @@ export const accessKeysCreateContract = keyOps
                 /**
                  * The resource the key is for. The identity service records it and
                  * the dashboard shows it; the role remains the capability ceiling.
+                 *
+                 * Required here on purpose: the UI must choose a scope explicitly,
+                 * so an omitted field can never silently become a platform key.
                  */
-                scope: accessApiKeyScopeSchema.optional(),
+                scope: accessApiKeyScopeSchema,
             })
         )
     )

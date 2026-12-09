@@ -436,6 +436,48 @@ describe('ApiKeyService rotation and lifecycle', () => {
         expect(createApiKey).not.toHaveBeenCalled()
     })
 
+    it('refuses to rotate a key that already has a successor', async () => {
+        repo.findById.mockReturnValue(
+            Effect.succeed(
+                storedKey({
+                    rotatedToId: 'k2',
+                    rotationEndsAt: new Date(Date.now() + 60 * 60 * 1000),
+                })
+            )
+        )
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) => keys.rotate('k1'))
+            )
+        )
+        expect(outcome).toBeInstanceOf(ApiKeyForbidden)
+        expect(outcome).toMatchObject({
+            reason: 'this key was already rotated; rotate its successor instead',
+        })
+        expect(createApiKey).not.toHaveBeenCalled()
+    })
+
+    it('refuses to rotate after the overlap window has closed', async () => {
+        repo.findById.mockReturnValue(
+            Effect.succeed(
+                storedKey({
+                    rotationEndsAt: new Date(Date.now() - 60_000),
+                    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+                })
+            )
+        )
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) => keys.rotate('k1'))
+            )
+        )
+        expect(outcome).toBeInstanceOf(ApiKeyForbidden)
+        expect(outcome).toMatchObject({
+            reason: 'the rotation window for this key has ended',
+        })
+        expect(createApiKey).not.toHaveBeenCalled()
+    })
+
     it('renames a key without touching its secret or ceiling', async () => {
         const renamed = await Effect.runPromise(
             run(Actor.user('a1', 'admin'), (keys) =>

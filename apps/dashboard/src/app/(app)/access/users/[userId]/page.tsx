@@ -24,7 +24,7 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
-import { describeDevice } from '@/domains/access/format'
+import { describeDevice, isForbiddenError } from '@/domains/access/format'
 import {
     useAccessCapabilities,
     usePerson,
@@ -57,6 +57,31 @@ export default function PersonPage() {
         setSession(null)
     })
     const data = query.data
+    const viewingSelf = caps.viewer?.userId === userId
+
+    if (caps.known && caps.viewer?.administrator === false && !viewingSelf) {
+        return (
+            <PageFrame>
+                <PageHeader
+                    title="Person"
+                    breadcrumbs={<Breadcrumbs link={AppLink} items={CRUMBS} />}
+                />
+                <Panel>
+                    <EmptyState
+                        title="You may not administer accounts"
+                        hint="Opening another person’s access details requires a platform administrator role. You can still see your own account."
+                        action={
+                            <Button asChild>
+                                <AppLink href="/access/users">
+                                    Back to people
+                                </AppLink>
+                            </Button>
+                        }
+                    />
+                </Panel>
+            </PageFrame>
+        )
+    }
 
     if (query.isPending) {
         return (
@@ -66,6 +91,30 @@ export default function PersonPage() {
                     breadcrumbs={<Breadcrumbs link={AppLink} items={CRUMBS} />}
                 />
                 <SkeletonCard lines={4} />
+            </PageFrame>
+        )
+    }
+
+    if (query.isError && !data && isForbiddenError(query.error)) {
+        return (
+            <PageFrame>
+                <PageHeader
+                    title="Person"
+                    breadcrumbs={<Breadcrumbs link={AppLink} items={CRUMBS} />}
+                />
+                <Panel>
+                    <EmptyState
+                        title="You may not administer accounts"
+                        hint="Opening another person’s access details requires a platform administrator role. The server refused this read."
+                        action={
+                            <Button asChild>
+                                <AppLink href="/access/users">
+                                    Back to people
+                                </AppLink>
+                            </Button>
+                        }
+                    />
+                </Panel>
             </PageFrame>
         )
     }
@@ -97,8 +146,8 @@ export default function PersonPage() {
                 />
                 <Panel>
                     <EmptyState
-                        title="No account has this address"
-                        hint="The account may have been deleted. Go back to the list to find who you meant."
+                        title="No account has this id"
+                        hint="The account may have been deleted, or the link may be older than the account it names. Go back to the list to find who you meant."
                         action={
                             <Button asChild>
                                 <AppLink href="/access/users">
@@ -184,10 +233,37 @@ export default function PersonPage() {
                                 : undefined,
                         },
                         {
-                            label: 'Email',
+                            label: 'Email verified',
                             value: person.emailVerified
                                 ? 'Verified'
                                 : 'Not verified',
+                        },
+                        {
+                            label: 'MFA',
+                            value:
+                                person.twoFactorEnabled === null
+                                    ? data.notChecked.includes('security')
+                                        ? 'Not checked'
+                                        : 'Unknown'
+                                    : person.twoFactorEnabled
+                                      ? 'On'
+                                      : 'Off',
+                        },
+                        {
+                            label: 'Last active',
+                            value:
+                                person.lastActiveAt === null ? (
+                                    data.notChecked.includes('security') ? (
+                                        'Not checked'
+                                    ) : (
+                                        'Never'
+                                    )
+                                ) : (
+                                    <Time
+                                        value={person.lastActiveAt}
+                                        mode="absolute"
+                                    />
+                                ),
                         },
                         {
                             label: 'Joined',
