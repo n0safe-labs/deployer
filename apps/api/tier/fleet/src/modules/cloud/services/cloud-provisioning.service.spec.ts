@@ -15,6 +15,7 @@ import {
     FleetInvalid,
     FleetUpstreamFailed,
 } from '@/core/fleet.errors'
+import { RegionLabelService } from '@/modules/cluster/services/region-label.service'
 
 import { CloudJoinPort, type CloudJoinShape } from '../cloud.ports'
 import { CloudProviderApis } from '../providers/cloud-provider-apis.service'
@@ -192,6 +193,21 @@ function setup(
                     managerAddresses: ['203.0.113.10:2377'],
                 })),
     }
+    // `reconcile` now labels nodes from their cloud servers; these specs are about
+    // the provider rows, so the label pass reports an empty, successful plan.
+    const regionLabels = {
+        plan: vi.fn(() =>
+            Effect.succeed({ patches: [], skipped: [], conflicts: [] })
+        ),
+        apply: vi.fn(() =>
+            Effect.succeed({
+                planned: { patches: [], skipped: [], conflicts: [] },
+                applied: [],
+                conflicts: [],
+                failed: [],
+            })
+        ),
+    }
     const service = provideTo(
         new CloudProvisioningService.live(),
         (effect) =>
@@ -208,10 +224,23 @@ function setup(
                     CloudProviderApis,
                     apis as unknown as CloudProviderApis['Service']
                 ),
-                Effect.provideService(CloudJoinPort, join)
+                Effect.provideService(CloudJoinPort, join),
+                Effect.provideService(
+                    RegionLabelService,
+                    regionLabels as unknown as RegionLabelService['Service']
+                )
             ) as Effect.Effect<unknown>
     )
-    return { service, api, apis, accountStore, serverStore, servers, updates }
+    return {
+        service,
+        api,
+        apis,
+        accountStore,
+        serverStore,
+        servers,
+        updates,
+        regionLabels,
+    }
 }
 
 const input = {
@@ -514,6 +543,11 @@ describe('CloudProvisioningService.reconcile', () => {
         expect(result.updated).toBe(1)
         expect(result.unowned).toBe(1)
         expect(result.failures).toEqual([])
+        expect(result.regionLabels).toEqual({
+            applied: 0,
+            conflicts: 0,
+            failed: 0,
+        })
         expect(api.createServer).not.toHaveBeenCalled()
         expect(servers).toHaveLength(1)
         expect(servers[0]).toMatchObject({

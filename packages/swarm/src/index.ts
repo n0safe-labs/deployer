@@ -49,11 +49,17 @@ export type { SwarmJoinGrantShape } from './join/swarm-join-grant'
 
 export {
     parsePlacementPolicyLabel,
+    planCrossRegionFailover,
+    planRegionPlacement,
     toSwarmPlacement,
 } from './placement/node-placement'
 export type {
+    CrossRegionFailoverCode,
+    CrossRegionFailoverDecision,
+    CrossRegionFailoverInput,
     PlacementPolicy,
     PlacementPolicyInput,
+    RegionPlacementPlan,
     SwarmPlacementPlan,
 } from './placement/node-placement'
 

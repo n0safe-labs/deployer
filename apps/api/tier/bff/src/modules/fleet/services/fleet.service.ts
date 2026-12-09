@@ -29,6 +29,7 @@ import type { DockerRuntimeEventSource } from '@deployer/contracts-entities'
 import {
     clusterContract,
     type ClusterTriggerNodeEvacuationInput,
+    type PlanRegionFailoverInput,
     meshContract,
     nodesContract,
 } from '@deployer/fleet-contracts'
@@ -1242,6 +1243,34 @@ class FleetServiceImpl {
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
             return yield* cluster.triggerNodeEvacuation(input)
+        })
+    }
+
+    /**
+     * Plan a cross-region failover (or a refusal) and ledger the decision.
+     *
+     * The fleet service derives the placement and writes the row; the BFF
+     * forwards the caller's credentials and the exact input. Nothing moves.
+     */
+    planRegionFailover(input: PlanRegionFailoverInput) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            return yield* cluster.planRegionFailover(input)
+        })
+    }
+
+    /** The failover decision ledger, newest first, optionally scoped to an environment. */
+    listRegionFailoverDecisions(environmentId?: string, limit?: number) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            return yield* cluster.listRegionFailoverDecisions({
+                query: {
+                    ...(environmentId === undefined ? {} : { environmentId }),
+                    ...(limit === undefined ? {} : { limit }),
+                },
+            })
         })
     }
 

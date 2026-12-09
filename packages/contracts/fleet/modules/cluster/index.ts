@@ -455,6 +455,94 @@ export type ClusterGetNodeResourcesQuery = z.infer<
     typeof clusterGetNodeResourcesQuerySchema
 >
 
+// ─── Multi-region failover decisions (B05) ──────────────────────────────────
+// A decision is not a move: `plan` records what the planner decided (and every
+// refusal), and the result says `executed: false` with the runbook to follow.
+// The ledger is fleet-owned; execution stays a manual operator action.
+
+export const regionFailoverDecisionStatusSchema = z.enum([
+    'planned',
+    'refused',
+    'executed',
+    'failed',
+])
+
+export const regionFailoverDecisionSchema = z.object({
+    id: z.string(),
+    environmentId: z.string().nullable(),
+    projectId: z.string().nullable(),
+    fromRegion: z.string(),
+    toRegion: z.string().nullable(),
+    status: regionFailoverDecisionStatusSchema,
+    code: z.string().nullable(),
+    reason: z.string().nullable(),
+    policy: z.record(z.string(), z.unknown()),
+    decidedAt: z.string(),
+    createdAt: z.string(),
+})
+export type RegionFailoverDecision = z.infer<
+    typeof regionFailoverDecisionSchema
+>
+
+export const planRegionFailoverInputSchema = z.object({
+    environmentId: z.uuid().nullable().optional(),
+    projectId: z.uuid().nullable().optional(),
+    fromRegion: z.string().min(1),
+    regions: z.array(z.string().min(1)).min(1),
+    allowCrossRegionFailover: z.boolean().optional(),
+    availableRegions: z.array(z.string().min(1)).optional(),
+    healthyRegions: z.array(z.string().min(1)).optional(),
+    replicas: z.number().int().nonnegative().optional(),
+})
+export type PlanRegionFailoverInput = z.infer<
+    typeof planRegionFailoverInputSchema
+>
+
+export const regionFailoverPlanResultSchema = z.object({
+    decision: regionFailoverDecisionSchema,
+    placement: z.object({
+        constraints: z.array(z.string()),
+        preferences: z.array(z.object({ spreadDescriptor: z.string() })),
+        refusal: z.string().optional(),
+        warnings: z.array(z.string()),
+    }),
+    allowed: z.boolean(),
+    executed: z.literal(false),
+    runbook: z.string(),
+})
+
+const regionFailoverPlanOps = standard.zod(
+    regionFailoverPlanResultSchema,
+    'regionFailoverPlan'
+)
+export const clusterPlanRegionFailoverContract = regionFailoverPlanOps
+    .create()
+    .path('/regions/failover/plan')
+    .input((b) => b.body(planRegionFailoverInputSchema))
+    .output(regionFailoverPlanResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const regionFailoverDecisionsOps = standard.zod(
+    z.array(regionFailoverDecisionSchema),
+    'regionFailoverDecisions'
+)
+export const clusterListRegionFailoverDecisionsContract =
+    regionFailoverDecisionsOps
+        .list()
+        .path('/regions/failover/decisions')
+        .input((b) =>
+            b.query(
+                z.object({
+                    environmentId: z.uuid().optional(),
+                    limit: z.number().int().min(1).max(200).optional(),
+                })
+            )
+        )
+        .output(z.array(regionFailoverDecisionSchema))
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 // ─── Builders ───────────────────────────────────────────────────────────────
 
 const snapshotOps = standard.zod(
@@ -862,6 +950,8 @@ export const clusterContract = oc
         getSwarmConfig: clusterGetSwarmConfigContract,
         streamSwarmConfig: clusterStreamSwarmConfigContract,
         setSwarmConfig: clusterSetSwarmConfigContract,
+        planRegionFailover: clusterPlanRegionFailoverContract,
+        listRegionFailoverDecisions: clusterListRegionFailoverDecisionsContract,
     })
 
 export type ClusterContract = typeof clusterContract

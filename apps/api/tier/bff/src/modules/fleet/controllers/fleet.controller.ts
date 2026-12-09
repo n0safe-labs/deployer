@@ -330,6 +330,40 @@ export class FleetController {
             })
     }
 
+    @Implement(bffContract.fleet.planRegionFailover)
+    planRegionFailover() {
+        return procedure(bffContract.fleet.planRegionFailover)
+            .use(requireAuth())
+            .use(requirePlatformRole([...CLUSTER_OPERATOR_ROLES]))
+            .use(
+                accessDelegated(
+                    'the fleet service derives the placement and ledgers the decision; the BFF forwards the credentials and re-checks the platform role'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.planRegionFailover(input)
+            })
+    }
+
+    @Implement(bffContract.fleet.regionFailoverDecisions)
+    regionFailoverDecisions() {
+        return procedure(bffContract.fleet.regionFailoverDecisions)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns the failover decision ledger; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.listRegionFailoverDecisions(
+                    input.query?.environmentId,
+                    input.query?.limit
+                )
+            })
+    }
+
     @Implement(bffContract.fleet.updateNode)
     updateNode() {
         return procedure(bffContract.fleet.updateNode)

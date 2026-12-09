@@ -9,7 +9,6 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
 import { roleGrants } from '@deployer/auth/authz'
-import { resolveNodeId } from '@deployer/env'
 import type {
     DeploymentStatus,
     DeploymentLog,
@@ -54,6 +53,7 @@ import type {
     PromotionRole,
     SecurityScanStatus,
 } from '@deployer/contracts-entities'
+import { resolveNodeId } from '@deployer/env'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type {
     DeploymentApproval,
@@ -123,6 +123,7 @@ import {
     deployTimeoutMsFromContext,
     resolveDeployTimeoutMs,
 } from '../queue/deployment-queue-policy'
+import { evaluateDeploymentAttemptPolicy } from '../triggers/release-policy.gate'
 
 import {
     approvalLedgerState,
@@ -163,12 +164,7 @@ import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
 } from './deployment-trigger.policy'
-import { evaluateDeploymentAttemptPolicy } from '../triggers/release-policy.gate'
 import { dynamicEnvironmentValues } from './dynamic-environment'
-import {
-    resolveDeploymentDryRun,
-    type DeploymentDryRunLiveRelease,
-} from './settings-impact'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
@@ -200,6 +196,10 @@ import {
 import { PreviewTeardownService } from './preview-teardown.service'
 import { decidePromotion } from './promotion-decision'
 import { resolveSecretEnvironment } from './secret-environment'
+import {
+    resolveDeploymentDryRun,
+    type DeploymentDryRunLiveRelease,
+} from './settings-impact'
 import { applySettingsToSavedService } from './settings-to-service-config'
 
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
@@ -227,6 +227,8 @@ type ResolvedEnvironment = {
     type: RequestedEnvironment
     kind: 'stable' | 'preview' | 'ephemeral'
     requireApproval: boolean
+    /** B05: `rules.trafficPolicy.allowCrossRegionFailover` is authoritative for the deploy. */
+    rules: Record<string, unknown> | null
 }
 
 type StreamReplayInput = {
@@ -2479,6 +2481,36 @@ export class DeploymentServiceImpl {
             source: input.source,
             environment: requestedEnvironment,
         })
+
+        // B05: the environment's traffic policy is authoritative for cross-region
+        // failover. A service or group setting can name regions, but only the
+        // environment can allow copies to spread across them. Applied before the
+        // plan is sealed so the queued runner options carry the decision.
+        const rules =
+            environment.rules !== null && typeof environment.rules === 'object'
+                ? (environment.rules as Record<string, unknown>)
+                : null
+        const trafficPolicy =
+            rules !== null && typeof rules.trafficPolicy === 'object'
+                ? (rules.trafficPolicy as Record<string, unknown>)
+                : null
+        const allowCrossRegionFailover =
+            trafficPolicy?.allowCrossRegionFailover === true
+        if (
+            allowCrossRegionFailover &&
+            settings.runtimeRunnerOptions?.placement !== undefined
+        ) {
+            settings = {
+                ...settings,
+                runtimeRunnerOptions: {
+                    ...settings.runtimeRunnerOptions,
+                    placement: {
+                        ...settings.runtimeRunnerOptions.placement,
+                        allowCrossRegionFailover: true,
+                    },
+                },
+            }
+        }
 
         // The saved release policy is a control surface, not a label: mode,
         // branch/tag/rule/image/webhook/schedule origin and the automatic path

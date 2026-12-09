@@ -3,7 +3,11 @@ import type {
     SwarmServiceSpecInput,
     SwarmTaskStateCheck,
 } from '@deployer/contracts-entities'
-import { parsePlacementPolicyLabel, toSwarmPlacement } from '@deployer/swarm'
+import {
+    parsePlacementPolicyLabel,
+    planRegionPlacement,
+    toSwarmPlacement,
+} from '@deployer/swarm'
 
 import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buckets/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
@@ -151,23 +155,55 @@ export function extractVerifyHost(input: RuntimeExecutionInput): string | null {
  * Placement resolution (P6): executor label `deployer.placement` maps to
  * Swarm constraints/preferences. Default = no constraints → user
  * workloads schedule on ALL nodes (managers included) — shared nodes.
+ *
+ * B05: a declared region set is planned by the fleet-aware planner, which
+ * refuses multi-region placement without failover or a region the fleet does
+ * not report. The refusal is returned, never swallowed; the runner fails the
+ * deploy with it.
  */
 export function resolvePlacement(input: RuntimeExecutionInput): {
     constraints: string[]
     preferences: { spreadDescriptor: string }[]
+    refusal?: string
 } {
     const policy = parsePlacementPolicyLabel(
         input.executorOptions?.labels?.['deployer.placement']
     )
+    const declared = input.deployment.placement
     const fromLabel = toSwarmPlacement({
         policy,
         tenantId: input.deployment.projectId ?? undefined,
     })
-    const declared = input.deployment.placement
     if (declared === undefined) return fromLabel
+
+    const regions = declared.regions ?? []
+    if (regions.length > 0) {
+        // The sealed deployment manifest does not carry the live fleet, so
+        // availability is checked by the fleet planner (and the console), not
+        // invented here. Policy and replica coverage are checked here.
+        const regionPlan = planRegionPlacement({
+            policy,
+            tenantId: input.deployment.projectId ?? undefined,
+            regions,
+            allowCrossRegionFailover: declared.allowCrossRegionFailover,
+            replicas: input.deployment.replicas,
+        })
+        return {
+            constraints: [
+                ...new Set([
+                    ...regionPlan.constraints,
+                    ...declared.constraints,
+                ]),
+            ],
+            preferences:
+                declared.strategy === 'none' ? [] : regionPlan.preferences,
+            ...(regionPlan.refusal === undefined
+                ? {}
+                : { refusal: regionPlan.refusal }),
+        }
+    }
+
     return {
-        // A settings constraint is explicit: keep the tenant guard from the label policy, then
-        // the operator's constraints, without duplicates.
         constraints: [
             ...new Set([...fromLabel.constraints, ...declared.constraints]),
         ],

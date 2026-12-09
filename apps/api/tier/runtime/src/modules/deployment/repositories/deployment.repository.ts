@@ -1684,6 +1684,8 @@ export class DeploymentRepository {
         kind: EnvironmentRow['kind']
         /** The env's own approval gate, read from its JSONB metadata. */
         requireApproval: boolean
+        /** The env's deployment rules (traffic policy, profiles) — B05 reads `trafficPolicy`. */
+        rules: Record<string, unknown> | null
     } | null> {
         const db = this.databaseService.db
         const isId =
@@ -1697,6 +1699,7 @@ export class DeploymentRepository {
                 type: environments.type,
                 kind: environments.kind,
                 metadata: environments.metadata,
+                rules: environments.rules,
             })
             .from(environments)
             .innerJoin(services, eq(services.id, serviceId))
@@ -1727,6 +1730,7 @@ export class DeploymentRepository {
             type: row.type,
             kind: row.kind,
             requireApproval: row.metadata?.requireApproval === true,
+            rules: isRecord(row.rules) ? row.rules : null,
         }
     }
 

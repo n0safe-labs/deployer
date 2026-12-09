@@ -25,6 +25,7 @@ import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster.service'
 import { NodeEvacuationService } from '../services/node-evacuation.service'
+import { RegionFailoverService } from '../services/region-failover.service'
 
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used
@@ -473,6 +474,45 @@ export class ClusterController {
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
                 return yield* cluster.nodeResourcesStream(input.query.nodeId)
+            })
+    }
+
+    /**
+     * Plan a cross-region failover and ledger the decision. This never moves a
+     * workload: the result says `executed: false` and names the operator runbook.
+     */
+    @Implement(clusterContract.planRegionFailover)
+    planRegionFailover() {
+        return procedure(clusterContract.planRegionFailover)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const failover = yield* RegionFailoverService
+                return yield* failover.plan({
+                    environmentId: input.environmentId,
+                    projectId: input.projectId,
+                    fromRegion: input.fromRegion,
+                    regions: input.regions,
+                    allowCrossRegionFailover: input.allowCrossRegionFailover,
+                    availableRegions: input.availableRegions,
+                    healthyRegions: input.healthyRegions,
+                    replicas: input.replicas,
+                })
+            })
+    }
+
+    @Implement(clusterContract.listRegionFailoverDecisions)
+    listRegionFailoverDecisions() {
+        return procedure(clusterContract.listRegionFailoverDecisions)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
+            .effect(function* ({ input }) {
+                const failover = yield* RegionFailoverService
+                return yield* failover.list(
+                    input.query?.environmentId,
+                    input.query?.limit
+                )
             })
     }
 }

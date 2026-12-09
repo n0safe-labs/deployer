@@ -24,6 +24,8 @@ import {
 import { ReachabilityModule } from '@/modules/reachability/reachability.module'
 import { IngressEdgeService } from '@/modules/reachability/services/ingress-edge.service'
 
+import { FleetDb } from '../../core/database/fleet-db'
+
 import {
     IngressDnsPort,
     MeshMemberRevokePort,
@@ -37,8 +39,10 @@ import {
 import { ClusterController } from './controllers/cluster.controller'
 import { ClusterEvents } from './events/cluster-events'
 import { NodeTransitionSubscriber } from './events/node-transition-subscriber'
+import { RegionFailoverDecisionRepository } from './repositories/region-failover-decision.repository'
 import { ClusterService } from './services/cluster.service'
 import { NodeEvacuationService } from './services/node-evacuation.service'
+import { RegionFailoverService } from './services/region-failover.service'
 
 /**
  * `ClusterService` is a constant over the swarm ports. `ClusterEvents` is the live-state hub: stateful, so built once by a
@@ -126,6 +130,17 @@ export class ClusterModule extends createModuleContext({
         },
         serviceLifecycle(NodeTransitionSubscriber),
         { provide: ClusterService, useClass: ClusterService.live },
+        // B05: the failover ledger and the decision service. The repository yields the fleet DB
+        // handle when a method runs, so the module provides both tags.
+        { provide: FleetDb, useValue: FleetDb.live },
+        {
+            provide: RegionFailoverDecisionRepository,
+            useClass: RegionFailoverDecisionRepository.live,
+        },
+        {
+            provide: RegionFailoverService,
+            useClass: RegionFailoverService.live,
+        },
         // FEAT-036: observes unhealthy nodes on a cadence and force-updates their stateless
         // workloads. The state (grace timers, cooldowns, last sweep) is the service's constructor
         // state, so the module wires nothing beyond the tag and its lifecycle.

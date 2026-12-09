@@ -22,6 +22,10 @@ import type {
 
 import { attempt, describeFailure } from '@/core/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
+import {
+    RegionLabelService,
+    type RegionLabelServiceShape,
+} from '@/modules/cluster/services/region-label.service'
 
 import { readCloudNodeConfig, type CloudNodeConfig } from '../cloud-node.config'
 import { CloudJoinPort } from '../cloud.ports'
@@ -97,6 +101,8 @@ type CloudProvisioningRequirements =
     | CloudAccountRequirements
     | CloudServersStore
     | RequirementsOf<CloudServersStoreShape>
+    | RegionLabelService
+    | RequirementsOf<RegionLabelServiceShape>
 
 export type CloudProvisioningServiceShape = {
     readonly listServers: () => Effect.Effect<
@@ -640,12 +646,19 @@ export class CloudProvisioningService extends Context.Service<
                     }
                 }
 
+                const labels = yield* RegionLabelService
+                const labelResult = yield* labels.apply()
                 const current = yield* servers.list()
                 return {
                     checked,
                     updated,
                     unowned,
                     failures,
+                    regionLabels: {
+                        applied: labelResult.applied.length,
+                        conflicts: labelResult.conflicts.length,
+                        failed: labelResult.failed.length,
+                    },
                     servers: current.map((row) =>
                         toServerView(
                             row,

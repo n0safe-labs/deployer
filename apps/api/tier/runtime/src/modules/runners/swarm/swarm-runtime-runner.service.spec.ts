@@ -542,6 +542,29 @@ describe('SwarmRuntimeRunner', () => {
         expect(swarmServices.update).not.toHaveBeenCalled()
     })
 
+    it('refuses multi-region placement without cross-region failover (B05)', async () => {
+        await expect(
+            run(
+                service.executeRuntime({
+                    ...baseInput,
+                    deployment: {
+                        ...baseInput.deployment,
+                        placement: {
+                            constraints: [],
+                            regions: ['eu-west', 'us-east'],
+                        },
+                    },
+                })
+            )
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeInvalid',
+            reason: 'Multi-region placement needs allowCrossRegionFailover, or pin one region.',
+        })
+
+        expect(swarmServices.create).not.toHaveBeenCalled()
+        expect(swarmServices.update).not.toHaveBeenCalled()
+    })
+
     it('updates the service in place when it already exists', async () => {
         swarmServices.inspect.mockReturnValue(Effect.succeed(serviceSummary))
 

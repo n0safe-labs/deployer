@@ -14,6 +14,9 @@ import {
     clusterNodeEvacuationSweepSchema,
     clusterTriggerNodeEvacuationInputSchema,
     nodeScopeUnsupportedError,
+    planRegionFailoverInputSchema,
+    regionFailoverDecisionSchema,
+    regionFailoverPlanResultSchema,
 } from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
@@ -1373,6 +1376,38 @@ export const fleetTriggerNodeEvacuationContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Multi-region failover (B05) ────────────────────────────────────────────
+//
+// Planning is an operator action: the fleet service records the decision (or
+// the refusal) and answers `executed: false` with the manual runbook. The BFF
+// composes the fleet shapes, so the dashboard never learns the service
+// namespace, and a refusal reaches the operator unchanged.
+
+export const fleetRegionFailoverDecisionsContract = standard
+    .zod(z.array(regionFailoverDecisionSchema), 'fleetRegionFailoverDecisions')
+    .list()
+    .path('/fleet/regions/failover/decisions')
+    .input((b) =>
+        b.query(
+            z.object({
+                environmentId: z.uuid().optional(),
+                limit: z.number().int().min(1).max(200).optional(),
+            })
+        )
+    )
+    .output(z.array(regionFailoverDecisionSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetPlanRegionFailoverContract = standard
+    .zod(regionFailoverPlanResultSchema, 'fleetPlanRegionFailover')
+    .create()
+    .path('/fleet/regions/failover/plan')
+    .input((b) => b.body(planRegionFailoverInputSchema))
+    .output(regionFailoverPlanResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── The platform's own services (owned by the orchestrator) ────────────────
 
 export const fleetPlatformProcessSchema = z.object({
@@ -1466,6 +1501,8 @@ export const fleetContract = oc.router({
     changeNode: fleetChangeNodeContract,
     nodeEvacuation: fleetNodeEvacuationContract,
     triggerNodeEvacuation: fleetTriggerNodeEvacuationContract,
+    planRegionFailover: fleetPlanRegionFailoverContract,
+    regionFailoverDecisions: fleetRegionFailoverDecisionsContract,
     updateNode: fleetUpdateNodeContract,
     setCapacity: fleetSetCapacityContract,
     saveAllocation: fleetSaveAllocationContract,

@@ -42,6 +42,8 @@ import {
     viewNodes,
     type PresenceFilter,
 } from '@/domains/fleet/nodes-model'
+import { regionCoverage } from '@/domains/fleet/regions-model'
+import { RegionCoveragePanel } from '@/domains/infra/components/region-coverage-panel'
 import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
@@ -352,6 +354,8 @@ export default function FleetPage() {
             />
 
             <NodeEvacuationPanel nodes={nodes} />
+
+            <RegionCoveragePanel coverage={regionCoverage(nodes)} />
 
             <Panel
                 title="Docker cleanup"

@@ -160,6 +160,8 @@ export type RuntimeDeploymentContext = {
     placement?: {
         readonly constraints: readonly string[]
         readonly strategy?: 'spread' | 'none'
+        readonly regions?: readonly string[]
+        readonly allowCrossRegionFailover?: boolean
     }
     /** Extra container ports and optional node ports the deployment publishes. */
     portMappings?: readonly {

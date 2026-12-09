@@ -145,6 +145,19 @@ describe('applySettingsToSavedService', () => {
         })
     })
 
+    it('carries the group placement.regions setting into builderConfig', () => {
+        const next = apply({
+            // B05: the group setting arrives under its OWN key; there is no
+            // `runtime.placement.regions` registry entry.
+            'placement.regions': ['eu-west', ' us-east ', ''],
+        })
+
+        expect(next.builderConfig?.placement).toEqual({
+            constraints: [],
+            regions: ['eu-west', 'us-east'],
+        })
+    })
+
     it('maps the primary port and published port rows', () => {
         const next = apply({
             'runtime.port': 8080,

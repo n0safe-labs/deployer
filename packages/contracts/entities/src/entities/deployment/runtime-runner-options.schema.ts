@@ -198,6 +198,10 @@ const executionLevelOptionsShape = {
         .object({
             constraints: z.array(z.string().min(1)),
             strategy: z.enum(['spread', 'none']).optional(),
+            /** Regions the workload may run in; empty keeps the legacy plan. */
+            regions: z.array(z.string().min(1)).optional(),
+            /** Multi-region placement is refused unless this is true. */
+            allowCrossRegionFailover: z.boolean().optional(),
         })
         .optional(),
     mounts: z
@@ -348,6 +352,40 @@ const swarmAdvancedSchema = z
     })
     .strict()
 
+const kubernetesAutoscalingSchema = z
+    .object({
+        minReplicas: z.number().int().min(0).optional(),
+        maxReplicas: z.number().int().min(1).optional(),
+        targetCpuUtilization: z.number().int().min(1).max(100).optional(),
+    })
+    .strict()
+
+const kubernetesIngressSchema = z
+    .object({
+        host: z.string().min(1).optional(),
+        className: z.string().min(1).optional(),
+        tlsSecretName: z.string().min(1).optional(),
+        scheme: z.enum(['http', 'https']).optional(),
+    })
+    .strict()
+
+const kubernetesGatewaySchema = z
+    .object({
+        name: z.string().min(1).optional(),
+        namespace: z.string().min(1).optional(),
+        host: z.string().min(1).optional(),
+    })
+    .strict()
+
+const kubernetesStorageSchema = z
+    .object({
+        name: z.string().min(1),
+        size: z.string().min(1),
+        storageClassName: z.string().min(1).optional(),
+        mountPath: z.string().min(1),
+    })
+    .strict()
+
 const kubernetesAdvancedSchema = z
     .object({
         /** Target namespace; `KUBERNETES_NAMESPACE` wins when both are set. */
@@ -356,6 +394,14 @@ const kubernetesAdvancedSchema = z
         deploymentName: z.string().min(1).optional(),
         /** ServiceAccount the pod runs as. */
         serviceAccountName: z.string().min(1).optional(),
+        /** Registry row to use; absent keeps the env BYO path. */
+        clusterId: z.uuid().optional(),
+        ingress: kubernetesIngressSchema.optional(),
+        gateway: kubernetesGatewaySchema.optional(),
+        storage: z.array(kubernetesStorageSchema).max(20).optional(),
+        storageClass: z.string().min(1).optional(),
+        secretRefs: z.array(z.string().min(1)).max(20).optional(),
+        autoscaling: kubernetesAutoscalingSchema.optional(),
     })
     .strict()
 

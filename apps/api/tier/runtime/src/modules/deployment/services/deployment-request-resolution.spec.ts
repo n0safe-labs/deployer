@@ -799,6 +799,28 @@ describe('advanced scheduling from the saved service (FEAT-045)', () => {
         })
     })
 
+    it('carries the B05 region placement into the runner options', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    placement: {
+                        constraints: [],
+                        regions: ['eu-west', 'us-east'],
+                        allowCrossRegionFailover: true,
+                    },
+                },
+            },
+        })
+
+        expect(settings.runtimeRunnerOptions?.placement).toEqual({
+            constraints: [],
+            regions: ['eu-west', 'us-east'],
+            allowCrossRegionFailover: true,
+        })
+    })
+
     it('omits the scheduler options when the service configures none', () => {
         const settings = resolveDeploymentRequest({ service: savedService() })
         const options = settings.runtimeRunnerOptions

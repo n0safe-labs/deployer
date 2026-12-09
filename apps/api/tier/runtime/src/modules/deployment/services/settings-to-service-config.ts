@@ -201,10 +201,26 @@ export function applySettingsToSavedService(
 
     const constraintRows = value('runtime.placement.constraints')
     const strategy = text('runtime.placement.strategy')
+    // B05: multi-region placement is a GROUP setting. `getRuntimeConfigurationSeed`
+    // merges group values into the effective map under their own key, so regions
+    // arrive as `placement.regions` — not `runtime.placement.regions`, which no
+    // settings registry declares. Cross-region failover is NOT a settings key: the
+    // environment's `rules.trafficPolicy.allowCrossRegionFailover` is authoritative
+    // and applied by `deployment.service.ts` after this projection.
+    const regionRows = value('placement.regions')
+    const regions = Array.isArray(regionRows)
+        ? regionRows.flatMap((entry) =>
+              typeof entry === 'string' && entry.trim() !== ''
+                  ? [entry.trim()]
+                  : []
+          )
+        : []
     if (
         cleared('runtime.placement.constraints') ||
         cleared('runtime.placement.strategy') ||
+        cleared('placement.regions') ||
         Array.isArray(constraintRows) ||
+        Array.isArray(regionRows) ||
         strategy !== undefined
     ) {
         const constraints = Array.isArray(constraintRows)
@@ -227,11 +243,14 @@ export function applySettingsToSavedService(
         const nextPlacement = {
             constraints,
             ...(strategy === undefined ? {} : { strategy }),
+            ...(regions.length === 0 ? {} : { regions }),
         }
         next.builderConfig = {
             ...(next.builderConfig ?? {}),
             placement:
-                constraints.length === 0 && strategy === undefined
+                constraints.length === 0 &&
+                strategy === undefined &&
+                regions.length === 0
                     ? undefined
                     : nextPlacement,
         }

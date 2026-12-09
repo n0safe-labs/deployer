@@ -1270,14 +1270,30 @@ export function parsePlacement(
                   typeof entry === 'string' && entry.trim() !== ''
           )
         : []
+    const regions = Array.isArray(record.regions)
+        ? record.regions.filter(
+              (entry): entry is string =>
+                  typeof entry === 'string' && entry.trim() !== ''
+          )
+        : []
     const strategy =
         record.strategy === 'spread' || record.strategy === 'none'
             ? record.strategy
             : undefined
-    if (constraints.length === 0 && strategy === undefined) return null
+    const allowCrossRegionFailover = record.allowCrossRegionFailover === true
+    if (
+        constraints.length === 0 &&
+        regions.length === 0 &&
+        strategy === undefined &&
+        !allowCrossRegionFailover
+    ) {
+        return null
+    }
     return {
         constraints,
         ...(strategy === undefined ? {} : { strategy }),
+        ...(regions.length === 0 ? {} : { regions }),
+        ...(allowCrossRegionFailover ? { allowCrossRegionFailover: true } : {}),
     }
 }
 

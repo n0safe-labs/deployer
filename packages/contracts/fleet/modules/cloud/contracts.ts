@@ -187,6 +187,16 @@ export const cloudReconcileResultSchema = z.object({
             detail: z.string(),
         })
     ),
+    /**
+     * Region labels written onto swarm nodes from their cloud servers. Counts are
+     * objective: a conflict keeps the operator's label, a failed write is retried
+     * on the next reconcile.
+     */
+    regionLabels: z.object({
+        applied: z.number().int().nonnegative(),
+        conflicts: z.number().int().nonnegative(),
+        failed: z.number().int().nonnegative(),
+    }),
     servers: z.array(cloudServerSchema),
 })
 export type CloudReconcileResult = z.infer<typeof cloudReconcileResultSchema>

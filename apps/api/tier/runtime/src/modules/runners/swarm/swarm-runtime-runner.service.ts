@@ -38,7 +38,7 @@ import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/tr
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import {
     storageBindingEnvironment,
@@ -883,6 +883,11 @@ export class SwarmRuntimeRunner extends Context.Service<
                 Object.assign(managedLabels, egressPlan.labels)
 
                 const placement = resolvePlacement(input)
+                if (placement.refusal !== undefined) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({ reason: placement.refusal })
+                    )
+                }
                 // CLUSTER-039: a limit tells the engine how much a task MAY use; only a
                 // reservation tells the SCHEDULER what it WILL use. With reservations
                 // empty the scheduler packed every task onto the least loaded node and
