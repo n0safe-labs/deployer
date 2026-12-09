@@ -201,6 +201,7 @@ jobs:
     # codec and the reverse tunnel agree.
     hosted-setup-e2e:
         name: hosted-setup-e2e
+        needs: build
         runs-on: blacksmith-2vcpu-ubuntu-2604
         timeout-minutes: 15
         env:
@@ -214,7 +215,10 @@ jobs:
             # credential (403) after the lockfile gained the latest deps.
             - uses: n0safe-labs/.github/actions/setup-bun@main
               with:
-                  bun-version: 1.4.4
+                  # Same Bun/cache key as the build job: its install saves the
+                  # org packages in the Bun cache, so this job restores them
+                  # instead of re-downloading through the registry token.
+                  bun-version: canary
                   working-directory: .
                   frozen-lockfile: true
                   node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
