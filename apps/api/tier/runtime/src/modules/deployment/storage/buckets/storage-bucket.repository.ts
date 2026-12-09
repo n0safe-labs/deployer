@@ -10,7 +10,7 @@ import {
     type StorageBucketLifecycleRule,
     type StorageBucketBackend,
     type StorageBucketStatus,
-} from '@deployer/nest-schema/global/platform/storage-bucket'
+} from '@deployer/nest-schema/global/platform/index'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'

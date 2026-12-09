@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { databaseBranches } from '@deployer/nest-schema/global/runtime/database-branch'
+import { databaseBranches } from '@deployer/nest-schema/global/runtime/index'
 import type {
     DatabaseBranchMode,
     DatabaseBranchStatus,
