@@ -3,7 +3,7 @@
     "version": "0.0.0",
     "private": true,
     "scripts": {
-        "build": "DOC_WEBPACK=1 next build --webpack",
+        "build": "DOC_WEBPACK=1 node node_modules/next/dist/bin/next build --webpack",
         "compile": "next build --experimental-build-mode=compile --turbopack --debug-prerender",
         "dev": "next dev -p 3020",
         "start": "bun --bun serve.ts",
