@@ -77,7 +77,7 @@ export function parseRemote(
     if (trimmed === '') return null
     const scp = /^git@([^:]+):(.+)$/.exec(trimmed)
     const candidate =
-        scp === null ? trimmed : `https://${scp[1]}/${scp[2] ?? ''}`
+        scp === null ? trimmed : `https://${scp[1] ?? ''}/${scp[2] ?? ''}`
     let url: URL
     try {
         url = new URL(candidate)
@@ -132,7 +132,7 @@ export function providerTokenFor(
         const candidate =
             scp === null
                 ? remoteUrl.trim()
-                : `https://${scp[1]}/${scp[2] ?? ''}`
+                : `https://${scp[1] ?? ''}/${scp[2] ?? ''}`
         try {
             const url = new URL(candidate)
             const password = url.password
@@ -340,7 +340,7 @@ export async function createConfigRepoPullRequest(
     const request = pullRequestRequest(remote, input)
     const doFetch: ConfigRepoFetch =
         input.fetchImpl ??
-        ((url, init) => fetch(url, init) as Promise<Response>)
+        ((url, init) => fetch(url, init))
     const token = input.credentials.token
 
     let response: Response

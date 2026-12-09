@@ -210,13 +210,15 @@ describe('ConfigRepoService.publish', () => {
     it('creates a real pull request when a provider token exists', async () => {
         vi.stubEnv('CONFIG_REPO_PROVIDER_TOKEN', 'tok-secret')
         const fetchMock = vi.fn(
-            async (_url: string, _init?: { body?: string; method?: string }) =>
-                new Response(
-                    JSON.stringify({
-                        html_url: 'https://github.com/acme/config/pull/7',
-                        number: 7,
-                    }),
-                    { status: 201 }
+            (_url: string, _init?: { body?: string; method?: string }) =>
+                Promise.resolve(
+                    new Response(
+                        JSON.stringify({
+                            html_url: 'https://github.com/acme/config/pull/7',
+                            number: 7,
+                        }),
+                        { status: 201 }
+                    )
                 )
         )
         vi.stubGlobal('fetch', fetchMock)
@@ -286,12 +288,13 @@ describe('ConfigRepoService.publish', () => {
         vi.stubEnv('CONFIG_REPO_PROVIDER_TOKEN', 'tok-secret')
         vi.stubGlobal(
             'fetch',
-            vi.fn(
-                async () =>
+            vi.fn(() =>
+                Promise.resolve(
                     new Response(
                         JSON.stringify({ message: 'no pull requests here' }),
                         { status: 500 }
                     )
+                )
             )
         )
 

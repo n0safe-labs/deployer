@@ -197,7 +197,7 @@ export default function FleetVolumesPage() {
                         : `Remove volume ${removing.name}?`
                 }
                 consequence={
-                    removing === null || removing.nodeId === null ? (
+                    removing?.nodeId == null ? (
                         'The volume and everything stored in it are deleted. This cannot be undone.'
                     ) : (
                         <>
@@ -215,7 +215,7 @@ export default function FleetVolumesPage() {
                 destructive
                 pending={remove.pending}
                 onConfirm={async () => {
-                    if (removing === null || removing.nodeId === null) return
+                    if (removing?.nodeId == null) return
                     await remove.mutateAsync({
                         nodeId: removing.nodeId,
                         name: removing.name,

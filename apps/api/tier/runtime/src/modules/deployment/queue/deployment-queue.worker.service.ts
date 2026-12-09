@@ -581,13 +581,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 }
             ).getRuntimeConfigurationSeed
             if (typeof seedOf !== 'function') return
-            const seed = (yield* Effect.promise(() =>
-                seedOf.call(deployments, serviceId)
-            )) as Awaited<
-                ReturnType<
-                    DeploymentRepository['getRuntimeConfigurationSeed']
-                >
-            > | null
+            const seed = yield* Effect.promise(
+                () =>
+                    seedOf.call(deployments, serviceId) as Promise<
+                        | Awaited<
+                              ReturnType<
+                                  DeploymentRepository['getRuntimeConfigurationSeed']
+                              >
+                          >
+                        | null
+                    >
+            )
             if (seed === null) return
             // The saved release policy's rollback switch applies to rollback jobs
             // before the compose exemption below: a disabled rollback stays disabled.

@@ -307,7 +307,7 @@ export function rollbackOutcome(
                   ? `${label}: rollback started (release ${release}); the runtime has not reported completion yet.`
                   : status === 'awaiting_approval'
                     ? `${label}: rollback started (release ${release}) and needs approval.`
-                    : `${label}: rollback started (release ${release}) and is ${statusWord?.toLowerCase()}.`
+                    : `${label}: rollback started (release ${release}) and is ${statusWord?.toLowerCase() ?? 'in progress'}.`
         return {
             serviceId: entry.serviceId,
             label,

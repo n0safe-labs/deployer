@@ -68,7 +68,8 @@ async function createService(
         } catch (error) {
             // The service row exists; saying it does not would make a retry create a duplicate.
             throw new Error(
-                `Service ${created.name} was created, but its release policy could not be saved: ${error instanceof Error ? error.message : String(error)}`
+                `Service ${created.name} was created, but its release policy could not be saved: ${error instanceof Error ? error.message : String(error)}`,
+                { cause: error }
             )
         }
     }

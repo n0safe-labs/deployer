@@ -89,7 +89,15 @@ function readMode(
     const value = providerConfig?.releaseMode
     if (value === undefined || value === null) return { kind: 'legacy' }
     if (typeof value !== 'string' || value.trim() === '') {
-        return { kind: 'unknown', value: String(value) }
+        return {
+            kind: 'unknown',
+            value:
+                typeof value === 'object'
+                    ? JSON.stringify(value)
+                    : typeof value === 'number' || typeof value === 'boolean'
+                      ? String(value)
+                      : '<unserializable>',
+        }
     }
     const mode = value.trim()
     if (
@@ -365,7 +373,7 @@ export function evaluateDeploymentAttemptPolicy(input: {
     if (mode.kind === 'legacy') return deployDecision()
     const refusedByMode = modeRefusal(mode, 'system')
     if (refusedByMode !== null) return refusedByMode
-    if (mode.kind !== 'mode') return refusedByMode ?? deployDecision()
+    if (mode.kind !== 'mode') return deployDecision()
 
     // A system deployment in image mode is the image auto-updater, not a git
     // event. The git modes were already selector-checked by their source.
@@ -414,7 +422,7 @@ export function evaluatePushPolicy(input: {
     if (mode.kind === 'legacy') return deployDecision()
     const refusedByMode = modeRefusal(mode, 'branch push')
     if (refusedByMode !== null) return refusedByMode
-    if (mode.kind !== 'mode') return refusedByMode ?? deployDecision()
+    if (mode.kind !== 'mode') return deployDecision()
 
     if (mode.mode === 'rules') {
         return evaluateReleaseRules({
@@ -501,7 +509,7 @@ export function evaluateTagPolicy(input: {
     }
     const refusedByMode = modeRefusal(mode, 'tag and release')
     if (refusedByMode !== null) return refusedByMode
-    if (mode.kind !== 'mode') return refusedByMode ?? deployDecision()
+    if (mode.kind !== 'mode') return deployDecision()
 
     if (mode.mode === 'rules') {
         return evaluateReleaseRules({

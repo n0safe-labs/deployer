@@ -339,4 +339,4 @@ describe('shared hash vector', () => {
 // Keep the fixture type honest: the compiler rejects a snapshot whose fields
 // drift from the server model.
 const typedFixture: ComposeSnapshot = snapshot
-void typedFixture
+expect(typedFixture).toBeDefined()

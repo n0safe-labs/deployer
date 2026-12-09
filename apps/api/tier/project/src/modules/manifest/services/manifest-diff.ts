@@ -625,7 +625,7 @@ function resolveReleasePolicy(
     )
     return releasePolicySchema.parse({
         ...policy,
-        webhooks: (policy.webhooks ?? []).map((hook) => {
+        webhooks: policy.webhooks.map((hook) => {
             const secret = secrets.get(hook.id)
             return secret === undefined ? hook : { ...hook, secret }
         }),

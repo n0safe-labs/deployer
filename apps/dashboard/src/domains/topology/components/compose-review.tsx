@@ -146,7 +146,7 @@ export function ComposeSourcePanel({
         void orpcClient.services.composeReview
             .get({ params: { serviceId } })
             .then((view) => {
-                if (!cancelled) adopt(view as ServerComposeReviewView)
+                if (!cancelled) adopt(view)
             })
             .catch(() => {
                 // The local cache stays; a check below is the write path.

@@ -51,15 +51,6 @@ function stringField(
     return trimmed === '' ? null : trimmed
 }
 
-function stringArrayField(
-    config: Record<string, unknown> | null | undefined,
-    key: string
-): string[] {
-    const value = config?.[key]
-    if (!Array.isArray(value)) return []
-    return value.filter((entry): entry is string => typeof entry === 'string')
-}
-
 /**
  * A compose configuration is the builder plus the file it builds and the
  * profiles it activates. Kept byte-for-byte identical to

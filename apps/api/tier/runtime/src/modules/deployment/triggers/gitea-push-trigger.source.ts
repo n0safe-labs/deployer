@@ -108,7 +108,9 @@ export class GiteaPushTriggerSource implements DeploymentTriggerSource<TriggerSe
             if (linked.length === 0) {
                 yield* Effect.logWarning(
                     `Gitea push to ${repositoryUrl} ignored: no service is linked to this repository (${
-                        branch === null ? `tag ${String(tag)}` : `branch ${String(branch)}`
+                        branch === null
+                            ? `tag ${tag ?? ''}`
+                            : `branch ${branch}`
                     })`
                 )
                 return null

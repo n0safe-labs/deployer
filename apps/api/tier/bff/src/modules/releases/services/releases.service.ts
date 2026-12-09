@@ -840,13 +840,10 @@ class ReleasesServiceImpl {
                 input.commitSha
             )
             // The runtime's trigger is a BODY-ONLY contract, so its input IS the body (no `{ body }` wrapper).
-            // The caller names the environment by id. Nothing is assumed here: if no id came, the
-            // runtime rejects the trigger with its typed "choose an environment" error.
+            // The caller names the environment by id; the contract requires it, so nothing is assumed here.
             const started = yield* deployments.trigger({
                 serviceId: input.serviceId,
-                ...(input.environmentId === undefined
-                    ? {}
-                    : { environmentId: input.environmentId }),
+                environmentId: input.environmentId,
                 ...(source === null ? {} : { source }),
             })
             const result: ReleaseTriggerResult = {

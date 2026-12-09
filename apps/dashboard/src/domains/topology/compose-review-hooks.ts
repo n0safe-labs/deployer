@@ -38,7 +38,7 @@ export function planServiceComposeReview(
             snapshot,
             source: composeReviewSourcePayload(source, snapshot),
         },
-    }) as Promise<ServerComposeReviewView>
+    })
 }
 
 /** The reviewer's accept: make the snapshot the baseline the gate trusts. */
@@ -65,5 +65,5 @@ export function applyServiceComposeReview(
             snapshot,
             source: composeReviewSourcePayload(source, snapshot),
         },
-    }) as Promise<ServerComposeReviewView>
+    })
 }

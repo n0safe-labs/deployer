@@ -16,16 +16,16 @@ import {
 
 function recordingFetch(response: Response) {
     const calls: { url: string; init: Parameters<ConfigRepoFetch>[1] }[] = []
-    const impl: ConfigRepoFetch = async (url, init) => {
+    const impl: ConfigRepoFetch = (url, init) => {
         calls.push({ url, init })
-        return response
+        return Promise.resolve(response)
     }
     return { calls, impl }
 }
 
 function foundFetch(error: unknown) {
     const calls: string[] = []
-    const impl: ConfigRepoFetch = async (url) => {
+    const impl: ConfigRepoFetch = (url) => {
         calls.push(url)
         throw error
     }
