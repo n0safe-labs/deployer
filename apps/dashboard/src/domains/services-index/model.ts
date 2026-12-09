@@ -334,6 +334,34 @@ export function pageOf<T>(
 
 export type BulkAction = 'pause' | 'resume' | 'redeploy'
 
+/** The environment fields bulk redeploy chooses between (a subset of the environment row). */
+export interface RedeployEnvironment {
+    id: string
+    name: string
+    kind: string
+    active: boolean
+}
+
+/**
+ * The environment a bulk redeploy sends one service to: its production environment when that is
+ * active, else its first active stable environment, else its first active environment. Null means
+ * the service has nowhere to go; the caller names that service in the failure instead of guessing.
+ */
+export function resolveRedeployEnvironment(
+    environments: readonly RedeployEnvironment[]
+): RedeployEnvironment | null {
+    const active = environments.filter((environment) => environment.active)
+    return (
+        active.find(
+            (environment) =>
+                environment.name.trim().toLowerCase() === 'production'
+        ) ??
+        active.find((environment) => environment.kind === 'stable') ??
+        active[0] ??
+        null
+    )
+}
+
 /**
  * Which of the selected entries an action applies to: pause the active ones, resume the paused
  * ones, redeploy the active ones that are not archived and not already rolling out. The rest are

@@ -194,14 +194,14 @@ export function ZonesTable({ providerId }: { providerId: string }) {
                     )
                 }
                 footer={
-                    all === undefined || unread ? undefined : (
+                    data === undefined || unread ? undefined : (
                         <p
                             aria-live="polite"
                             className="text-muted-foreground px-4 py-3 text-sm"
                         >
-                            {rows.length === all.length
-                                ? `${String(all.length)} ${all.length === 1 ? 'zone' : 'zones'}`
-                                : `${String(rows.length)} of ${String(all.length)} zones`}
+                            {rows.length === data.total
+                                ? `${String(data.total)} ${data.total === 1 ? 'zone' : 'zones'}`
+                                : `${String(rows.length)} of ${String(data.total)} ${data.total === 1 ? 'zone' : 'zones'}`}
                         </p>
                     )
                 }

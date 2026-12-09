@@ -222,7 +222,7 @@ export function RecordSheet({
         400
     )
     const check = useNetworkDnsRecordCheck(
-        { providerId, zoneId, recordName: checkName, recordType: type },
+        { providerId, zoneId, recordName: checkName },
         !editing && checkName !== ''
     )
     const checking = check.isFetching || checkName !== fqdn

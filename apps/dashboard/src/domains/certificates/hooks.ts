@@ -124,11 +124,20 @@ export function useCertificates(enabled = true) {
         enabled,
         placeholderData: keepPreviousData,
     })
+    const data = query.data
+    const generatedAt = data?.generatedAt
     return {
-        rows: query.data?.certificates ?? [],
-        notChecked: query.data?.notChecked ?? [],
-        denied: query.data?.denied ?? [],
-        detail: query.data?.detail ?? null,
+        rows: data?.certificates ?? [],
+        notChecked: data?.notChecked ?? [],
+        denied: data?.denied ?? [],
+        detail: data?.detail ?? null,
+        /** The inventory's timestamp; null when there is no inventory or it carries none. */
+        generatedAt:
+            generatedAt === undefined || generatedAt === ''
+                ? null
+                : generatedAt,
+        /** Whether an inventory has answered at all; a missing timestamp is not a failed read. */
+        loaded: data !== undefined,
         isPending: query.isPending,
         failed: query.isError && query.data === undefined,
         isFetching: query.isFetching,

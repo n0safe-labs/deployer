@@ -1,9 +1,16 @@
 /**
- * Pure helpers for the routes screen: text ↔ matcher, and the split's weight rule.
+ * Pure helpers for the routes screen: text ↔ matcher, the split's weight rule, and the update
+ * body.
  *
  * The screen edits the same values the contract validates, so these only translate shapes; the
  * server still decides. Keeping them here makes the rules testable without a browser.
  */
+
+import type {
+    IngressRoute,
+    IngressRouteMatcher,
+    IngressUpdateRoute,
+} from '@deployer/bff-contracts'
 
 export const ROUTE_METHODS = [
     'GET',
@@ -59,6 +66,81 @@ export const splitIsValid = (backends: readonly SplitBackend[]): boolean =>
 
 export const routeNameIsValid = (name: string): boolean =>
     /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= 63
+
+export type RouteProtocol = IngressRoute['protocol']
+
+export interface RouteProtocolOption {
+    value: RouteProtocol
+    label: string
+    disabled?: boolean
+}
+
+const TCP_PROTOCOLS: readonly RouteProtocolOption[] = [
+    { value: 'http', label: 'HTTP' },
+    { value: 'https', label: 'HTTPS' },
+]
+
+/**
+ * The protocol choices the editor offers. UDP is never offered for a new route: the lane
+ * dataplane has no UDP entrypoint, so `publish` refuses it. An existing UDP route keeps a
+ * disabled option so the select shows its stored value instead of an empty placeholder, and the
+ * operator can still switch it to HTTP or HTTPS.
+ */
+export const routeProtocolOptions = (
+    current: RouteProtocol | undefined
+): RouteProtocolOption[] =>
+    current === 'udp'
+        ? [
+              ...TCP_PROTOCOLS,
+              {
+                  value: 'udp',
+                  label: 'UDP (not publishable)',
+                  disabled: true,
+              },
+          ]
+        : [...TCP_PROTOCOLS]
+
+export interface RouteUpdateDraft {
+    rowVersion: number
+    name: string
+    port: number | null
+    matcher: IngressRouteMatcher
+    priority: number | null
+    split: IngressRoute['split']
+    visibility: IngressRoute['visibility']
+    enabled: boolean
+    /** The protocol the operator chose; `udp` means the route keeps its stored protocol. */
+    protocol: RouteProtocol
+    chains: readonly string[]
+    tls: IngressRoute['tls']
+}
+
+/**
+ * Build the body of a route update. The BFF update schema accepts only http/https, so a TCP pick
+ * sends `protocol` together with the route's chains and TLS. A route that stays UDP omits all
+ * three: the BFF rejects UDP on update, and the server keeps the stored protocol, chains and TLS.
+ */
+export function routeUpdatePayload(
+    draft: RouteUpdateDraft
+): IngressUpdateRoute {
+    const body: IngressUpdateRoute = {
+        rowVersion: draft.rowVersion,
+        name: draft.name,
+        port: draft.port,
+        matcher: draft.matcher,
+        priority: draft.priority,
+        split: draft.split,
+        visibility: draft.visibility,
+        enabled: draft.enabled,
+    }
+    if (draft.protocol === 'udp') return body
+    return {
+        ...body,
+        protocol: draft.protocol,
+        chains: [...draft.chains],
+        tls: draft.tls,
+    }
+}
 
 /** The router names the active published document contains (`<route>-<lane>`). */
 export function publishedRouterNames(

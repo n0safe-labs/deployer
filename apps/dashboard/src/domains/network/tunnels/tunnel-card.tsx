@@ -78,14 +78,23 @@ export function TunnelCard({
                         ) : null}
                     </div>
                 </div>
-                <Button
-                    size="sm"
-                    variant="danger"
-                    aria-label={`Delete tunnel ${label}`}
-                    onClick={onRemove}
-                >
-                    Delete tunnel
-                </Button>
+                <div className="flex max-w-64 flex-col items-end gap-1">
+                    <Button
+                        size="sm"
+                        variant="danger"
+                        aria-label={`Delete tunnel ${label}`}
+                        disabled={tunnel.usedByStack}
+                        onClick={onRemove}
+                    >
+                        Delete tunnel
+                    </Button>
+                    {tunnel.usedByStack ? (
+                        <p className="text-muted-foreground text-right text-sm">
+                            The public edge runs on this tunnel; tear the lane
+                            down first.
+                        </p>
+                    ) : null}
+                </div>
             </div>
 
             <p className="text-muted-foreground max-w-prose text-sm">

@@ -6,6 +6,7 @@ import { useState } from 'react'
 import {
     Button,
     EmptyState,
+    InlineAlert,
     NotChecked,
     PageFrame,
     PageHeader,
@@ -16,6 +17,7 @@ import {
     Stack,
 } from '@deployer/ui/dashboard'
 
+import { useAccessCapabilities } from '@/domains/access/hooks'
 import { AddProviderSheet } from '@/domains/network/dns-providers'
 import {
     useNetworkDnsProviders,
@@ -40,8 +42,11 @@ type Filter = 'all' | 'attention'
  * does (zones, domains, tunnels).
  */
 export default function ProvidersPage() {
-    const providers = useNetworkDnsProviders()
-    const tunnels = useNetworkTunnels()
+    const caps = useAccessCapabilities()
+    const denied = caps.known && !caps.can('dns.provider:read')
+    const canWrite = !caps.known || caps.can('dns.provider:write')
+    const providers = useNetworkDnsProviders(!denied)
+    const tunnels = useNetworkTunnels(!denied)
     const [adding, setAdding] = useState(false)
     const [filter, setFilter] = useState<Filter>('all')
     const data = providers.data
@@ -78,7 +83,7 @@ export default function ProvidersPage() {
             ? rows.filter((row) => row.attention.needsAttention)
             : rows
 
-    const addButton = (
+    const addButton = canWrite ? (
         <Button
             variant="primary"
             onClick={() => {
@@ -87,7 +92,7 @@ export default function ProvidersPage() {
         >
             Add provider
         </Button>
-    )
+    ) : null
 
     return (
         <PageFrame>
@@ -95,24 +100,33 @@ export default function ProvidersPage() {
                 title="Providers"
                 description="The accounts the platform holds a token for. What an account can do decides which pages it has: DNS zones and records, domains, tunnels."
                 actions={
-                    <>
-                        <Button
-                            variant="secondary"
-                            loading={providers.isFetching || tunnels.isFetching}
-                            onClick={() => {
-                                void providers.refetch()
-                                void tunnels.refetch()
-                            }}
-                        >
-                            <RefreshCw aria-hidden />
-                            Refresh
-                        </Button>
-                        {addButton}
-                    </>
+                    denied ? undefined : (
+                        <>
+                            <Button
+                                variant="secondary"
+                                loading={
+                                    providers.isFetching || tunnels.isFetching
+                                }
+                                onClick={() => {
+                                    void providers.refetch()
+                                    void tunnels.refetch()
+                                }}
+                            >
+                                <RefreshCw aria-hidden />
+                                Refresh
+                            </Button>
+                            {addButton}
+                        </>
+                    )
                 }
             />
 
-            {data === undefined ? (
+            {denied ? (
+                <InlineAlert title="Not available to your role">
+                    Your role cannot read the provider accounts. Ask someone who
+                    administers the platform if you need them.
+                </InlineAlert>
+            ) : data === undefined ? (
                 providers.isError ? (
                     <ReadError
                         what="the provider accounts"
@@ -233,7 +247,9 @@ export default function ProvidersPage() {
                 </>
             )}
 
-            <AddProviderSheet open={adding} onOpenChange={setAdding} />
+            {canWrite && !denied ? (
+                <AddProviderSheet open={adding} onOpenChange={setAdding} />
+            ) : null}
         </PageFrame>
     )
 }

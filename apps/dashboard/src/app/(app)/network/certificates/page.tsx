@@ -128,7 +128,7 @@ export default function NetworkCertificatesPage() {
         <PageFrame>
             <PageHeader
                 title="Certificates"
-                description="The TLS certificate each verified domain presents, as the fleet's last handshake saw it."
+                description="The TLS certificate each verified domain presents, as the fleet's last handshake saw it. A probe checks every verified domain."
                 actions={
                     <div className="flex items-center gap-2">
                         <Badge>Inventory only</Badge>
@@ -140,7 +140,7 @@ export default function NetworkCertificatesPage() {
                                 refresh.mutate({})
                             }}
                         >
-                            {checking ? 'Checking…' : 'Check now'}
+                            {checking ? 'Probing…' : 'Probe all certificates'}
                         </Button>
                     </div>
                 }
@@ -164,6 +164,18 @@ export default function NetworkCertificatesPage() {
                             tone="fault"
                             word={`${String(counts.broken)} unhealthy`}
                         />
+                    ) : null}
+                    {certificates.loaded ? (
+                        <span className="text-muted-foreground text-sm">
+                            {certificates.generatedAt === null ? (
+                                'The inventory has no timestamp.'
+                            ) : (
+                                <>
+                                    as of{' '}
+                                    <Time value={certificates.generatedAt} />
+                                </>
+                            )}
+                        </span>
                     ) : null}
                 </div>
             )}
@@ -303,20 +315,6 @@ export default function NetworkCertificatesPage() {
                             cell: (row) => <Time value={row.lastCheckedAt} />,
                         },
                     ]}
-                    rowActions={(row) =>
-                        row.status === 'valid'
-                            ? []
-                            : [
-                                  {
-                                      label: 'Retry probe',
-                                      disabled: checking,
-                                      onSelect: () => {
-                                          refresh.mutate({})
-                                      },
-                                  },
-                              ]
-                    }
-                    rowActionsLabel={(row) => `Actions for ${row.host}`}
                     sort={state.sort}
                     onSortChange={(sort) => {
                         set({ sort })
@@ -381,7 +379,7 @@ export default function NetworkCertificatesPage() {
                             hint={
                                 allRows.length > 0
                                     ? 'Clear the search or status filter to see every certificate.'
-                                    : 'A certificate appears once a verified domain answers a TLS handshake. Check now to probe every verified domain.'
+                                    : 'A certificate appears once a verified domain answers a TLS handshake. Probing checks every verified domain.'
                             }
                             action={
                                 allRows.length > 0 ? (
@@ -396,7 +394,9 @@ export default function NetworkCertificatesPage() {
                                             refresh.mutate({})
                                         }}
                                     >
-                                        {checking ? 'Checking…' : 'Check now'}
+                                        {checking
+                                            ? 'Probing…'
+                                            : 'Probe all certificates'}
                                     </Button>
                                 )
                             }

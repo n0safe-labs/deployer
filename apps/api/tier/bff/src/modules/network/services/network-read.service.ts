@@ -244,6 +244,7 @@ class NetworkReadServiceImpl {
             if (listed === null || detail !== null) {
                 return {
                     zones: [],
+                    total: 0,
                     notChecked: ['zones' as const],
                     detail: detail ?? 'The provider did not answer.',
                 }
@@ -255,6 +256,7 @@ class NetworkReadServiceImpl {
                     status: zone.status,
                     nameServers: zone.nameServers ?? [],
                 })),
+                total: listed.zones.length,
                 notChecked: [],
                 detail: null,
             }

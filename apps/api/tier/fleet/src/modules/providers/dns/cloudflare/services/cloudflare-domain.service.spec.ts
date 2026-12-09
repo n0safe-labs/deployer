@@ -4,6 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import {
+    CloudflareAppService,
+    type CloudflareAppServiceShape,
+    type DnsProviderAppView,
+} from './cloudflare-app.service'
+import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
 } from './cloudflare-dns-provider.service'
@@ -89,10 +94,35 @@ type DomainService = {
     ) => Effect.Effect<DomainState, unknown>
 }
 
-/** The fake world covers the DNS collaborator; the rest of the requirement channel is a type. */
-const service = (dns: CloudflareDnsProviderServiceShape) =>
+/** An app view that passes the DNS write gate; a test overrides the flags it exercises. */
+function appView(
+    overrides: Partial<DnsProviderAppView> = {}
+): DnsProviderAppView {
+    return {
+        id: 'acc-1',
+        name: 'acc-1',
+        providerType: 'cloudflare',
+        isActive: true,
+        features: { dnsManagement: true, tunnelManagement: false },
+        state: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        ...overrides,
+    }
+}
+
+/** The fake world covers the DNS and app collaborators; the rest of the requirement channel is a type. */
+const service = (
+    dns: CloudflareDnsProviderServiceShape,
+    app: DnsProviderAppView = appView()
+) =>
     provideTo(new CloudflareDomainService.live(), (effect) =>
-        effect.pipe(Effect.provideService(CloudflareDnsProviderService, dns))
+        effect.pipe(
+            Effect.provideService(CloudflareDnsProviderService, dns),
+            Effect.provideService(CloudflareAppService, {
+                getAppView: () => Effect.succeed(app),
+            } as unknown as CloudflareAppServiceShape)
+        )
     ) as unknown as DomainService
 
 /** Run a spec effect; the fake world discharges the runtime requirements. */
@@ -177,5 +207,43 @@ describe('CloudflareDomainService', () => {
         expect((error as { message: string }).message).toMatch(
             /nameservers this account does not own/
         )
+    })
+
+    it('refuses to prepare a domain when the DNS feature is off', async () => {
+        const { dns, created } = dnsWorld([
+            'sebille.net',
+            'deployer.sebille.net',
+        ])
+
+        const error = await run(
+            Effect.flip(
+                service(
+                    dns,
+                    appView({
+                        features: {
+                            dnsManagement: false,
+                            tunnelManagement: false,
+                        },
+                    })
+                ).prepare('acc-1', 'deployer.sebille.net')
+            )
+        )
+        expect((error as { message: string }).message).toMatch(
+            /Manage DNS records/
+        )
+        expect(created).toHaveLength(0)
+    })
+
+    it('refuses to prepare a domain on an inactive account', async () => {
+        const { dns } = dnsWorld(['sebille.net'])
+        const error = await run(
+            Effect.flip(
+                service(dns, appView({ isActive: false })).prepare(
+                    'acc-1',
+                    'deployer.sebille.net'
+                )
+            )
+        )
+        expect((error as { message: string }).message).toMatch(/inactive/)
     })
 })

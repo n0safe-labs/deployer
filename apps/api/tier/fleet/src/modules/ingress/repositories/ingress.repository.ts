@@ -1,15 +1,19 @@
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import {
+    trafficPolicyReports,
+    type TrafficPolicyReportInsert,
+} from '@deployer/nest-schema/global/fleet/index'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import {
     groupSettings,
     groups,
 } from '@deployer/nest-schema/global/project/group'
 import {
-    trafficPolicyReports,
-    type TrafficPolicyReportInsert,
-} from '@deployer/nest-schema/global/fleet/index'
+    ingressLanePublications,
+    type IngressLanePublicationRow,
+} from '@deployer/nest-schema/global/traefik/index'
 import {
     ingressConfigSnapshots,
     ingressRoutes,
@@ -23,14 +27,10 @@ import {
     type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
 } from '@deployer/nest-schema/global/traefik/ingress'
-import {
-    ingressLanePublications,
-    type IngressLanePublicationRow,
-} from '@deployer/nest-schema/global/traefik/index'
+import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
-import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 export type RouteRow = typeof ingressRoutes.$inferSelect
@@ -214,6 +214,25 @@ class IngressStoreImpl {
                     .from(middlewareChainEntries)
                     .where(
                         eq(middlewareChainEntries.definitionId, definitionId)
+                    )
+                return rows[0]?.count ?? 0
+            })
+        })
+    }
+
+    /**
+     * How many routes still name a chain in their `chains` array; a delete is refused while this is
+     * non-zero. JSONB containment counts the matches in the database instead of loading routes.
+     */
+    countRouteUses(chainId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db): Promise<number> => {
+                const rows = await db
+                    .select({ count: sql<number>`count(*)` })
+                    .from(ingressRoutes)
+                    .where(
+                        sql`${ingressRoutes.chains} @> ${JSON.stringify([chainId])}::jsonb`
                     )
                 return rows[0]?.count ?? 0
             })
@@ -769,7 +788,7 @@ class IngressStoreImpl {
                     const base = db
                         .select()
                         .from(ingressConfigSnapshots)
-                        .orderBy(ingressConfigSnapshots.createdAt)
+                        .orderBy(desc(ingressConfigSnapshots.createdAt))
                         .limit(limit)
                     return envKind === undefined
                         ? await base

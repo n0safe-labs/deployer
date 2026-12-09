@@ -3,44 +3,188 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
+import type { ProjectServiceRow, ProjectSummary } from '@deployer/bff-contracts'
+
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import {
     flattenServices,
+    resolveRedeployEnvironment,
     type ProjectServices,
     type ServiceDependencyCount,
     type ServiceEntry,
     type ServiceHealthRef,
+    type ServiceReleaseRef,
+    type ServiceSource,
 } from './model'
 
 /**
  * Data for the cross-project services list.
  *
- * REAL: there is no "all services" procedure, so the list is built from the real reads that
- * exist. The projects list gives every project (one request, up to 100), and each project's
- * detail view gives its services and their latest release. A project's detail is the same query
- * the project page uses, so opening a project afterwards is instant.
+ * REAL: no server read returns every row this table needs. `services.list` has no project id and
+ * carries a null latest release unless the BFF joins it; `services.catalog` has the project id but
+ * no latest release. The list therefore reads every project page (`projects.list`, paginated past
+ * 100) and each project's services page (`projects.get`, which carries up to 100 services with
+ * their latest release). A project with more services is completed page by page through
+ * `services.list` filtered by project id — that read now fills `latestRelease` too.
+ *
+ * No cap is silent: a page that fails after the first is named in `unread`, and a read that hits
+ * the page safety bound is reported as truncated instead of drawing a short list as complete.
  *
  * CONCURRENCY: details are requested in waves; the next wave starts when the current one has
  * settled, so a workspace with 80 projects never fires 80 requests at once.
  */
 
-/** How many projects the one list request returns (`projectListQuerySchema` caps it at 100). */
 const PROJECT_PAGE = 100
-
-/** Detail requests in flight at once: the next wave opens when this one has settled. */
+const SERVICE_PAGE = 100
+/** Safety bound per paginated read: 100 pages of 100 rows is far past a real workspace. */
+const MAX_PAGES = 100
 const DETAIL_WAVE = 8
-
 const DETAIL_STALE = 30_000
+
+interface PageRead<T> {
+    items: T[]
+    total: number
+    /** The offset of the page that failed and stopped the read; null when every page answered. */
+    failedAt: number | null
+    /** The safety bound stopped the read before `total`. */
+    truncated: boolean
+}
+
+/**
+ * Read a paginated list page by page until `total`, with a safety bound. A first-page failure
+ * throws (there is nothing to show); a later failure returns the pages already read and names the
+ * offset, so the screen can say which part is unknown instead of showing a complete-looking list.
+ */
+async function readAllPages<T>(
+    limit: number,
+    read: (
+        offset: number,
+        limit: number
+    ) => Promise<{ items: T[]; total: number }>
+): Promise<PageRead<T>> {
+    const items: T[] = []
+    let total = 0
+    for (let page = 0; page < MAX_PAGES; page++) {
+        let result: { items: T[]; total: number }
+        try {
+            result = await read(items.length, limit)
+        } catch (cause) {
+            if (items.length === 0) {
+                throw cause instanceof Error ? cause : new Error(String(cause))
+            }
+            return {
+                items,
+                total: Math.max(total, items.length),
+                failedAt: items.length,
+                truncated: false,
+            }
+        }
+        items.push(...result.items)
+        total = result.total
+        if (items.length >= total) {
+            return { items, total, failedAt: null, truncated: false }
+        }
+        if (result.items.length === 0) {
+            // The server answered an empty page before its own total: say the rest is unread.
+            return { items, total, failedAt: null, truncated: true }
+        }
+    }
+    return { items, total, failedAt: null, truncated: true }
+}
+
+function toServiceSource(row: ProjectServiceRow): ServiceSource {
+    return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        type: row.type,
+        providerId: row.providerId,
+        active: row.active,
+        port: row.port,
+        updatedAt: row.updatedAt,
+        latestRelease: row.latestRelease,
+    }
+}
+
+interface ProjectRead {
+    services: ServiceSource[]
+    /** The detail's service block did not answer. */
+    servicesUnread: boolean
+    /** The paginated read stopped at this offset after an error; null when it finished. */
+    servicesFailedAt: number | null
+    /** The paginated read hit the safety bound before the project's total. */
+    servicesTruncated: boolean
+}
+
+/** How many services the project summary says it has; the detail page caps at 100. */
+function expectedServices(project: ProjectSummary): number {
+    return project.services
+}
+
+async function readProject(project: ProjectSummary): Promise<ProjectRead> {
+    const detail = await orpcClient.projects.get({
+        params: { projectId: project.id },
+    })
+    const detailServices = detail.services.map(toServiceSource)
+    const servicesUnread = detail.notChecked.includes('services')
+    if (detail.services.length >= expectedServices(project)) {
+        return {
+            services: detailServices,
+            servicesUnread,
+            servicesFailedAt: null,
+            servicesTruncated: false,
+        }
+    }
+
+    // A project above the detail page's 100-service cap: page through the service list, which
+    // the BFF joins with each row's latest release. Read from the start so the pages and the
+    // detail rows cannot disagree about their order.
+    let read: PageRead<ProjectServiceRow>
+    try {
+        read = await readAllPages(SERVICE_PAGE, (offset, limit) =>
+            orpcClient.services
+                .list({
+                    query: {
+                        limit,
+                        offset,
+                        filter: {
+                            projectId: {
+                                operator: 'eq' as const,
+                                value: project.id,
+                            },
+                        },
+                    },
+                })
+                .then((page) => ({ items: page.data, total: page.meta.total }))
+        )
+    } catch {
+        return {
+            services: detailServices,
+            // Some rows are known (the detail page), the rest are not: never complete.
+            servicesUnread: true,
+            servicesFailedAt:
+                detailServices.length > 0 ? detailServices.length : null,
+            servicesTruncated: false,
+        }
+    }
+    return {
+        services: read.items.map(toServiceSource),
+        // The list read is authoritative for the services; the detail block's failure no longer
+        // matters once this read answered. A partial or truncated read is named separately.
+        servicesUnread: false,
+        servicesFailedAt:
+            read.failedAt !== null && read.failedAt > 0 ? read.failedAt : null,
+        servicesTruncated: read.truncated,
+    }
+}
 
 export interface AllServices {
     entries: ServiceEntry[]
-    /** Projects the list could not read the services of (the request failed or the service did not answer). */
-    unreadProjects: string[]
-    /** Projects whose latest releases did not answer: their release column is "not checked". */
-    unreadReleases: Set<string>
+    /** Sources that could not be read, in the screen's words; never drawn as complete. */
+    unread: string[]
     /** The projects list itself is loading for the first time. */
     loading: boolean
     /** The projects list failed and there is nothing to show. */
@@ -48,28 +192,41 @@ export interface AllServices {
     /** Projects whose services are still being read. */
     remaining: number
     totalProjects: number
-    /** More projects exist than the one request returns. */
-    truncated: boolean
+    /** The project list hit the page safety bound before its total. */
+    truncatedProjects: boolean
+    /** At least one project's service pages hit the page safety bound. */
+    truncatedServices: boolean
     refetch: () => void
 }
 
 export function useAllServices(): AllServices {
     const queryClient = useQueryClient()
     const projectsQuery = useQuery({
-        ...orpc.projects.list.queryOptions({
-            input: { query: { limit: PROJECT_PAGE, offset: 0 } },
-        }),
+        queryKey: [...orpc.projects.list.key(), 'services-index'],
+        queryFn: () =>
+            readAllPages(PROJECT_PAGE, (offset, limit) =>
+                orpcClient.projects
+                    .list({ query: { limit, offset } })
+                    .then((page) => ({
+                        items: page.items,
+                        total: page.total,
+                    }))
+            ),
         staleTime: DETAIL_STALE,
     })
-    const projects = projectsQuery.data?.items ?? []
+    const projectRead = projectsQuery.data
+    const projects = projectRead?.items ?? []
     // The high-water mark of detail requests that were ever started. A wave is never closed
     // again, so a background refetch of an earlier wave cannot abort a later one.
     const [released, setReleased] = useState(DETAIL_WAVE)
     const details = useQueries({
         queries: projects.map((project, index) => ({
-            ...orpc.projects.get.queryOptions({
-                input: { params: { projectId: project.id } },
-            }),
+            queryKey: [
+                ...orpc.projects.get.key(),
+                'services-index',
+                project.id,
+            ],
+            queryFn: () => readProject(project),
             staleTime: DETAIL_STALE,
             enabled: index < released,
         })),
@@ -87,61 +244,58 @@ export function useAllServices(): AllServices {
     }, [projects.length, released, waveBusy])
 
     const loaded: ProjectServices[] = []
-    const unreadProjects: string[] = []
-    const unreadReleases = new Set<string>()
+    const unread: string[] = []
     let remaining = 0
+    let truncatedServices = false
+    if (projectRead !== undefined && projectRead.failedAt !== null) {
+        unread.push(`the projects after ${String(projectRead.failedAt)}`)
+    }
     projects.forEach((project, index) => {
         const detail = details[index]
         if (detail?.data === undefined) {
             if (detail?.isError === true) {
-                // The project answered with an error: its services and its releases are both
-                // unknown, not "none". Say so instead of drawing an empty row.
-                unreadProjects.push(project.name)
-                unreadReleases.add(project.id)
+                // The project answered with an error: its services are unknown, not "none".
+                unread.push(`the services of ${project.name}`)
                 return
             }
             // Queued or in flight: this is what "still reading" counts.
             remaining += 1
             return
         }
-        const data = detail.data
-        if (data.notChecked.includes('services'))
-            unreadProjects.push(project.name)
-        if (data.notChecked.includes('releases')) unreadReleases.add(project.id)
+        const read = detail.data
+        if (read.servicesFailedAt !== null) {
+            unread.push(
+                `the services of ${project.name} after ${String(read.servicesFailedAt)}`
+            )
+        } else if (read.servicesUnread) {
+            unread.push(`the services of ${project.name}`)
+        }
+        if (read.servicesTruncated) truncatedServices = true
         loaded.push({
             project: {
-                id: data.project.id,
-                name: data.project.name,
-                archived: data.project.archived,
+                id: project.id,
+                name: project.name,
+                archived: project.archived,
             },
-            services: data.services.map((service) => ({
-                id: service.id,
-                name: service.name,
-                description: service.description,
-                type: service.type,
-                providerId: service.providerId,
-                port: service.port,
-                active: service.active,
-                updatedAt: service.updatedAt,
-                latestRelease: service.latestRelease,
-            })),
+            services: read.services,
         })
     })
 
     return {
         entries: flattenServices(loaded),
-        unreadProjects,
-        unreadReleases,
+        unread,
         loading: projectsQuery.isPending,
         failed: projectsQuery.isError && projectsQuery.data === undefined,
         remaining,
         totalProjects: projects.length,
-        truncated:
-            projectsQuery.data !== undefined &&
-            projectsQuery.data.total > projectsQuery.data.items.length,
+        truncatedProjects: projectRead?.truncated === true,
+        truncatedServices,
         refetch: () => {
             void queryClient.invalidateQueries({
                 queryKey: orpc.projects.key(),
+            })
+            void queryClient.invalidateQueries({
+                queryKey: orpc.services.key(),
             })
         },
     }
@@ -156,11 +310,17 @@ export interface ServiceFacts {
     url: string | null
     /** Addresses could not be read. */
     urlUnread: boolean
+    /** The newest release on the service view, whatever environment it went to. */
+    latestRelease: ServiceReleaseRef | null
+    /** The deployment block could not be read: the release column is not "no release yet". */
+    releasesUnread: boolean
 }
 
 /**
- * Branch, image and address of the services on screen. Those live on the service view, one
- * request per service, so only the rows of the current page are asked for.
+ * Branch, image, address and latest release of the services on screen. Those live on the service
+ * view, one request per service, so only the rows of the current page are asked for. The latest
+ * release here is the fallback the list-level join cannot promise: when the list's release read
+ * fails it is null, and this per-row read tells "no release yet" apart from "not checked".
  */
 export function useServiceFacts(
     refs: readonly { key: string; projectId: string; serviceId: string }[]
@@ -184,12 +344,22 @@ export function useServiceFacts(
         }
         const primary =
             data.domains.find((domain) => domain.primary) ?? data.domains[0]
+        const latest = data.releases[0]
         facts.set(ref.key, {
             branch: data.service.branch,
             image: data.service.image,
             sourceUrl: data.service.sourceUrl,
             url: primary?.url ?? null,
             urlUnread: data.notChecked.includes('domains'),
+            latestRelease:
+                latest === undefined
+                    ? null
+                    : {
+                          id: latest.id,
+                          status: latest.status,
+                          createdAt: latest.createdAt,
+                      },
+            releasesUnread: data.notChecked.includes('releases'),
         })
     })
     return { facts, pending }
@@ -319,13 +489,17 @@ export interface ServiceRef {
     serviceId: string
 }
 
-/** Run `work` on every item, `size` at a time. Resolves with how many failed; never rejects. */
+/**
+ * Run `work` on every item, `size` at a time. Resolves with the failure reasons; never rejects.
+ * The reasons are what lets the confirm flow name a service that has nowhere to go instead of
+ * reporting an anonymous count.
+ */
 async function runBounded<T>(
     items: readonly T[],
     work: (item: T) => Promise<unknown>,
     size = 4
-): Promise<number> {
-    let failed = 0
+): Promise<string[]> {
+    const failures: string[] = []
     let next = 0
     const lane = async () => {
         while (next < items.length) {
@@ -334,21 +508,26 @@ async function runBounded<T>(
             if (item === undefined) continue
             try {
                 await work(item)
-            } catch {
-                failed += 1
+            } catch (cause) {
+                failures.push(
+                    cause instanceof Error ? cause.message : String(cause)
+                )
             }
         }
     }
     await Promise.all(
         Array.from({ length: Math.min(size, items.length) }, lane)
     )
-    return failed
+    return failures
 }
 
 const AFTER_BULK = [
     orpc.services.key(),
     orpc.releases.key(),
     orpc.board.key(),
+    // The list rows come from project/service reads, so their group names and archived flags
+    // must refresh alongside the service itself.
+    orpc.projects.key(),
 ] as const
 
 function useBulk(options: {
@@ -361,10 +540,11 @@ function useBulk(options: {
         label: options.label,
         success: (data: { count: number }) => options.done(data.count),
         mutationFn: async (refs: readonly ServiceRef[]) => {
-            const failed = await runBounded(refs, options.work)
-            if (failed > 0) {
+            const failures = await runBounded(refs, options.work)
+            if (failures.length > 0) {
+                const named = failures.slice(0, 3).join(' ')
                 throw new Error(
-                    `${String(failed)} of ${String(refs.length)} services did not accept it. The others went through; try these again from the list.`
+                    `${String(failures.length)} of ${String(refs.length)} services did not accept it: ${named}${failures.length > 3 ? ' …' : ''} The others went through; try these again from the list.`
                 )
             }
             return { count: refs.length }
@@ -409,7 +589,9 @@ export function useBulkResume() {
 /**
  * Start a release of each service on its default target (same call as
  * "Start release"). The trigger contract requires the environment id, so the
- * bulk path resolves the service's stable target rather than guessing production.
+ * bulk path resolves the service's production environment, else its first active
+ * stable environment, else its first active environment. A service with none fails
+ * with a named reason instead of guessing.
  */
 export function useBulkRedeploy() {
     return useBulk({
@@ -419,17 +601,8 @@ export function useBulkRedeploy() {
             const { environments } = await orpcClient.services.environments({
                 params: { serviceId: ref.serviceId },
             })
-            const target =
-                environments.find(
-                    (environment) =>
-                        environment.active && environment.name === 'production'
-                ) ??
-                environments.find(
-                    (environment) =>
-                        environment.active && environment.kind === 'stable'
-                ) ??
-                environments.find((environment) => environment.active)
-            if (target === undefined) {
+            const target = resolveRedeployEnvironment(environments)
+            if (target === null) {
                 throw new Error(
                     `Service '${ref.serviceId}' has no active environment to redeploy`
                 )

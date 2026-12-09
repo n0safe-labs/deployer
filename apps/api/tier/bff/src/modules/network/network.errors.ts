@@ -42,3 +42,36 @@ export class NetworkTunnelUnverifiedError extends domainError(
         return 'The lanes could not be read, so it is not known whether this tunnel carries the public lane. Try again in a moment.'
     }
 }
+
+/**
+ * The refresh call came back but the inventory did not move: the fleet's refresh folds a sweep
+ * failure into its answer, so "200 with the same rows" is a probe that never ran, not a fresh one.
+ */
+export class NetworkCertificateProbeError extends domainError(
+    'NetworkCertificateProbeError',
+    'bad_gateway'
+)() {
+    override publicMessage() {
+        return 'The certificate probe did not run, so the rows are unchanged. Retry in a moment.'
+    }
+}
+
+/** The DNS account carries the public edge: switching it off would take the lane down silently. */
+export class NetworkProviderEdgeInUseError extends domainError(
+    'NetworkProviderEdgeInUseError',
+    'conflict'
+)<{ readonly providerId: string }>() {
+    override publicMessage() {
+        return 'This DNS account carries the public edge. Tear the public lane down or move it to another account before disabling it.'
+    }
+}
+
+/** The guard before disabling an account could not run, so the change is refused rather than guessed. */
+export class NetworkProviderEdgeUnverifiedError extends domainError(
+    'NetworkProviderEdgeUnverifiedError',
+    'dependency_missing'
+)<{ readonly providerId: string }>() {
+    override publicMessage() {
+        return 'The lanes could not be read, so it is not known whether this account carries the public edge. Try again in a moment.'
+    }
+}

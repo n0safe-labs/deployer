@@ -16,6 +16,7 @@ import {
     ConfirmDialog,
     EmptyState,
     Field,
+    InlineAlert,
     PageFrame,
     PageHeader,
     Panel,
@@ -40,6 +41,9 @@ import {
     useUpsertIngressValue,
 } from '@/domains/ingress/hooks'
 import { ConfigFields } from '@/domains/ingress/schema-form'
+import { GroupPicker } from '@/domains/tree/components/group-picker'
+import { useTree } from '@/domains/tree/store'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -76,16 +80,23 @@ export default function MiddlewaresPage() {
         <PageFrame>
             <PageHeader
                 title="Middleware"
-                description="Named Traefik middleware: a typed base config, per-group/service/environment deltas, and one preview before publish."
+                description="Named Traefik middleware: a typed base config and per-group/service/environment deltas. Middleware and chain edits are drafts until you publish from Routes; live traffic keeps the last published config."
                 actions={
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            setView({ sel: 'new' })
-                        }}
-                    >
-                        New middleware
-                    </Button>
+                    <>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setView({ sel: 'new' })
+                            }}
+                        >
+                            New middleware
+                        </Button>
+                        <Button variant="quiet" asChild>
+                            <AppLink href="/network/routes">
+                                Publish from Routes
+                            </AppLink>
+                        </Button>
+                    </>
                 }
             />
 
@@ -207,9 +218,15 @@ function Editor({
         middleware?.description ?? ''
     )
     const [enabled, setEnabled] = useState(middleware?.enabled ?? true)
+    const tree = useTree()
 
     const kind = kinds.find((entry) => entry.id === kindId)
     const schema = kind?.configSchema ?? { type: 'object', properties: {} }
+    const serviceOptions = tree.state.services.map((service) => ({
+        value: service.id,
+        label: service.name,
+        description: service.slug,
+    }))
     const create = useCreateIngressMiddleware({
         onDone: () => {
             onDone(null)
@@ -333,24 +350,22 @@ function Editor({
                         />
                     </Field>
                     {scopeKind === 'group' ? (
-                        <Field label="Group id" required>
-                            <TextInput
+                        <Field label="Group" required>
+                            <GroupPicker
                                 value={groupId}
-                                onChange={(event) => {
-                                    setGroupId(event.target.value)
-                                }}
-                                placeholder="uuid"
+                                onChange={setGroupId}
+                                disabled={middleware !== undefined}
                             />
                         </Field>
                     ) : null}
                     {scopeKind === 'service' ? (
-                        <Field label="Service id" required>
-                            <TextInput
+                        <Field label="Service" required>
+                            <Select
                                 value={serviceId}
-                                onChange={(event) => {
-                                    setServiceId(event.target.value)
-                                }}
-                                placeholder="uuid"
+                                onValueChange={setServiceId}
+                                options={serviceOptions}
+                                placeholder="Choose a service…"
+                                disabled={middleware !== undefined}
                             />
                         </Field>
                     ) : null}
@@ -378,6 +393,20 @@ function Editor({
                     onChange={setConfig}
                 />
 
+                {kind?.secret === true ? (
+                    <InlineAlert
+                        tone="info"
+                        title="Stored credentials stay masked"
+                    >
+                        <p>
+                            A saved credential reads back as{' '}
+                            <code>user:***</code> (or <code>***</code>). Leave
+                            the mask unchanged to keep the stored hash; enter a
+                            new <code>user:hash</code> to replace it.
+                        </p>
+                    </InlineAlert>
+                ) : null}
+
                 {middleware === undefined ? null : (
                     <>
                         <Values definitionId={middleware.id} kind={kind} />
@@ -402,7 +431,7 @@ function Editor({
                             open={doomed}
                             onOpenChange={setDoomed}
                             title={`Delete ${middleware.name}?`}
-                            consequence="Every chain that attaches this middleware stops applying it immediately. Routes that relied on it lose that behaviour."
+                            consequence="The middleware leaves the draft. Live traffic keeps applying the last published config until you publish; after that publish, chains that name it no longer apply it."
                             confirmLabel="Delete middleware"
                             pending={remove.pending}
                             onConfirm={() => remove.mutateAsync(middleware.id)}
@@ -430,6 +459,12 @@ function Values({
     const [envKind, setEnvKind] = useState('')
     const [enforced, setEnforced] = useState(false)
     const [config, setConfig] = useState<Record<string, unknown>>({})
+    const tree = useTree()
+    const serviceOptions = tree.state.services.map((service) => ({
+        value: service.id,
+        label: service.name,
+        description: service.slug,
+    }))
 
     const save = () => {
         upsert.mutate({
@@ -449,21 +484,29 @@ function Values({
     return (
         <Panel title="Values" description="Deltas over the base config.">
             <div className="grid gap-3 px-4 py-4">
-                {(values.data?.items ?? []).length === 0 ? (
+                {values.isPending ? (
+                    <p className="text-muted-foreground text-sm">Reading…</p>
+                ) : values.isError ? (
+                    <ReadError
+                        what="the value deltas"
+                        onRetry={() => void values.refetch()}
+                    />
+                ) : values.data.items.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
                         No deltas: the base config applies everywhere.
                     </p>
                 ) : (
-                    (values.data?.items ?? []).map((value) => (
+                    values.data.items.map((value) => (
                         <ValueRow
                             key={value.id}
                             value={value}
-                            onDelete={() => {
-                                remove.mutate({
+                            pending={remove.pending}
+                            onDelete={() =>
+                                remove.mutateAsync({
                                     id: definitionId,
                                     valueId: value.id,
                                 })
-                            }}
+                            }
                         />
                     ))
                 )}
@@ -479,22 +522,20 @@ function Values({
                         />
                     </Field>
                     {scopeKind === 'group' ? (
-                        <Field label="Group id">
-                            <TextInput
+                        <Field label="Group">
+                            <GroupPicker
                                 value={groupId}
-                                onChange={(event) => {
-                                    setGroupId(event.target.value)
-                                }}
+                                onChange={setGroupId}
                             />
                         </Field>
                     ) : null}
                     {scopeKind === 'service' ? (
-                        <Field label="Service id">
-                            <TextInput
+                        <Field label="Service">
+                            <Select
                                 value={serviceId}
-                                onChange={(event) => {
-                                    setServiceId(event.target.value)
-                                }}
+                                onValueChange={setServiceId}
+                                options={serviceOptions}
+                                placeholder="Choose a service…"
                             />
                         </Field>
                     ) : null}
@@ -519,6 +560,20 @@ function Values({
                     onChange={setConfig}
                 />
 
+                {kind?.secret === true ? (
+                    <InlineAlert
+                        tone="info"
+                        title="Stored credentials stay masked"
+                    >
+                        <p>
+                            A saved credential reads back as{' '}
+                            <code>user:***</code> (or <code>***</code>). Leave
+                            the mask unchanged to keep the stored hash; enter a
+                            new <code>user:hash</code> to replace it.
+                        </p>
+                    </InlineAlert>
+                ) : null}
+
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Checkbox
                         label="Enforced"
@@ -537,11 +592,19 @@ function Values({
 
 function ValueRow({
     value,
+    pending,
     onDelete,
 }: {
     value: IngressValue
-    onDelete: () => void
+    pending: boolean
+    onDelete: () => Promise<unknown>
 }) {
+    const [doomed, setDoomed] = useState(false)
+    const scope =
+        value.envKind === null
+            ? value.scopeKind
+            : `${value.scopeKind} ${value.envKind}`
+
     return (
         <div className="border-border flex items-start justify-between gap-3 rounded-md border px-3 py-2">
             <div className="min-w-0">
@@ -556,9 +619,24 @@ function ValueRow({
                     {JSON.stringify(value.config)}
                 </pre>
             </div>
-            <Button size="sm" variant="quiet" onClick={onDelete}>
+            <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => {
+                    setDoomed(true)
+                }}
+            >
                 Remove
             </Button>
+            <ConfirmDialog
+                open={doomed}
+                onOpenChange={setDoomed}
+                title={`Remove the ${scope} delta?`}
+                consequence="The delta leaves the draft. Live traffic keeps the last published config until you publish; after that publish the base config applies to these keys."
+                confirmLabel="Remove value"
+                pending={pending}
+                onConfirm={onDelete}
+            />
         </div>
     )
 }

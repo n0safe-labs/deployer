@@ -41,8 +41,12 @@ import {
     toNetworkDnsRecord,
     toNetworkOverview,
     toNetworkTunnel,
+    type EdgeResourceRow,
 } from '../network-mappers'
 import {
+    NetworkCertificateProbeError,
+    NetworkProviderEdgeInUseError,
+    NetworkProviderEdgeUnverifiedError,
     NetworkProviderNotFoundError,
     NetworkProviderRefusedError,
     NetworkTunnelInUseError,
@@ -72,6 +76,45 @@ function recordBody(input: RecordFields) {
     }
 }
 
+/** The newest probe time across inventory rows, in epoch ms; null when none carries a date. */
+function newestProbeAt(
+    rows: readonly { lastCheckedAt: string }[]
+): number | null {
+    let newest: number | null = null
+    for (const row of rows) {
+        const at = Date.parse(row.lastCheckedAt)
+        if (Number.isNaN(at)) continue
+        if (newest === null || at > newest) newest = at
+    }
+    return newest
+}
+
+/**
+ * Does the active public edge explicitly run on this account?
+ *
+ * Only an explicit `accountId` match counts here. A null account means the stack owns the tunnel,
+ * not that THIS provider carries it (that null-match belongs to `isStackTunnel`, where the tunnel
+ * id is known): treating it as every account's would refuse every provider whenever a stack-owned
+ * tunnel exists.
+ */
+function edgeRunsOnAccount(
+    resources: readonly EdgeResourceRow[],
+    providerId: string
+): boolean {
+    return resources.some(
+        (resource) =>
+            resource.kind === 'tunnel' && resource.accountId === providerId
+    )
+}
+
+/** A flag switched off can withdraw the account the public edge runs on. */
+function disablesAccount(input: {
+    isActive?: boolean | undefined
+    tunnelManagement?: boolean | undefined
+}): boolean {
+    return input.isActive === false || input.tunnelManagement === false
+}
+
 /**
  * The Network's writes.
  *
@@ -82,9 +125,11 @@ function recordBody(input: RecordFields) {
  * returns it. The lane changes answer the fresh overview, so the page never makes a second
  * call to see what it just did.
  *
- * Two things are composed here because they are about the screen's safety, not the service's
+ * A few things are composed here because they are about the screen's safety, not the service's
  * rules: a provider's soft `error` is raised as a failure (so a refusal is never toasted as
- * success), and a tunnel that carries the public lane is refused removal.
+ * success), a tunnel that carries the public lane is refused removal, the account the edge runs
+ * on cannot be switched off, and a certificate refresh whose rows did not move is reported as a
+ * probe that did not run.
  */
 class NetworkWriteServiceImpl {
     // ─── Lanes ────────────────────────────────────────────────────────────
@@ -369,6 +414,10 @@ class NetworkWriteServiceImpl {
      * The fleet's refresh re-reads each host's certificate and rewrites the inventory, so the answer
      * is the fresh list, not a second read. A refusal or an outage FAILS this call: the operator
      * asked for a probe and a folded payload would toast "done" for a probe that never ran.
+     *
+     * The fleet's refresh swallows a sweep failure and can answer the rows it already had, so the
+     * inventory is read first: when it was not empty and no row's `lastCheckedAt` advanced, the
+     * sweep did not run and this call fails instead of reporting the stale rows as fresh.
      */
     refreshCertificates() {
         return Effect.gen(function* () {
@@ -377,7 +426,21 @@ class NetworkWriteServiceImpl {
                 'fleet',
                 reachabilityContract
             )
+            const before = yield* reachability.listCertificates({})
             const refreshed = yield* reachability.refreshCertificates({})
+            if (before.certificates.length > 0) {
+                const previous = newestProbeAt(before.certificates)
+                const current = newestProbeAt(refreshed.certificates)
+                if (
+                    previous === null ||
+                    current === null ||
+                    current <= previous
+                ) {
+                    return yield* Effect.fail(
+                        new NetworkCertificateProbeError({})
+                    )
+                }
+            }
             const answer: NetworkCertificates = {
                 certificates: refreshed.certificates.map(toNetworkCertificate),
                 notChecked: [],
@@ -421,6 +484,36 @@ class NetworkWriteServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
+            // Switching the account off (or withdrawing its tunnel feature) can strand the public
+            // edge: the lane keeps a tunnel whose credentials no longer work. Refuse it while the
+            // edge runs there, and fail closed when the lanes cannot be read rather than guess.
+            if (disablesAccount(input)) {
+                const reachability = clients.effectFor(
+                    'fleet',
+                    reachabilityContract
+                )
+                const sections: Section[] = []
+                const ingress = yield* optional(
+                    sections,
+                    'ingress',
+                    reachability.getIngress({})
+                )
+                if (ingress === null) {
+                    return yield* Effect.fail(
+                        new NetworkProviderEdgeUnverifiedError({
+                            providerId: input.id,
+                        })
+                    )
+                }
+                const resources = ingress.edge.active?.status.resources ?? []
+                if (edgeRunsOnAccount(resources, input.id)) {
+                    return yield* Effect.fail(
+                        new NetworkProviderEdgeInUseError({
+                            providerId: input.id,
+                        })
+                    )
+                }
+            }
             const dns = clients.effectFor('fleet', dnsProviderAppContract)
             const hasFeatures =
                 input.dnsManagement !== undefined ||

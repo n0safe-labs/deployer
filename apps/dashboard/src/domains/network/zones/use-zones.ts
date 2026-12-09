@@ -73,6 +73,22 @@ export function useZoneUsage(): ZoneUsage {
 /** The most pages walked in one read: 200 records each, so 20 000 records. */
 const MAX_PAGES = 100
 
+/** The provider's collection read stops here even when the zone holds more; `total` still says how many. */
+const PROVIDER_READ_CAP = 5_000
+
+function readStopped(records: number, total: number): string {
+    if (records === 0) {
+        return `The provider says this zone holds ${String(total)} records but returned none.`
+    }
+    return `Only the first ${String(records)} of ${String(total)} records were read.`
+}
+
+function withProviderCap(message: string, records: number): string {
+    return records >= PROVIDER_READ_CAP
+        ? `${message} The provider read stops at 5,000 records.`
+        : message
+}
+
 export interface AllZoneRecords {
     records: NetworkDnsRecord[]
     /** What the provider says the zone holds, which can be more than was read. */
@@ -111,8 +127,27 @@ export function useAllZoneRecords(
                         },
                     })
                     total = read.total
+                    if (read.records.length === 0) {
+                        if (records.length >= total) {
+                            return {
+                                records,
+                                total,
+                                complete: true,
+                                failure: null,
+                            }
+                        }
+                        return {
+                            records,
+                            total,
+                            complete: false,
+                            failure: withProviderCap(
+                                readStopped(records.length, total),
+                                records.length
+                            ),
+                        }
+                    }
                     records.push(...read.records)
-                    if (read.records.length === 0 || records.length >= total) {
+                    if (records.length >= total) {
                         return { records, total, complete: true, failure: null }
                     }
                     if (page >= MAX_PAGES) {
@@ -120,7 +155,10 @@ export function useAllZoneRecords(
                             records,
                             total,
                             complete: false,
-                            failure: `Only the first ${String(records.length)} of ${String(read.total)} records were read.`,
+                            failure: withProviderCap(
+                                readStopped(records.length, total),
+                                records.length
+                            ),
                         }
                     }
                     page += 1
@@ -131,7 +169,10 @@ export function useAllZoneRecords(
                     records,
                     total,
                     complete: false,
-                    failure: errorMessage(error),
+                    failure: withProviderCap(
+                        errorMessage(error),
+                        records.length
+                    ),
                 }
             }
         },

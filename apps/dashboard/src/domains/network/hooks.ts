@@ -34,16 +34,18 @@ export function useNetworkOverview() {
     })
 }
 
-export function useNetworkTunnels() {
+export function useNetworkTunnels(enabled = true) {
     return useQuery({
         ...orpc.network.tunnels.queryOptions(),
+        enabled,
         placeholderData: keepPreviousData,
     })
 }
 
-export function useNetworkDnsProviders() {
+export function useNetworkDnsProviders(enabled = true) {
     return useQuery({
         ...orpc.network.dnsProviders.queryOptions(),
+        enabled,
         placeholderData: keepPreviousData,
     })
 }
@@ -107,14 +109,27 @@ export function useNetworkDnsRecordCheck(
         providerId: string
         zoneId: string
         recordName: string
-        recordType: NetworkDnsRecordType
+        /** Omitted when every type at the name matters, e.g. a CNAME conflict check. */
+        recordType?: NetworkDnsRecordType | undefined
         recordContent?: string
     },
     enabled: boolean
 ) {
     return useQuery({
         ...orpc.network.dnsRecordCheck.queryOptions({
-            input: { query: input },
+            input: {
+                query: {
+                    providerId: input.providerId,
+                    zoneId: input.zoneId,
+                    recordName: input.recordName,
+                    ...(input.recordType === undefined
+                        ? {}
+                        : { recordType: input.recordType }),
+                    ...(input.recordContent === undefined
+                        ? {}
+                        : { recordContent: input.recordContent }),
+                },
+            },
         }),
         enabled:
             enabled &&

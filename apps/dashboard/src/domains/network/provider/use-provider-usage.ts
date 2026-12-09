@@ -37,8 +37,11 @@ export function useProviderUsage(providerId: string): ProviderUsage | null {
 }
 
 /** Whether the public lane runs on a tunnel of this account; `null` while unread or when it cannot be told. */
-export function useCarriesPublicEdge(providerId: string): boolean | null {
-    const query = useNetworkTunnels()
+export function useCarriesPublicEdge(
+    providerId: string,
+    enabled = true
+): boolean | null {
+    const query = useNetworkTunnels(enabled)
     return query.data === undefined
         ? null
         : carriesPublicEdge(query.data, providerId)

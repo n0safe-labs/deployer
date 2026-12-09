@@ -45,13 +45,12 @@ import type {
     UpdateMiddlewareDefinitionInput,
     UpsertMiddlewareValueInput,
 } from '@deployer/fleet-contracts'
-
+import { toTrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 import {
     assertTrafficPolicyClaimable,
     planWorkloadTrafficPolicy,
     type RuntimeKind,
 } from '@deployer/shared/core/modules/platform-ingress/services/workload-traffic-policy'
-import { toTrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
@@ -68,6 +67,194 @@ const SCOPE_RANK: Record<MiddlewareScope['scopeKind'], number> = {
     global: 0,
     group: 1,
     service: 2,
+}
+
+/**
+ * The placeholder a secret middleware config reads back with.
+ *
+ * It mirrors `INGRESS_SECRET_MASK` in `@deployer/bff-contracts`: the fleet tier owns the rule and
+ * the BFF contract documents it, but a service imports only its own contract package, so the two
+ * literals cannot share a constant.
+ */
+export const INGRESS_SECRET_MASK = '***'
+
+/** `user:hash` → `user:***`; a bare string (no `user:` prefix) → `***`. */
+function maskSecretString(value: string): string {
+    const separator = value.indexOf(':')
+    return separator === -1
+        ? INGRESS_SECRET_MASK
+        : `${value.slice(0, separator)}:${INGRESS_SECRET_MASK}`
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Deep-map every string in a config (arrays and objects recurse), leaving other values alone. */
+function mapConfigStrings(
+    value: unknown,
+    transform: (value: string) => string
+): unknown {
+    if (typeof value === 'string') return transform(value)
+    if (Array.isArray(value)) {
+        const entries = value as readonly unknown[]
+        return entries.map((entry) => mapConfigStrings(entry, transform))
+    }
+    if (isPlainObject(value)) {
+        return Object.fromEntries(
+            Object.entries(value).map(([key, entry]) => [
+                key,
+                mapConfigStrings(entry, transform),
+            ])
+        )
+    }
+    return value
+}
+
+/**
+ * The read model of a secret config: `users: ['alice:hash']` becomes `['alice:***']`.
+ *
+ * This is a wire-boundary projection, never a storage transformation. The real config stays in
+ * `middleware_definitions`/`middleware_values`/`middleware_chain_entries`; preview math runs on it
+ * unmasked, and only the payloads that leave the service are masked.
+ */
+export function maskMiddlewareConfig(
+    config: Record<string, unknown>
+): Record<string, unknown> {
+    return mapConfigStrings(config, maskSecretString) as Record<string, unknown>
+}
+
+/**
+ * True when a config still carries the read sentinel (`***`, or a masked `user:***` entry).
+ * Writing such a config would persist the placeholder, so a secret create refuses it and an update
+ * resolves it against the stored value first.
+ */
+export function containsMiddlewareSecretMask(value: unknown): boolean {
+    if (typeof value === 'string') {
+        return (
+            value === INGRESS_SECRET_MASK ||
+            value.endsWith(`:${INGRESS_SECRET_MASK}`)
+        )
+    }
+    if (Array.isArray(value)) {
+        return (value as readonly unknown[]).some(containsMiddlewareSecretMask)
+    }
+    if (isPlainObject(value)) {
+        return Object.values(value).some(containsMiddlewareSecretMask)
+    }
+    return false
+}
+
+/** Every string a stored config holds, so a masked `user:***` can find its real `user:hash`. */
+function configStrings(value: unknown, into: string[] = []): string[] {
+    if (typeof value === 'string') into.push(value)
+    else if (Array.isArray(value)) {
+        for (const entry of value as readonly unknown[]) {
+            configStrings(entry, into)
+        }
+    } else if (isPlainObject(value)) {
+        for (const entry of Object.values(value)) configStrings(entry, into)
+    }
+    return into
+}
+
+/**
+ * Resolve the sentinels an operator echoed back against the values that are already stored.
+ *
+ * A masked `user:***` keeps the stored `user:hash` with the same prefix; a genuine new
+ * `user:newhash` passes through; a bare `***` cannot name the account it belonged to and is
+ * refused. The result is what validation and storage see, so the sentinel never reaches a row.
+ */
+export function unmaskMiddlewareConfig(
+    stored: Record<string, unknown>,
+    incoming: Record<string, unknown>
+): Effect.Effect<Record<string, unknown>, FleetInvalid> {
+    const candidates = configStrings(stored)
+    const resolve = (value: unknown): Effect.Effect<unknown, FleetInvalid> => {
+        if (typeof value === 'string') {
+            if (value === INGRESS_SECRET_MASK) {
+                return Effect.fail(
+                    new FleetInvalid({
+                        reason: 'The config contains a bare ***; a stored credential cannot be restored from it. Enter the credential again.',
+                    })
+                )
+            }
+            if (!value.endsWith(`:${INGRESS_SECRET_MASK}`)) {
+                return Effect.succeed(value)
+            }
+            const prefix = value.slice(0, -INGRESS_SECRET_MASK.length)
+            const match = candidates.find(
+                (candidate) =>
+                    candidate.startsWith(prefix) &&
+                    candidate.length > prefix.length
+            )
+            return match === undefined
+                ? Effect.fail(
+                      new FleetInvalid({
+                          reason: `The masked credential '${value}' no longer matches a stored entry. Enter the credential again.`,
+                      })
+                  )
+                : Effect.succeed(match)
+        }
+        if (Array.isArray(value)) {
+            return Effect.forEach(value as readonly unknown[], (entry) =>
+                resolve(entry)
+            )
+        }
+        if (isPlainObject(value)) {
+            return Effect.gen(function* () {
+                const resolved: Record<string, unknown> = {}
+                for (const [key, entry] of Object.entries(value)) {
+                    resolved[key] = yield* resolve(entry)
+                }
+                return resolved
+            })
+        }
+        return Effect.succeed(value)
+    }
+    return Effect.map(
+        resolve(incoming),
+        (resolved) => resolved as Record<string, unknown>
+    )
+}
+
+/**
+ * The middleware kinds whose config carries a credential, keyed by kind id and by the exact key
+ * their rendered Traefik object uses (`basicAuth`, `digestAuth`). Both projections are needed: a
+ * stored config is masked by kind, a compiled document by its rendered key.
+ */
+const secretKindIds: ReadonlySet<string> = new Set(
+    listMiddlewareKinds()
+        .filter((kind) => kind.secret)
+        .map((kind) => kind.id)
+)
+const secretTraefikKeys: ReadonlySet<string> = new Set(
+    listMiddlewareKinds()
+        .filter((kind) => kind.secret)
+        .map((kind) => kind.traefikKey)
+)
+
+function isSecretMiddlewareKind(kind: string): boolean {
+    return secretKindIds.has(kind)
+}
+
+/**
+ * Mask every rendered secret middleware in a compiled document, at any depth.
+ *
+ * A snapshot is stored unmasked (the edge needs the real hash), so this is a read projection: it
+ * finds the `basicAuth`/`digestAuth` objects wherever a lane document embeds them and masks the
+ * strings inside, leaving routers, services and transport objects untouched.
+ */
+function maskCompiledSecrets(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(maskCompiledSecrets)
+    if (!isPlainObject(value)) return value
+    return Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [
+            key,
+            secretTraefikKeys.has(key) && isPlainObject(entry)
+                ? maskMiddlewareConfig(entry)
+                : maskCompiledSecrets(entry),
+        ])
+    )
 }
 
 /**
@@ -206,7 +393,9 @@ function toDefinitionView(row: {
         serviceId: row.serviceId,
         owner: row.owner as MiddlewareDefinitionView['owner'],
         description: row.description,
-        config: row.config,
+        config: isSecretMiddlewareKind(row.kind)
+            ? maskMiddlewareConfig(row.config)
+            : row.config,
         enabled: row.enabled,
         rowVersion: row.rowVersion,
         createdAt: row.createdAt.toISOString(),
@@ -214,7 +403,7 @@ function toDefinitionView(row: {
     }
 }
 
-function toValueView(row: {
+type StoredValueRow = {
     id: string
     definitionId: string
     scopeKind: string
@@ -225,7 +414,13 @@ function toValueView(row: {
     enforced: boolean
     createdAt: Date
     updatedAt: Date
-}): MiddlewareValueView {
+}
+
+/**
+ * The stored value with secrets intact. Internal preview/validation math only: a value that
+ * crosses the wire goes through `toValueView`, which masks a secret kind.
+ */
+function toValueRow(row: StoredValueRow): MiddlewareValueView {
     return {
         id: row.id,
         definitionId: row.definitionId,
@@ -238,6 +433,14 @@ function toValueView(row: {
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
+}
+
+/** The read model of a value: a secret kind's config is masked, everything else passes through. */
+function toValueView(row: StoredValueRow, kind: string): MiddlewareValueView {
+    const view = toValueRow(row)
+    return isSecretMiddlewareKind(kind)
+        ? { ...view, config: maskMiddlewareConfig(view.config) }
+        : view
 }
 
 function toEngineValue(row: MiddlewareValueView): EngineValueView {
@@ -362,13 +565,21 @@ export function assertRouteTarget(input: {
           )
 }
 
-/** Entries must name existing definitions, once each. */
+/** The parts of a stored definition the chain paths need. */
+type ChainDefinition = {
+    readonly id: string
+    readonly kind: string
+    readonly config: Record<string, unknown>
+}
+
+/** Entries must name existing definitions, once each; the map carries kind + base config. */
 function assertEntries(
     entries: readonly { definitionId: string }[]
-): Effect.Effect<void, unknown, Requirements> {
+): Effect.Effect<ReadonlyMap<string, ChainDefinition>, unknown, Requirements> {
     return Effect.gen(function* () {
         const store = yield* IngressStore
         const seen = new Set<string>()
+        const definitions = new Map<string, ChainDefinition>()
         for (const entry of entries) {
             if (seen.has(entry.definitionId)) {
                 return yield* Effect.fail(
@@ -386,8 +597,41 @@ function assertEntries(
                     })
                 )
             }
+            definitions.set(definition.id, definition)
         }
+        return definitions
     })
+}
+
+/** definition id → row, for the chain write/read paths that must mask a secret's overrides. */
+function definitionsById(
+    definitions: readonly ChainDefinition[]
+): ReadonlyMap<string, ChainDefinition> {
+    return new Map(
+        definitions.map((definition): readonly [string, ChainDefinition] => [
+            definition.id,
+            definition,
+        ])
+    )
+}
+
+/**
+ * Resolve masked chain overrides before storage: an existing entry's stored overrides are the
+ * closest stored value, else the definition's base config. A non-secret definition passes through.
+ */
+function resolveEntryOverrides(
+    entry: { definitionId: string; overrides: Record<string, unknown> },
+    definitions: ReadonlyMap<string, ChainDefinition>,
+    storedOverrides: ReadonlyMap<string, Record<string, unknown>>
+): Effect.Effect<Record<string, unknown>, FleetInvalid> {
+    const definition = definitions.get(entry.definitionId)
+    if (definition === undefined || !isSecretMiddlewareKind(definition.kind)) {
+        return Effect.succeed(entry.overrides)
+    }
+    return unmaskMiddlewareConfig(
+        storedOverrides.get(entry.definitionId) ?? definition.config,
+        entry.overrides
+    )
 }
 
 type StoredMatcher = {
@@ -526,7 +770,8 @@ function toChainView(
         position: number
         overrides: Record<string, unknown>
         enabled: boolean
-    }[]
+    }[],
+    definitions: ReadonlyMap<string, ChainDefinition>
 ): MiddlewareChainView {
     return {
         id: chain.id,
@@ -545,7 +790,11 @@ function toChainView(
                 id: entry.id,
                 definitionId: entry.definitionId,
                 position: entry.position,
-                overrides: entry.overrides,
+                overrides: isSecretMiddlewareKind(
+                    definitions.get(entry.definitionId)?.kind ?? ''
+                )
+                    ? maskMiddlewareConfig(entry.overrides)
+                    : entry.overrides,
                 enabled: entry.enabled,
             })),
         createdAt: chain.createdAt.toISOString(),
@@ -716,6 +965,16 @@ export class IngressService extends Context.Service<
                         })
                     )
                 }
+                if (
+                    isSecretMiddlewareKind(input.kind) &&
+                    containsMiddlewareSecretMask(input.config)
+                ) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: 'The config contains a masked secret (***). A new middleware cannot inherit a stored credential; enter it again.',
+                        })
+                    )
+                }
                 yield* assertConfig(input.kind, input.config, 'The config')
                 const scope = yield* normalizeScope(input)
                 const existing = yield* store.findDefinitionByName(
@@ -773,12 +1032,17 @@ export class IngressService extends Context.Service<
                         )
                     }
                 }
-                if (input.config !== undefined) {
-                    yield* assertConfig(
-                        current.kind,
-                        input.config,
-                        'The config'
-                    )
+                const config =
+                    input.config === undefined
+                        ? undefined
+                        : isSecretMiddlewareKind(current.kind)
+                          ? yield* unmaskMiddlewareConfig(
+                                current.config,
+                                input.config
+                            )
+                          : input.config
+                if (config !== undefined) {
+                    yield* assertConfig(current.kind, config, 'The config')
                 }
                 const row = yield* store.updateDefinition(
                     id,
@@ -790,9 +1054,7 @@ export class IngressService extends Context.Service<
                         ...(input.description === undefined
                             ? {}
                             : { description: input.description }),
-                        ...(input.config === undefined
-                            ? {}
-                            : { config: input.config }),
+                        ...(config === undefined ? {} : { config }),
                         ...(input.enabled === undefined
                             ? {}
                             : { enabled: input.enabled }),
@@ -837,8 +1099,11 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['listValues']> {
             return Effect.gen(function* () {
                 const store = yield* IngressStore
+                // A secret kind's config is masked for the reader; the row itself is untouched.
+                const definition = yield* store.findDefinition(definitionId)
                 const rows = yield* store.listValues(definitionId)
-                return rows.map(toValueView)
+                const kind = definition?.kind ?? ''
+                return rows.map((row) => toValueView(row, kind))
             })
         }
 
@@ -878,9 +1143,17 @@ export class IngressService extends Context.Service<
                     ...scope,
                     envKind: input.envKind ?? null,
                 })
+                // A masked credential is resolved against what is already stored: the definition
+                // base, overlaid by this scope's value row. Only then is it validated and written.
+                const config = isSecretMiddlewareKind(definition.kind)
+                    ? yield* unmaskMiddlewareConfig(
+                          { ...definition.config, ...(existing?.config ?? {}) },
+                          input.config
+                      )
+                    : input.config
                 const others = (yield* store.listValues(definitionId))
                     .filter((row) => row.id !== existing?.id)
-                    .map(toValueView)
+                    .map((row) => toValueRow(row))
                 const candidate: EngineValueView = {
                     id: existing?.id ?? 'candidate',
                     definitionId,
@@ -888,7 +1161,7 @@ export class IngressService extends Context.Service<
                     groupId: scope.groupId ?? null,
                     serviceId: scope.serviceId ?? null,
                     envKind: input.envKind ?? null,
-                    config: input.config,
+                    config,
                     enforced: input.enforced,
                 }
                 // Validate the config the way it will be used: base + every scope row + this one.
@@ -921,11 +1194,11 @@ export class IngressService extends Context.Service<
                               definitionId,
                               ...scope,
                               envKind: input.envKind ?? null,
-                              config: input.config,
+                              config,
                               enforced: input.enforced,
                           })
                         : yield* store.updateValue(existingId, {
-                              config: input.config,
+                              config,
                               enforced: input.enforced,
                           })
                 if (row === null) {
@@ -935,7 +1208,7 @@ export class IngressService extends Context.Service<
                         })
                     )
                 }
-                return toValueView(row)
+                return toValueView(row, definition.kind)
             })
         }
 
@@ -972,7 +1245,7 @@ export class IngressService extends Context.Service<
                 const values = yield* store.listValuesFor(
                     wanted.map((row) => row.id)
                 )
-                return previewMiddleware(
+                const preview = previewMiddleware(
                     wanted.map((row) => ({
                         id: row.id,
                         name: row.name,
@@ -984,21 +1257,42 @@ export class IngressService extends Context.Service<
                         groupId: row.groupId,
                         serviceId: row.serviceId,
                     })),
-                    values.map((row) => toEngineValue(toValueView(row))),
+                    values.map((row) => toEngineValue(toValueRow(row))),
                     {
                         envKind: input.envKind,
                         groupId: input.groupId ?? null,
                         serviceId: input.serviceId ?? null,
                     }
                 )
+                // Compute with the real credentials, then project the answer the console may see.
+                return {
+                    items: preview.items.map((item) =>
+                        isSecretMiddlewareKind(item.kind)
+                            ? {
+                                  ...item,
+                                  config: maskMiddlewareConfig(item.config),
+                                  rendered:
+                                      item.rendered === null
+                                          ? null
+                                          : maskMiddlewareConfig(item.rendered),
+                              }
+                            : item
+                    ),
+                    issues: preview.issues,
+                }
             })
         }
 
         listChains(): ReturnType<IngressServiceShape['listChains']> {
             return Effect.gen(function* () {
                 const store = yield* IngressStore
+                const definitions = definitionsById(
+                    yield* store.listDefinitions()
+                )
                 const rows = yield* store.listChains()
-                return rows.map((row) => toChainView(row.chain, row.entries))
+                return rows.map((row) =>
+                    toChainView(row.chain, row.entries, definitions)
+                )
             })
         }
 
@@ -1011,7 +1305,10 @@ export class IngressService extends Context.Service<
                         new FleetNotFound({ reason: `No chain ${id}` })
                     )
                 }
-                return toChainView(row.chain, row.entries)
+                const definitions = definitionsById(
+                    yield* store.listDefinitions()
+                )
+                return toChainView(row.chain, row.entries, definitions)
             })
         }
 
@@ -1029,7 +1326,26 @@ export class IngressService extends Context.Service<
                         })
                     )
                 }
-                yield* assertEntries(input.entries)
+                const definitions = yield* assertEntries(input.entries)
+                // No stored entry exists on create: a mask resolves against the definition base.
+                const noStoredOverrides = new Map<
+                    string,
+                    Record<string, unknown>
+                >()
+                const entries = yield* Effect.forEach(input.entries, (entry) =>
+                    Effect.map(
+                        resolveEntryOverrides(
+                            entry,
+                            definitions,
+                            noStoredOverrides
+                        ),
+                        (overrides) => ({
+                            definitionId: entry.definitionId,
+                            overrides,
+                            enabled: entry.enabled,
+                        })
+                    )
+                )
                 const row = yield* store.createChain(
                     {
                         name: input.name,
@@ -1039,13 +1355,9 @@ export class IngressService extends Context.Service<
                         description: input.description ?? null,
                         enabled: input.enabled,
                     },
-                    input.entries.map((entry) => ({
-                        definitionId: entry.definitionId,
-                        overrides: entry.overrides,
-                        enabled: entry.enabled,
-                    }))
+                    entries
                 )
-                return toChainView(row.chain, row.entries)
+                return toChainView(row.chain, row.entries, definitions)
             })
         }
 
@@ -1079,9 +1391,40 @@ export class IngressService extends Context.Service<
                         )
                     }
                 }
-                if (input.entries !== undefined) {
-                    yield* assertEntries(input.entries)
-                }
+                const storedOverrides = new Map<
+                    string,
+                    Record<string, unknown>
+                >(
+                    current.entries.map(
+                        (entry): readonly [string, Record<string, unknown>] => [
+                            entry.definitionId,
+                            entry.overrides,
+                        ]
+                    )
+                )
+                const definitions =
+                    input.entries === undefined
+                        ? definitionsById(yield* store.listDefinitions())
+                        : yield* assertEntries(input.entries)
+                // A replacement entry resolves a mask against what this entry already stores,
+                // falling back to the definition base for a definition the chain did not have.
+                const entries =
+                    input.entries === undefined
+                        ? undefined
+                        : yield* Effect.forEach(input.entries, (entry) =>
+                              Effect.map(
+                                  resolveEntryOverrides(
+                                      entry,
+                                      definitions,
+                                      storedOverrides
+                                  ),
+                                  (overrides) => ({
+                                      definitionId: entry.definitionId,
+                                      overrides,
+                                      enabled: entry.enabled,
+                                  })
+                              )
+                          )
                 const row = yield* store.updateChain(
                     id,
                     input.rowVersion,
@@ -1096,11 +1439,7 @@ export class IngressService extends Context.Service<
                             ? {}
                             : { enabled: input.enabled }),
                     },
-                    input.entries?.map((entry) => ({
-                        definitionId: entry.definitionId,
-                        overrides: entry.overrides,
-                        enabled: entry.enabled,
-                    }))
+                    entries
                 )
                 if (row === null) {
                     return yield* Effect.fail(
@@ -1109,7 +1448,7 @@ export class IngressService extends Context.Service<
                         })
                     )
                 }
-                return toChainView(row.chain, row.entries)
+                return toChainView(row.chain, row.entries, definitions)
             })
         }
 
@@ -1118,6 +1457,17 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['deleteChain']> {
             return Effect.gen(function* () {
                 const store = yield* IngressStore
+                // A route keeps chain ids in its `chains` array. Deleting a chain a route still
+                // names would leave a dangling id that makes the next publish refuse, so the
+                // operator must detach it from those routes first.
+                const uses = yield* store.countRouteUses(id)
+                if (uses > 0) {
+                    return yield* Effect.fail(
+                        new FleetConflict({
+                            reason: `Chain ${id} is named by ${String(uses)} route${uses === 1 ? '' : 's'}; a dangling id makes the next publish refuse. Remove it from ${uses === 1 ? 'that route' : 'those routes'} first.`,
+                        })
+                    )
+                }
                 const deleted = yield* store.deleteChain(id)
                 if (deleted === 0) {
                     return yield* Effect.fail(
@@ -1152,7 +1502,7 @@ export class IngressService extends Context.Service<
                     found.entries.map((entry) => entry.definitionId)
                 )
                 const engineValues = values.map((row) =>
-                    toEngineValue(toValueView(row))
+                    toEngineValue(toValueRow(row))
                 )
 
                 const items: MiddlewareChainPreview['items'] = []
@@ -1221,6 +1571,10 @@ export class IngressService extends Context.Service<
                             message: `Middleware '${definition.name}' is invalid.`,
                         })
                     }
+                    const rendered =
+                        !entry.enabled || entryIssues.length > 0
+                            ? null
+                            : renderMiddleware(definition.kind, config)
                     items.push({
                         definitionId: definition.id,
                         name: definition.name,
@@ -1228,9 +1582,10 @@ export class IngressService extends Context.Service<
                         position: entry.position,
                         enabled: entry.enabled,
                         rendered:
-                            !entry.enabled || entryIssues.length > 0
-                                ? null
-                                : renderMiddleware(definition.kind, config),
+                            rendered === null ||
+                            !isSecretMiddlewareKind(definition.kind)
+                                ? rendered
+                                : maskMiddlewareConfig(rendered),
                         issues: [...entryIssues],
                     })
                 }
@@ -1429,7 +1784,12 @@ export class IngressService extends Context.Service<
                     envKind: active.envKind,
                     snapshotId: active.id,
                     hash: active.hash,
-                    content: active.content,
+                    // The stored snapshot keeps the real credentials (the edge must serve them);
+                    // the read payload must not echo a `user:hash`.
+                    content: maskCompiledSecrets(active.content) as Record<
+                        string,
+                        unknown
+                    >,
                 }
             })
         }
@@ -1523,7 +1883,7 @@ export class IngressService extends Context.Service<
                         groupId: definition.groupId,
                         serviceId: definition.serviceId,
                     })),
-                    values.map((row) => toEngineValue(toValueView(row))),
+                    values.map((row) => toEngineValue(toValueRow(row))),
                     { envKind: input.envKind }
                 )
                 const resolved: EngineDefinitionView[] = preview.items.map(

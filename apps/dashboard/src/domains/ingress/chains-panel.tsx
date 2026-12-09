@@ -7,6 +7,7 @@ import {
     Badge,
     Button,
     CodeBlock,
+    ConfirmDialog,
     EmptyState,
     Field,
     Panel,
@@ -16,6 +17,9 @@ import {
     TextInput,
     Textarea,
 } from '@deployer/ui/dashboard'
+
+import { GroupPicker } from '@/domains/tree/components/group-picker'
+import { useTree } from '@/domains/tree/store'
 
 import {
     useCreateIngressChain,
@@ -142,6 +146,7 @@ function ChainEditor({
     onCancel: () => void
 }) {
     const definitions = useIngressMiddlewares()
+    const tree = useTree()
     const create = useCreateIngressChain({
         onDone: () => {
             onDone(null)
@@ -172,6 +177,12 @@ function ChainEditor({
         })) ?? []
     )
     const [adding, setAdding] = useState('')
+    const [doomed, setDoomed] = useState(false)
+    const serviceOptions = tree.state.services.map((service) => ({
+        value: service.id,
+        label: service.name,
+        description: service.slug,
+    }))
 
     const available = (definitions.data?.items ?? []).filter(
         (definition) =>
@@ -223,22 +234,22 @@ function ChainEditor({
                     />
                 </Field>
                 {scopeKind === 'group' ? (
-                    <Field label="Group id">
-                        <TextInput
+                    <Field label="Group">
+                        <GroupPicker
                             value={groupId}
-                            onChange={(event) => {
-                                setGroupId(event.target.value)
-                            }}
+                            onChange={setGroupId}
+                            disabled={chain !== undefined}
                         />
                     </Field>
                 ) : null}
                 {scopeKind === 'service' ? (
-                    <Field label="Service id">
-                        <TextInput
+                    <Field label="Service">
+                        <Select
                             value={serviceId}
-                            onChange={(event) => {
-                                setServiceId(event.target.value)
-                            }}
+                            onValueChange={setServiceId}
+                            options={serviceOptions}
+                            placeholder="Choose a service…"
+                            disabled={chain !== undefined}
                         />
                     </Field>
                 ) : null}
@@ -364,15 +375,26 @@ function ChainEditor({
                     </Button>
                 </div>
                 {chain === undefined ? null : (
-                    <Button
-                        variant="danger"
-                        loading={remove.pending}
-                        onClick={() => {
-                            remove.mutate(chain.id)
-                        }}
-                    >
-                        Delete chain
-                    </Button>
+                    <>
+                        <Button
+                            variant="danger"
+                            loading={remove.pending}
+                            onClick={() => {
+                                setDoomed(true)
+                            }}
+                        >
+                            Delete chain
+                        </Button>
+                        <ConfirmDialog
+                            open={doomed}
+                            onOpenChange={setDoomed}
+                            title={`Delete chain ${chain.name}?`}
+                            consequence="Routes that name this chain keep its id, and the next publish refuses until you remove it from them. The server refuses to delete a chain a route still names."
+                            confirmLabel="Delete chain"
+                            pending={remove.pending}
+                            onConfirm={() => remove.mutateAsync(chain.id)}
+                        />
+                    </>
                 )}
             </div>
 

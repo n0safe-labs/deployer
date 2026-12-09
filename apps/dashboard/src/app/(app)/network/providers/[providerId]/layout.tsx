@@ -16,6 +16,7 @@ import {
     StatusBadge,
 } from '@deployer/ui/dashboard'
 
+import { useAccessCapabilities } from '@/domains/access/hooks'
 import {
     ProviderSettingsSheet,
     RemoveProviderDialog,
@@ -49,13 +50,16 @@ type Dialog = 'token' | 'settings' | 'remove' | null
  * it can do (zones and records, tunnels). A tab appears only when the account has the capability.
  */
 export default function ProviderLayout({ children }: { children: ReactNode }) {
+    const caps = useAccessCapabilities()
+    const canRead = !caps.known || caps.can('dns.provider:read')
+    const canWrite = !caps.known || caps.can('dns.provider:write')
     const providerId = useProviderRouteId()
     const pathname = usePathname()
     const router = useRouter()
-    const query = useNetworkDnsProviders()
+    const query = useNetworkDnsProviders(canRead)
     const verify = useVerifyDnsProvider()
     const usage = useProviderUsage(providerId)
-    const carriesEdge = useCarriesPublicEdge(providerId)
+    const carriesEdge = useCarriesPublicEdge(providerId, canRead)
     const [dialog, setDialog] = useState<Dialog>(null)
 
     const crumbs = (name: string) => [
@@ -63,6 +67,21 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
         { label: 'Providers', href: PROVIDERS_HREF },
         { label: name },
     ]
+
+    if (caps.known && !caps.can('dns.provider:read')) {
+        return (
+            <PageFrame>
+                <Breadcrumbs
+                    items={crumbs('Provider account')}
+                    link={AppLink}
+                />
+                <InlineAlert title="Not available to your role">
+                    Your role cannot read the provider accounts. Ask someone who
+                    administers the platform if you need them.
+                </InlineAlert>
+            </PageFrame>
+        )
+    }
 
     if (query.data === undefined) {
         if (query.isError) {
@@ -141,32 +160,40 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
                     </>
                 }
                 actions={
-                    <>
-                        <Button
-                            onClick={() => {
-                                setDialog('token')
-                            }}
-                        >
-                            Replace the token
-                        </Button>
-                        <Button
-                            onClick={() => {
-                                setDialog('settings')
-                            }}
-                        >
-                            Edit
-                        </Button>
-                        <Button
-                            variant="danger"
-                            onClick={() => {
-                                setDialog('remove')
-                            }}
-                        >
-                            Remove
-                        </Button>
-                    </>
+                    canWrite ? (
+                        <>
+                            <Button
+                                onClick={() => {
+                                    setDialog('token')
+                                }}
+                            >
+                                Replace the token
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setDialog('settings')
+                                }}
+                            >
+                                Edit
+                            </Button>
+                            <Button
+                                variant="danger"
+                                onClick={() => {
+                                    setDialog('remove')
+                                }}
+                            >
+                                Remove
+                            </Button>
+                        </>
+                    ) : undefined
                 }
             />
+
+            {canWrite ? null : (
+                <InlineAlert title="Read only">
+                    Your role can view this account but not change it.
+                </InlineAlert>
+            )}
 
             {canUse ? null : (
                 <InlineAlert

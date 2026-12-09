@@ -7,9 +7,12 @@ import {
     parseHosts,
     publishedRouterNames,
     routeNameIsValid,
+    routeProtocolOptions,
     routePublicationState,
+    routeUpdatePayload,
     splitIsValid,
     splitTotal,
+    type RouteUpdateDraft,
 } from './routes-model'
 
 describe('hosts', () => {
@@ -79,6 +82,70 @@ describe('route name', () => {
         expect(routeNameIsValid('-leading')).toBe(false)
         expect(routeNameIsValid('Upper')).toBe(false)
         expect(routeNameIsValid('')).toBe(false)
+    })
+})
+
+describe('protocol options', () => {
+    it('never offers UDP for a new route', () => {
+        const values = routeProtocolOptions(undefined).map(
+            (option) => option.value
+        )
+        expect(values).toEqual(['http', 'https'])
+    })
+
+    it('shows an existing UDP route as a disabled option', () => {
+        const udp = routeProtocolOptions('udp').find(
+            (option) => option.value === 'udp'
+        )
+        expect(udp).toEqual({
+            value: 'udp',
+            label: 'UDP (not publishable)',
+            disabled: true,
+        })
+    })
+})
+
+describe('update payload', () => {
+    const draft = (
+        protocol: RouteUpdateDraft['protocol']
+    ): RouteUpdateDraft => ({
+        rowVersion: 3,
+        name: 'api-web',
+        port: 8080,
+        matcher: {
+            hosts: ['api.example.com'],
+            pathPrefix: '/api',
+            methods: ['GET'],
+            headers: {},
+        },
+        priority: null,
+        split: null,
+        visibility: 'public',
+        enabled: true,
+        protocol,
+        chains: ['11111111-1111-4111-8111-111111111111'],
+        tls: 'inherit',
+    })
+
+    it('sends the new protocol when an HTTP route becomes HTTPS', () => {
+        const body = routeUpdatePayload(draft('https'))
+        expect(body.protocol).toBe('https')
+    })
+
+    it('sends protocol, chains and TLS when a stored UDP route becomes HTTP', () => {
+        const body = routeUpdatePayload(draft('http'))
+        expect(body).toMatchObject({
+            protocol: 'http',
+            chains: ['11111111-1111-4111-8111-111111111111'],
+            tls: 'inherit',
+        })
+    })
+
+    it('omits protocol, chains and TLS while the route stays UDP', () => {
+        const body = routeUpdatePayload(draft('udp'))
+        expect(body).not.toHaveProperty('protocol')
+        expect(body).not.toHaveProperty('chains')
+        expect(body).not.toHaveProperty('tls')
     })
 })
 

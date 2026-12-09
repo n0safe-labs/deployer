@@ -77,6 +77,7 @@ function zonesOf(
                 nameServers: [],
                 ...zone,
             })),
+            total: zones.length,
             notChecked,
             detail,
         },

@@ -19,6 +19,7 @@ import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServiceImportService } from './services/service-import.service'
+import { ServiceListService } from './services/service-list.service'
 import { ServicePortsService } from './services/service-ports.service'
 
 const DELEGATED =
@@ -35,8 +36,8 @@ export class ServicesController {
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
-                const reads = yield* ProjectsReadService
-                return yield* reads.listServices(input.query)
+                const services = yield* ServiceListService
+                return yield* services.list(input.query)
             })
     }
 

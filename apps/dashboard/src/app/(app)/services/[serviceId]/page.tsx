@@ -19,6 +19,7 @@ import {
     errorMessage,
     Field,
     FormSheet,
+    HealthStatusMark,
     InlineAlert,
     KeyValueList,
     Missing,
@@ -43,17 +44,24 @@ import {
 import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
 import { GraphLink } from '@/components/graph-link'
 import { nodeIds } from '@/domains/infra/types'
+import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
 import { useRestartService } from '@/domains/service-config/runtime-hooks'
+import { useApplyEnvironmentChanges } from '@/domains/service-runtime/hooks'
 import {
     useAttachServiceDomain,
     useDetachServiceDomain,
     useRemoveServiceById,
     useService,
+    useServiceEnvironments,
     useUpdateServiceById,
 } from '@/domains/services/hooks'
 import { ServiceDependenciesPanel } from '@/domains/services-index/dependencies-panel'
+import {
+    overviewStatus,
+    probeInScope,
+    releaseInScope,
+} from '@/domains/services-index/overview-status'
 import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
-import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
 import { useServiceComposeReview } from '@/domains/topology/compose-review-hooks'
 import {
     composeGateBlocks,
@@ -74,6 +82,7 @@ import { isNotFound } from '@/lib/orpc'
 import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
 import { textValue } from '@/lib/text'
 
+import { ServiceCompositionSummary } from './_components/composition-summary'
 import { InstanceScope } from './_components/instance-scope'
 import { useServiceRoute } from './_components/params'
 import { ServiceCrumbs } from './_components/service-crumbs'
@@ -307,12 +316,31 @@ function AddAddressSheet({
 
 // ── overview pieces ──────────────────────────────────────────────────────────
 
-/** A release belongs to an instance when it went to that environment. A shared instance has no filter. */
-function inScope(release: Release, environment: string | null): boolean {
+function StatusFact({
+    label,
+    children,
+}: {
+    label: string
+    children: ReactNode
+}) {
     return (
-        environment === null ||
-        release.environment.toLowerCase() === environment.toLowerCase()
+        <div className="min-w-0 space-y-1">
+            <dt className="text-muted-foreground text-xs font-medium">
+                {label}
+            </dt>
+            <dd className="text-sm">{children}</dd>
+        </div>
     )
+}
+
+/**
+ * A deployment attempt's word, never "Live": a successful attempt proves the release was
+ * accepted, not that it is still serving. The running-release fact is the one that says "Live".
+ */
+function attemptMark(status: string): { tone: Tone; word: string } {
+    return status === 'success'
+        ? { tone: 'live', word: 'Succeeded' }
+        : deploymentStatus(status)
 }
 
 interface Need {
@@ -400,6 +428,8 @@ export default function ServicePage() {
     const { state } = useTree()
     const router = useRouter()
     const query = useService(serviceId)
+    const health = useServiceHealth(serviceId)
+    const environments = useServiceEnvironments(serviceId)
     const composeReview = useServiceComposeReview(serviceId, true)
     const topology = useProjectTopology(projectId)
     const toggle = useUpdateServiceById(serviceId, {
@@ -412,11 +442,12 @@ export default function ServicePage() {
             router.push(`/groups/${groupPath}`)
         },
     })
-    const redeploy = useRestartService(serviceId, {
+    const restart = useRestartService(serviceId, {
         onStarted: (releaseId) => {
             router.push(`/releases/${releaseId}`)
         },
     })
+    const applyEnvironmentChanges = useApplyEnvironmentChanges(serviceId)
     const [deploying, setDeploying] = useState(false)
     const [redeploying, setRedeploying] = useState(false)
     const [editing, setEditing] = useState(false)
@@ -481,35 +512,47 @@ export default function ServicePage() {
         : chosen === undefined
           ? 'all instances'
           : (chosen.environment ?? 'the shared instance')
+    const scopeEnvironmentId =
+        scopeEnvironment === null
+            ? null
+            : (environments.data?.environments.find(
+                  (environment) =>
+                      environment.name.trim().toLowerCase() ===
+                      scopeEnvironment.trim().toLowerCase()
+              )?.id ?? null)
 
-    // ── is it healthy right now: the newest release in scope, since checks themselves are sample data ──
+    // ── the three facts about right now: running release, last attempt, probe health ──
+    // The newest attempt is not live health: a failed attempt can leave the previous success
+    // serving, and a successful attempt says nothing about the probe store. Keep them apart.
+    const status = overviewStatus({
+        releases: data.releases,
+        releasesTotal: data.releasesTotal,
+        releasesUnread: unread('releases'),
+        environment: scopeEnvironment,
+        probe: probeInScope(health.data, {
+            environment: scopeEnvironment,
+            environmentId: scopeEnvironmentId,
+        }),
+        probeChecked: health.data?.historyStored === true,
+    })
+    const latest =
+        status.attempt.state === 'found' ? status.attempt.release : undefined
     const releases = unread('releases')
         ? []
-        : data.releases.filter((release) => inScope(release, scopeEnvironment))
-    const latest = releases[0]
-    const earlier = releases.slice(1)
-    const health: { tone: Tone; word: string; note: string } = !service.active
-        ? {
-              tone: 'idle',
-              word: 'Paused',
-              note: 'Nothing runs until you resume the service.',
-          }
-        : unread('releases')
-          ? {
-                tone: 'idle',
-                word: 'Not checked',
-                note: 'The deployments could not be read, so the state is unknown.',
-            }
-          : latest === undefined
-            ? {
-                  tone: 'idle',
-                  word: 'Not deployed yet',
-                  note: `No deployment went to ${scopeWords} yet.`,
-              }
-            : {
-                  ...deploymentStatus(latest.status),
-                  note: 'From the latest deployment.',
-              }
+        : data.releases.filter((release) =>
+              releaseInScope(release, scopeEnvironment)
+          )
+    const earlier =
+        latest === undefined
+            ? releases
+            : releases.filter((release) => release.id !== latest.id)
+    // Replaying the service's newest success across every environment would redeploy
+    // production when a preview instance is selected. A scoped instance goes through the
+    // environment-scoped replay; all instances (or the shared one) keep the service restart.
+    const scopedRedeploy = chosen !== undefined && chosen.environment !== null
+    const redeployEnvironmentMissing =
+        scopedRedeploy && scopeEnvironmentId === null
+    const redeployPending = restart.pending || applyEnvironmentChanges.pending
 
     // ── what needs doing ──
     const needs: Need[] = []
@@ -528,16 +571,12 @@ export default function ServicePage() {
         ? 'unavailable'
         : composeGateStatusOf(composeReview.data)
     const composeBlocked = composeGateBlocks(composeStatus, hasCompose)
-    const unfinished =
-        topologyService?.components.filter(
-            (component) => component.source?.location.trim() === ''
-        ) ?? []
     if (!service.active) {
         needs.push({
             id: 'paused',
             tone: 'idle',
             word: 'Paused',
-            text: 'The service is paused, so it serves nothing.',
+            text: 'Deployments are paused; running containers keep serving.',
             action: (
                 <Button
                     size="sm"
@@ -631,23 +670,6 @@ export default function ServicePage() {
             ),
         })
     }
-    if (unfinished.length > 0) {
-        needs.push({
-            id: 'unfinished',
-            tone: 'idle',
-            word: 'To do',
-            // The alert with the button sits in the components panel; this row only points to it.
-            text:
-                unfinished.length === 1
-                    ? 'One component has no source chosen.'
-                    : `${String(unfinished.length)} components have no source chosen.`,
-            action: (
-                <Button asChild size="sm">
-                    <a href="#components">Go to the components</a>
-                </Button>
-            ),
-        })
-    }
 
     const addressColumns: DataTableColumn<ProjectServiceDomain>[] = [
         {
@@ -720,7 +742,15 @@ export default function ServicePage() {
                         </Button>
                         <Button
                             variant="secondary"
-                            loading={redeploy.pending}
+                            loading={redeployPending}
+                            disabled={redeployEnvironmentMissing}
+                            title={
+                                redeployEnvironmentMissing
+                                    ? environments.isPending
+                                        ? 'Reading the instance environment…'
+                                        : 'This instance has no matching environment to redeploy'
+                                    : undefined
+                            }
                             onClick={() => {
                                 setRedeploying(true)
                             }}
@@ -809,20 +839,16 @@ export default function ServicePage() {
                             <span className="text-muted-foreground text-sm">
                                 Right now in {scopeWords}
                             </span>
-                            <StatusBadge
-                                tone={health.tone}
-                                word={health.word}
-                            />
+                            {service.active ? null : (
+                                <StatusBadge tone="idle" word="Paused" />
+                            )}
                         </p>
-                        <p className="text-muted-foreground text-sm">
-                            {health.note}
-                            {latest !== undefined && service.active ? (
-                                <>
-                                    {' '}
-                                    <Time value={latest.createdAt} />.
-                                </>
-                            ) : null}
-                        </p>
+                        {service.active ? null : (
+                            <p className="text-muted-foreground text-sm">
+                                Deployments are paused; running containers keep
+                                serving.
+                            </p>
+                        )}
                     </div>
                     <p className="text-sm">
                         {needs.length === 0 ? (
@@ -839,6 +865,140 @@ export default function ServicePage() {
                         )}
                     </p>
                 </div>
+                <dl className="border-border grid gap-4 border-t pt-3 sm:grid-cols-3">
+                    <StatusFact label="Running release">
+                        {status.running.state === 'not-checked' ? (
+                            <div className="space-y-1">
+                                <StatusMark tone="idle" word="Not checked" />
+                                <p className="text-muted-foreground text-xs">
+                                    The deployments could not be read, so the
+                                    running release is unknown.
+                                </p>
+                            </div>
+                        ) : status.running.state === 'none' ? (
+                            <div className="space-y-1">
+                                <span>
+                                    No successful release in the loaded window.
+                                </span>
+                                {status.running.truncated ? (
+                                    <p className="text-muted-foreground text-xs">
+                                        The window is the newest{' '}
+                                        {String(status.running.loaded)}{' '}
+                                        deployments; an older success may exist
+                                        outside it.
+                                    </p>
+                                ) : (
+                                    <p className="text-muted-foreground text-xs">
+                                        Nothing has succeeded in {scopeWords}{' '}
+                                        yet.
+                                    </p>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="space-y-1">
+                                <AppLink
+                                    href={`/releases?run=${status.running.release.id}`}
+                                    className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 hover:underline"
+                                >
+                                    <DeploymentStatusMark
+                                        status={status.running.release.status}
+                                    />
+                                    <span className="font-medium">
+                                        {status.running.release.name}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        <Time
+                                            value={
+                                                status.running.release.createdAt
+                                            }
+                                        />
+                                    </span>
+                                </AppLink>
+                                <p className="text-muted-foreground text-xs">
+                                    The newest successful release in scope.
+                                </p>
+                            </div>
+                        )}
+                    </StatusFact>
+                    <StatusFact label="Last attempt">
+                        {status.attempt.state === 'not-checked' ? (
+                            <div className="space-y-1">
+                                <StatusMark tone="idle" word="Not checked" />
+                                <p className="text-muted-foreground text-xs">
+                                    The deployments could not be read, so the
+                                    last attempt is unknown.
+                                </p>
+                            </div>
+                        ) : status.attempt.state === 'none' ? (
+                            <span>No deployment in {scopeWords} yet.</span>
+                        ) : (
+                            <div className="space-y-1">
+                                <AppLink
+                                    href={`/releases?run=${status.attempt.release.id}`}
+                                    className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 hover:underline"
+                                >
+                                    <StatusMark
+                                        {...attemptMark(
+                                            status.attempt.release.status
+                                        )}
+                                    />
+                                    <span className="font-medium">
+                                        {status.attempt.release.name}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        <Time
+                                            value={
+                                                status.attempt.release.createdAt
+                                            }
+                                        />
+                                    </span>
+                                </AppLink>
+                                <p className="text-muted-foreground text-xs">
+                                    The newest attempt in scope, whatever its
+                                    result. This is not the live state.
+                                </p>
+                            </div>
+                        )}
+                    </StatusFact>
+                    <StatusFact label="Probe health">
+                        {health.isPending ? (
+                            <span className="text-muted-foreground">
+                                Reading…
+                            </span>
+                        ) : status.probe.state === 'not-checked' ? (
+                            <div className="space-y-1">
+                                <StatusMark tone="idle" word="Not checked" />
+                                <p className="text-muted-foreground text-xs">
+                                    The probe history could not be read.
+                                </p>
+                            </div>
+                        ) : status.probe.state === 'none' ? (
+                            <div className="space-y-1">
+                                <span>No probe stored</span>
+                                <p className="text-muted-foreground text-xs">
+                                    No stored probe observed {scopeWords}.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-1">
+                                <span className="inline-flex items-center gap-2">
+                                    <HealthStatusMark
+                                        status={status.probe.probe.status}
+                                    />
+                                    <span className="text-muted-foreground">
+                                        <Time
+                                            value={status.probe.probe.checkedAt}
+                                        />
+                                    </span>
+                                </span>
+                                <p className="text-muted-foreground text-xs">
+                                    The newest stored probe, not a live
+                                    container check.
+                                </p>
+                            </div>
+                        )}
+                    </StatusFact>
+                </dl>
                 <InstanceScope
                     instances={instances}
                     value={chosen?.id ?? null}
@@ -859,10 +1019,7 @@ export default function ServicePage() {
             )}
 
             <div id="components" className="scroll-mt-4 space-y-6">
-                <ServiceComponentsPanel
-                    projectId={projectId}
-                    serviceId={serviceId}
-                />
+                <ServiceCompositionSummary serviceId={serviceId} />
             </div>
 
             <div id="placement" className="scroll-mt-4">
@@ -1141,11 +1298,27 @@ export default function ServicePage() {
                 open={redeploying}
                 onOpenChange={setRedeploying}
                 title="Redeploy the last build?"
-                consequence="The runtime deploys the last successful release again from its recorded image; nothing is rebuilt. If the service has no successful release, nothing is queued."
+                consequence={
+                    scopedRedeploy
+                        ? `The runtime redeploys the last successful release in ${scopeEnvironment ?? 'this instance'} from its recorded image; nothing is rebuilt. If that environment has no successful release to replay, nothing is queued.`
+                        : 'The runtime deploys the last successful release again from its recorded image; nothing is rebuilt. If the service has no successful release, nothing is queued.'
+                }
                 confirmLabel="Redeploy last build"
                 destructive={false}
-                pending={redeploy.pending}
-                onConfirm={() => redeploy.mutateAsync()}
+                pending={redeployPending}
+                onConfirm={async () => {
+                    if (!scopedRedeploy) {
+                        await restart.mutateAsync()
+                        return
+                    }
+                    if (scopeEnvironmentId === null) return
+                    const started =
+                        await applyEnvironmentChanges.mutateAsync(
+                            scopeEnvironmentId
+                        )
+                    setRedeploying(false)
+                    router.push(`/releases/${started.releaseId}`)
+                }}
             />
             <NewReleaseSheet
                 open={deploying}

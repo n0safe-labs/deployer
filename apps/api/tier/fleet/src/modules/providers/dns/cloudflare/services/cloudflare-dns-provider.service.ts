@@ -18,6 +18,7 @@ import { attempt } from '@/core/effects'
 import {
     FleetConflict,
     FleetInvalid,
+    FleetNotFound,
     FleetUpstreamFailed,
 } from '@/core/fleet.errors'
 
@@ -52,6 +53,20 @@ function isSupportedRecordType(type: string): type is SupportedRecordType {
  * somewhere, and the lane names it looks for are far inside this.
  */
 const MAX_RECORDS = 5000
+
+/** One Cloudflare page of records; the filtered list walks pages itself to read their total. */
+const RECORDS_PER_PAGE = 500
+
+/**
+ * Cloudflare's offset-paginated responses carry `total_count` in `result_info`; the SDK's
+ * `V4PagePaginationArray` type only declares `page`/`per_page`, so the extra field is named here
+ * rather than invented when the provider omits it.
+ */
+type DnsRecordsPageInfo = {
+    page?: number
+    per_page?: number
+    total_count?: number
+}
 
 /** What a method here reads from the context: the app service, and what it reads in turn. */
 export type CloudflareDnsProviderRequirements =
@@ -91,13 +106,49 @@ const zonesOf = (
 ) =>
     Effect.gen(function* () {
         const client = yield* apps.buildClient(account.providerId)
-        const page = yield* attempt(() => client.zones.list())
-        return page.result.map((z): DnsProviderZone => ({
-            id: z.id,
-            name: z.name,
-            status: z.status ?? 'unknown',
-            nameServers: z.name_servers,
-        }))
+        // EVERY page: Cloudflare answers 20 zones by default, and a zone that lives on page two
+        // is a zone the screen cannot name. The SDK's page is async-iterable and walks the rest.
+        return yield* attempt(async () => {
+            const zones: DnsProviderZone[] = []
+            for await (const z of client.zones.list({ per_page: 50 })) {
+                zones.push({
+                    id: z.id,
+                    name: z.name,
+                    status: z.status ?? 'unknown',
+                    nameServers: z.name_servers,
+                })
+            }
+            return zones
+        })
+    })
+
+/**
+ * The app view with the `dnsManagement` feature gate applied.
+ *
+ * Reads may answer from an account whose flag is off (the browser still names what it holds), but a
+ * write must fail loudly instead of reaching Cloudflare with a token the operator has withdrawn from
+ * this surface. The message names the switch to turn on, not the raw flag.
+ */
+export const requireDnsApp = (
+    apps: CloudflareAppServiceShape,
+    providerId: string
+) =>
+    Effect.gen(function* () {
+        const app = yield* apps.getAppView(providerId)
+        if (!app)
+            return yield* new FleetNotFound({
+                reason: `DNS provider not found: ${providerId}`,
+            })
+        if (!app.isActive)
+            return yield* new FleetInvalid({
+                reason: `DNS provider is inactive: ${providerId}`,
+            })
+        if (!app.features.dnsManagement) {
+            return yield* new FleetInvalid({
+                reason: `DNS management is not enabled on "${app.name}". Enable "Manage DNS records" first.`,
+            })
+        }
+        return app
     })
 
 /**
@@ -315,14 +366,14 @@ export class CloudflareDnsProviderService extends Context.Service<
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
                 const client = yield* apps.buildClient(account.providerId)
-                // EVERY page. Cloudflare answers 20 records by default, so a one-page read made the
-                // lane's own wildcard invisible in a busy zone: the DNS reconcile then created it
-                // again on every sweep and could never delete a stale record.
+                // EVERY page, up to the safety cap. This read answers an array with no total, so a
+                // zone past MAX_RECORDS is silently truncated here; callers that must report a
+                // truthful total use `listRecordsFiltered`.
                 return yield* attempt(async () => {
                     const records: DnsProviderRecord[] = []
                     const stream = client.dns.records.list({
                         zone_id: zoneId,
-                        per_page: 500,
+                        per_page: RECORDS_PER_PAGE,
                     })
                     for await (const record of stream) {
                         const shape = toDnsRecordShape(record)
@@ -340,7 +391,10 @@ export class CloudflareDnsProviderService extends Context.Service<
         /**
          * Filtered + paginated record listing (used by the Cloudflare app detail
          * table). Type is narrowed by the contract's enum, so no cast is needed.
-         * Auto-paginates the SDK iterator (safety cap) so `total` is truthful.
+         *
+         * The page is walked explicitly (rather than through the SDK's async iterator) so each
+         * response's `result_info.total_count` can be read: `total` is the provider's count, never
+         * how many rows fit under the safety cap. The cap only bounds what this service collects.
          */
         listRecordsFiltered(
             account: DnsProviderAccountRef,
@@ -354,28 +408,56 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const client = yield* apps.buildClient(account.providerId)
                 const page = filter.page ?? 1
                 const pageSize = filter.pageSize ?? 50
+                const filters = {
+                    ...(filter.type ? { type: filter.type } : {}),
+                    ...(filter.name ? { name: { exact: filter.name } } : {}),
+                }
 
-                const collected = yield* attempt(async () => {
+                const listed = yield* attempt(async () => {
                     const records: DnsProviderRecord[] = []
-                    const stream = client.dns.records.list({
-                        zone_id: zoneId,
-                        per_page: 500,
-                        ...(filter.type ? { type: filter.type } : {}),
-                        ...(filter.name
-                            ? { name: { exact: filter.name } }
-                            : {}),
-                    })
-                    for await (const rec of stream) {
-                        records.push({ ...toDnsRecordShape(rec), zoneId })
-                        if (records.length >= MAX_RECORDS) break
+                    let providerTotal: number | null = null
+                    for (
+                        let current = 1;
+                        records.length < MAX_RECORDS;
+                        current += 1
+                    ) {
+                        const result = await client.dns.records.list({
+                            zone_id: zoneId,
+                            page: current,
+                            per_page: RECORDS_PER_PAGE,
+                            ...filters,
+                        })
+                        const info: DnsRecordsPageInfo = result.result_info
+                        if (typeof info.total_count === 'number') {
+                            providerTotal = info.total_count
+                        }
+                        // An empty page is the only reliable "there is nothing after this" signal:
+                        // a full page may still be the last one.
+                        if (result.result.length === 0) break
+                        for (const rec of result.result) {
+                            records.push({
+                                ...toDnsRecordShape(rec),
+                                zoneId,
+                            })
+                            if (records.length >= MAX_RECORDS) break
+                        }
+                        if (
+                            providerTotal !== null &&
+                            records.length >= providerTotal
+                        ) {
+                            break
+                        }
                     }
-                    return records
+                    return {
+                        records,
+                        total: providerTotal ?? records.length,
+                    }
                 })
 
                 const start = (page - 1) * pageSize
                 return {
-                    records: collected.slice(start, start + pageSize),
-                    total: collected.length,
+                    records: listed.records.slice(start, start + pageSize),
+                    total: listed.total,
                     page,
                     pageSize,
                 }
@@ -388,6 +470,7 @@ export class CloudflareDnsProviderService extends Context.Service<
         ): ReturnType<CloudflareDnsProviderServiceShape['createRecord']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
+                yield* requireDnsApp(apps, account.providerId)
                 // The shared interface allows any DnsRecordType; the Cloudflare SDK
                 // helper supports a narrower set — validate before building params.
                 if (!isSupportedRecordType(input.type)) {
@@ -468,6 +551,7 @@ export class CloudflareDnsProviderService extends Context.Service<
         ): ReturnType<CloudflareDnsProviderServiceShape['updateRecord']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
+                yield* requireDnsApp(apps, account.providerId)
                 const client = yield* apps.buildClient(account.providerId)
                 const existing = yield* attempt(() =>
                     client.dns.records.get(input.recordId, {
@@ -522,6 +606,7 @@ export class CloudflareDnsProviderService extends Context.Service<
         ): ReturnType<CloudflareDnsProviderServiceShape['deleteRecord']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
+                yield* requireDnsApp(apps, account.providerId)
                 const client = yield* apps.buildClient(account.providerId)
                 yield* attempt(() =>
                     client.dns.records.delete(recordId, { zone_id: zoneId })

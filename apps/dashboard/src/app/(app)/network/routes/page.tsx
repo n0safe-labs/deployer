@@ -43,7 +43,9 @@ import {
     publishedRouterNames,
     ROUTE_METHODS,
     routeNameIsValid,
+    routeProtocolOptions,
     routePublicationState,
+    routeUpdatePayload,
     splitIsValid,
     splitTotal,
     type RouteMethod,
@@ -52,12 +54,6 @@ import {
 import { useTree } from '@/domains/tree/store'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-
-const PROTOCOLS = [
-    { value: 'http', label: 'HTTP' },
-    { value: 'https', label: 'HTTPS' },
-    { value: 'udp', label: 'UDP' },
-]
 
 const TLS_MODES = [
     { value: 'inherit', label: 'Inherit' },
@@ -87,9 +83,9 @@ const EMPTY_SPLIT: SplitBackend[] = [
 
 /**
  * Routes: how a host (and optional path/method/header match) reaches one service or a weighted
- * split of several. A chain is the middleware a route attaches; a UDP route publishes an
- * entrypoint-only router and refuses the HTTP-only fields, so the form hides them and writes the
- * required empties.
+ * split of several. A chain is the middleware a route attaches. The editor offers only HTTP and
+ * HTTPS: the lane dataplane has no UDP entrypoint, so publish refuses a UDP route. An existing
+ * UDP route keeps its value visible (disabled) and can be switched to HTTP or HTTPS.
  */
 export default function RoutesPage() {
     const routes = useIngressRoutes()
@@ -459,7 +455,8 @@ function RouteEditor({
 
         update.mutate({
             id: route.id,
-            body: {
+            body: routeUpdatePayload({
+                rowVersion: route.rowVersion,
                 name,
                 port: parsedPort,
                 matcher,
@@ -467,10 +464,10 @@ function RouteEditor({
                 split: external ? null : split,
                 visibility,
                 enabled,
-                rowVersion: route.rowVersion,
-                // An update cannot name udp: omit it so the route keeps its protocol.
-                ...(udp ? {} : { protocol, chains: chainIds, tls }),
-            },
+                protocol,
+                chains: chainIds,
+                tls,
+            }),
         })
     }
 
@@ -571,7 +568,7 @@ function RouteEditor({
                         label="Protocol"
                         hint={
                             route?.protocol === 'udp'
-                                ? 'A UDP route cannot change protocol.'
+                                ? 'This route was created as UDP and cannot publish. Choose HTTP or HTTPS to make it publishable.'
                                 : undefined
                         }
                     >
@@ -580,8 +577,7 @@ function RouteEditor({
                             onValueChange={(next) => {
                                 setProtocol(next as typeof protocol)
                             }}
-                            options={PROTOCOLS}
-                            disabled={route?.protocol === 'udp'}
+                            options={routeProtocolOptions(route?.protocol)}
                         />
                     </Field>
                     <Field label="Visibility">
@@ -622,8 +618,9 @@ function RouteEditor({
 
                 {udp ? (
                     <p className="text-muted-foreground text-sm">
-                        A UDP route publishes an entrypoint-only router: no
-                        path, methods, headers, chains or TLS.
+                        A UDP route cannot publish: the lane dataplane has no
+                        UDP entrypoint, so the next publish refuses until this
+                        route is disabled or switched to HTTP or HTTPS.
                     </p>
                 ) : (
                     <>
@@ -728,14 +725,14 @@ function RouteEditor({
                 )}
 
                 <Field
-                    label="Include in next publish"
+                    label="Enabled"
                     hint="This switch only changes what the next Publish compiles. Live traffic changes when you publish, not when you save."
                     group
                 >
                     <Switch
                         checked={enabled}
                         onCheckedChange={setEnabled}
-                        label="Include in next publish"
+                        label="Enabled"
                     />
                 </Field>
 
@@ -901,7 +898,7 @@ function RouteEditor({
                             open={doomed}
                             onOpenChange={setDoomed}
                             title={`Delete route ${route.name}?`}
-                            consequence="The host stops reaching its service immediately. Traffic that matched this route falls through to any remaining route or returns 404."
+                            consequence="Removing a route changes only the draft. Live traffic keeps using the last published document until you publish; after that publish the host falls through to another matching route or returns 404."
                             confirmLabel="Delete route"
                             pending={remove.pending}
                             onConfirm={() => remove.mutateAsync(route.id)}

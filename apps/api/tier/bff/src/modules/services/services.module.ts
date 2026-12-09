@@ -14,6 +14,7 @@ import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceComposeReviewService } from './services/service-compose-review.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServiceImportService } from './services/service-import.service'
+import { ServiceListService } from './services/service-list.service'
 import { ServicePortsService } from './services/service-ports.service'
 import { ServicesController } from './services.controller'
 
@@ -28,6 +29,10 @@ export class ServicesModule extends createModuleContext(
             {
                 provide: ServiceHistoryService,
                 useClass: ServiceHistoryService.live,
+            },
+            {
+                provide: ServiceListService,
+                useClass: ServiceListService.live,
             },
             {
                 provide: ServiceCatalogService,
@@ -56,6 +61,7 @@ export class ServicesModule extends createModuleContext(
     ProjectsWriteService,
     ServiceComposeReviewService,
     ServiceHistoryService,
+    ServiceListService,
     ServiceCatalogService,
     ServiceCatalogRepository,
     ServicePortsService,

@@ -10,6 +10,7 @@ import {
     parseSavedViews,
     normalizeSort,
     parseServiceKey,
+    resolveRedeployEnvironment,
     serviceKey,
     sortServices,
     upsertView,
@@ -411,5 +412,55 @@ describe('saved views', () => {
         })
         expect(next).toHaveLength(1)
         expect(next[0]).toMatchObject({ name: 'failing', q: 'x' })
+    })
+})
+
+describe('resolveRedeployEnvironment', () => {
+    const env = (id: string, name: string, kind: string, active = true) => ({
+        id,
+        name,
+        kind,
+        active,
+    })
+
+    it('prefers the active production environment', () => {
+        expect(
+            resolveRedeployEnvironment([
+                env('e-stable', 'staging', 'stable'),
+                env('e-prod', 'Production', 'production'),
+            ])
+        ).toMatchObject({ id: 'e-prod' })
+    })
+
+    it('falls back to the first active stable environment', () => {
+        expect(
+            resolveRedeployEnvironment([
+                env('e-preview', 'preview', 'preview'),
+                env('e-stable', 'staging', 'stable'),
+                env('e-other', 'qa', 'preview'),
+            ])
+        ).toMatchObject({ id: 'e-stable' })
+    })
+
+    it('falls back to the first active environment when none is stable', () => {
+        expect(
+            resolveRedeployEnvironment([
+                env('e-first', 'preview', 'preview'),
+                env('e-second', 'qa', 'preview'),
+            ])
+        ).toMatchObject({ id: 'e-first' })
+    })
+
+    it('never picks a paused environment', () => {
+        expect(
+            resolveRedeployEnvironment([
+                env('e-prod', 'production', 'production', false),
+                env('e-stable', 'staging', 'stable', false),
+            ])
+        ).toBeNull()
+    })
+
+    it('returns null when the service has no active environment', () => {
+        expect(resolveRedeployEnvironment([])).toBeNull()
     })
 })

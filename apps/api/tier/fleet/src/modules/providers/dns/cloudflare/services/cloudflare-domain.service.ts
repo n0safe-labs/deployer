@@ -29,9 +29,11 @@ import {
     type DnsProviderZone,
 } from '../../shared/dns-provider.interface'
 
+import { CloudflareAppService } from './cloudflare-app.service'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
+    requireDnsApp,
 } from './cloudflare-dns-provider.service'
 
 /** Preserve a deliberate refusal; anything else is the provider failing, said as a 502. */
@@ -241,6 +243,10 @@ export class CloudflareDomainService extends Context.Service<
             domain: string
         ): ReturnType<CloudflareDomainServiceShape['prepare']> {
             return Effect.gen({ self: this }, function* () {
+                const apps = yield* CloudflareAppService
+                // Preparing a domain writes the child zone's delegation, so it is a DNS write:
+                // the same active + dnsManagement gate the record writes use.
+                yield* requireDnsApp(apps, providerId)
                 const dns = yield* CloudflareDnsProviderService
                 const account = accountOf(providerId)
                 const state = yield* this.inspectLive(dns, providerId, domain)

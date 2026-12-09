@@ -102,7 +102,7 @@ const BULK_COPY: Record<
         title: (n) =>
             `Redeploy ${String(n)} ${n === 1 ? 'service' : 'services'}?`,
         consequence:
-            'Each service starts a new release from its current source. Releases that need approval wait for it.',
+            'Each service starts a new release from its current source. It goes to its production environment when that is active, else its first active stable environment, else its first active environment; a service with none fails with a named reason. Releases that need approval wait for it.',
         confirm: 'Redeploy services',
     },
 }
@@ -319,19 +319,39 @@ export default function ServicesPage() {
 
     const running = pause.pending || resume.pending || redeploy.pending
 
+    const releaseFactsOf = (entry: ServiceEntry) => {
+        const fact = facts.get(entry.key)
+        return {
+            release: fact ? fact.latestRelease : entry.latestRelease,
+            unread: fact?.releasesUnread === true,
+            pending: fact === undefined && factsPending,
+            /** The per-row read is missing, so the list-level null is not proof of "none". */
+            unknown: fact === undefined,
+        }
+    }
+
     const releaseCell = (entry: ServiceEntry) => {
-        if (all.unreadReleases.has(entry.projectId)) {
+        const release = releaseFactsOf(entry)
+        if (release.unread) {
             return <span className="text-muted-foreground">Not checked</span>
         }
-        if (entry.latestRelease === null) {
-            return <span className="text-muted-foreground">No release yet</span>
+        if (release.release === null) {
+            return (
+                <span className="text-muted-foreground">
+                    {release.pending
+                        ? '…'
+                        : release.unknown
+                          ? 'Not checked'
+                          : 'No release yet'}
+                </span>
+            )
         }
         return (
             <AppLink
-                href={`/releases?run=${entry.latestRelease.id}`}
+                href={`/releases?run=${release.release.id}`}
                 className="inline-flex items-center gap-2 hover:underline"
             >
-                <DeploymentStatusMark status={entry.latestRelease.status} />
+                <DeploymentStatusMark status={release.release.status} />
             </AppLink>
         )
     }
@@ -529,17 +549,33 @@ export default function ServicesPage() {
             align: 'end',
             sortable: true,
             hideBelow: 'md',
-            cell: (entry) =>
-                all.unreadReleases.has(entry.projectId) ? (
-                    <span className="text-muted-foreground">Not checked</span>
-                ) : entry.latestRelease === null ? (
-                    <span className="text-muted-foreground">—</span>
-                ) : (
+            cell: (entry) => {
+                const release = releaseFactsOf(entry)
+                if (release.unread) {
+                    return (
+                        <span className="text-muted-foreground">
+                            Not checked
+                        </span>
+                    )
+                }
+                if (release.release === null) {
+                    return (
+                        <span className="text-muted-foreground">
+                            {release.pending
+                                ? '…'
+                                : release.unknown
+                                  ? 'Not checked'
+                                  : '—'}
+                        </span>
+                    )
+                }
+                return (
                     <Time
-                        value={entry.latestRelease.createdAt}
+                        value={release.release.createdAt}
                         className="text-muted-foreground"
                     />
-                ),
+                )
+            },
         },
         {
             id: 'url',
@@ -774,9 +810,11 @@ export default function ServicesPage() {
         </div>
     )
 
-    const readFailed = all.failed
     const loading =
         all.loading || (all.entries.length === 0 && all.remaining > 0)
+    const readFailed =
+        all.failed ||
+        (!loading && all.entries.length === 0 && all.unread.length > 0)
 
     const footer = (
         <Pagination
@@ -822,22 +860,19 @@ export default function ServicesPage() {
                 }
             />
 
-            {all.truncated ? (
-                <InlineAlert
-                    tone="warn"
-                    title="Only the first 100 groups are listed"
-                >
-                    This workspace has more groups than one request returns.
-                    Open a group to see the rest of its services.
+            {all.truncatedProjects || all.truncatedServices ? (
+                <InlineAlert tone="warn" title="Some services are not listed">
+                    {all.truncatedProjects
+                        ? 'The group list stopped at its page safety bound, so later groups are missing. '
+                        : ''}
+                    {all.truncatedServices
+                        ? 'At least one group has more services than the service pages read, so some of its rows are missing. '
+                        : ''}
+                    Open a group to see everything it holds.
                 </InlineAlert>
             ) : null}
-            {all.unreadProjects.length > 0 ? (
-                <NotChecked
-                    sources={all.unreadProjects.map(
-                        (name) => `the services of ${name}`
-                    )}
-                    onRetry={all.refetch}
-                />
+            {all.unread.length > 0 ? (
+                <NotChecked sources={all.unread} onRetry={all.refetch} />
             ) : null}
             {all.remaining > 0 && !loading ? (
                 <p className="text-muted-foreground" role="status">
@@ -848,7 +883,7 @@ export default function ServicesPage() {
 
             {readFailed ? (
                 <Panel title="Services">
-                    <ReadError what="the groups" onRetry={all.refetch} />
+                    <ReadError what="the service list" onRetry={all.refetch} />
                 </Panel>
             ) : state.group && !loading && page.length > 0 ? (
                 <div className="space-y-4">

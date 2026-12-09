@@ -16,6 +16,17 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const ingressScopeKindSchema = z.enum(['global', 'group', 'service'])
 export type IngressScopeKind = z.output<typeof ingressScopeKindSchema>
 
+/**
+ * The placeholder a secret middleware config reads back with.
+ *
+ * A secret kind (`basicAuth`, `digestAuth`) stores `user:hash` entries in `config.users`. Reads
+ * return every credential as `user:***` (or `***` for a bare string), and the fleet service never
+ * persists the sentinel: an update must echo a masked entry back to keep the stored hash, and must
+ * supply a real `user:hash` to replace it. A bare `***` cannot be resolved and is refused, so a new
+ * middleware can only be created with a genuine credential.
+ */
+export const INGRESS_SECRET_MASK = '***'
+
 export const ingressKindSchema = z.object({
     id: z.string().min(1),
     traefikKey: z.string().min(1),
@@ -44,6 +55,10 @@ export const ingressMiddlewareSchema = z.object({
     serviceId: z.uuid().nullable(),
     owner: z.enum(['operator', 'generated']),
     description: z.string().nullable(),
+    /**
+     * For a secret kind this is the MASKED config: `users: ['alice:***']`. Echo a masked entry on
+     * update to keep the stored hash; a new `user:hash` replaces it. The sentinel is never stored.
+     */
     config: z.record(z.string(), z.unknown()),
     enabled: z.boolean(),
     /** Optimistic concurrency: send it back on update; a mismatch is 409. */
@@ -73,6 +88,12 @@ export const ingressUpdateMiddlewareSchema = z
     .object({
         name: z.string().min(1).max(100).optional(),
         description: z.string().nullable().optional(),
+        /**
+         * The full config for the kind. For a secret kind, echo the masked entries the read
+         * returned (`user:***`) to keep the stored hash, or supply a genuine `user:hash` to
+         * replace one. A bare `***` cannot be resolved and is refused; the sentinel is never
+         * persisted.
+         */
         config: z.record(z.string(), z.unknown()).optional(),
         enabled: z.boolean().optional(),
         rowVersion: z.number().int().positive(),
@@ -89,6 +110,10 @@ export const ingressValueSchema = z.object({
     groupId: z.uuid().nullable(),
     serviceId: z.uuid().nullable(),
     envKind: z.string().nullable(),
+    /**
+     * For a secret kind this is the MASKED delta: `users: ['alice:***']`. Echo a masked entry on
+     * upsert to keep the stored hash; a new `user:hash` replaces it. The sentinel is never stored.
+     */
     config: z.record(z.string(), z.unknown()),
     enforced: z.boolean(),
     createdAt: z.string(),
@@ -102,6 +127,10 @@ export const ingressUpsertValueSchema = z
         groupId: z.uuid().nullable().optional(),
         serviceId: z.uuid().nullable().optional(),
         envKind: z.string().min(1).nullable().optional(),
+        /**
+         * A delta over the definition's config. For a secret kind, echo a masked entry
+         * (`user:***`) to keep the stored hash, or supply a genuine `user:hash` to replace it.
+         */
         config: z.record(z.string(), z.unknown()),
         enforced: z.boolean().default(false),
     })
@@ -118,6 +147,7 @@ export const ingressPreviewItemSchema = z.object({
     name: z.string().min(1),
     kind: z.string().min(1),
     enabled: z.boolean(),
+    /** A secret kind's effective config, masked with `INGRESS_SECRET_MASK`. */
     config: z.record(z.string(), z.unknown()),
     /** Top-level key → the value row that last set it. */
     sources: z.record(z.string(), z.uuid()),
@@ -129,7 +159,7 @@ export const ingressPreviewItemSchema = z.object({
             by: z.uuid(),
         })
     ),
-    /** The Traefik object, or null when the config is refused. */
+    /** The Traefik object, or null when the config is refused. Secrets are masked. */
     rendered: z.record(z.string(), z.unknown()).nullable(),
     issues: z.array(ingressPreviewIssueEntrySchema),
 })
@@ -265,6 +295,7 @@ export const ingressChainEntrySchema = z.object({
     id: z.uuid(),
     definitionId: z.uuid(),
     position: z.number().int().nonnegative(),
+    /** A secret definition's overrides are masked with `INGRESS_SECRET_MASK` on read. */
     overrides: z.record(z.string(), z.unknown()),
     enabled: z.boolean(),
 })
@@ -326,6 +357,7 @@ export const ingressChainPreviewSchema = z.object({
             kind: z.string().min(1),
             position: z.number().int().nonnegative(),
             enabled: z.boolean(),
+            /** The Traefik object with a secret kind's credentials masked. */
             rendered: z.record(z.string(), z.unknown()).nullable(),
             issues: z.array(
                 z.object({
@@ -547,6 +579,7 @@ export const ingressCompiledSchema = z.object({
     envKind: z.string().min(1),
     snapshotId: z.uuid(),
     hash: z.string().min(1),
+    /** The published lane documents; secret middleware credentials are masked on read. */
     content: z.record(z.string(), z.unknown()),
 })
 export type IngressCompiled = z.output<typeof ingressCompiledSchema>

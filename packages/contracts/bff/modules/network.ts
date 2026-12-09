@@ -283,6 +283,8 @@ export type NetworkDnsZone = z.output<typeof networkDnsZoneSchema>
 
 export const networkDnsZonesSchema = z.object({
     zones: z.array(networkDnsZoneSchema),
+    /** Every zone the provider returned, across all pages: `zones.length` here is the whole set. */
+    total: z.number(),
     notChecked: z.array(z.enum(['zones'])),
     /** What the provider said when it could not answer. */
     detail: z.string().nullable(),
