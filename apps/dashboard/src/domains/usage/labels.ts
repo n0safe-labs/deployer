@@ -33,6 +33,8 @@ export const KIND_LABEL: Record<UsageReportKind, string> = {
     usage: 'Resource usage',
     deployments: 'Deployments',
     audit: 'Access audit',
+    incident: 'Incident report',
+    slo: 'SLO report',
 }
 
 export const CADENCE_LABEL = {

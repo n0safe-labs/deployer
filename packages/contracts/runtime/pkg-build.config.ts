@@ -6,6 +6,8 @@ export default build({
     entries: [
         'index.ts',
         'mesh/index.ts',
+        'modules/deployment/index.ts',
+        'modules/docker/index.ts',
         'modules/requests.ts',
         'modules/webhooks.ts',
         'modules/secrets-providers.ts',

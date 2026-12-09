@@ -10,6 +10,16 @@
             "import": "./index.ts",
             "default": "./index.ts"
         },
+        "./modules/deployment": {
+            "types": "./dist/types/modules/deployment/index.d.ts",
+            "import": "./modules/deployment/index.ts",
+            "default": "./modules/deployment/index.ts"
+        },
+        "./modules/docker": {
+            "types": "./dist/types/modules/docker/index.d.ts",
+            "import": "./modules/docker/index.ts",
+            "default": "./modules/docker/index.ts"
+        },
         "./*": {
             "types": "./dist/types/*.d.ts",
             "import": "./*.ts",

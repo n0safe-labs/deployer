@@ -377,7 +377,7 @@ export class ApiKeyRepository extends Context.Service<
                         )
                         .limit(1)
                     const row = rows[0]
-                    if (row === undefined || row.referenceId === null) {
+                    if (row?.referenceId == null) {
                         return null
                     }
                     return { row: toRow(row), ownerId: row.referenceId }

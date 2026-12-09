@@ -57,10 +57,13 @@ import {
     REPORT_KINDS,
     rangeLabel,
 } from '@/domains/usage/labels'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 import { SourceGate } from '../_components/source-gate'
+
+type IdentityReportKind = Exclude<UsageReportKind, 'slo' | 'incident'>
 
 const FORMAT_OPTIONS = [
     { value: 'csv', label: 'CSV (spreadsheet)' },
@@ -143,7 +146,7 @@ function GenerateReportSheet({
     onOpenChange: (open: boolean) => void
     defaultRange: UsageRange
 }) {
-    const [kind, setKind] = useState<UsageReportKind>('usage')
+    const [kind, setKind] = useState<IdentityReportKind>('usage')
     const [range, setRange] = useState<UsageRange>(defaultRange)
     const [format, setFormat] = useState<UsageReportFormat>('csv')
 
@@ -179,7 +182,7 @@ function GenerateReportSheet({
                 <Select
                     value={kind}
                     onValueChange={(value) => {
-                        setKind(value as UsageReportKind)
+                        setKind(value as IdentityReportKind)
                     }}
                     options={REPORT_KINDS.map((entry) => ({
                         value: entry.value,
@@ -220,7 +223,7 @@ function ScheduleSheet({
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const [kind, setKind] = useState<UsageReportKind>('usage')
+    const [kind, setKind] = useState<IdentityReportKind>('usage')
     const [cadence, setCadence] = useState<'weekly' | 'monthly'>('monthly')
     const [format, setFormat] = useState<'csv' | 'pdf'>('csv')
     const form = useFormState({
@@ -267,7 +270,7 @@ function ScheduleSheet({
                 <Select
                     value={kind}
                     onValueChange={(value) => {
-                        setKind(value as UsageReportKind)
+                        setKind(value as IdentityReportKind)
                     }}
                     options={REPORT_KINDS.map((entry) => ({
                         value: entry.value,
@@ -483,6 +486,21 @@ export default function UsagePage() {
                     </Button>
                 }
             />
+
+            <Panel title="Cost, budgets and billing" padded>
+                <p>
+                    Cost is rated from the stored metering rollups by the active
+                    price sheet; this screen does not price anything. Budgets,
+                    price sheets, invoices and the billing account live under{' '}
+                    <AppLink
+                        href="/settings/usage/billing"
+                        className="text-primary underline-offset-2 hover:underline"
+                    >
+                        Billing
+                    </AppLink>
+                    .
+                </p>
+            </Panel>
 
             <Panel
                 title="Consumption"

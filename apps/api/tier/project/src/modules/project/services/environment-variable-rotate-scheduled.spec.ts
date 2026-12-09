@@ -26,7 +26,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 })
 
 function harness(options: { readonly current?: Record<string, unknown> } = {}) {
-    const rotated: Array<{ value: string; keepPrevious: boolean }> = []
+    const rotated: { value: string; keepPrevious: boolean }[] = []
     const store = {
         findById: vi.fn(() => Effect.succeed(options.current ?? row())),
         rotate: vi.fn(
