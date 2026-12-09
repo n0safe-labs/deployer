@@ -27,6 +27,7 @@ import {
     useTwoFactor,
 } from './plugins'
 import { passkeyCoordinates } from './plugins/securityPlugins'
+import { impersonationWriteGuard } from './impersonation-write-guard'
 import {
     renderEmailChangeEmail,
     renderEmailChangingEmail,
@@ -576,9 +577,26 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                 ? {}
                 : { after: authAuditHook(options.audit) }),
             // `AUTH-070`: if sign-up is ever re-enabled, an account still needs a valid invitation or the setup claim.
-            before: signUpGuard(options),
+            // `DEC-AUTH-25`: an impersonated session is read-only on Better Auth's own endpoints too, not only on oRPC.
+            before: beforeGuards(options),
         },
     }
+}
+
+/**
+ * Run the request guards in order; the first refusal wins.
+ *
+ * Better Auth accepts one `before` middleware, so compose the sign-up
+ * authority and the impersonation write guard here rather than nesting them
+ * inside either one.
+ */
+function beforeGuards(options: AuthFactoryOptions) {
+    const signUp = signUpGuard(options)
+    const impersonation = impersonationWriteGuard()
+    return createAuthMiddleware(async (ctx) => {
+        await signUp(ctx)
+        await impersonation(ctx)
+    })
 }
 
 /**
