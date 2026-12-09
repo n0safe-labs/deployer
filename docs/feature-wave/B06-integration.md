@@ -625,9 +625,12 @@ Green after applying the integration:
   type-check clean.
 - dashboard type-check and the import/branch model tests pass.
 - `bun.lock` gained one line for the BFF's `@deployer/deployer-config` workspace dependency.
+- `bun --bun scripts/check-abort-signal.ts` no longer reports either B06 block
+  (`database-branch.service.ts` uses `fromAbortable` + `readFile(..., { signal })`;
+  `service-import.service.ts` threads the fiber signal through `fetchLiveImport`).
+  The gate still fails on three concurrent non-B06 blocks in
+  `apps/api/tier/identity/.../audit-retention.repository.ts` and
+  `apps/api/tier/runtime/.../runtime-log-retention.service.ts`.
 
-At the time of this application, another workstream's concurrent edits in
-`apps/api/shared` (`on-call.repository.ts`, `observability/propagation.ts`) make the
-runtime/BFF workspace `bun check` exit 1; BFF also reports two pre-existing
-`platform-audit` errors (`platform-audit.module.ts` DSAR input shape). No B06 file is in
-those failures. Re-run the two workspace checks after the shared files settle.
+`apps/api/tier/runtime`, `apps/api/tier/bff` and `apps/dashboard` all finish
+`bun check --no-script` with 0 type errors after the shared tree settled.

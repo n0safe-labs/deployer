@@ -304,6 +304,16 @@
             "types": "./dist/types/migrations.d.ts",
             "import": "./dist/esm/migrations.mjs",
             "require": "./dist/cjs/migrations.js"
+        },
+        "./global/runtime/database-branch": {
+            "types": "./dist/types/global/runtime/database-branch.d.ts",
+            "import": "./dist/esm/global/runtime/database-branch.mjs",
+            "require": "./dist/cjs/global/runtime/database-branch.js"
+        },
+        "./global/platform/storage-bucket": {
+            "types": "./dist/types/global/platform/storage-bucket.d.ts",
+            "import": "./dist/esm/global/platform/storage-bucket.mjs",
+            "require": "./dist/cjs/global/platform/storage-bucket.js"
         }
     },
     "scripts": {
