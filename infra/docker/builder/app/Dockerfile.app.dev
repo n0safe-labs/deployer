@@ -174,7 +174,10 @@ ARG DEV_OMIT_PEERS=0
 RUN --mount=type=secret,id=node_auth_token,env=NODE_AUTH_TOKEN \
     --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
-    bun ci && \
+    # `install`, not `ci`: the committed lockfile is the registry shape used by
+    # CI, while the dev context carries the local vendor workspaces. Install
+    # resolves those workspaces and writes the vendor entries in-image only.
+    bun install && \
     if [ "$DEV_OMIT_PEERS" = "1" ]; then bun prune --omit=peer; else bun prune; fi && \
     bun --bun run scripts/link-workspace-self-references.ts
 
