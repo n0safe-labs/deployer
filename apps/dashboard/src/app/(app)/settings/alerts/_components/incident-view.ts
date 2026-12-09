@@ -61,6 +61,7 @@ const ENTRY_KIND_WORDS: Record<InboxIncidentTimelineEntry['kind'], string> = {
     rollback: 'Rollback',
     note: 'Note',
     recovery: 'Recovery',
+    close: 'Closed',
 }
 
 export function entryKindWord(
