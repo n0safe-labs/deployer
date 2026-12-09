@@ -211,10 +211,7 @@ class GroupStoreImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .orderBy(asc(groups.createdAt))
@@ -233,10 +230,7 @@ class GroupStoreImpl {
                         and(
                             eq(groups.id, groupId),
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)

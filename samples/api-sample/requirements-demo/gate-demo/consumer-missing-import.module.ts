@@ -1,5 +1,5 @@
-import { createModuleContext } from "../src/effect";
-import { DirectoryReaderController } from "../src/modules/consumer/controllers/directory-reader.controller";
+import { createModuleContext } from '../src/effect'
+import { DirectoryReaderController } from '../src/modules/consumer/controllers/directory-reader.controller'
 
 /**
  * VIOLATION `deployer-effect/requirementFlow`: `DirectoryReaderController` yields `MeshDirectory`, but this module neither
@@ -7,5 +7,5 @@ import { DirectoryReaderController } from "../src/modules/consumer/controllers/d
  * at the controller entry instead of three files away at the composition root as `Missing<...>`.
  */
 export const ConsumerMissingImportModule = createModuleContext({
-	controllers: [DirectoryReaderController],
-});
+    controllers: [DirectoryReaderController],
+})

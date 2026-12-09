@@ -279,7 +279,10 @@ export function ComposeSourcePanel({
                 )}
 
                 {state.kind === 'failed' ? (
-                    <InlineAlert tone="warn" title="The review could not be read">
+                    <InlineAlert
+                        tone="warn"
+                        title="The review could not be read"
+                    >
                         {state.reason} The last known state is kept.
                     </InlineAlert>
                 ) : null}

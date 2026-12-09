@@ -35,7 +35,9 @@ export function InviteMemberSheet({
         initial: { email: '', role: 'member' },
         rules: {
             email: [
-                rules.required('Enter the email address of the person to invite'),
+                rules.required(
+                    'Enter the email address of the person to invite'
+                ),
                 rules.email(
                     'Enter a valid email address, like name@example.com'
                 ),

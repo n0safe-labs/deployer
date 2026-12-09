@@ -1,7 +1,7 @@
-import { createModuleContext } from "../../effect";
-import { MeshDomainModule } from "../mesh/mesh.module";
+import { createModuleContext } from '../../effect'
+import { MeshDomainModule } from '../mesh/mesh.module'
 
-import { DirectoryReaderController } from "./controllers/directory-reader.controller";
+import { DirectoryReaderController } from './controllers/directory-reader.controller'
 
 /**
  * A consumer domain: it provides nothing, it imports the mesh.
@@ -11,6 +11,6 @@ import { DirectoryReaderController } from "./controllers/directory-reader.contro
  * time and enforced by the scoped runtime context.
  */
 export const ConsumerModule = createModuleContext({
-	imports: [MeshDomainModule],
-	controllers: [DirectoryReaderController],
-});
+    imports: [MeshDomainModule],
+    controllers: [DirectoryReaderController],
+})

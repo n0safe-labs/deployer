@@ -16,7 +16,6 @@ import { ScheduleDeploymentDispatchPort } from '../schedule.ports'
 import { DeploymentScheduleScheduler } from './deployment-schedule-scheduler.service'
 import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
 
-
 const START = Date.UTC(2026, 0, 5, 10, 0, 0)
 const LEASE = 'runtime/deployment-schedules'
 
@@ -128,7 +127,8 @@ function harness(options?: {
     const doorbell = Effect.runSync(Queue.sliding<undefined>(1))
     const wakeup = {
         queue: doorbell,
-        publish: () => Effect.sync(() => Queue.offerUnsafe(doorbell, undefined)),
+        publish: () =>
+            Effect.sync(() => Queue.offerUnsafe(doorbell, undefined)),
         ring: () => Effect.sync(() => Queue.offerUnsafe(doorbell, undefined)),
         await: () => Queue.take(doorbell).pipe(Effect.asVoid),
     }

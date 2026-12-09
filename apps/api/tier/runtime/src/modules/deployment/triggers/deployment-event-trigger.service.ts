@@ -270,17 +270,20 @@ export class DeploymentEventTriggerService extends Context.Service<
         ): Effect.Effect<
             void,
             never,
-            DeploymentTriggerEventStore | DeploymentTriggerEventStoreRequirements
+            | DeploymentTriggerEventStore
+            | DeploymentTriggerEventStoreRequirements
         > {
             return Effect.gen(function* () {
                 const store = yield* DeploymentTriggerEventStore
-                yield* store.record(events).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `The deployment trigger ledger could not record ${String(events.length)} outcome(s): ${errorReason(error)}`
+                yield* store
+                    .record(events)
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `The deployment trigger ledger could not record ${String(events.length)} outcome(s): ${errorReason(error)}`
+                            )
                         )
                     )
-                )
             })
         }
     }

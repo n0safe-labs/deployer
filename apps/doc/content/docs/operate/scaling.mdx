@@ -1,6 +1,6 @@
 ---
 title: Scaling
-description: "How many copies run, where they are placed, how they spread over servers, and what will scale on its own later."
+description: 'How many copies run, where they are placed, how they spread over servers, and what will scale on its own later.'
 order: 5
 ---
 
@@ -10,13 +10,13 @@ Scaling in Deployer starts with copies. A component declares how many copies run
 
 The primitive sets the starting point, and you can change it.
 
-| Component | Starts with |
-| --- | --- |
-| Web app, API, proxy, API gateway | 2 copies |
-| Static site, worker, tool | 1 copy |
-| Database, cache, queue, object storage, search | 1 copy |
-| Function | Scales to zero |
-| Scheduled task, one-off job | Runs when it is due or started; no standing copies |
+| Component                                      | Starts with                                        |
+| ---------------------------------------------- | -------------------------------------------------- |
+| Web app, API, proxy, API gateway               | 2 copies                                           |
+| Static site, worker, tool                      | 1 copy                                             |
+| Database, cache, queue, object storage, search | 1 copy                                             |
+| Function                                       | Scales to zero                                     |
+| Scheduled task, one-off job                    | Runs when it is due or started; no standing copies |
 
 Copies are held per environment, because each environment gives the service its own instance: the storefront can run 3 copies in production and 1 in staging. A group can set a default for everything below it (replicas 2, and 4 in production), and a service overrides it.
 
@@ -32,7 +32,7 @@ A critical service also gets zone spreading in its generated routing, so copies 
 
 ## Autoscaling on CPU
 
-A replicated component can scale between a minimum and a maximum number of copies, aiming at a CPU target. When load rises, copies are added; when it falls, they are removed. 
+A replicated component can scale between a minimum and a maximum number of copies, aiming at a CPU target. When load rises, copies are added; when it falls, they are removed.
 
 ## Functions scale to zero
 
@@ -44,15 +44,15 @@ A function runs only when a request arrives and stops when it is idle. While it 
     The following extend scaling. None is available yet.
 </DocCallout>
 
-| Capability | What it will do |
-| --- | --- |
-| Sleep when idle | Any long-running component, not only functions, sleeps when idle and wakes on request |
-| Scale on queue length | A worker scales on the queue it consumes, through its binding; an event-driven option can run one job per message |
-| Scheduled stop of environments | Previews and staging stop at night and on weekends and start again; a policy on a group, matched by environment kind |
-| Regions | Where copies run, declared on a group and chosen by environments and services, with nearest-region routing and failover |
-| Own cloud and clusters | Run in your own cloud account; clusters and node pools are placement targets declared on a group |
-| Dedicated build servers | Build on servers apart from the ones that run services; where a component builds points at a node pool |
-| GPU and spot capacity | Placement on special hardware |
+| Capability                     | What it will do                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Sleep when idle                | Any long-running component, not only functions, sleeps when idle and wakes on request                                   |
+| Scale on queue length          | A worker scales on the queue it consumes, through its binding; an event-driven option can run one job per message       |
+| Scheduled stop of environments | Previews and staging stop at night and on weekends and start again; a policy on a group, matched by environment kind    |
+| Regions                        | Where copies run, declared on a group and chosen by environments and services, with nearest-region routing and failover |
+| Own cloud and clusters         | Run in your own cloud account; clusters and node pools are placement targets declared on a group                        |
+| Dedicated build servers        | Build on servers apart from the ones that run services; where a component builds points at a node pool                  |
+| GPU and spot capacity          | Placement on special hardware                                                                                           |
 
 Placement targets are declared on a group and chosen by environments and services; see [Fleet and nodes](/docs/organization/fleet-and-nodes). Autoscaling bounds, like every setting, are inherited from the group and overridable on a service.
 

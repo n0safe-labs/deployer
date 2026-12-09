@@ -75,9 +75,7 @@ describe('dueDeploymentSchedule', () => {
         })
         expect(decision.dueAt).toBeNull()
         expect(decision.skippedAt).toBeNull()
-        expect(decision.nextAt?.toISOString()).toBe(
-            '2026-01-01T03:00:00.000Z'
-        )
+        expect(decision.nextAt?.toISOString()).toBe('2026-01-01T03:00:00.000Z')
     })
 
     it('fires the current slot once it is due', () => {
@@ -86,13 +84,9 @@ describe('dueDeploymentSchedule', () => {
             anchor: new Date('2026-01-01T03:00:00.000Z'),
             now: new Date('2026-01-02T03:00:30.000Z'),
         })
-        expect(decision.dueAt?.toISOString()).toBe(
-            '2026-01-02T03:00:00.000Z'
-        )
+        expect(decision.dueAt?.toISOString()).toBe('2026-01-02T03:00:00.000Z')
         expect(decision.skippedAt).toBeNull()
-        expect(decision.nextAt?.toISOString()).toBe(
-            '2026-01-03T03:00:00.000Z'
-        )
+        expect(decision.nextAt?.toISOString()).toBe('2026-01-03T03:00:00.000Z')
     })
 
     it('catches up ONE missed slot for runOnce after downtime', () => {
@@ -102,13 +96,9 @@ describe('dueDeploymentSchedule', () => {
             now: new Date('2026-01-04T10:00:00.000Z'),
         })
         // The most recent missed occurrence, not the first one and not one per day.
-        expect(decision.dueAt?.toISOString()).toBe(
-            '2026-01-04T03:00:00.000Z'
-        )
+        expect(decision.dueAt?.toISOString()).toBe('2026-01-04T03:00:00.000Z')
         expect(decision.skippedAt).toBeNull()
-        expect(decision.nextAt?.toISOString()).toBe(
-            '2026-01-05T03:00:00.000Z'
-        )
+        expect(decision.nextAt?.toISOString()).toBe('2026-01-05T03:00:00.000Z')
     })
 
     it('skips missed slots and jumps to the next future occurrence', () => {
@@ -122,9 +112,7 @@ describe('dueDeploymentSchedule', () => {
         expect(decision.skippedAt?.toISOString()).toBe(
             '2026-01-04T03:00:00.000Z'
         )
-        expect(decision.nextAt?.toISOString()).toBe(
-            '2026-01-05T03:00:00.000Z'
-        )
+        expect(decision.nextAt?.toISOString()).toBe('2026-01-05T03:00:00.000Z')
     })
 
     it('does not replay a slot the state already names', () => {
@@ -137,9 +125,7 @@ describe('dueDeploymentSchedule', () => {
         })
         expect(decision.dueAt).toBeNull()
         expect(decision.skippedAt).toBeNull()
-        expect(decision.nextAt?.toISOString()).toBe(
-            '2026-01-05T03:00:00.000Z'
-        )
+        expect(decision.nextAt?.toISOString()).toBe('2026-01-05T03:00:00.000Z')
     })
 
     it('reads the cron in the saved zone, not the host zone', () => {
@@ -153,9 +139,7 @@ describe('dueDeploymentSchedule', () => {
             now: new Date('2026-01-01T09:00:00.000Z'),
         })
         // 09:00 Berlin on 1 January is 08:00Z (CET).
-        expect(decision.dueAt?.toISOString()).toBe(
-            '2026-01-01T08:00:00.000Z'
-        )
+        expect(decision.dueAt?.toISOString()).toBe('2026-01-01T08:00:00.000Z')
     })
 
     it('returns no decision for an invalid cron or a non-finite anchor', () => {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod'
 
 /**
  * Errors shared by every authenticated procedure. Declared on the contract and
@@ -6,8 +6,8 @@ import { z } from "zod";
  * sees them as defined errors (`isDefinedError`) instead of generic failures.
  */
 export const commonErrors = {
-  UNAUTHORIZED: {
-    message: "Authentication required",
-    data: z.object({ reason: z.string().optional() }),
-  },
-} as const;
+    UNAUTHORIZED: {
+        message: 'Authentication required',
+        data: z.object({ reason: z.string().optional() }),
+    },
+} as const

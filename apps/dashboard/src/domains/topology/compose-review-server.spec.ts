@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { fingerprintOf, snapshotOfCompose, type ComposeSource } from './compose-source'
+import {
+    fingerprintOf,
+    snapshotOfCompose,
+    type ComposeSource,
+} from './compose-source'
 import {
     composeGateBlocks,
     composeGateStatusOf,

@@ -153,10 +153,7 @@ export function previewMiddleware(
                 itemIssues.length > 0
                     ? null
                     : isServiceMiddleware(definition.kind)
-                      ? renderServiceTransport(
-                            definition.kind,
-                            resolved.config
-                        )
+                      ? renderServiceTransport(definition.kind, resolved.config)
                       : renderMiddleware(definition.kind, resolved.config),
             issues: itemIssues,
         })

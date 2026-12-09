@@ -77,10 +77,7 @@ export function useSourceConnections(): {
  * The editor works on a draft; this is the persisted read that fills it. Disabled until
  * both ids are real, because a create wizard has no service yet.
  */
-export function useServiceReleasePolicy(
-    projectId: string,
-    serviceId: string
-) {
+export function useServiceReleasePolicy(projectId: string, serviceId: string) {
     return useQuery({
         ...orpc.releases.policy.read.queryOptions({
             input: { params: { projectId, serviceId } },

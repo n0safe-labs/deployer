@@ -1,6 +1,6 @@
 ---
 title: Domains and certificates
-description: "How a name becomes an address that accepts secure connections: domain, zone, certificate, address and listener."
+description: 'How a name becomes an address that accepts secure connections: domain, zone, certificate, address and listener.'
 order: 2
 ---
 
@@ -10,22 +10,26 @@ The first three layers of the request path turn a name into a reachable, secure 
 
 A group can own a domain and connect a DNS provider. A service takes the domain of the nearest group above it that sets one, so nobody types a hostname per service. For example, the root group owns northwind.com, the storefront group sets shop.northwind.com, and a service below it gets its name under that. Each environment then gets its own names automatically.
 
-| Environment | Default hostname |
-|---|---|
-| Production | The service name under the group's domain, for example api.shop.northwind.com. The service marked primary gets the group's own domain, shop.northwind.com. |
-| Staging | The service name under a staging subdomain of that domain, for example api.staging.shop.northwind.com. |
-| Previews | The change name and the service name under a preview subdomain, for example fix-cart-web.preview.shop.northwind.com. |
+| Environment | Default hostname                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production  | The service name under the group's domain, for example api.shop.northwind.com. The service marked primary gets the group's own domain, shop.northwind.com. |
+| Staging     | The service name under a staging subdomain of that domain, for example api.staging.shop.northwind.com.                                                     |
+| Previews    | The change name and the service name under a preview subdomain, for example fix-cart-web.preview.shop.northwind.com.                                       |
 
 You can set the zone and the DNS provider on the group (a lower group or the service can replace them), add records (A, AAAA, CNAME or ALIAS), and choose between an apex domain and a subdomain. The record kind is part of what you set, so an apex and a subdomain can each use the kind your DNS provider accepts for them.
 
 Before a domain is used, it is verified: the platform checks that you control the name. The Domains screen shows each domain with its verification state, so an unverified domain is visible rather than silently failing.
 
 <DocCallout tone="warning" title="Planned">
-Writing DNS records from the platform, through the DNS provider of the nearest group that connects one, is planned. Until then, create the records at your DNS provider.
+    Writing DNS records from the platform, through the DNS provider of the
+    nearest group that connects one, is planned. Until then, create the records
+    at your DNS provider.
 </DocCallout>
 
 <DocCallout tone="warning" title="Planned">
-Today's screens show one level of groups, called projects, each with a base domain. A domain, a DNS provider and an issuer inherited from any ancestor group will arrive with nested groups and settings that cascade.
+    Today's screens show one level of groups, called projects, each with a base
+    domain. A domain, a DNS provider and an issuer inherited from any ancestor
+    group will arrive with nested groups and settings that cascade.
 </DocCallout>
 
 ## Certificates
@@ -38,19 +42,21 @@ Each environment subdomain uses one wildcard certificate, so a new preview does 
 - **Bring your own**: a certificate you obtained yourself.
 
 <DocCallout tone="warning" title="Planned">
-Wildcard certificates obtained through a DNS challenge, a private certificate authority as an issuer, and wider choices of public issuers are planned.
+    Wildcard certificates obtained through a DNS challenge, a private
+    certificate authority as an issuer, and wider choices of public issuers are
+    planned.
 </DocCallout>
 
 ## Layer 2: the address
 
 The address is where the domain's records point.
 
-| Setting | Default |
-|---|---|
-| Scope | Global when the service's placement spans more than one region, regional otherwise. |
-| IP versions | IPv4 and IPv6; IPv6 is on. |
-| Reservation | The address is reserved, so it survives rebuilds and your DNS records stay valid. |
-| Network tier | Can be chosen when the scope allows it. |
+| Setting      | Default                                                                             |
+| ------------ | ----------------------------------------------------------------------------------- |
+| Scope        | Global when the service's placement spans more than one region, regional otherwise. |
+| IP versions  | IPv4 and IPv6; IPv6 is on.                                                          |
+| Reservation  | The address is reserved, so it survives rebuilds and your DNS records stay valid.   |
+| Network tier | Can be chosen when the scope allows it.                                             |
 
 A global address sends each visitor to the nearest region and fails over between regions. See [load balancers](/docs/traffic/load-balancers) for the kind of balancer that sits behind it.
 
@@ -58,15 +64,15 @@ A global address sends each visitor to the nearest region and fails over between
 
 The listener accepts connections on the address.
 
-| Setting | Default |
-|---|---|
-| Ports | 443 with TLS, and 80 redirecting to 443. |
-| Protocols | HTTP/1.1, HTTP/2, HTTP/3, gRPC, TCP and UDP. HTTP/3 is on. gRPC turns on when a routed port speaks gRPC. |
-| TLS policy | Minimum version TLS 1.2, and the cipher choice. |
-| Client certificates | Mutual TLS from clients can be required. |
-| Redirects | HTTP to HTTPS. |
-| Timeouts | Idle and header timeouts, taken from the slowest routed API's request timeout. |
-| Request size | A maximum request size can be set. |
+| Setting             | Default                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Ports               | 443 with TLS, and 80 redirecting to 443.                                                                 |
+| Protocols           | HTTP/1.1, HTTP/2, HTTP/3, gRPC, TCP and UDP. HTTP/3 is on. gRPC turns on when a routed port speaks gRPC. |
+| TLS policy          | Minimum version TLS 1.2, and the cipher choice.                                                          |
+| Client certificates | Mutual TLS from clients can be required.                                                                 |
+| Redirects           | HTTP to HTTPS.                                                                                           |
+| Timeouts            | Idle and header timeouts, taken from the slowest routed API's request timeout.                           |
+| Request size        | A maximum request size can be set.                                                                       |
 
 ## Where the settings come from
 

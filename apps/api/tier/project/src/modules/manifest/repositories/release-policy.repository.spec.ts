@@ -51,7 +51,12 @@ function harness(options: {
                             return Promise.resolve(
                                 policyVersion === null
                                     ? []
-                                    : [{ id: 'policy-1', version: policyVersion }]
+                                    : [
+                                          {
+                                              id: 'policy-1',
+                                              version: policyVersion,
+                                          },
+                                      ]
                             )
                         }
                         if (table === serviceSettings) {
@@ -111,23 +116,16 @@ function harness(options: {
     }
 
     const db = {
-        transaction: <A>(run: (transaction: unknown) => Promise<A>) =>
-            run(tx),
+        transaction: <A>(run: (transaction: unknown) => Promise<A>) => run(tx),
     }
 
-    const write = (
-        policy: unknown,
-        expectedVersion: number | null = null
-    ) =>
+    const write = (policy: unknown, expectedVersion: number | null = null) =>
         Effect.runPromise(
-            new ReleasePolicyRepository.live().write(
-                SERVICE_ID,
-                policy,
-                expectedVersion,
-                'user-1'
-            ).pipe(
-                Effect.provideService(DatabasePort, { db } as never)
-            ) as Effect.Effect<unknown>
+            new ReleasePolicyRepository.live()
+                .write(SERVICE_ID, policy, expectedVersion, 'user-1')
+                .pipe(
+                    Effect.provideService(DatabasePort, { db } as never)
+                ) as Effect.Effect<unknown>
         )
 
     return { writes, updates, write }
@@ -230,7 +228,10 @@ describe('ReleasePolicyRepository mirror', () => {
         )
         expect(settingUpdates).toHaveLength(2)
         expect(
-            settingUpdates.map((entry) => [entry.values.version, entry.values.value])
+            settingUpdates.map((entry) => [
+                entry.values.version,
+                entry.values.value,
+            ])
         ).toEqual(
             expect.arrayContaining([
                 [4, 'manual'],

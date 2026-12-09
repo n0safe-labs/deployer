@@ -199,9 +199,7 @@ export const retentionEnforcementRuns = pgTable(
         /** The trail whose policy this run enforced. */
         scope: text('scope').$type<RetentionScope>().notNull(),
         /** Scheduled tick or an explicit operator request. */
-        trigger: text('trigger')
-            .$type<RetentionEnforcementTrigger>()
-            .notNull(),
+        trigger: text('trigger').$type<RetentionEnforcementTrigger>().notNull(),
         /** `partial` when a hold or the batch cap stopped the run on purpose. */
         status: text('status').$type<RetentionEnforcementStatus>().notNull(),
         /** The age boundary the run used; null when the policy was disabled. */

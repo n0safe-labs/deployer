@@ -42,8 +42,7 @@ export type ReleasePolicyGateRefusal = {
 }
 
 export type ReleasePolicyGateDecision =
-    | ReleasePolicyGateAllow
-    | ReleasePolicyGateRefusal
+    ReleasePolicyGateAllow | ReleasePolicyGateRefusal
 
 export type ReleaseRuleEvent = 'push' | 'tag' | 'release'
 
@@ -157,10 +156,7 @@ function rulesFor(
  * prefix is accepted for stored patterns — the same reading the release sources
  * have always used.
  */
-export function releasePatternMatches(
-    pattern: string,
-    value: string
-): boolean {
+export function releasePatternMatches(pattern: string, value: string): boolean {
     const normalized = pattern.trim()
     if (normalized === '') return true
     if (normalized === '*' || normalized === '**') return true
@@ -291,10 +287,7 @@ function modeRefusal(
     return null
 }
 
-function notWatched(
-    mode: string,
-    reason: string
-): ReleasePolicyGateRefusal {
+function notWatched(mode: string, reason: string): ReleasePolicyGateRefusal {
     return refused(
         'release_event_not_watched',
         `The release policy is '${mode}': ${reason}`
@@ -382,11 +375,7 @@ export function evaluateDeploymentAttemptPolicy(input: {
             ? deployDecision()
             : notWatched(mode.mode, 'a git event does not deploy it.')
     }
-    if (
-        mode.mode === 'push' ||
-        mode.mode === 'tag' ||
-        mode.mode === 'rules'
-    ) {
+    if (mode.mode === 'push' || mode.mode === 'tag' || mode.mode === 'rules') {
         return deployDecision()
     }
     // The scheduler dispatches through `triggerDeploymentAsSystem` with origin
@@ -436,10 +425,7 @@ export function evaluatePushPolicy(input: {
         return notWatched(mode.mode, 'a branch push does not deploy it.')
     }
 
-    const branchPattern = stringOf(
-        input.providerConfig ?? {},
-        'releaseBranch'
-    )
+    const branchPattern = stringOf(input.providerConfig ?? {}, 'releaseBranch')
     if (!releasePatternMatches(branchPattern, input.branch)) {
         return refused(
             'release_branch_mismatch',
@@ -483,10 +469,7 @@ export function evaluateTagPolicy(input: {
     const event = input.event ?? 'tag'
     const mode = readMode(input.providerConfig)
     if (mode.kind === 'legacy') {
-        const tagPattern = stringOf(
-            input.providerConfig ?? {},
-            'tagPattern'
-        )
+        const tagPattern = stringOf(input.providerConfig ?? {}, 'tagPattern')
         if (!releasePatternMatches(tagPattern, input.tag)) {
             return refused(
                 'release_tag_mismatch',
@@ -520,7 +503,10 @@ export function evaluateTagPolicy(input: {
         })
     }
     if (mode.mode !== 'tag') {
-        return notWatched(mode.mode, 'a tag or release event does not deploy it.')
+        return notWatched(
+            mode.mode,
+            'a tag or release event does not deploy it.'
+        )
     }
 
     const tagPattern = stringOf(input.providerConfig ?? {}, 'releaseTag')

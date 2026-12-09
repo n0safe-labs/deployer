@@ -86,12 +86,12 @@ Following `apps/api`:
 They are not competing containers here. Each one owns a different job, with a
 single bridge point.
 
-| Concern | Owner |
-|---|---|
-| Construction, module boundaries, lifecycle (`onApplicationShutdown`) | **NestJS DI** |
-| Replacing infrastructure (`overrideProvider(PlanetRepository)`) | **NestJS DI** |
-| Business logic composition, requirements tracking, concurrency, retries | **Effect DI** |
-| Supplying Effect services to handlers | **Effect** (`effect/context`) |
+| Concern                                                                 | Owner                         |
+| ----------------------------------------------------------------------- | ----------------------------- |
+| Construction, module boundaries, lifecycle (`onApplicationShutdown`)    | **NestJS DI**                 |
+| Replacing infrastructure (`overrideProvider(PlanetRepository)`)         | **NestJS DI**                 |
+| Business logic composition, requirements tracking, concurrency, retries | **Effect DI**                 |
+| Supplying Effect services to handlers                                   | **Effect** (`effect/context`) |
 
 ### The convention
 
@@ -100,13 +100,15 @@ plus a `Context.Service` class that doubles as the NestJS token, plus the
 implementation in the same file.
 
 ```ts
-export class PlanetRepository extends Context.Service<PlanetRepository, PlanetRepositoryShape>()(
-  "planet/PlanetRepository",
-) {}
+export class PlanetRepository extends Context.Service<
+    PlanetRepository,
+    PlanetRepositoryShape
+>()('planet/PlanetRepository') {}
 
-export class PlanetService extends Context.Service<PlanetService, PlanetServiceShape>()(
-  "planet/PlanetService",
-) {}
+export class PlanetService extends Context.Service<
+    PlanetService,
+    PlanetServiceShape
+>()('planet/PlanetService') {}
 ```
 
 Both are registered the same way, in the module that consumes them:
@@ -114,8 +116,8 @@ Both are registered the same way, in the module that consumes them:
 ```ts
 // planet.module.ts — the entire wiring
 providers: [
-  { provide: PlanetRepository, useClass: InMemoryPlanetRepository },
-  { provide: PlanetService, useClass: PlanetServiceImpl },
+    { provide: PlanetRepository, useClass: InMemoryPlanetRepository },
+    { provide: PlanetService, useClass: PlanetServiceImpl },
 ]
 ```
 
@@ -140,7 +142,7 @@ request as `'effect/context'`, and `runtime.dispose()` runs in
 
 Trade-off to be aware of: the Effect context is app-wide, so every registered
 service is resolvable from every handler. NestJS module scoping still governs
-*construction* and override testing; if you need per-module Effect isolation,
+_construction_ and override testing; if you need per-module Effect isolation,
 build one ManagedRuntime per module instead.
 
 `PlanetService` is an `@Injectable()` whose methods return lazy `Effect`s with
@@ -153,21 +155,25 @@ boundary.
 ```ts
 @Controller()
 export class PlanetController {
-  @Implement(planetContract.create)
-  create() {
-    return implement(planetContract.create)
-      .use(requireSession)              // narrows context.auth
-      .effect(function* ({ input, errors, context }) {
-        const planets = yield* PlanetService;
-        const planet = yield* planets.create(input).pipe(
-          Effect.catchTag("PlanetNameConflict", (e) =>
-            Effect.fail(errors.CONFLICT({ data: { name: e.name } })),
-          ),
-        );
-        context.resHeaders?.set("x-created-by", context.auth.user.email);
-        return planet;
-      });
-  }
+    @Implement(planetContract.create)
+    create() {
+        return implement(planetContract.create)
+            .use(requireSession) // narrows context.auth
+            .effect(function* ({ input, errors, context }) {
+                const planets = yield* PlanetService
+                const planet = yield* planets
+                    .create(input)
+                    .pipe(
+                        Effect.catchTag('PlanetNameConflict', (e) =>
+                            Effect.fail(
+                                errors.CONFLICT({ data: { name: e.name } })
+                            )
+                        )
+                    )
+                context.resHeaders?.set('x-created-by', context.auth.user.email)
+                return planet
+            })
+    }
 }
 ```
 
@@ -201,20 +207,20 @@ Modelled on `apps/api`:
 Deliberately no global `APP_GUARD`: the existing apps need one because they
 also serve non-oRPC routes; here oRPC is the only protected surface, and a
 guard would answer with a Nest-shaped 401 before oRPC could emit the typed
-error envelope. Session *resolution* is middleware; *enforcement* is the oRPC
+error envelope. Session _resolution_ is middleware; _enforcement_ is the oRPC
 middleware.
 
 ## Streaming: native RxJS transport
 
 An Observable crosses the API boundary without any per-controller adapter:
 
-| Layer | Role |
-|---|---|
-| **Contract** | `observable(logEventSchema)` types the output as `Observable<LogEvent>` on both sides |
-| **NestJS** | owns `LogStreamServiceImpl`, registered as a normal provider |
-| **Effect** | `.effect(...)` resolves `LogStream` from `effect/context` and returns the Observable |
-| **Server plugin** | `RxJSHandlerPlugin` converts Observable → `AsyncIteratorObject` right before the codec encodes SSE |
-| **Client** | `createRxJSClient` exposes streamed procedures as cold `Observable<T>` and converts the decoded SSE iterator on subscribe |
+| Layer             | Role                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Contract**      | `observable(logEventSchema)` types the output as `Observable<LogEvent>` on both sides                                     |
+| **NestJS**        | owns `LogStreamServiceImpl`, registered as a normal provider                                                              |
+| **Effect**        | `.effect(...)` resolves `LogStream` from `effect/context` and returns the Observable                                      |
+| **Server plugin** | `RxJSHandlerPlugin` converts Observable → `AsyncIteratorObject` right before the codec encodes SSE                        |
+| **Client**        | `createRxJSClient` exposes streamed procedures as cold `Observable<T>` and converts the decoded SSE iterator on subscribe |
 
 ```ts
 // contract
@@ -241,6 +247,7 @@ existing SSE serializer (event metadata included) does the rest. The plugin is
 registered once in `ORPCModule` and reused by the MSW `OpenAPIHandler`.
 
 The client wrapper:
+
 - collects streamed procedure paths from the contract once,
 - returns a cold Observable (`defer`) that starts the HTTP call on subscribe,
 - converts the decoded `AsyncIteratorObject` to an Observable (`unsubscribe`

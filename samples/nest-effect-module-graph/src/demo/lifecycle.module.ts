@@ -1,10 +1,10 @@
-import { Global, Module, type DynamicModule } from "@nestjs/common";
-import { Context } from "effect";
+import { Global, Module, type DynamicModule } from '@nestjs/common'
+import { Context } from 'effect'
 
 export class AppLifecycle extends Context.Service<
-	AppLifecycle,
-	{ readonly phaseNow: () => string }
->()("lifecycle/AppLifecycle") {}
+    AppLifecycle,
+    { readonly phaseNow: () => string }
+>()('lifecycle/AppLifecycle') {}
 
 /**
  * An ordinary Nest module with a `forRoot()` factory.
@@ -17,19 +17,26 @@ export class AppLifecycle extends Context.Service<
 @Global()
 @Module({})
 export class AppLifecycleModule {
-	static forRoot(): DynamicModule {
-		return {
-			module: AppLifecycleModule,
-			global: true,
-			providers: [{ provide: AppLifecycle, useValue: { phaseNow: () => "running" } }],
-			exports: [AppLifecycle],
-		};
-	}
+    static forRoot(): DynamicModule {
+        return {
+            module: AppLifecycleModule,
+            global: true,
+            providers: [
+                {
+                    provide: AppLifecycle,
+                    useValue: { phaseNow: () => 'running' },
+                },
+            ],
+            exports: [AppLifecycle],
+        }
+    }
 }
 
 /** The same surface, declared with a plain `@Module` class. */
 @Module({
-	providers: [{ provide: AppLifecycle, useValue: { phaseNow: () => "running" } }],
-	exports: [AppLifecycle],
+    providers: [
+        { provide: AppLifecycle, useValue: { phaseNow: () => 'running' } },
+    ],
+    exports: [AppLifecycle],
 })
 export class PlainLifecycleModule {}

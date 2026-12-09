@@ -21,9 +21,7 @@ import {
 
 export type ServerComposeReviewStatus = 'reviewed' | 'pending' | 'missing'
 
-export type ComposeGateStatus =
-    | ServerComposeReviewStatus
-    | 'unavailable'
+export type ComposeGateStatus = ServerComposeReviewStatus | 'unavailable'
 
 export interface ServerComposePending {
     snapshot: ComposeSnapshot
@@ -82,10 +80,7 @@ export function composeGateReason(status: ComposeGateStatus): string {
 
 /** The plan/apply body's source identity, with the path the snapshot actually names. */
 export function composeReviewSourcePayload(
-    source: Pick<
-        ComposeSource,
-        'appId' | 'owner' | 'repo' | 'branch' | 'path'
-    >,
+    source: Pick<ComposeSource, 'appId' | 'owner' | 'repo' | 'branch' | 'path'>,
     snapshot: ComposeSnapshot
 ): {
     provider: 'github'
@@ -115,8 +110,7 @@ export function composeSourceFromServer(
     fallback: ComposeSource
 ): ComposeSource | null {
     if (view.baselineSnapshot === null) return null
-    const fingerprint =
-        view.fingerprint ?? fingerprintOf(view.baselineSnapshot)
+    const fingerprint = view.fingerprint ?? fingerprintOf(view.baselineSnapshot)
     return {
         provider: 'github',
         appId: view.appId === '' ? fallback.appId : view.appId,
@@ -126,8 +120,7 @@ export function composeSourceFromServer(
         path: view.baselineSnapshot.path,
         snapshot: view.baselineSnapshot,
         fingerprint,
-        reviewedFingerprint:
-            view.reviewedFingerprint ?? fingerprint,
+        reviewedFingerprint: view.reviewedFingerprint ?? fingerprint,
         reviewedAt: view.reviewedAt,
         checkedAt: view.checkedAt,
         pending:

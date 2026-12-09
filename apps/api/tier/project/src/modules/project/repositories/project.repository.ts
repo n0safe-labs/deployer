@@ -200,10 +200,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.id, id),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -245,10 +242,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.id, projectId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -268,10 +262,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.ownerId, ownerId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .orderBy(desc(projects.createdAt))
@@ -349,10 +340,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.ownerId, userId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                 const shared = await db
@@ -365,10 +353,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projectCollaborators.userId, userId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                 return [...new Set([...owned, ...shared].map((row) => row.id))]
@@ -540,10 +525,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.id, id),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .returning()
@@ -620,10 +602,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(services.projectId, projectId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                 return row?.count ?? 0
@@ -1154,10 +1133,7 @@ export class ProjectStoreImpl {
             return yield* attempt(async () => {
                 const conditions = [
                     eq(environments.projectId, projectId),
-                    eq(
-                        environments.organizationId,
-                        currentOrganizationId()
-                    ),
+                    eq(environments.organizationId, currentOrganizationId()),
                 ]
                 if (kind) {
                     conditions.push(
@@ -1536,10 +1512,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -1576,10 +1549,7 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(services.projectId, projectId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .orderBy(asc(environments.name), asc(services.name))

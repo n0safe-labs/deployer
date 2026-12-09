@@ -269,7 +269,11 @@ export const alertRuleConditionEntrySchema = z.object({
     metric: z.string().trim().min(1).max(200),
     comparator: alertRuleComparatorSchema,
     threshold: z.number(),
-    durationSeconds: z.number().int().min(0).max(7 * 24 * 60 * 60),
+    durationSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(7 * 24 * 60 * 60),
     enabled: z.boolean(),
 })
 export type AlertRuleConditionEntry = z.output<
@@ -282,7 +286,12 @@ export const alertRuleConditionInputSchema = z.object({
     metric: z.string().trim().min(1).max(200),
     comparator: alertRuleComparatorSchema,
     threshold: z.number(),
-    durationSeconds: z.number().int().min(0).max(7 * 24 * 60 * 60).default(0),
+    durationSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(7 * 24 * 60 * 60)
+        .default(0),
     enabled: z.boolean().default(true),
 })
 export type AlertRuleConditionInput = z.output<
@@ -433,7 +442,8 @@ const alertRuleConditionRefinement = (
     if (condition === undefined) {
         context.addIssue({
             code: 'custom',
-            message: 'a rule needs a condition or at least one conditions entry',
+            message:
+                'a rule needs a condition or at least one conditions entry',
             path: ['condition'],
         })
         return
@@ -472,10 +482,7 @@ const alertRuleConditionRefinement = (
             message: 'a signal rule must not name an event type',
             path: ['condition', 'eventType'],
         })
-    if (
-        (condition.comparator === null) !==
-        (condition.threshold === null)
-    )
+    if ((condition.comparator === null) !== (condition.threshold === null))
         context.addIssue({
             code: 'custom',
             message: 'set both a comparator and a threshold, or neither',

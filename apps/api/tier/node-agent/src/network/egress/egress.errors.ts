@@ -16,10 +16,7 @@ export class EgressUnavailable extends domainError(
 }
 
 /** The caller named an unknown chain, or the declared policy cannot be enforced safely. */
-export class EgressInvalid extends domainError(
-    'EgressInvalid',
-    'validation'
-)<{
+export class EgressInvalid extends domainError('EgressInvalid', 'validation')<{
     readonly reason: string
 }>() {
     override publicMessage() {

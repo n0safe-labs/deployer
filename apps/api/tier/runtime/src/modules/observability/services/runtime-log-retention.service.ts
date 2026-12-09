@@ -2,9 +2,7 @@ import { Context, Effect, Result } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import type {
-    RuntimeLogRetentionPolicy,
-} from '../logs.parse'
+import type { RuntimeLogRetentionPolicy } from '../logs.parse'
 import { resolveRuntimeLogRetention } from '../logs.parse'
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
 

@@ -247,9 +247,9 @@ export default function RoutesPage() {
                                                 ) === 'live'
                                                     ? 'Live'
                                                     : routePublicationState(
-                                                          route.name,
-                                                          published
-                                                      ) === 'draft'
+                                                            route.name,
+                                                            published
+                                                        ) === 'draft'
                                                       ? 'Draft'
                                                       : 'Not published'}
                                             </Badge>

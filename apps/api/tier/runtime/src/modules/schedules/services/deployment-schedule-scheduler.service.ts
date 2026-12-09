@@ -151,12 +151,14 @@ export class DeploymentScheduleScheduler extends Context.Service<
             return Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms))
         }
 
-        private readCandidates(
-            now: Date
-        ): Effect.Effect<
-            { readonly candidates: DueDeploymentSchedule[]; readonly failed: boolean },
+        private readCandidates(now: Date): Effect.Effect<
+            {
+                readonly candidates: DueDeploymentSchedule[]
+                readonly failed: boolean
+            },
             never,
-            DeploymentScheduleRepository | DeploymentScheduleRepositoryRequirements
+            | DeploymentScheduleRepository
+            | DeploymentScheduleRepositoryRequirements
         > {
             return Effect.gen(function* () {
                 const repository = yield* DeploymentScheduleRepository
@@ -168,9 +170,7 @@ export class DeploymentScheduleScheduler extends Context.Service<
                     Effect.catch((error) =>
                         Effect.logWarning(
                             `Deployment schedule cycle could not read services: ${String(error)}`
-                        ).pipe(
-                            Effect.as({ candidates: [], failed: true })
-                        )
+                        ).pipe(Effect.as({ candidates: [], failed: true }))
                     )
                 )
             })
@@ -187,7 +187,8 @@ export class DeploymentScheduleScheduler extends Context.Service<
         }): Effect.Effect<
             boolean,
             never,
-            DeploymentScheduleRepository | DeploymentScheduleRepositoryRequirements
+            | DeploymentScheduleRepository
+            | DeploymentScheduleRepositoryRequirements
         > {
             return Effect.gen(function* () {
                 const repository = yield* DeploymentScheduleRepository

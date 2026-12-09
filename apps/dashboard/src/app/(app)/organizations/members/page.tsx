@@ -188,9 +188,7 @@ export default function OrganizationMembersPage() {
                     />
                 }
                 rowActions={actionsFor}
-                rowActionsLabel={(member) =>
-                    `Actions for ${member.name}`
-                }
+                rowActionsLabel={(member) => `Actions for ${member.name}`}
                 footer={
                     total > 0 ? (
                         <p className="text-muted-foreground px-4 py-3 text-sm">

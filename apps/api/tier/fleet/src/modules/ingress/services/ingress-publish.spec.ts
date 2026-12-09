@@ -48,9 +48,7 @@ const route = (
     }
 }
 
-type PublishInput = Parameters<
-    IngressStoreShape['publishLanePublications']
->[0]
+type PublishInput = Parameters<IngressStoreShape['publishLanePublications']>[0]
 
 function harness(
     initialRoutes: readonly StoredRoute[],

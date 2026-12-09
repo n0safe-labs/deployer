@@ -662,9 +662,7 @@ export class EnvironmentVariableStoreImpl {
                             continue
                         }
                         yield* database.use((tx) =>
-                            tx
-                            .insert(environmentVariables)
-                            .values({
+                            tx.insert(environmentVariables).values({
                                 id: randomUUID(),
                                 organizationId: currentOrganizationId(),
                                 environmentId,
@@ -741,10 +739,7 @@ export class EnvironmentVariableStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)

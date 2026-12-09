@@ -1,11 +1,11 @@
-import { Controller } from "@nestjs/common";
-import { Implement } from "@orpc/nest";
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
 
-import { procedure } from "../../../effect";
+import { procedure } from '../../../effect'
 
-import { consumerContract } from "../contracts/consumer.contract";
+import { consumerContract } from '../contracts/consumer.contract'
 
-import { MeshDirectory } from "../../mesh/services/directory.service";
+import { MeshDirectory } from '../../mesh/services/directory.service'
 
 /**
  * A controller in a module that only *imports* the mesh.
@@ -15,11 +15,11 @@ import { MeshDirectory } from "../../mesh/services/directory.service";
  */
 @Controller()
 export class DirectoryReaderController {
-	@Implement(consumerContract.directory)
-	directory() {
-		return procedure(consumerContract.directory).effect(function* () {
-			const directory = yield* MeshDirectory;
-			return { replicas: [...(yield* directory.snapshot())] };
-		});
-	}
+    @Implement(consumerContract.directory)
+    directory() {
+        return procedure(consumerContract.directory).effect(function* () {
+            const directory = yield* MeshDirectory
+            return { replicas: [...(yield* directory.snapshot())] }
+        })
+    }
 }

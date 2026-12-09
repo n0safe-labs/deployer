@@ -54,9 +54,7 @@ export const serviceComposeReviews = pgTable(
          */
         serviceConfigHash: text('service_config_hash').default('').notNull(),
         /** The parsed snapshot a reviewer accepted (`ComposeSnapshot`). */
-        baselineSnapshot: jsonb('baseline_snapshot')
-            .$type<unknown>()
-            .notNull(),
+        baselineSnapshot: jsonb('baseline_snapshot').$type<unknown>().notNull(),
         /** A newer read no reviewer has accepted yet. */
         pendingSnapshot: jsonb('pending_snapshot').$type<unknown>(),
         /** The structural diff between the baseline and `pending_snapshot`. */
@@ -88,7 +86,6 @@ export const serviceComposeReviews = pgTable(
     ]
 )
 
-export type ServiceComposeReviewRow =
-    typeof serviceComposeReviews.$inferSelect
+export type ServiceComposeReviewRow = typeof serviceComposeReviews.$inferSelect
 export type NewServiceComposeReviewRow =
     typeof serviceComposeReviews.$inferInsert

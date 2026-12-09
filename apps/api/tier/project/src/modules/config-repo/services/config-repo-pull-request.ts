@@ -341,8 +341,7 @@ export async function createConfigRepoPullRequest(
     }
     const request = pullRequestRequest(remote, input)
     const doFetch: ConfigRepoFetch =
-        input.fetchImpl ??
-        ((url, init) => fetch(url, init))
+        input.fetchImpl ?? ((url, init) => fetch(url, init))
     const token = input.credentials.token
 
     let response: Response

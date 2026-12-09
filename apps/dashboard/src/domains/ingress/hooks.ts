@@ -253,11 +253,7 @@ export function useIngressCompiled(envKind: string) {
     const queryKey = orpc.ingress.compiled.key({
         input: { query: { envKind } },
     })
-    return useQuery<
-        IngressCompiled | null,
-        unknown,
-        IngressCompiled | null
-    >({
+    return useQuery<IngressCompiled | null, unknown, IngressCompiled | null>({
         queryKey,
         queryFn: async () => {
             // The contract accepts the environment as a query parameter; `Parameters` keeps the
@@ -272,8 +268,7 @@ export function useIngressCompiled(envKind: string) {
                 throw error
             }
         },
-        retry: (failureCount, error) =>
-            !isNotFound(error) && failureCount < 2,
+        retry: (failureCount, error) => !isNotFound(error) && failureCount < 2,
     })
 }
 

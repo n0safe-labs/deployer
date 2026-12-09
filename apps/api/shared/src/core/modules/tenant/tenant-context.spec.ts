@@ -78,7 +78,9 @@ describe('organizationIdOf', () => {
     it('rejects an id longer than 64 characters', () => {
         const tooLong = 'a'.repeat(65)
         expect(
-            organizationIdOf(headersOf({ [ACTIVE_ORGANIZATION_HEADER]: tooLong }))
+            organizationIdOf(
+                headersOf({ [ACTIVE_ORGANIZATION_HEADER]: tooLong })
+            )
         ).toBe(DEFAULT_ORGANIZATION_ID)
     })
 

@@ -97,9 +97,7 @@ export function serviceComposeConfig(input: {
 } {
     const config = input.builderConfig ?? {}
     const composeFile =
-        typeof config.composeFile === 'string'
-            ? config.composeFile.trim()
-            : ''
+        typeof config.composeFile === 'string' ? config.composeFile.trim() : ''
     const rawProfiles = Array.isArray(config.profiles)
         ? config.profiles
         : Array.isArray(config.composeProfiles)

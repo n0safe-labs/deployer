@@ -862,10 +862,7 @@ class IngressStoreImpl {
      * the nearest group wins over an ancestor. A service with no group has no boundary policy
      * (`network.boundary` is group-scoped), so it is absent from the map.
      */
-    groupPoliciesForServices(
-        serviceIds: readonly string[],
-        envKind: string
-    ) {
+    groupPoliciesForServices(serviceIds: readonly string[], envKind: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(
@@ -883,9 +880,7 @@ class IngressStoreImpl {
                         ...new Set(
                             serviceRows
                                 .map((row) => row.groupId)
-                                .filter(
-                                    (id): id is string => id !== null
-                                )
+                                .filter((id): id is string => id !== null)
                         ),
                     ]
                     if (groupIds.length === 0) return result
@@ -897,10 +892,7 @@ class IngressStoreImpl {
                         })
                         .from(groups)
                     const parentOf = new Map(
-                        groupRows.map((group) => [
-                            group.id,
-                            group.parentId,
-                        ])
+                        groupRows.map((group) => [group.id, group.parentId])
                     )
                     const settingRows = await db
                         .select({
@@ -913,9 +905,7 @@ class IngressStoreImpl {
                         .from(groupSettings)
                         .where(
                             and(
-                                inArray(groupSettings.key, [
-                                    ...POLICY_KEYS,
-                                ]),
+                                inArray(groupSettings.key, [...POLICY_KEYS]),
                                 // Filter the environment BEFORE enforcing, exactly as the
                                 // canonical resolver does: an enforced staging row must not
                                 // mask a production value.
@@ -925,10 +915,7 @@ class IngressStoreImpl {
                                 )
                             )
                         )
-                    const byGroup = new Map<
-                        string,
-                        typeof settingRows
-                    >()
+                    const byGroup = new Map<string, typeof settingRows>()
                     for (const row of settingRows) {
                         const list = byGroup.get(row.groupId) ?? []
                         list.push(row)
@@ -940,17 +927,13 @@ class IngressStoreImpl {
                         lineage: readonly string[],
                         key: (typeof POLICY_KEYS)[number]
                     ): unknown => {
-                        const rows = lineage.flatMap(
-                            (groupId) =>
-                                (byGroup.get(groupId) ?? []).filter(
-                                    (row) => row.key === key
-                                )
+                        const rows = lineage.flatMap((groupId) =>
+                            (byGroup.get(groupId) ?? []).filter(
+                                (row) => row.key === key
+                            )
                         )
-                        const enforced = rows.filter(
-                            (row) => row.enforced
-                        )
-                        const pool =
-                            enforced.length > 0 ? enforced : rows
+                        const enforced = rows.filter((row) => row.enforced)
+                        const pool = enforced.length > 0 ? enforced : rows
                         for (const groupId of lineage) {
                             const atGroup = pool.filter(
                                 (row) => row.groupId === groupId
@@ -958,10 +941,7 @@ class IngressStoreImpl {
                             const chosen =
                                 atGroup.find(
                                     (row) => row.envKind === envKind
-                                ) ??
-                                atGroup.find(
-                                    (row) => row.envKind === null
-                                )
+                                ) ?? atGroup.find((row) => row.envKind === null)
                             if (chosen !== undefined) return chosen.value
                         }
                         return undefined
@@ -981,10 +961,7 @@ class IngressStoreImpl {
                             lineage.push(current)
                             current = parentOf.get(current) ?? null
                         }
-                        const stanceValue = valueOf(
-                            lineage,
-                            'network.stance'
-                        )
+                        const stanceValue = valueOf(lineage, 'network.stance')
                         const mutualTlsValue = valueOf(
                             lineage,
                             'network.mutualTls'
@@ -1011,9 +988,7 @@ class IngressStoreImpl {
      * transaction means republishing updates `updated_at` rather than duplicating rows, and the
      * partial unique indexes stay a backstop.
      */
-    recordTrafficPolicyReports(
-        reports: readonly TrafficPolicyReportView[]
-    ) {
+    recordTrafficPolicyReports(reports: readonly TrafficPolicyReportView[]) {
         return Effect.gen(function* () {
             if (reports.length === 0) return
             const database = yield* FleetDb
@@ -1068,10 +1043,8 @@ class IngressStoreImpl {
                                     stance: report.stance,
                                     mutualTls: report.mutualTls,
                                     ingressEnforced: report.ingressEnforced,
-                                    workloadIdentity:
-                                        report.workloadIdentity,
-                                    enforcementState:
-                                        report.enforcementState,
+                                    workloadIdentity: report.workloadIdentity,
+                                    enforcementState: report.enforcementState,
                                     reason: report.reason,
                                 })
                             )
@@ -1148,10 +1121,7 @@ class IngressStoreImpl {
                                             ingressConfigSnapshots.envKind,
                                             input.envKind
                                         ),
-                                        eq(
-                                            ingressConfigSnapshots.active,
-                                            true
-                                        )
+                                        eq(ingressConfigSnapshots.active, true)
                                     )
                                 )
                             const rows = await tx

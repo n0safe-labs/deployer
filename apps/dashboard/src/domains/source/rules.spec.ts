@@ -543,9 +543,7 @@ describe('schedule release policy', () => {
         expect(describeReleasePolicy(policy, GIT)).toContain(
             '15 2 * * 1-5 (Europe/Paris)'
         )
-        expect(describeReleasePolicy(policy, GIT)).toContain(
-            'one catch-up run'
-        )
+        expect(describeReleasePolicy(policy, GIT)).toContain('one catch-up run')
     })
 
     it('refuses an unusable cron or an unknown timezone in schedule mode', () => {

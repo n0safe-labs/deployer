@@ -4,9 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import { Effect, Exit, Fiber } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import {
-    DEFAULT_ORGANIZATION_ID,
-} from '@deployer/nest-schema/global/identity/index'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
 import {
     projects,
     services,

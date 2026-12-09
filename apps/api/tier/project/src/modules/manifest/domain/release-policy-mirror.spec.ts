@@ -123,9 +123,7 @@ describe('releasePolicyMirror', () => {
         expect(
             JSON.parse(
                 String(
-                    mirror.settings[
-                        RELEASE_POLICY_SETTING_KEYS.freezeWindows
-                    ]
+                    mirror.settings[RELEASE_POLICY_SETTING_KEYS.freezeWindows]
                 )
             )
         ).toEqual(policy.windows)

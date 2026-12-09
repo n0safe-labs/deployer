@@ -613,7 +613,5 @@ export const apiKeys = pgTable(
             .$defaultFn(() => new Date())
             .notNull(),
     },
-    (table) => [
-        index('api_keys_organization_id_idx').on(table.organizationId),
-    ]
+    (table) => [index('api_keys_organization_id_idx').on(table.organizationId)]
 )

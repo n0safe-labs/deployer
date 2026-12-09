@@ -1,6 +1,6 @@
 ---
 title: Load balancers
-description: "The six kinds of load balancer Deployer chooses from, the backend settings that decide how copies share traffic, and when no balancer is needed."
+description: 'The six kinds of load balancer Deployer chooses from, the backend settings that decide how copies share traffic, and when no balancer is needed.'
 order: 3
 ---
 
@@ -8,14 +8,14 @@ A load balancer is not one thing. The kind decides where it listens, what it und
 
 ## The six kinds
 
-| Kind | Chosen when | Understands |
-|---|---|---|
-| Public web, global | A public HTTP, HTTPS or gRPC port, and the service is placed in several regions. | Hosts, paths, headers, TLS, HTTP/2 and HTTP/3, WebSocket. |
-| Public web, regional | A public web port in a service placed in one region (the default). | The same, in one region. |
-| Internal web | A web port reaching its group or an ancestor's subtree, with more than one copy. | Paths, headers, retries and mutual TLS between services. |
-| Public TCP or UDP | A public port that is not HTTP: a game server, an SMTP relay, a database a partner must reach. | Ports and addresses only, TLS passed through. |
-| Internal TCP | A data store with replicas reached by its group. | Ports, with primary and replica endpoints. |
-| None | One copy, reached inside its group or its service. | The internal name resolves straight to the copy. |
+| Kind                 | Chosen when                                                                                    | Understands                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Public web, global   | A public HTTP, HTTPS or gRPC port, and the service is placed in several regions.               | Hosts, paths, headers, TLS, HTTP/2 and HTTP/3, WebSocket. |
+| Public web, regional | A public web port in a service placed in one region (the default).                             | The same, in one region.                                  |
+| Internal web         | A web port reaching its group or an ancestor's subtree, with more than one copy.               | Paths, headers, retries and mutual TLS between services.  |
+| Public TCP or UDP    | A public port that is not HTTP: a game server, an SMTP relay, a database a partner must reach. | Ports and addresses only, TLS passed through.             |
+| Internal TCP         | A data store with replicas reached by its group.                                               | Ports, with primary and replica endpoints.                |
+| None                 | One copy, reached inside its group or its service.                                             | The internal name resolves straight to the copy.          |
 
 A public TCP port on a data store works, but the platform warns you: databases should not face the internet.
 
@@ -29,16 +29,16 @@ A balancer only earns its place when there is something to balance. With one cop
 
 The backend decides how requests are shared among copies.
 
-| Setting | Options and default |
-|---|---|
-| Algorithm | Round robin, least requests, client address, weighted, random, ring hash. Least requests for APIs, round robin for web apps. |
-| Session affinity | Cookie, header or client IP. Off unless the web app asked to keep a visitor on the same copy. |
-| Health check | Path, port, interval and thresholds. It copies the runner's probe, so you define health once. |
-| Outlier detection | Removes a copy that keeps failing from rotation for a while. |
-| Circuit breaker | Limits on connections, pending requests and in-flight requests, so one slow service cannot absorb everything. |
-| Connection draining | Lets in-flight requests finish when a copy leaves. Equals the runner's time to finish. |
-| Slow start | Eases a new copy in rather than sending it a full share at once. |
-| Locality | Prefers a copy in the same zone, then the same region, then fails over. |
+| Setting             | Options and default                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Algorithm           | Round robin, least requests, client address, weighted, random, ring hash. Least requests for APIs, round robin for web apps. |
+| Session affinity    | Cookie, header or client IP. Off unless the web app asked to keep a visitor on the same copy.                                |
+| Health check        | Path, port, interval and thresholds. It copies the runner's probe, so you define health once.                                |
+| Outlier detection   | Removes a copy that keeps failing from rotation for a while.                                                                 |
+| Circuit breaker     | Limits on connections, pending requests and in-flight requests, so one slow service cannot absorb everything.                |
+| Connection draining | Lets in-flight requests finish when a copy leaves. Equals the runner's time to finish.                                       |
+| Slow start          | Eases a new copy in rather than sending it a full share at once.                                                             |
+| Locality            | Prefers a copy in the same zone, then the same region, then fails over.                                                      |
 
 A critical service gets outlier detection, a circuit breaker and zone spreading by default. A function gets request buffering while it wakes up.
 

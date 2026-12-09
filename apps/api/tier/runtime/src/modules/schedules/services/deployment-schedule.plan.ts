@@ -94,10 +94,7 @@ export function dueDeploymentSchedule(input: {
     readonly lastSlot?: string | null
 }): DeploymentScheduleDecision {
     const { schedule, anchor, now } = input
-    if (
-        !Number.isFinite(anchor.getTime()) ||
-        !Number.isFinite(now.getTime())
-    ) {
+    if (!Number.isFinite(anchor.getTime()) || !Number.isFinite(now.getTime())) {
         return { dueAt: null, nextAt: null, skippedAt: null }
     }
 

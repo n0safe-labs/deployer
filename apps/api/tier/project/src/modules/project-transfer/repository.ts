@@ -76,10 +76,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(projects.id, projectId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -98,10 +95,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, projectRow.ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .orderBy(asc(groups.name))
@@ -418,10 +412,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.projectId, projectId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -435,10 +426,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            ),
+                            eq(groups.organizationId, currentOrganizationId()),
                             isNull(groups.parentId)
                         )
                     )
@@ -474,10 +462,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            ),
+                            eq(groups.organizationId, currentOrganizationId()),
                             eq(groups.parentId, root.id)
                         )
                     )
@@ -520,10 +505,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.projectId, projectId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -543,10 +525,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(projects.id, projectId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -579,10 +558,7 @@ export class ProjectTransferRepositoryImpl {
                         and(
                             eq(groups.parentId, parentId),
                             eq(groups.slug, slug),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -620,10 +596,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.id, groupId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -643,10 +616,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.parentId, parentId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
             )
@@ -952,10 +922,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
             )
@@ -1197,10 +1164,7 @@ export class ProjectTransferRepositoryImpl {
                     .where(
                         and(
                             eq(groups.ownerId, ownerId),
-                            eq(
-                                groups.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(groups.organizationId, currentOrganizationId())
                         )
                     )
             )

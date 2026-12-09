@@ -278,15 +278,16 @@ function containerAddressesOf(
 }
 
 /** A task's `NetworksAttachments`: every IPv4 address, grouped by network. */
-function taskAddressesOf(
-    value: unknown
-): Record<string, readonly string[]> {
+function taskAddressesOf(value: unknown): Record<string, readonly string[]> {
     if (!Array.isArray(value)) return {}
     const addresses: Record<string, string[]> = {}
     for (const entry of value) {
         if (typeof entry !== 'object' || entry === null) continue
         const attachment = entry as {
-            readonly Network?: { readonly ID?: unknown; readonly Spec?: { readonly Name?: unknown } }
+            readonly Network?: {
+                readonly ID?: unknown
+                readonly Spec?: { readonly Name?: unknown }
+            }
             readonly Addresses?: unknown
         }
         const name =
@@ -296,9 +297,9 @@ function taskAddressesOf(
                   ? attachment.Network.ID
                   : null
         if (name === null || !Array.isArray(attachment.Addresses)) continue
-        const found = attachment.Addresses
-            .map((address) => ipv4Of(address))
-            .filter((address): address is string => address !== null)
+        const found = attachment.Addresses.map((address) =>
+            ipv4Of(address)
+        ).filter((address): address is string => address !== null)
         if (found.length > 0) addresses[name] = found
     }
     return addresses
@@ -593,8 +594,7 @@ export const SocketDockerEngine = {
                                 typeof task.Status?.State === 'string'
                                     ? task.Status.State
                                     : null,
-                            labels:
-                                task.Spec?.ContainerSpec?.Labels ?? {},
+                            labels: task.Spec?.ContainerSpec?.Labels ?? {},
                             networkAddresses: taskAddressesOf(
                                 task.NetworksAttachments
                             ),

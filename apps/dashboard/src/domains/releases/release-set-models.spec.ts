@@ -249,9 +249,7 @@ describe('rollbackOutcome', () => {
             ...partial,
             status: 'succeeded',
             failed: [],
-            rolledBack: [
-                { ...partial.rolledBack[0]!, status: 'succeeded' },
-            ],
+            rolledBack: [{ ...partial.rolledBack[0]!, status: 'succeeded' }],
         })
 
         expect(outcome.word).toBe('Rolled back')

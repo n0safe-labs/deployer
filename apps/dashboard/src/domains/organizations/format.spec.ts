@@ -86,9 +86,7 @@ describe('invitation statuses', () => {
 describe('organizationSlugPreview', () => {
     it('derives a slug the contract accepts', () => {
         expect(organizationSlugPreview('Acme, Inc.')).toBe('acme-inc')
-        expect(organizationSlugPreview('  Crème brûlée  ')).toBe(
-            'creme-brulee'
-        )
+        expect(organizationSlugPreview('  Crème brûlée  ')).toBe('creme-brulee')
         expect(organizationSlugPreview('9 lives')).toBe('9-lives')
         expect(isValidOrganizationSlug(organizationSlugPreview('Acme'))).toBe(
             true
@@ -102,10 +100,14 @@ describe('organizationSlugPreview', () => {
     })
 
     it('caps the slug at 64 characters without leaving a trailing rule', () => {
-        const preview = organizationSlugPreview(`${'a'.repeat(60)} ${'b'.repeat(20)}`)
+        const preview = organizationSlugPreview(
+            `${'a'.repeat(60)} ${'b'.repeat(20)}`
+        )
         expect(preview.length).toBe(64)
         expect(isValidOrganizationSlug(preview)).toBe(true)
-        expect(organizationSlugPreview(`${'a'.repeat(64)} !`)).toBe('a'.repeat(64))
+        expect(organizationSlugPreview(`${'a'.repeat(64)} !`)).toBe(
+            'a'.repeat(64)
+        )
     })
 })
 

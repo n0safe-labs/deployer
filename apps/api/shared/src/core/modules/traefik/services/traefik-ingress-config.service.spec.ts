@@ -413,9 +413,7 @@ describe('TraefikIngressConfigService', () => {
                     services: {
                         'shop-local': {
                             loadBalancer: {
-                                servers: [
-                                    { url: 'http://shop-web:3000' },
-                                ],
+                                servers: [{ url: 'http://shop-web:3000' }],
                             },
                         },
                     },

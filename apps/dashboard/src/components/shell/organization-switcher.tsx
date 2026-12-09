@@ -76,10 +76,7 @@ export function OrganizationSwitcher({ className }: { className?: string }) {
             <span className="min-w-0 truncate">
                 {active?.name ?? 'Organization'}
             </span>
-            <ChevronsUpDown
-                aria-hidden
-                className="ml-auto size-3.5 shrink-0"
-            />
+            <ChevronsUpDown aria-hidden className="ml-auto size-3.5 shrink-0" />
         </>
     )
 

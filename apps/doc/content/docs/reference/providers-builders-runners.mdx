@@ -1,72 +1,77 @@
 ---
-title: "Providers, builders and runners"
+title: 'Providers, builders and runners'
 description: Every choice in the chain from where something comes from to how it is executed.
 order: 2
 ---
 
 A component goes through four steps in the order a release goes through them: provider, builder, image, runner. It declares the provider, the builder and the runner; the image is the result. Changing one never touches another. Groups will also be able to set each as a default, so every service below starts with it (planned). The idea is explained in [Provider, builder, runner](/docs/concepts/provider-builder-runner); this page lists the choices.
 
-<Mermaid chart={`flowchart LR
+<Mermaid
+    chart={`flowchart LR
   A[Provider] --> B[Builder]
   B --> C[Image]
   C --> D[Runner]
-  A -. image source skips builder .-> C`} />
+  A -. image source skips builder .-> C`}
+/>
 
 ## Providers
 
-| Family | Providers | Yields |
-|---|---|---|
-| Code from a git host | GitHub, GitLab, Bitbucket, Gitea or Forgejo, any git URL | Code |
-| A ready-made image | Docker Hub, GHCR, GitLab registry, Quay, Amazon ECR, Google Artifact Registry, Azure CR, a private registry | Image |
-| Files you provide | Uploaded archive, archive from a URL | Code |
-| A template | A platform template, with its code and settings | Code |
-| From this platform | The image another service builds | Image |
+| Family               | Providers                                                                                                   | Yields |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- | ------ |
+| Code from a git host | GitHub, GitLab, Bitbucket, Gitea or Forgejo, any git URL                                                    | Code   |
+| A ready-made image   | Docker Hub, GHCR, GitLab registry, Quay, Amazon ECR, Google Artifact Registry, Azure CR, a private registry | Image  |
+| Files you provide    | Uploaded archive, archive from a URL                                                                        | Code   |
+| A template           | A platform template, with its code and settings                                                             | Code   |
+| From this platform   | The image another service builds                                                                            | Image  |
 
 A provider is used through a connected account: a GitHub app or token, a GitLab account or a registry credential.
 
 <DocCallout tone="warning" title="Planned">
-Today GitHub, GitLab and a plain image are the providers you can rely on. Bitbucket, Gitea or Forgejo, git URLs, archives, cloud registries with refreshed tokens and templates are designed in the product but not yet available end to end.
+    Today GitHub, GitLab and a plain image are the providers you can rely on.
+    Bitbucket, Gitea or Forgejo, git URLs, archives, cloud registries with
+    refreshed tokens and templates are designed in the product but not yet
+    available end to end.
 </DocCallout>
 
 ## References and triggers
 
 A source adds the following to its provider.
 
-| Setting | What it is |
-|---|---|
-| Account | The connected account used |
-| Location | A repository such as owner/repo, or an image name |
-| Reference | A branch, tag or commit for code; a tag, the newest match of a tag pattern, or a digest for an image |
-| Folder | The subfolder, for a monorepo |
-| Watch paths | Which changes count |
-| Submodules | Whether to fetch them |
-| Architecture | The processor target |
-| Trigger | Every push, every new tag, a new image on the tag, the upstream service's release, or only when you start it |
+| Setting      | What it is                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| Account      | The connected account used                                                                                   |
+| Location     | A repository such as owner/repo, or an image name                                                            |
+| Reference    | A branch, tag or commit for code; a tag, the newest match of a tag pattern, or a digest for an image         |
+| Folder       | The subfolder, for a monorepo                                                                                |
+| Watch paths  | Which changes count                                                                                          |
+| Submodules   | Whether to fetch them                                                                                        |
+| Architecture | The processor target                                                                                         |
+| Trigger      | Every push, every new tag, a new image on the tag, the upstream service's release, or only when you start it |
 
 ## Builders
 
 Asked only when the provider yields code. An image has no builder, and the page says so.
 
-| Builder | What it does | Settings |
-|---|---|---|
-| Detect | Looks for a Dockerfile, then a known framework. The choice is printed in the build log. | none |
-| Dockerfile | Builds from your Dockerfile | Path, build context, target stage, build arguments |
-| Nixpacks, Railpack | Reads language and package files | Install and build commands, build variables |
-| Cloud Native Buildpacks | Builds with a builder image of your choice | The builder image |
-| Static site | Builds files to serve | Build command, output folder, single-page fallback |
+| Builder                 | What it does                                                                            | Settings                                           |
+| ----------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Detect                  | Looks for a Dockerfile, then a known framework. The choice is printed in the build log. | none                                               |
+| Dockerfile              | Builds from your Dockerfile                                                             | Path, build context, target stage, build arguments |
+| Nixpacks, Railpack      | Reads language and package files                                                        | Install and build commands, build variables        |
+| Cloud Native Buildpacks | Builds with a builder image of your choice                                              | The builder image                                  |
+| Static site             | Builds files to serve                                                                   | Build command, output folder, single-page fallback |
 
 Every builder also asks where it builds, the shared builder or a dedicated one, and whether the layer cache is on.
 
 ## Runner kinds
 
-| Kind | Behaviour | Has |
-|---|---|---|
+| Kind                 | Behaviour                                                          | Has                                     |
+| -------------------- | ------------------------------------------------------------------ | --------------------------------------- |
 | Long-running service | Starts, stays up with a set number of copies, restarts if it exits | Command, health, restart, volumes, stop |
-| Function | Started by a request, stopped when idle, scales to zero | Command, health, stop |
-| Scheduled run | Started on a schedule and runs to completion | Command, volumes, stop; no health probe |
-| One-off job | Started by a release or by you and runs to completion | Command, volumes, stop |
-| One per node | Exactly one copy on every matching node, such as an agent | As a service |
-| Static file server | Serves a folder of files | Health, restart; no command |
+| Function             | Started by a request, stopped when idle, scales to zero            | Command, health, stop                   |
+| Scheduled run        | Started on a schedule and runs to completion                       | Command, volumes, stop; no health probe |
+| One-off job          | Started by a release or by you and runs to completion              | Command, volumes, stop                  |
+| One per node         | Exactly one copy on every matching node, such as an agent          | As a service                            |
+| Static file server   | Serves a folder of files                                           | Health, restart; no command             |
 
 Fields that do not apply to a kind are absent, not hidden.
 
@@ -76,13 +81,13 @@ Every runner declares where it runs: let the platform choose, one Docker host, o
 
 ## Health, volumes, limits and security
 
-| Area | What you set |
-|---|---|
+| Area         | What you set                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------- |
 | Health probe | None, HTTP, port open or command, with interval, timeout, failures allowed and start period |
-| Volumes | Path, size, and kept or scratch |
-| Limits | CPU and memory |
-| Stopping | The stop signal and the time to finish |
-| Security | Refuse to run as root; read-only root filesystem |
+| Volumes      | Path, size, and kept or scratch                                                             |
+| Limits       | CPU and memory                                                                              |
+| Stopping     | The stop signal and the time to finish                                                      |
+| Security     | Refuse to run as root; read-only root filesystem                                            |
 
 ## Next
 

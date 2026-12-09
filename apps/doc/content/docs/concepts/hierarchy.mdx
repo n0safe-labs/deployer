@@ -1,6 +1,6 @@
 ---
-title: "The tree"
-description: "How groups, services, instances, components and previews fit together, and where each thing lives."
+title: 'The tree'
+description: 'How groups, services, instances, components and previews fit together, and where each thing lives.'
 order: 3
 ---
 
@@ -10,7 +10,8 @@ Every node in the graph has one place to live. This page walks down the tree fro
 
 The root group is the company. It holds groups and services. A service is a leaf: it has one instance per environment it runs in, and an instance opens into its components. Providers and outside APIs are declared on a group and visible to everything below it. The platform's own services sit in a reserved root group of their own.
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
   Root[northwind root group]
   Root --> Sf[storefront group]
   Root --> Pl[platform group]
@@ -21,21 +22,22 @@ The root group is the company. It holds groups and services. A service is a leaf
   Prod --> C1[component web]
   Prod --> C2[component db]
   Prod -.-> Prev[preview pr-412]
-  Int[_internal root group] --> Q[platform services]`} />
+  Int[_internal root group] --> Q[platform services]`}
+/>
 
 The preview is drawn with a dotted line because it is not contained the way the rest is. It is a temporary instance cut from the instance it came from.
 
 ## Where each thing lives
 
-| Thing | Sits in | Notes |
-| --- | --- | --- |
-| Group | A group, or the root | Carries settings. The root group is the company. |
-| Service | A group | A leaf. Holds components and carries the same settings sections as a group. |
-| Instance | Its service | One per environment the service runs in, such as `shop@production`. A service with no environments has a single instance shared by all. |
-| Component | Its service instance | One primitive, with its own provider, builder, runner, placement and ports. |
-| Preview | The instance it was cut from | A temporary instance of one service for one change. Not an environment, not a group. |
-| Provider, outside API | Declared on a group | Connected at a group and visible to everything below it. |
-| Platform services | The reserved root group `_internal` | The services that run Deployer itself, with real containers. |
+| Thing                 | Sits in                             | Notes                                                                                                                                   |
+| --------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Group                 | A group, or the root                | Carries settings. The root group is the company.                                                                                        |
+| Service               | A group                             | A leaf. Holds components and carries the same settings sections as a group.                                                             |
+| Instance              | Its service                         | One per environment the service runs in, such as `shop@production`. A service with no environments has a single instance shared by all. |
+| Component             | Its service instance                | One primitive, with its own provider, builder, runner, placement and ports.                                                             |
+| Preview               | The instance it was cut from        | A temporary instance of one service for one change. Not an environment, not a group.                                                    |
+| Provider, outside API | Declared on a group                 | Connected at a group and visible to everything below it.                                                                                |
+| Platform services     | The reserved root group `_internal` | The services that run Deployer itself, with real containers.                                                                            |
 
 ## Groups
 
@@ -60,11 +62,18 @@ A GitHub connection, a DNS provider, a registry and Stripe are all declared on a
 The reserved root group `_internal` holds the services that run Deployer itself. It is hidden by default so day-to-day screens stay about your own work.
 
 <DocCallout tone="info" title="Today">
-Today's screens show one level of groups, called projects, each with its services and its environments. Shared services are shown beside them, and the platform's own services sit in a hidden project. Deeper nesting is the model, not yet the screens.
+    Today's screens show one level of groups, called projects, each with its
+    services and its environments. Shared services are shown beside them, and
+    the platform's own services sit in a hidden project. Deeper nesting is the
+    model, not yet the screens.
 </DocCallout>
 
 <DocCallout tone="warning" title="Planned: regions and clusters">
-Where copies run will become a placement setting: regions, clouds, clusters and node pools declared on a group, then chosen by environments and services. It is what copies in several regions with failover, and running inside a customer's own cloud account, will need. Until it exists, an environment is the lowest place you can see.
+    Where copies run will become a placement setting: regions, clouds, clusters
+    and node pools declared on a group, then chosen by environments and
+    services. It is what copies in several regions with failover, and running
+    inside a customer's own cloud account, will need. Until it exists, an
+    environment is the lowest place you can see.
 </DocCallout>
 
 ## Next

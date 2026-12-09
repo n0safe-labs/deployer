@@ -18,12 +18,8 @@ describe('ScheduleDeploymentTriggerSource', () => {
 
     it('only claims an internal schedule tick', () => {
         expect(source.matches(event({}))).toBe(true)
-        expect(
-            source.matches({ ...event({}), provider: 'github' })
-        ).toBe(false)
-        expect(
-            source.matches({ ...event({}), eventName: 'push' })
-        ).toBe(false)
+        expect(source.matches({ ...event({}), provider: 'github' })).toBe(false)
+        expect(source.matches({ ...event({}), eventName: 'push' })).toBe(false)
         expect(source.isEnabled()).toBe(true)
     })
 

@@ -1,6 +1,6 @@
 ---
 title: Bindings and the network
-description: "How services are connected under stable names, and how boundaries decide what may talk to what."
+description: 'How services are connected under stable names, and how boundaries decide what may talk to what.'
 order: 9
 ---
 
@@ -18,16 +18,18 @@ A binding works when the consumer sits inside the distance the provider's port r
 
 Inside one service, components connect with **component links**. A link is private, because everything in a service is created, released and removed together. The shop web app reaching its database is a component link.
 
-| Connection | Between | Works when |
-| --- | --- | --- |
-| Component link | Two components of one service | Always. |
-| Binding inside a group | Two services of one group | The port reaches the group. |
-| Binding across groups | Services in different groups | The port is exposed up to a common ancestor of both. |
+| Connection             | Between                       | Works when                                           |
+| ---------------------- | ----------------------------- | ---------------------------------------------------- |
+| Component link         | Two components of one service | Always.                                              |
+| Binding inside a group | Two services of one group     | The port reaches the group.                          |
+| Binding across groups  | Services in different groups  | The port is exposed up to a common ancestor of both. |
 
 ## Boundaries
 
 <DocCallout tone="warning" title="Planned">
-Boundaries will arrive with nested groups. Today each project has one network, with a default stance of allow inside the project or deny all, optional mutual TLS and an egress rule.
+    Boundaries will arrive with nested groups. Today each project has one
+    network, with a default stance of allow inside the project or deny all,
+    optional mutual TLS and an egress rule.
 </DocCallout>
 
 A group can be marked a **boundary**. Inside it, services reach each other by exposure. Across it, nothing passes unless allowed. A boundary has a network, a range and DNS suffix, a default stance (allow inside, or deny all), optional mutual TLS and an egress rule for traffic leaving. A group that is not a boundary inherits the nearest one above it.
@@ -55,7 +57,9 @@ Because deny is first, you can always block one pair of services without rewriti
 A connection that crosses an environment, a boundary group or the platform is a crossing. The graph lists every one, and some become findings. A service that calls across a boundary that does not allow it is a warning, and production depending on a non-production service is a danger. Reviewing crossings is the quickest way to find mistakes in the wiring.
 
 <DocCallout tone="warning" title="Planned">
-Static outbound addresses that partners can allow-list, tunnels with no open port and VPN access for operators will extend the boundary network. Today the egress rule is the one setting on the way out.
+    Static outbound addresses that partners can allow-list, tunnels with no open
+    port and VPN access for operators will extend the boundary network. Today
+    the egress rule is the one setting on the way out.
 </DocCallout>
 
 ## Next

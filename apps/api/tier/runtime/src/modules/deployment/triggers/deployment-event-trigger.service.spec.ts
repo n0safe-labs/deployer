@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 
 import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
@@ -156,7 +159,10 @@ describe('DeploymentEventTriggerService', () => {
             deploymentId: 'dep-a',
         })
         expect(
-            recorded().map((rows) => [rows[0]?.serviceId, rows[0]?.deploymentId])
+            recorded().map((rows) => [
+                rows[0]?.serviceId,
+                rows[0]?.deploymentId,
+            ])
         ).toEqual([
             ['svc-a', 'dep-a'],
             ['svc-b', 'dep-b'],

@@ -30,7 +30,6 @@ import {
 } from '@deployer/contracts-entities/entities/ingress/index'
 import { DockerEngine } from '@deployer/docker'
 
-
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes.service'
 import {
@@ -337,13 +336,15 @@ class TraefikIngressConfigServiceImpl {
     private publishedLaneDocuments() {
         return Effect.gen(function* () {
             const store = yield* PublishedIngressStore
-            return yield* store.listActive().pipe(
-                Effect.tapError((error) =>
-                    Effect.logWarning(
-                        `Published ingress documents unavailable; keeping the last served configuration (${error.message})`
+            return yield* store
+                .listActive()
+                .pipe(
+                    Effect.tapError((error) =>
+                        Effect.logWarning(
+                            `Published ingress documents unavailable; keeping the last served configuration (${error.message})`
+                        )
                     )
                 )
-            )
         })
     }
 

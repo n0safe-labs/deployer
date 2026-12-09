@@ -81,11 +81,7 @@ export type EgressExecutorShape = {
         EgressExecutorServices
     >
     /** One reconcile pass over every labelled workload on this node. */
-    readonly reconcile: () => Effect.Effect<
-        void,
-        never,
-        EgressExecutorServices
-    >
+    readonly reconcile: () => Effect.Effect<void, never, EgressExecutorServices>
 } & ServiceLifecycleShape<EgressExecutorServices>
 
 type DesiredEgress = {
@@ -110,9 +106,7 @@ const policyOf = (
 
 const addressesOf = (
     addresses: Readonly<Record<string, readonly string[]>>
-): readonly string[] => [
-    ...new Set(Object.values(addresses).flat()),
-]
+): readonly string[] => [...new Set(Object.values(addresses).flat())]
 
 const selectorsFor = (
     addresses: readonly string[]
@@ -132,8 +126,10 @@ const selectorsFor = (
         .filter(
             (
                 selector
-            ): selector is { readonly kind: 'source'; readonly value: string } =>
-                selector !== null
+            ): selector is {
+                readonly kind: 'source'
+                readonly value: string
+            } => selector !== null
         )
 
 /** The capability refusal, or null when the host can enforce. */
@@ -235,8 +231,7 @@ export class EgressExecutor extends Context.Service<
             } = {}
         ) {
             this.now = options.now ?? (() => Date.now())
-            this.intervalMs =
-                options.intervalMs ?? EGRESS_RECONCILE_INTERVAL_MS
+            this.intervalMs = options.intervalMs ?? EGRESS_RECONCILE_INTERVAL_MS
             this.confirmedTtlMs =
                 options.confirmedTtlMs ?? EGRESS_CONFIRMED_CHAIN_TTL_MS
         }
@@ -331,11 +326,7 @@ export class EgressExecutor extends Context.Service<
                     }
                     yield* this.applyChain(host, plan)
                     yield* this.applyJumps(host, plan, selectors)
-                    const checked = yield* this.verify(
-                        host,
-                        plan,
-                        selectors
-                    )
+                    const checked = yield* this.verify(host, plan, selectors)
                     return this.statusOf(
                         plan,
                         inventory.nodeId,
@@ -372,8 +363,7 @@ export class EgressExecutor extends Context.Service<
                               ? fromLabel
                               : {
                                     policy: supplied,
-                                    addresses:
-                                        fromLabel?.addresses ?? [],
+                                    addresses: fromLabel?.addresses ?? [],
                                 }
                     if (input.chain !== undefined && requested === null) {
                         return yield* Effect.fail(
@@ -461,9 +451,7 @@ export class EgressExecutor extends Context.Service<
             )
         }
 
-        remove(
-            chain: string
-        ): ReturnType<EgressExecutorShape['remove']> {
+        remove(chain: string): ReturnType<EgressExecutorShape['remove']> {
             return this.locked(
                 Effect.gen({ self: this }, function* () {
                     const host = yield* HostCommands
@@ -506,9 +494,7 @@ export class EgressExecutor extends Context.Service<
                 Effect.gen({ self: this }, function* () {
                     const host = yield* HostCommands
                     const docker = yield* DockerEngine
-                    const inventory = yield* Effect.exit(
-                        this.inventory(docker)
-                    )
+                    const inventory = yield* Effect.exit(this.inventory(docker))
                     if (inventory._tag === 'Failure') {
                         yield* Effect.logWarning(
                             'Egress reconcile skipped: the Docker engine could not be read'
@@ -570,11 +556,7 @@ export class EgressExecutor extends Context.Service<
                                 )
                             )
                         )
-                        yield* this.applyJumps(
-                            host,
-                            plan,
-                            selectors
-                        ).pipe(
+                        yield* this.applyJumps(host, plan, selectors).pipe(
                             Effect.catch((error) =>
                                 Effect.logWarning(
                                     `Egress chain ${desired.policy.chain} jumps failed: ${error.reason}`
@@ -590,9 +572,7 @@ export class EgressExecutor extends Context.Service<
             )
         }
 
-        run(): ReturnType<
-            NonNullable<EgressExecutorShape['run']>
-        > {
+        run(): ReturnType<NonNullable<EgressExecutorShape['run']>> {
             return Effect.gen({ self: this }, function* () {
                 for (;;) {
                     yield* this.reconcile().pipe(
@@ -624,13 +604,15 @@ export class EgressExecutor extends Context.Service<
         private networksOrEmpty(
             docker: DockerEngineShape
         ): Effect.Effect<readonly DockerNetworkSummary[]> {
-            return docker.listNetworks().pipe(
-                Effect.catch((error) =>
-                    Effect.logWarning(
-                        `Could not read Docker networks for workload egress: ${error.message}`
-                    ).pipe(Effect.as([]))
+            return docker
+                .listNetworks()
+                .pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Could not read Docker networks for workload egress: ${error.message}`
+                        ).pipe(Effect.as([]))
+                    )
                 )
-            )
         }
 
         /**
@@ -649,21 +631,25 @@ export class EgressExecutor extends Context.Service<
                     Effect.map((id): string | null => id),
                     Effect.catch(() => Effect.succeed(null))
                 )
-                const listed = <A>(effect: Effect.Effect<A, { message: string }>) =>
+                const listed = <A>(
+                    effect: Effect.Effect<A, { message: string }>
+                ) =>
                     effect.pipe(
                         Effect.match({
                             onFailure: (error) => ({
                                 ok: false as const,
                                 message: error.message,
                             }),
-                            onSuccess: (value) => ({ ok: true as const, value }),
+                            onSuccess: (value) => ({
+                                ok: true as const,
+                                value,
+                            }),
                         })
                     )
                 const services = yield* listed(docker.listServices())
                 const tasks = yield* listed(docker.listTasks())
                 const containers = yield* listed(docker.listContainers())
-                const reachable =
-                    services.ok || tasks.ok || containers.ok
+                const reachable = services.ok || tasks.ok || containers.ok
                 if (!reachable) {
                     const message =
                         [services, tasks, containers]
@@ -713,7 +699,10 @@ export class EgressExecutor extends Context.Service<
                         }
                         const policy = policyOf(task.labels)
                         if (policy !== null) {
-                            addPolicy(policy, addressesOf(task.networkAddresses))
+                            addPolicy(
+                                policy,
+                                addressesOf(task.networkAddresses)
+                            )
                         }
                     }
                 }
@@ -727,20 +716,20 @@ export class EgressExecutor extends Context.Service<
                                 Effect.map((summary) =>
                                     summary === null
                                         ? []
-                                        : addressesOf(
-                                              summary.networkAddresses
-                                          )
+                                        : addressesOf(summary.networkAddresses)
                                 ),
                                 Effect.catch(() =>
-                                    Effect.succeed(
-                                        [] as readonly string[]
-                                    )
+                                    Effect.succeed([] as readonly string[])
                                 )
                             )
                         addPolicy(policy, inspected)
                     }
                 }
-                return { nodeId: nodeId ?? 'standalone', byChain, dockerReachable: true }
+                return {
+                    nodeId: nodeId ?? 'standalone',
+                    byChain,
+                    dockerReachable: true,
+                }
             })
         }
 
@@ -750,10 +739,7 @@ export class EgressExecutor extends Context.Service<
             chain: string
         ): Effect.Effect<void> {
             return Effect.gen(function* () {
-                const rules = yield* runIptables(host, [
-                    '-S',
-                    'DOCKER-USER',
-                ])
+                const rules = yield* runIptables(host, ['-S', 'DOCKER-USER'])
                 for (const jump of parseEgressJumps(
                     rules.stdout.split('\n')
                 ).filter((entry) => entry.chain === chain)) {
@@ -846,10 +832,7 @@ export class EgressExecutor extends Context.Service<
             }[]
         ): Effect.Effect<void, EgressUnavailable> {
             return Effect.gen(function* () {
-                const rules = yield* runIptables(host, [
-                    '-S',
-                    'DOCKER-USER',
-                ])
+                const rules = yield* runIptables(host, ['-S', 'DOCKER-USER'])
                 if (rules.code !== 0) {
                     return yield* Effect.fail(
                         new EgressUnavailable({
@@ -861,9 +844,9 @@ export class EgressExecutor extends Context.Service<
                     )
                 }
                 const desired = new Set(selectors.map((s) => s.value))
-                const existing = parseEgressJumps(rules.stdout.split('\n')).filter(
-                    (jump) => jump.chain === plan.chain
-                )
+                const existing = parseEgressJumps(
+                    rules.stdout.split('\n')
+                ).filter((jump) => jump.chain === plan.chain)
                 for (const jump of existing) {
                     if (desired.has(jump.source)) continue
                     // The kernel prints `10.0.0.5/32`; a selector may have the same bare form.
@@ -883,15 +866,9 @@ export class EgressExecutor extends Context.Service<
                     yield* runIptables(host, removal.argv)
                 }
                 for (const selector of selectors) {
-                    const jump = renderWorkloadEgressJump(
-                        plan.chain,
-                        selector
-                    )
+                    const jump = renderWorkloadEgressJump(plan.chain, selector)
                     if (jump.ifMissing !== undefined) {
-                        const present = yield* runIptables(
-                            host,
-                            jump.ifMissing
-                        )
+                        const present = yield* runIptables(host, jump.ifMissing)
                         if (present.code === 0) continue
                     }
                     const inserted = yield* runIptables(host, jump.argv)
@@ -1017,18 +994,14 @@ export class EgressExecutor extends Context.Service<
             desired: ReadonlySet<string>
         ): Effect.Effect<void> {
             return Effect.gen({ self: this }, function* () {
-                const rules = yield* runIptables(host, [
-                    '-S',
-                    'DOCKER-USER',
-                ])
+                const rules = yield* runIptables(host, ['-S', 'DOCKER-USER'])
                 if (rules.code !== 0) return
                 const orphaned = new Set(
                     parseEgressJumps(rules.stdout.split('\n'))
                         .map((jump) => jump.chain)
                         .filter(
                             (chain) =>
-                                !desired.has(chain) &&
-                                !this.isConfirmed(chain)
+                                !desired.has(chain) && !this.isConfirmed(chain)
                         )
                 )
                 for (const chain of orphaned) {

@@ -115,10 +115,7 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                         }
                         const environment =
                             policyDecision.environment ?? service.environment
-                        if (
-                            environment === null ||
-                            environment.trim() === ''
-                        ) {
+                        if (environment === null || environment.trim() === '') {
                             yield* Effect.logInfo(
                                 `Bitbucket tag ${refName} does not deploy service ${service.serviceId}: no environment is configured`
                             )
@@ -130,8 +127,8 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                                 environment
                             )
                         )
-                        const triggerDecision =
-                            evaluateDeploymentTriggerPolicy({
+                        const triggerDecision = evaluateDeploymentTriggerPolicy(
+                            {
                                 origin: 'event',
                                 environmentName: environment,
                                 environment: enforcement.environment,
@@ -140,7 +137,8 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                                 branch: null,
                                 branchPinnedByTrigger: false,
                                 changedFiles: null,
-                            })
+                            }
+                        )
                         if (!triggerDecision.allowed) {
                             yield* Effect.logInfo(
                                 `Bitbucket tag ${refName} does not deploy service ${service.serviceId} into ${environment}: ${triggerDecision.reason} (${triggerDecision.code})`

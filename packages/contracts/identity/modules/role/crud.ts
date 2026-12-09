@@ -89,9 +89,7 @@ export const roleUpdateContract = roleOps
     .patch()
     .path('/roles/{id}')
     .input((b) =>
-        b
-            .params(z.object({ id: z.uuid() }))
-            .body(rolePatchBodySchema)
+        b.params(z.object({ id: z.uuid() })).body(rolePatchBodySchema)
     )
     .output(roleSchema)
     .tags('Roles')

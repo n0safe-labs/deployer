@@ -191,11 +191,7 @@ export function releaseSetCanRollback(set: {
 }
 
 export type RollbackDeploymentStatus =
-    | 'queued'
-    | 'awaiting_approval'
-    | 'running'
-    | 'succeeded'
-    | 'failed'
+    'queued' | 'awaiting_approval' | 'running' | 'succeeded' | 'failed'
 
 export interface ReleaseSetRollbackLine {
     serviceId: string
@@ -270,7 +266,8 @@ function rollbackHeadline(
                 : `${String(started)} rollbacks started and are still running`
         )
     }
-    if (parts.length === 0 && !inProgress) parts.push('No service was rolled back')
+    if (parts.length === 0 && !inProgress)
+        parts.push('No service was rolled back')
     if (failed > 0)
         parts.push(failed === 1 ? '1 failed' : `${String(failed)} failed`)
     return `${parts.join('; ')}.`
@@ -299,7 +296,8 @@ export function rollbackOutcome(
         const status = entry.status ?? null
         const target = entry.targetId.slice(0, 8)
         const release = entry.releaseId.slice(0, 8)
-        const statusWord = status === null ? null : ROLLBACK_DEPLOYMENT_WORD[status]
+        const statusWord =
+            status === null ? null : ROLLBACK_DEPLOYMENT_WORD[status]
         const sentence =
             status === 'succeeded'
                 ? `${label} was rolled back to deployment ${target} (rollback deployment ${release}).`
@@ -313,9 +311,7 @@ export function rollbackOutcome(
             label,
             status,
             stateWord:
-                status === null
-                    ? 'Started'
-                    : ROLLBACK_DEPLOYMENT_WORD[status],
+                status === null ? 'Started' : ROLLBACK_DEPLOYMENT_WORD[status],
             reason: null,
             sentence,
         }

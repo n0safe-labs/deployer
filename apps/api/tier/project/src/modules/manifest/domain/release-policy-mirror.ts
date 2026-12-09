@@ -73,7 +73,9 @@ function tagPatternOf(policy: ReleasePolicy): string | null {
  * `tagPattern`/`releasePattern` keep the exact shape existing trigger sources
  * already read.
  */
-export function releasePolicyMirror(policy: ReleasePolicy): ReleasePolicyMirror {
+export function releasePolicyMirror(
+    policy: ReleasePolicy
+): ReleasePolicyMirror {
     const tagPattern = tagPatternOf(policy)
     const lifecycle = releaseLifecycleCommands(policy)
     return {

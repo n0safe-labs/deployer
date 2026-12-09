@@ -1,11 +1,11 @@
-import type { WithEffectContext } from "@orpc/effect";
+import type { WithEffectContext } from '@orpc/effect'
 import type {
-  RequestHeadersHandlerPluginContext,
-  ResponseHeadersHandlerPluginContext,
-} from "@orpc/server/plugins";
-import type { Request } from "express";
-import type { AppServices } from "../effect/runtime";
-import type { AuthContext } from "../auth/auth-context";
+    RequestHeadersHandlerPluginContext,
+    ResponseHeadersHandlerPluginContext,
+} from '@orpc/server/plugins'
+import type { Request } from 'express'
+import type { AppServices } from '../effect/runtime'
+import type { AuthContext } from '../auth/auth-context'
 
 /**
  * Shape of the context every procedure receives.
@@ -17,11 +17,12 @@ import type { AuthContext } from "../auth/auth-context";
  *   works in any `.effect(...)` handler.
  */
 export interface AppContext
-  extends WithEffectContext<AppServices>,
-    RequestHeadersHandlerPluginContext,
-    ResponseHeadersHandlerPluginContext {
-  request: Request;
-  auth: AuthContext;
+    extends
+        WithEffectContext<AppServices>,
+        RequestHeadersHandlerPluginContext,
+        ResponseHeadersHandlerPluginContext {
+    request: Request
+    auth: AuthContext
 }
 
 /**
@@ -29,6 +30,6 @@ export interface AppContext
  * `implement(contract.planet.list)` thinks the context is `{}` and neither
  * `context.request` nor the Effect services would type-check.
  */
-declare module "@orpc/server" {
-  interface DefaultInitialContext extends AppContext {}
+declare module '@orpc/server' {
+    interface DefaultInitialContext extends AppContext {}
 }

@@ -73,7 +73,10 @@ export function iptablesFailureReason(result: CommandResult): string {
  */
 export function probeEgressCapability(
     host: EgressIptables
-): Effect.Effect<{ readonly dockerUserRules: readonly string[] }, EgressUnavailable> {
+): Effect.Effect<
+    { readonly dockerUserRules: readonly string[] },
+    EgressUnavailable
+> {
     return Effect.gen(function* () {
         const result = yield* runIptables(host, ['-S', 'DOCKER-USER'])
         if (result.code !== 0) {
@@ -105,7 +108,10 @@ export function parseEgressJumps(
         for (let index = 2; index < tokens.length; index += 1) {
             const token = tokens[index]
             const next = tokens[index + 1]
-            if ((token === '-s' || token === '--source') && next !== undefined) {
+            if (
+                (token === '-s' || token === '--source') &&
+                next !== undefined
+            ) {
                 source = next
                 index += 1
             } else if (
@@ -147,8 +153,7 @@ export function canonicalRule(line: string): string {
         .map((token) => {
             if (!token.includes(',')) return token
             const states = token.split(',')
-            if (!states.every((state) => /^[A-Z_]+$/.test(state)))
-                return token
+            if (!states.every((state) => /^[A-Z_]+$/.test(state))) return token
             return [...states].sort().join(',')
         })
         .join(' ')

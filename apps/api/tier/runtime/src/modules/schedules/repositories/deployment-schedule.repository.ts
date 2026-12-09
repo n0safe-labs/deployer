@@ -53,8 +53,7 @@ export type DeploymentScheduleOutcomeInput = {
 }
 
 export type DeploymentScheduleRepositoryRequirements =
-    | RuntimeDb
-    | RuntimeDatabasePort
+    RuntimeDb | RuntimeDatabasePort
 
 const toState = (
     row: typeof deploymentScheduleStates.$inferSelect

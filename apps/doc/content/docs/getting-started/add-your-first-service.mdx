@@ -1,6 +1,6 @@
 ---
 title: Add your first service
-description: "Create a service from the launcher, name it, and finish setting it up on its page."
+description: 'Create a service from the launcher, name it, and finish setting it up on its page.'
 order: 2
 ---
 
@@ -11,21 +11,25 @@ Adding a service has two short steps up front and one longer one afterwards. You
 Open Add service from the group the service belongs to. The form opens pre-filled from that group, and shows where each default comes from: the domain from the nearest group that sets one, the builder and runner defaults, the tier and owner, and the environments you can choose from.
 
 <DocCallout tone="warning" title="Planned">
-A group will carry a blueprint that says what a new service created there starts with: stack, builder, runner, tier and owner. The form will open pre-filled from the blueprint and from every setting the group inherits from the groups above it. Today the form opens from the project you are in, and settings are not inherited between groups.
+    A group will carry a blueprint that says what a new service created there
+    starts with: stack, builder, runner, tier and owner. The form will open
+    pre-filled from the blueprint and from every setting the group inherits from
+    the groups above it. Today the form opens from the project you are in, and
+    settings are not inherited between groups.
 </DocCallout>
 
 ## Step 1: choose what kind
 
 The launcher offers a few starting points. Pick the closest one; you can change almost everything later.
 
-| Choice | Use it when |
-|---|---|
-| Application | One web app, API, worker or similar, built from code or an image. |
-| Several things together | A stack that belongs together, such as a web app and its database, released and removed as one. |
-| Template | You want a ready-made code base and its settings. |
-| Compose file | You already have a compose file; Deployer splits it for you. See [Importing compose](/docs/operate/importing-compose). |
-| Database engine | A database in one click, with no source to choose. |
-| More types | Less common kinds, one disclosure away: worker, scheduled task, one-off job, function, static site, cache, queue, object storage, search, tool, proxy, gateway. |
+| Choice                  | Use it when                                                                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application             | One web app, API, worker or similar, built from code or an image.                                                                                               |
+| Several things together | A stack that belongs together, such as a web app and its database, released and removed as one.                                                                 |
+| Template                | You want a ready-made code base and its settings.                                                                                                               |
+| Compose file            | You already have a compose file; Deployer splits it for you. See [Importing compose](/docs/operate/importing-compose).                                          |
+| Database engine         | A database in one click, with no source to choose.                                                                                                              |
+| More types              | Less common kinds, one disclosure away: worker, scheduled task, one-off job, function, static site, cache, queue, object storage, search, tool, proxy, gateway. |
 
 The fifteen kinds are described in [Primitives](/docs/reference/primitives).
 
@@ -51,12 +55,30 @@ Changing one never touches the others. Moving a repository from GitHub to GitLab
 
 "Set it up in detail" opens the full flow instead. It goes through four things:
 
-<DocStepFlow steps={[
-  { title: "Components", description: "Each component has its kind, provider, builder, runner and ports." },
-  { title: "Wiring", description: "Links between components of the same service, what leaves the service and how far, and the connections to other services." },
-  { title: "Tier and owner", description: "Pick critical, standard or best effort, and name who to ask." },
-  { title: "Environments and manifest", description: "Choose where it runs. The flow ends with the whole service shown as one manifest: per component its provider, trigger, builder, runner, copies, ports, volumes and wires, then what the service exposes and what it depends on." }
-]} />
+<DocStepFlow
+    steps={[
+        {
+            title: 'Components',
+            description:
+                'Each component has its kind, provider, builder, runner and ports.',
+        },
+        {
+            title: 'Wiring',
+            description:
+                'Links between components of the same service, what leaves the service and how far, and the connections to other services.',
+        },
+        {
+            title: 'Tier and owner',
+            description:
+                'Pick critical, standard or best effort, and name who to ask.',
+        },
+        {
+            title: 'Environments and manifest',
+            description:
+                'Choose where it runs. The flow ends with the whole service shown as one manifest: per component its provider, trigger, builder, runner, copies, ports, volumes and wires, then what the service exposes and what it depends on.',
+        },
+    ]}
+/>
 
 Read the manifest before you confirm it. It is the one place where the whole service is on one page.
 

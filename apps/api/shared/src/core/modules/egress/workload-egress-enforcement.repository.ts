@@ -10,10 +10,7 @@ import {
 } from '../database/storage'
 
 export type WorkloadEgressEnforcementState =
-    | 'pending'
-    | 'enforced'
-    | 'failed'
-    | 'unavailable'
+    'pending' | 'enforced' | 'failed' | 'unavailable'
 
 export type WorkloadEgressEnforcementMode = 'platform' | 'static' | 'none'
 
@@ -98,9 +95,7 @@ export class WorkloadEgressEnforcementRepository extends Context.Service<
 
         listByChain(
             chain: string
-        ): ReturnType<
-            WorkloadEgressEnforcementRepositoryShape['listByChain']
-        > {
+        ): ReturnType<WorkloadEgressEnforcementRepositoryShape['listByChain']> {
             return storage(this.database, (db) =>
                 db
                     .select()

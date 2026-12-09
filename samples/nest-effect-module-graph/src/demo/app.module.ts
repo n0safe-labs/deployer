@@ -1,7 +1,7 @@
-import { createModuleContext } from "../effect-graph";
-import { effectModule } from "../effect-graph";
-import { HealthDomainModule } from "./health.module";
-import { AppLifecycle, AppLifecycleModule } from "./lifecycle.module";
+import { createModuleContext } from '../effect-graph'
+import { effectModule } from '../effect-graph'
+import { HealthDomainModule } from './health.module'
+import { AppLifecycle, AppLifecycleModule } from './lifecycle.module'
 
 /**
  * The root: imports only, no providers, no layer list.
@@ -12,6 +12,9 @@ import { AppLifecycle, AppLifecycleModule } from "./lifecycle.module";
  * verified against that module's metadata immediately.
  */
 export class HealthServiceModule extends createModuleContext({
-	name: "HealthServiceModule",
-	imports: [HealthDomainModule, effectModule(AppLifecycleModule.forRoot(), [AppLifecycle])],
+    name: 'HealthServiceModule',
+    imports: [
+        HealthDomainModule,
+        effectModule(AppLifecycleModule.forRoot(), [AppLifecycle]),
+    ],
 }) {}

@@ -6,7 +6,10 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,

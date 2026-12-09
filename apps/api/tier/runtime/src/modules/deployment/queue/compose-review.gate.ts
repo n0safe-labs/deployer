@@ -67,9 +67,7 @@ export function serviceComposeConfig(input: {
 } {
     const config = input.builderConfig ?? {}
     const composeFile =
-        typeof config.composeFile === 'string'
-            ? config.composeFile.trim()
-            : ''
+        typeof config.composeFile === 'string' ? config.composeFile.trim() : ''
     const rawProfiles = Array.isArray(config.profiles)
         ? config.profiles
         : Array.isArray(config.composeProfiles)
@@ -123,8 +121,7 @@ export function evaluateComposeReviewGate(
     if (input.jobType === 'rollback') return ALLOWED
 
     const composeFile = stringField(input.builderConfig, 'composeFile')
-    const reviewRequired =
-        input.builderConfig?.composeReviewRequired === true
+    const reviewRequired = input.builderConfig?.composeReviewRequired === true
     // A stale row does not block a service that no longer builds a compose file.
     if (composeFile === null && !reviewRequired) return ALLOWED
 

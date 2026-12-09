@@ -29,9 +29,7 @@ export const ingressLanePublications = pgTable(
         lane: text('lane').notNull(),
         /** Content hash of `document`, scoped to the environment and lane. */
         hash: text('hash').notNull(),
-        document: jsonb('document')
-            .$type<Record<string, unknown>>()
-            .notNull(),
+        document: jsonb('document').$type<Record<string, unknown>>().notNull(),
         reason: text('reason').notNull(),
         actor: text('actor'),
         active: boolean('active').notNull().default(true),

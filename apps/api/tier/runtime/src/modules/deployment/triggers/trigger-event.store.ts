@@ -7,7 +7,10 @@ import {
     type DeploymentTriggerEventRow,
 } from '@deployer/nest-schema/global/runtime/deployment-trigger-event'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 
 /**
  * The store's DB requirement union, exported so every service that records a
@@ -15,8 +18,7 @@ import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-d
  * `RuntimeDb`; either tag satisfies the requirement.
  */
 export type DeploymentTriggerEventStoreRequirements =
-    | RuntimeDb
-    | RuntimeDatabasePort
+    RuntimeDb | RuntimeDatabasePort
 
 type DbRequirements = DeploymentTriggerEventStoreRequirements
 
@@ -95,9 +97,7 @@ export class DeploymentTriggerEventStore extends Context.Service<
         recentForService(
             serviceId: string,
             limit = 20
-        ): ReturnType<
-            DeploymentTriggerEventStoreShape['recentForService']
-        > {
+        ): ReturnType<DeploymentTriggerEventStoreShape['recentForService']> {
             return Effect.gen(function* () {
                 const database = yield* RuntimeDb
                 return yield* database.use(async (db) =>

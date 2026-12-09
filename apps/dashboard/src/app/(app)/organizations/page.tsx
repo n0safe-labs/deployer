@@ -145,9 +145,7 @@ export default function OrganizationsOverviewPage() {
                     />
                 }
                 rowActions={actionsFor}
-                rowActionsLabel={(row) =>
-                    `Actions for ${row.name}`
-                }
+                rowActionsLabel={(row) => `Actions for ${row.name}`}
                 footer={
                     rows.length > 0 ? (
                         <p className="text-muted-foreground px-4 py-3 text-sm">

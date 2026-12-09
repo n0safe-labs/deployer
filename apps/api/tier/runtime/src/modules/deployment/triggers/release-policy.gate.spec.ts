@@ -36,17 +36,17 @@ describe('releasePatternMatches', () => {
 
 describe('evaluatePushPolicy', () => {
     it('keeps legacy services deployable (no releaseMode)', () => {
-        expect(evaluatePushPolicy({ providerConfig: {}, branch: 'main' })).toEqual(
-            {
-                allowed: true,
-                action: 'deploy',
-                environment: null,
-                ruleId: null,
-            }
-        )
-        expect(evaluatePushPolicy({ providerConfig: null, branch: 'any' })).toMatchObject(
-            { allowed: true }
-        )
+        expect(
+            evaluatePushPolicy({ providerConfig: {}, branch: 'main' })
+        ).toEqual({
+            allowed: true,
+            action: 'deploy',
+            environment: null,
+            ruleId: null,
+        })
+        expect(
+            evaluatePushPolicy({ providerConfig: null, branch: 'any' })
+        ).toMatchObject({ allowed: true })
     })
 
     it('refuses every branch push in manual mode', () => {
@@ -297,7 +297,9 @@ describe('evaluateReleaseRules', () => {
             evaluatePushPolicy({
                 providerConfig: {
                     ...base,
-                    releaseRules: [rule({ action: 'preview', name: 'Preview' })],
+                    releaseRules: [
+                        rule({ action: 'preview', name: 'Preview' }),
+                    ],
                 },
                 branch: 'main',
             })
@@ -393,7 +395,9 @@ describe('evaluateReleaseRules', () => {
             evaluatePushPolicy({
                 providerConfig: {
                     ...base,
-                    releaseRules: [rule({ branch: 'main', paths: ['apps/**'] })],
+                    releaseRules: [
+                        rule({ branch: 'main', paths: ['apps/**'] }),
+                    ],
                 },
                 branch: 'main',
                 changedFiles: null,

@@ -1,6 +1,6 @@
 ---
 title: Deployer
-description: "One platform to run everything a company runs, from a single static site to a hundred services across teams, with every connection between them in one graph."
+description: 'One platform to run everything a company runs, from a single static site to a hundred services across teams, with every connection between them in one graph.'
 order: 0
 ---
 
@@ -9,12 +9,15 @@ Deployer is a deployment platform you run on your own servers. You describe what
 What makes it different is that **everything is one graph**. A group, a service, an environment, a domain, a database, a load balancer, a preview, a git provider, an outside payment API and the platform's own services are all things in the same map, with the connections between them drawn. "What breaks if this database goes down?" and "does anything in production depend on staging?" have answers you can see.
 
 <DocCallout tone="info" title="Reading the state of each feature">
-    Pages describe the product as designed. A feature that is not available yet is marked <b>Planned</b> where it appears, and the [status page](/docs/reference/status) lists every one by theme.
+    Pages describe the product as designed. A feature that is not available yet
+    is marked <b>Planned</b> where it appears, and the [status
+    page](/docs/reference/status) lists every one by theme.
 </DocCallout>
 
 ## The model in one picture
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
     R[Root group: the company] --> G1[Group]
     R --> G2[Group]
     R --> I[_internal: platform services]
@@ -23,12 +26,17 @@ What makes it different is that **everything is one graph**. A group, a service,
     G3 --> S2[Service]
     S1 --> N[Instance per environment]
     N --> C[Components]
-    C --> P[Provider, builder, runner]`} />
+    C --> P[Provider, builder, runner]`}
+/>
 
 You create exactly two things: a **group** and a **service**. Groups hold groups and services, to any depth, the way directories hold directories and files. The company is the root group, and a team's product is simply a group. A service is always a leaf, and a path is its address, such as northwind/storefront/shop. Environments are not levels of the tree: groups declare them, and a service that opts in gets one instance per environment, such as shop@production. Settings flow down from group to group to service.
 
 <DocCallout tone="warning" title="Planned">
-    Today's screens show one level of groups, called projects, with their services. Groups nested to any depth, settings that cascade and can be enforced, and blueprints will arrive with the tree. See [Groups and settings](/docs/concepts/groups-and-settings) and the [status page](/docs/reference/status).
+    Today's screens show one level of groups, called projects, with their
+    services. Groups nested to any depth, settings that cascade and can be
+    enforced, and blueprints will arrive with the tree. See [Groups and
+    settings](/docs/concepts/groups-and-settings) and the [status
+    page](/docs/reference/status).
 </DocCallout>
 
 A **service** is a named unit that holds one or more **components**: a web app, a worker, a database, a tool. Each component declares where it comes from (its **provider**), how it becomes an image (its **builder**) and how that image is executed (its **runner**). A web app and its database are one service with two components, released and removed together.
@@ -64,16 +72,16 @@ A **service** is a named unit that holds one or more **components**: a web app, 
 
 ## What is in these docs
 
-| Section | What it answers |
-| --- | --- |
-| [Getting started](/docs/getting-started/your-first-hour) | How do I get something running and released? |
-| [Concepts](/docs/concepts/one-graph) | What are the things in the model, and how do they relate? |
+| Section                                                   | What it answers                                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Getting started](/docs/getting-started/your-first-hour)  | How do I get something running and released?                                     |
+| [Concepts](/docs/concepts/one-graph)                      | What are the things in the model, and how do they relate?                        |
 | [Groups and settings](/docs/concepts/groups-and-settings) | How does the tree of groups and services work, and how do settings flow down it? |
-| [Traffic](/docs/traffic/request-path) | How do requests reach my services, and how do I control that? |
-| [Operate](/docs/operate/releases) | How do I release, scale, protect, watch and understand what runs? |
-| [Organization](/docs/organization/people-and-access) | Who may do what, who owns what, and which servers run it? |
-| [Guides](/docs/guides/a-company-on-deployer) | How does a whole business use all of this? How does it compare with what I know? |
-| [Reference](/docs/reference/primitives) | The tables: primitives, providers, builders, runners, mappings, status, terms. |
+| [Traffic](/docs/traffic/request-path)                     | How do requests reach my services, and how do I control that?                    |
+| [Operate](/docs/operate/releases)                         | How do I release, scale, protect, watch and understand what runs?                |
+| [Organization](/docs/organization/people-and-access)      | Who may do what, who owns what, and which servers run it?                        |
+| [Guides](/docs/guides/a-company-on-deployer)              | How does a whole business use all of this? How does it compare with what I know? |
+| [Reference](/docs/reference/primitives)                   | The tables: primitives, providers, builders, runners, mappings, status, terms.   |
 
 ## Defaults first, control when you need it
 

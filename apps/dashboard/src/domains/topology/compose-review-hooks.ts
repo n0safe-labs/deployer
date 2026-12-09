@@ -13,10 +13,7 @@ import {
  * The server's compose review for one service. Disabled unless the caller knows
  * the service is a compose service; a non-compose service has no row to read.
  */
-export function useServiceComposeReview(
-    serviceId: string,
-    enabled: boolean
-) {
+export function useServiceComposeReview(serviceId: string, enabled: boolean) {
     return useQuery({
         ...orpc.services.composeReview.get.queryOptions({
             input: { params: { serviceId } },

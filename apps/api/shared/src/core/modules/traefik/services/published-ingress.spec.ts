@@ -47,9 +47,7 @@ const document = (input: {
     envKind: input.envKind ?? 'production',
     lane: input.lane ?? 'local',
     hash: `${input.envKind ?? 'production'}-${input.lane ?? 'local'}-hash`,
-    publishedAt: new Date(
-        input.publishedAt ?? '2026-12-10T09:00:00.000Z'
-    ),
+    publishedAt: new Date(input.publishedAt ?? '2026-12-10T09:00:00.000Z'),
     document: {
         http: {
             routers: input.routers,
@@ -85,8 +83,7 @@ const merge = (
         entrypoints: new Set(options.entrypoints ?? ['web']),
         publicAcme: options.publicAcme ?? false,
         tlsResolver: 'letsencrypt',
-        reservedHosts:
-            options.reserved ?? new Set(['api.deployer.internal']),
+        reservedHosts: options.reserved ?? new Set(['api.deployer.internal']),
     })
 
 describe('mergePublishedIngress', () => {
@@ -101,14 +98,18 @@ describe('mergePublishedIngress', () => {
                 services: { 'shop-local': service() },
                 middlewares: {
                     'security-local': {
-                        headers: { customRequestHeaders: { 'X-Tenant': 'acme' } },
+                        headers: {
+                            customRequestHeaders: { 'X-Tenant': 'acme' },
+                        },
                     },
                 },
             }),
         ])
 
         expect(result.warnings).toEqual([])
-        expect(result.config.http.routers[`${PUBLISHED_ROUTER_PREFIX}shop-local`]).toMatchObject({
+        expect(
+            result.config.http.routers[`${PUBLISHED_ROUTER_PREFIX}shop-local`]
+        ).toMatchObject({
             rule: 'Host(`shop.example.com`)',
             service: `${PUBLISHED_ROUTER_PREFIX}shop-local`,
             entryPoints: ['web'],
@@ -282,11 +283,11 @@ describe('mergePublishedIngress', () => {
             { entrypoints: ['web'] }
         )
 
-        expect(result.config.http.routers).toEqual(
-            staticConfig().http.routers
-        )
+        expect(result.config.http.routers).toEqual(staticConfig().http.routers)
         expect(result.warnings).toHaveLength(1)
-        expect(result.warnings[0]).toContain("entrypoint 'public' is not enabled")
+        expect(result.warnings[0]).toContain(
+            "entrypoint 'public' is not enabled"
+        )
     })
 
     it('drops a router that names a reserved platform host', () => {
@@ -364,9 +365,9 @@ describe('mergePublishedIngress', () => {
         expect(result.config.http.routers['pub-other-local']?.priority).toBe(
             250
         )
-        expect(
-            result.config.http.routers['pub-default-local']?.priority
-        ).toBe(1)
+        expect(result.config.http.routers['pub-default-local']?.priority).toBe(
+            1
+        )
     })
 
     it('drops UDP routers with a warning and keeps the HTTP routes', () => {

@@ -820,10 +820,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, id),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -877,10 +874,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(projects.id, projectId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -907,10 +901,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(projects.id, projectId),
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(projects.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -946,10 +937,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.projectId, projectId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                 return row?.value ?? 0
@@ -976,10 +964,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -1219,10 +1204,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.parentId, parentId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .orderBy(asc(services.name))
@@ -1251,10 +1233,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, id),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -1420,10 +1399,7 @@ export class ServiceStoreImpl {
                                         .from(services)
                                         .where(
                                             and(
-                                                eq(
-                                                    services.id,
-                                                    input.parentId
-                                                ),
+                                                eq(services.id, input.parentId),
                                                 eq(
                                                     services.organizationId,
                                                     currentOrganizationId()
@@ -1720,10 +1696,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .returning({
@@ -1754,10 +1727,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .limit(1)
@@ -1787,10 +1757,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.id, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
                     .returning({ id: services.id })
@@ -1824,10 +1791,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(serviceDependencies.serviceId, serviceId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
 
@@ -1871,10 +1835,7 @@ export class ServiceStoreImpl {
                     .where(
                         and(
                             eq(services.projectId, projectId),
-                            eq(
-                                services.organizationId,
-                                currentOrganizationId()
-                            )
+                            eq(services.organizationId, currentOrganizationId())
                         )
                     )
 

@@ -59,9 +59,7 @@ describe('resolveWorkloadEgress', () => {
         expect(rules).toContain(
             `-A ${plan.chain} -p tcp --dport 53 -d 10.20.0.53/32 -j RETURN`
         )
-        expect(rules).toContain(
-            `-A ${plan.chain} -d 198.51.100.7/32 -j RETURN`
-        )
+        expect(rules).toContain(`-A ${plan.chain} -d 198.51.100.7/32 -j RETURN`)
         expect(rules).toContain(`-A ${plan.chain} -d 203.0.113.0/24 -j RETURN`)
         // The drop is last in the filter chain: every allowed destination returns before it.
         expect(
@@ -89,9 +87,9 @@ describe('resolveWorkloadEgress', () => {
     it('the cross-project drop is present for every mode', () => {
         for (const mode of ['platform', 'static', 'none'] as const) {
             const plan = resolveWorkloadEgress({ ...base, mode })
-            expect(
-                argv(renderWorkloadEgressRules(plan).enable)
-            ).toContain(`-A ${plan.chain} -d 10.10.0.0/24 -j DROP`)
+            expect(argv(renderWorkloadEgressRules(plan).enable)).toContain(
+                `-A ${plan.chain} -d 10.10.0.0/24 -j DROP`
+            )
         }
     })
 

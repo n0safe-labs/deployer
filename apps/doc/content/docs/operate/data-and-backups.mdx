@@ -1,13 +1,19 @@
 ---
 title: Data and backups
-description: "How data components keep their data, how they are released, and the backup and restore story that is still to come."
+description: 'How data components keep their data, how they are released, and the backup and restore story that is still to come.'
 order: 4
 ---
 
 Databases, caches, queues, object storage and search indexes are data components. They keep data on volumes, and they are treated more carefully than the parts of a stack that can be replaced freely.
 
 <DocCallout tone="warning" title="Platform backups are manual today">
-    The platform can snapshot its own global Postgres and the service volumes it owns from the console (Backups and the service Runtime tab). Those snapshots are encrypted at rest when a backup key is configured, and a manual restore drill verifies one without touching live data. Per-engine schedules, group-level backup policy, point-in-time recovery and multi-destination replication are still planned. Until those exist, keep your own backups of anything you cannot lose.
+    The platform can snapshot its own global Postgres and the service volumes it
+    owns from the console (Backups and the service Runtime tab). Those snapshots
+    are encrypted at rest when a backup key is configured, and a manual restore
+    drill verifies one without touching live data. Per-engine schedules,
+    group-level backup policy, point-in-time recovery and multi-destination
+    replication are still planned. Until those exist, keep your own backups of
+    anything you cannot lose.
 </DocCallout>
 
 ## How data is kept today
@@ -16,12 +22,12 @@ A database component declares a volume: a path inside the container, a size and 
 
 Data components get defaults that protect the data:
 
-| Property | Default for a database |
-| --- | --- |
-| Copies | One |
-| Placement | Stateful: a stable identity, with its own volume |
-| Rollout | Recreate: the old copy stops before the new one starts |
-| Scaling | Never scales to zero |
+| Property   | Default for a database                                        |
+| ---------- | ------------------------------------------------------------- |
+| Copies     | One                                                           |
+| Placement  | Stateful: a stable identity, with its own volume              |
+| Rollout    | Recreate: the old copy stops before the new one starts        |
+| Scaling    | Never scales to zero                                          |
 | Port reach | Its group, and inside a stack only the stack's own components |
 
 Stateful placement is why a database is not scaled like a web app: its copies are not interchangeable. Recreate is why a database is not rolled with two versions side by side. If two versions wrote the same volume, one could corrupt the other's data.
@@ -39,24 +45,26 @@ A tool such as a database console can be attached to a data component and releas
 ## What backups will do
 
 <DocCallout tone="warning" title="Planned for managed data components">
-    Everything below describes the planned per-data-component protection model. Platform database and named service-volume backups are available today; the schedules, destinations, alerts and point-in-time recovery below are not.
+    Everything below describes the planned per-data-component protection model.
+    Platform database and named service-volume backups are available today; the
+    schedules, destinations, alerts and point-in-time recovery below are not.
 </DocCallout>
 
 Every data component will declare its own protection. Backup schedules, retention and destinations will also be a section of a group, inherited by the data components below it: "back up every database daily and keep 30 days" is set once on the company group, and a service can tighten it. Backup destinations are providers connected on a group.
 
-| Capability | What it will do |
-| --- | --- |
-| Scheduled backups | Per engine, on a schedule you set, with a retention by count, days or size |
-| Destinations | Several at once: S3, SFTP, WebDAV. Destinations are providers, like registries |
-| Alerts | A notification when a backup fails and when it recovers |
-| Point-in-time recovery | Pick a moment and get a database restored to it |
-| Volume snapshots | A snapshot schedule per volume with retention; a deleted volume is kept for a grace period |
+| Capability                    | What it will do                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Scheduled backups             | Per engine, on a schedule you set, with a retention by count, days or size                      |
+| Destinations                  | Several at once: S3, SFTP, WebDAV. Destinations are providers, like registries                  |
+| Alerts                        | A notification when a backup fails and when it recovers                                         |
+| Point-in-time recovery        | Pick a moment and get a database restored to it                                                 |
+| Volume snapshots              | A snapshot schedule per volume with retention; a deleted volume is kept for a grace period      |
 | Backup of the platform itself | A backup policy on the reserved `_internal` group, so the platform can be moved to a new server |
-| Backup before a release | A step in the release flow that runs before the job that changes the data |
-| Replicas | A primary plus read replicas, each a copy with its own role |
-| Connection pooling | A pooler in front of the database, with storage that grows and upgrades handled as a release |
-| Forks | A throwaway copy of a database for a preview or a test |
-| Lifecycle jobs | A job that runs when an environment is created or deleted, to seed a preview or clean up |
+| Backup before a release       | A step in the release flow that runs before the job that changes the data                       |
+| Replicas                      | A primary plus read replicas, each a copy with its own role                                     |
+| Connection pooling            | A pooler in front of the database, with storage that grows and upgrades handled as a release    |
+| Forks                         | A throwaway copy of a database for a preview or a test                                          |
+| Lifecycle jobs                | A job that runs when an environment is created or deleted, to seed a preview or clean up        |
 
 ### A restore never overwrites
 

@@ -72,9 +72,7 @@ export type WorkloadEgressPlanResult = {
 
 /** What a caller must provide to run `enforce`. */
 export type WorkloadEgressServices =
-    | DockerEngine
-    | NodeAgentLink
-    | WorkloadEgressEnforcementRepository
+    DockerEngine | NodeAgentLink | WorkloadEgressEnforcementRepository
 
 export type WorkloadEgressShape = {
     /**
@@ -157,10 +155,8 @@ export class WorkloadEgress extends Context.Service<
                 readonly retryDelayMs?: number
             } = {}
         ) {
-            this.maxAttempts =
-                options.maxAttempts ?? EGRESS_VERIFY_MAX_ATTEMPTS
-            this.retryDelayMs =
-                options.retryDelayMs ?? EGRESS_VERIFY_RETRY_MS
+            this.maxAttempts = options.maxAttempts ?? EGRESS_VERIFY_MAX_ATTEMPTS
+            this.retryDelayMs = options.retryDelayMs ?? EGRESS_VERIFY_RETRY_MS
         }
 
         plan(
@@ -168,11 +164,13 @@ export class WorkloadEgress extends Context.Service<
         ): ReturnType<WorkloadEgressShape['plan']> {
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
-                const networks = yield* docker.networks.list().pipe(
-                    Effect.catch(() =>
-                        Effect.succeed([] as DockerodeNetworkSummary[])
+                const networks = yield* docker.networks
+                    .list()
+                    .pipe(
+                        Effect.catch(() =>
+                            Effect.succeed([] as DockerodeNetworkSummary[])
+                        )
                     )
-                )
                 let plan: WorkloadEgressPlan
                 try {
                     plan = resolveWorkloadEgress({
@@ -204,11 +202,9 @@ export class WorkloadEgress extends Context.Service<
                         ...(request.platformIsolation === undefined
                             ? {}
                             : {
-                                  platformIsolation:
-                                      request.platformIsolation,
+                                  platformIsolation: request.platformIsolation,
                               }),
-                        staticDestinations:
-                            request.staticDestinations ?? [],
+                        staticDestinations: request.staticDestinations ?? [],
                         dnsResolvers: request.dnsResolvers ?? [],
                     })
                 } catch (error) {
@@ -247,8 +243,7 @@ export class WorkloadEgress extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const planned = yield* this.plan(request)
                 const holder: NodeAgentLinkShape = yield* NodeAgentLink
-                const repository =
-                    yield* WorkloadEgressEnforcementRepository
+                const repository = yield* WorkloadEgressEnforcementRepository
                 const chain = planned.policy.chain
                 const link = holder.current()
                 if (link === undefined) {
@@ -259,8 +254,7 @@ export class WorkloadEgress extends Context.Service<
                         scope: 'none',
                         serviceName: planned.policy.serviceName,
                         nodeId: holder.nodeId() ?? 'unknown',
-                        detail:
-                            'The runtime has no node agent link; refusing to deploy with egress allowed',
+                        detail: 'The runtime has no node agent link; refusing to deploy with egress allowed',
                         selectors: [],
                         boundarySubnet: planned.policy.boundarySubnet,
                         platformSubnet: planned.policy.platformSubnet,
@@ -287,16 +281,8 @@ export class WorkloadEgress extends Context.Service<
                 ) {
                     const outcome =
                         attempt === 0 || attempt % 3 === 0
-                            ? yield* callApply(
-                                  link,
-                                  chain,
-                                  planned.policy
-                              )
-                            : yield* callStatus(
-                                  link,
-                                  chain,
-                                  planned.policy
-                              )
+                            ? yield* callApply(link, chain, planned.policy)
+                            : yield* callStatus(link, chain, planned.policy)
                     if (outcome.ok) {
                         last = outcome.status
                         const samePolicy =
@@ -309,9 +295,7 @@ export class WorkloadEgress extends Context.Service<
                             !samePolicy
                         ) {
                             lastReason = `the node agent answered for a different policy (chain ${outcome.status.chain}, mode ${outcome.status.mode}, service ${outcome.status.serviceName})`
-                        } else if (
-                            outcome.status.state === 'enforced'
-                        ) {
+                        } else if (outcome.status.state === 'enforced') {
                             yield* record(
                                 repository,
                                 request,
@@ -331,9 +315,7 @@ export class WorkloadEgress extends Context.Service<
                         lastReason = outcome.reason
                     }
                     if (attempt < this.maxAttempts - 1) {
-                        yield* Effect.sleep(
-                            Duration.millis(this.retryDelayMs)
-                        )
+                        yield* Effect.sleep(Duration.millis(this.retryDelayMs))
                     }
                 }
                 const state =
@@ -421,9 +403,7 @@ const callAgent = (
             )
         )
         if (!raw.ok) return raw
-        const enforcement = workloadEgressEnforcementSchema.safeParse(
-            raw.value
-        )
+        const enforcement = workloadEgressEnforcementSchema.safeParse(raw.value)
         if (enforcement.success) {
             return { ok: true as const, status: enforcement.data }
         }
@@ -443,24 +423,21 @@ const record = (
     request: WorkloadEgressRequest,
     status: WorkloadEgressEnforcement
 ): Effect.Effect<void, unknown> =>
-    repository
-        .record({
-            deploymentId: request.deploymentId,
-            serviceId: request.serviceId,
-            projectId: request.projectId,
-            nodeId: status.nodeId,
-            chain: status.chain,
-            mode: status.mode,
-            state: status.state,
-            scope: status.scope,
-            selector: {
-                selectors: status.selectors,
-                boundarySubnet: status.boundarySubnet,
-                platformSubnet: status.platformSubnet,
-            },
-            detail: status.detail === '' ? null : status.detail,
-            appliedAt:
-                status.state === 'enforced'
-                    ? new Date(status.checkedAt)
-                    : null,
-        })
+    repository.record({
+        deploymentId: request.deploymentId,
+        serviceId: request.serviceId,
+        projectId: request.projectId,
+        nodeId: status.nodeId,
+        chain: status.chain,
+        mode: status.mode,
+        state: status.state,
+        scope: status.scope,
+        selector: {
+            selectors: status.selectors,
+            boundarySubnet: status.boundarySubnet,
+            platformSubnet: status.platformSubnet,
+        },
+        detail: status.detail === '' ? null : status.detail,
+        appliedAt:
+            status.state === 'enforced' ? new Date(status.checkedAt) : null,
+    })

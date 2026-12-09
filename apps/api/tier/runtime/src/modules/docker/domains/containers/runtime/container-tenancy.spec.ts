@@ -85,10 +85,7 @@ const runWith = (
                     projectAccess as never
                 ),
                 Effect.provideService(ProjectAccessRepository, {} as never),
-                Effect.provideService(
-                    RuntimeDatabasePort,
-                    database as never
-                )
+                Effect.provideService(RuntimeDatabasePort, database as never)
             )
     )
 

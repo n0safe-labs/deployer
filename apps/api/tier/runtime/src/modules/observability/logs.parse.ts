@@ -304,8 +304,10 @@ function environmentPolicy(
 ): RuntimeLogRetentionPolicy {
     const rawDays = env[RUNTIME_LOG_RETENTION_DAYS_ENV]
     const rawRows = env[RUNTIME_LOG_MAX_ROWS_ENV]
-    const days = rawDays === undefined ? RUNTIME_LOG_RETENTION_DAYS : parseDays(rawDays)
-    const rows = rawRows === undefined ? RUNTIME_LOG_MAX_ROWS : parseRows(rawRows)
+    const days =
+        rawDays === undefined ? RUNTIME_LOG_RETENTION_DAYS : parseDays(rawDays)
+    const rows =
+        rawRows === undefined ? RUNTIME_LOG_MAX_ROWS : parseRows(rawRows)
     const problems: string[] = []
     if (days === null) {
         problems.push(
@@ -349,7 +351,7 @@ export function resolveRuntimeLogRetention(
     const days = parseDays(policy.retentionDays)
     const rows =
         policy.maxRows === null
-            ? parseRows(env[RUNTIME_LOG_MAX_ROWS_ENV]) ?? RUNTIME_LOG_MAX_ROWS
+            ? (parseRows(env[RUNTIME_LOG_MAX_ROWS_ENV]) ?? RUNTIME_LOG_MAX_ROWS)
             : parseRows(policy.maxRows)
     if (days === null || rows === null) {
         const problems: string[] = []

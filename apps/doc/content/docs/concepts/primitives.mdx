@@ -1,6 +1,6 @@
 ---
 title: Primitives
-description: "A primitive says what a component is, and brings the defaults and questions that go with it."
+description: 'A primitive says what a component is, and brings the defaults and questions that go with it.'
 order: 5
 ---
 
@@ -8,7 +8,7 @@ Every component is one primitive. Choosing it saves you from answering questions
 
 ## What a primitive does
 
-A primitive says what a component *is*. It brings defaults, such as how many copies to start, how far its port reaches and whether it keeps data. It also decides which questions the form asks. Choosing "database" already means one copy, a volume, a port that reaches its group, and never scaling to zero. Choosing "scheduled task" removes ports altogether, since nothing connects to it.
+A primitive says what a component _is_. It brings defaults, such as how many copies to start, how far its port reaches and whether it keeps data. It also decides which questions the form asks. Choosing "database" already means one copy, a volume, a port that reaches its group, and never scaling to zero. Choosing "scheduled task" removes ports altogether, since nothing connects to it.
 
 You can change any default afterwards. A primitive is a starting point, not a limit.
 
@@ -16,13 +16,13 @@ You can change any default afterwards. A primitive is a starting point, not a li
 
 There are fifteen primitives in five groups.
 
-| Group | Primitives | Typical starting point |
-| --- | --- | --- |
-| Serve requests | Web app, API, static site, function | Web app: 2 copies, reaches the internet. API: 2 copies, reaches this group. Function: scales to zero. |
-| Run work | Worker, scheduled task, one-off job | Worker: 1 copy, this service only. Scheduled task: runs on a schedule. One-off job: runs when started. |
-| Keep data | Database, cache, message queue, object storage, search index | 1 copy, reaches this group, a volume (optional for a cache). |
-| Support | Tool | 1 copy, reaches this group. |
-| Edge | Proxy, API gateway | 2 copies, reaches the internet. |
+| Group          | Primitives                                                   | Typical starting point                                                                                 |
+| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Serve requests | Web app, API, static site, function                          | Web app: 2 copies, reaches the internet. API: 2 copies, reaches this group. Function: scales to zero.  |
+| Run work       | Worker, scheduled task, one-off job                          | Worker: 1 copy, this service only. Scheduled task: runs on a schedule. One-off job: runs when started. |
+| Keep data      | Database, cache, message queue, object storage, search index | 1 copy, reaches this group, a volume (optional for a cache).                                           |
+| Support        | Tool                                                         | 1 copy, reaches this group.                                                                            |
+| Edge           | Proxy, API gateway                                           | 2 copies, reaches the internet.                                                                        |
 
 The full table, with every default, is in the [primitives reference](/docs/reference/primitives).
 
@@ -38,12 +38,12 @@ Inside a stack, the ports of a data component default to **this service**, meani
 
 When you add a service, you can start from a common combination rather than adding components one by one.
 
-| Stack | What it contains |
-| --- | --- |
-| Web app with a database | A web app and a database linked by DATABASE_URL. |
-| Web app, worker, cache, database | Four parts, scaled and updated separately. |
-| API with a job and a nightly task | An API, a one-off job, a scheduled task and a database. |
-| Database with its console | A database plus a tool such as Adminer, released and removed together. |
+| Stack                             | What it contains                                                       |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Web app with a database           | A web app and a database linked by DATABASE_URL.                       |
+| Web app, worker, cache, database  | Four parts, scaled and updated separately.                             |
+| API with a job and a nightly task | An API, a one-off job, a scheduled task and a database.                |
+| Database with its console         | A database plus a tool such as Adminer, released and removed together. |
 
 Each is an ordinary service. You can add, remove or reconfigure components afterwards.
 

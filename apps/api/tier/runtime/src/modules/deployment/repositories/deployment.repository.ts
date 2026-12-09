@@ -991,10 +991,7 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(services.id, serviceId),
-                    eq(
-                        services.organizationId,
-                        currentOrganizationId()
-                    )
+                    eq(services.organizationId, currentOrganizationId())
                 )
             )
             .limit(1)
@@ -1009,10 +1006,7 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(deployments.id, id),
-                    eq(
-                        deployments.organizationId,
-                        currentOrganizationId()
-                    )
+                    eq(deployments.organizationId, currentOrganizationId())
                 )
             )
             .limit(1)
@@ -1109,10 +1103,7 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(services.id, serviceId),
-                    eq(
-                        services.organizationId,
-                        currentOrganizationId()
-                    )
+                    eq(services.organizationId, currentOrganizationId())
                 )
             )
             .limit(1)
@@ -1891,10 +1882,7 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(services.id, data.serviceId),
-                    eq(
-                        services.organizationId,
-                        currentOrganizationId()
-                    )
+                    eq(services.organizationId, currentOrganizationId())
                 )
             )
             .limit(1)

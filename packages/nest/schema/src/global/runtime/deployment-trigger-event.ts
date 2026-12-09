@@ -1,10 +1,4 @@
-import {
-    index,
-    pgTable,
-    text,
-    timestamp,
-    uuid,
-} from 'drizzle-orm/pg-core'
+import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 
 /**
  * The trigger ledger: one append-only row per trigger decision.

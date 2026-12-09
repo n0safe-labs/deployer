@@ -538,13 +538,9 @@ export function compileIngress(input: CompileInput): CompileResult {
         }
 
         // External origins and single backends: attach the service policy to the load balancer.
-        if (
-            transportName !== null &&
-            route.external !== undefined
-        ) {
+        if (transportName !== null && route.external !== undefined) {
             const service = services[serviceName] as
-                | { loadBalancer?: Record<string, unknown> }
-                | undefined
+                { loadBalancer?: Record<string, unknown> } | undefined
             if (service?.loadBalancer !== undefined) {
                 service.loadBalancer.serversTransport = transportName
             }

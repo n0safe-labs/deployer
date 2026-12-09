@@ -27,9 +27,7 @@ export type RuntimeLogCollectionResult = {
 }
 
 export type RuntimeLogCollectorRequirements =
-    | RuntimeLogsRepositoryPort
-    | RuntimeLogRetention
-    | DockerEngine
+    RuntimeLogsRepositoryPort | RuntimeLogRetention | DockerEngine
 
 export type RuntimeLogCollectorShape =
     ServiceLifecycleShape<RuntimeLogCollectorRequirements> & {

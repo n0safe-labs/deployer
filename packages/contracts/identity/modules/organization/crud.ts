@@ -134,9 +134,7 @@ export const organizationMembersListContract = memberOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const setMemberRoleBody = z
-    .object({ role: organizationRoleSchema })
-    .strict()
+const setMemberRoleBody = z.object({ role: organizationRoleSchema }).strict()
 
 const memberParams = z.object({
     organizationId: z.string().min(1),
@@ -152,11 +150,7 @@ const memberParams = z.object({
 export const organizationMembersSetRoleContract = memberOps
     .update({ idFieldName: 'userId', bodySchema: setMemberRoleBody })
     .path('/organizations/{organizationId}/members/{userId}')
-    .input((b) =>
-        b
-            .params(memberParams)
-            .body(setMemberRoleBody)
-    )
+    .input((b) => b.params(memberParams).body(setMemberRoleBody))
     .output(organizationMemberSchema)
     .tags('Organization members')
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -185,9 +179,7 @@ export const organizationMembersLeaveContract = new RouteBuilder({
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const transferOwnershipBody = z
-    .object({ userId: z.string().min(1) })
-    .strict()
+const transferOwnershipBody = z.object({ userId: z.string().min(1) }).strict()
 
 /** Hand ownership to an existing member; the caller is demoted to `admin` in the same transaction. */
 export const organizationMembersTransferOwnershipContract = memberOps
@@ -237,9 +229,7 @@ export const organizationInvitationsListContract = invitationOps
 export const organizationInvitationsCreateContract = invitationOps
     .create({ bodySchema: createInvitationBody })
     .path('/organizations/{organizationId}/invitations')
-    .input((b) =>
-        b.params(organizationIdParams).body(createInvitationBody)
-    )
+    .input((b) => b.params(organizationIdParams).body(createInvitationBody))
     .output(
         z.object({
             invitation: organizationInvitationSchema,

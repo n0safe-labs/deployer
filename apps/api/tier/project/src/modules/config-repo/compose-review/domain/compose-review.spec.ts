@@ -218,9 +218,9 @@ describe('compose source identity', () => {
         expect(
             sameComposeSource(source, { ...source, branch: 'release' })
         ).toBe(false)
-        expect(sameComposeSource(source, { ...source, path: 'other.yml' })).toBe(
-            false
-        )
+        expect(
+            sameComposeSource(source, { ...source, path: 'other.yml' })
+        ).toBe(false)
     })
 })
 
@@ -265,9 +265,9 @@ describe('compose review status', () => {
     })
 
     it('is pending when the last read no longer matches the baseline', () => {
-        expect(
-            composeReviewStatus({ ...row, fingerprint: 'dddddddd' })
-        ).toBe('pending')
+        expect(composeReviewStatus({ ...row, fingerprint: 'dddddddd' })).toBe(
+            'pending'
+        )
     })
 })
 

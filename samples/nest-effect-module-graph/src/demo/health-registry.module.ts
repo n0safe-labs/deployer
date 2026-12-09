@@ -1,7 +1,7 @@
-import { Effect } from "effect";
+import { Effect } from 'effect'
 
-import { createModuleContext } from "../effect-graph";
-import { HealthRegistry } from "./health.service";
+import { createModuleContext } from '../effect-graph'
+import { HealthRegistry } from './health.service'
 
 /**
  * A leaf that owns the registry token.
@@ -10,14 +10,17 @@ import { HealthRegistry } from "./health.service";
  * requires `HealthRegistry` imports this module; nothing else lists it.
  */
 export class HealthRegistryModule extends createModuleContext({
-	name: "HealthRegistryModule",
-	providers: [
-		{
-			provide: HealthRegistry,
-			useValue: {
-				runOnce: () =>
-					Effect.succeed({ status: "up" as const, checkedAt: "2026-10-29T00:00:00Z" }),
-			},
-		},
-	],
+    name: 'HealthRegistryModule',
+    providers: [
+        {
+            provide: HealthRegistry,
+            useValue: {
+                runOnce: () =>
+                    Effect.succeed({
+                        status: 'up' as const,
+                        checkedAt: '2026-10-29T00:00:00Z',
+                    }),
+            },
+        },
+    ],
 }) {}

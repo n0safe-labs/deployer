@@ -113,9 +113,7 @@ export function selectLiveIngressDocuments(
         }
     }
     if (newest === null) return []
-    return onePerLane(
-        documents.filter((row) => row.envKind === newest.envKind)
-    )
+    return onePerLane(documents.filter((row) => row.envKind === newest.envKind))
 }
 
 /** Keep the newest row per lane and order them least-exposed first. */
@@ -125,7 +123,10 @@ function onePerLane(
     const byLane = new Map<string, PublishedLaneDocument>()
     for (const row of rows) {
         const current = byLane.get(row.lane)
-        if (current === undefined || publishedTime(row) > publishedTime(current)) {
+        if (
+            current === undefined ||
+            publishedTime(row) > publishedTime(current)
+        ) {
             byLane.set(row.lane, row)
         }
     }
@@ -156,8 +157,10 @@ function documentParts(document: unknown): DocumentParts | null {
             string,
             MiddlewareRecord
         >,
-        serversTransports: (recordOf(http.serversTransports) ??
-            {}) as Record<string, RouterRecord>,
+        serversTransports: (recordOf(http.serversTransports) ?? {}) as Record<
+            string,
+            RouterRecord
+        >,
         udpRouters: recordOf(udp.routers) ?? {},
     }
 }
@@ -187,7 +190,10 @@ function pathsOf(rule: string): string[] {
 }
 
 /** Two path sets overlap when either claims the root, or one prefix contains the other. */
-function pathsOverlap(left: readonly string[], right: readonly string[]): boolean {
+function pathsOverlap(
+    left: readonly string[],
+    right: readonly string[]
+): boolean {
     if (left.length === 0 || right.length === 0) return true
     return left.some((a) =>
         right.some((b) => a.startsWith(b) || b.startsWith(a))
@@ -218,10 +224,7 @@ function clampPriority(value: unknown): number {
 }
 
 /** The entrypoint a published router must land on, or null when the lane is not serving. */
-function laneEntrypoint(
-    lane: PublishedLane,
-    publicAcme: boolean
-): string {
+function laneEntrypoint(lane: PublishedLane, publicAcme: boolean): string {
     if (lane === 'local') return 'web'
     if (lane === 'private') return 'private'
     return publicAcme ? 'public-tls' : 'public'
@@ -323,8 +326,10 @@ export function mergePublishedIngress(
     input: MergePublishedIngressInput
 ): MergePublishedIngressResult {
     const warnings: string[] = []
-    const baseRouters = input.base.http
-        .routers as unknown as Record<string, RouterRecord>
+    const baseRouters = input.base.http.routers as unknown as Record<
+        string,
+        RouterRecord
+    >
     const baseMiddlewares = (input.base.http.middlewares ?? {}) as Record<
         string,
         MiddlewareRecord
@@ -543,9 +548,7 @@ export function mergePublishedIngress(
         http: {
             routers,
             services,
-            ...(Object.keys(middlewares).length === 0
-                ? {}
-                : { middlewares }),
+            ...(Object.keys(middlewares).length === 0 ? {} : { middlewares }),
             ...(Object.keys(serversTransports).length === 0
                 ? {}
                 : { serversTransport: serversTransports }),

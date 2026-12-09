@@ -560,7 +560,9 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
      * other compose job needs a reviewed baseline whose configuration hash still
      * matches the service.
      */
-    private assertComposeReviewAllowed(job: DeploymentQueueJob): Effect.Effect<
+    private assertComposeReviewAllowed(
+        job: DeploymentQueueJob
+    ): Effect.Effect<
         void,
         unknown,
         DeploymentRepositoryPort | RuntimeDb | RuntimeDatabasePort
@@ -583,14 +585,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             if (typeof seedOf !== 'function') return
             const seed = yield* Effect.promise(
                 () =>
-                    seedOf.call(deployments, serviceId) as Promise<
-                        | Awaited<
-                              ReturnType<
-                                  DeploymentRepository['getRuntimeConfigurationSeed']
-                              >
-                          >
-                        | null
-                    >
+                    seedOf.call(deployments, serviceId) as Promise<Awaited<
+                        ReturnType<
+                            DeploymentRepository['getRuntimeConfigurationSeed']
+                        >
+                    > | null>
             )
             if (seed === null) return
             // The saved release policy's rollback switch applies to rollback jobs
@@ -619,9 +618,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             serviceComposeReviews.pendingFingerprint,
                     })
                     .from(serviceComposeReviews)
-                    .where(
-                        eq(serviceComposeReviews.serviceId, serviceId)
-                    )
+                    .where(eq(serviceComposeReviews.serviceId, serviceId))
                     .limit(1)
                 return (found ?? null) satisfies ComposeReviewGateRow | null
             })

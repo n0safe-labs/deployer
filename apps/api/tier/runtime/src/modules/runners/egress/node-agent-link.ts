@@ -3,7 +3,6 @@ import { Context } from 'effect'
 import type { NodeAgent } from '../../docker/domains/containers/mesh/docker-node-mesh'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-
 /**
  * The runtime's view of its local agent link.
  *

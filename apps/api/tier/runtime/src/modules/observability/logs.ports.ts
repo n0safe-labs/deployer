@@ -7,7 +7,11 @@ import type {
     RuntimeLogStream,
 } from '@deployer/runtime-contracts/modules/observability/index'
 
-import type { ParsedRuntimeLog, RuntimeLogRetentionPolicy, StoredRuntimeLogPolicy } from './logs.parse'
+import type {
+    ParsedRuntimeLog,
+    RuntimeLogRetentionPolicy,
+    StoredRuntimeLogPolicy,
+} from './logs.parse'
 
 /** One stored line, with `occurredAt` as a Date rather than the wire's ISO string. */
 export type RuntimeLogRecord = {

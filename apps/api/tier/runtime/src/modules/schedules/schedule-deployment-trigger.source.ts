@@ -28,9 +28,7 @@ type ScheduleTickPayload = {
  * release targets, and the slot is the idempotency key recorded in
  * `deployment_schedule_states`.
  */
-export class ScheduleDeploymentTriggerSource
-    implements DeploymentTriggerSource<never>
-{
+export class ScheduleDeploymentTriggerSource implements DeploymentTriggerSource<never> {
     readonly sourceId = 'schedule'
 
     isEnabled(): boolean {

@@ -142,9 +142,7 @@ describe('0119 organizations migration', () => {
         expect(organizationsSql).toContain(
             'CREATE UNIQUE INDEX IF NOT EXISTS "organization_invitation_pending_uidx"'
         )
-        expect(flat(organizationsSql)).toContain(
-            'WHERE "status" = \'pending\''
-        )
+        expect(flat(organizationsSql)).toContain('WHERE "status" = \'pending\'')
     })
 
     it('seeds the stable default organization and records it in app_config', () => {
@@ -152,9 +150,7 @@ describe('0119 organizations migration', () => {
             `VALUES ('${DEFAULT_ORGANIZATION_ID}', 'Default', 'default', true)`
         )
         expect(organizationsSql).toContain('ON CONFLICT ("id") DO NOTHING')
-        expect(organizationsSql).toContain(
-            "'tenant.default_organization_id'"
-        )
+        expect(organizationsSql).toContain("'tenant.default_organization_id'")
         expect(flat(organizationsSql)).toContain('to_json(o."id")::text')
         expect(flat(organizationsSql)).toContain(
             'ON CONFLICT ("key") DO NOTHING'
@@ -213,9 +209,9 @@ describe('0120 tenant columns migration', () => {
                 /ALTER COLUMN "organization_id" DROP DEFAULT/g
             )
         ).toHaveLength(TENANT_TABLES.length)
-        expect(
-            tenantColumnsSql.match(/ON DELETE RESTRICT/g)
-        ).toHaveLength(TENANT_TABLES.length)
+        expect(tenantColumnsSql.match(/ON DELETE RESTRICT/g)).toHaveLength(
+            TENANT_TABLES.length
+        )
     })
 })
 
@@ -224,7 +220,7 @@ describe('0121 tenant constraints migration', () => {
         const sql = flat(tenantConstraintsSql)
 
         expect(sql).toContain(
-            'WHEN u."role" = \'superAdmin\' THEN \'owner\' WHEN u."role" = \'admin\' THEN \'admin\' ELSE \'member\''
+            "WHEN u.\"role\" = 'superAdmin' THEN 'owner' WHEN u.\"role\" = 'admin' THEN 'admin' ELSE 'member'"
         )
         expect(sql).toContain('WHERE NOT EXISTS')
         expect(sql).toContain(
@@ -245,9 +241,9 @@ describe('0121 tenant constraints migration', () => {
     })
 
     it('defines propagation triggers for the four child tables', () => {
-        expect(
-            tenantConstraintsSql.match(/CREATE TRIGGER /g)
-        ).toHaveLength(CHILD_TABLES.length)
+        expect(tenantConstraintsSql.match(/CREATE TRIGGER /g)).toHaveLength(
+            CHILD_TABLES.length
+        )
 
         for (const table of CHILD_TABLES) {
             expect(tenantConstraintsSql).toMatch(
@@ -259,9 +255,9 @@ describe('0121 tenant constraints migration', () => {
     })
 
     it('refuses a cross-tenant move instead of silently re-homing a row', () => {
-        expect(
-            tenantConstraintsSql.match(/RAISE EXCEPTION/g)
-        ).toHaveLength(CHILD_TABLES.length)
+        expect(tenantConstraintsSql.match(/RAISE EXCEPTION/g)).toHaveLength(
+            CHILD_TABLES.length
+        )
         expect(flat(tenantConstraintsSql)).toContain(
             'cross-tenant move refused'
         )
@@ -273,17 +269,16 @@ describe('0121 tenant constraints migration', () => {
             'ALTER COLUMN "organization_id" SET NOT NULL'
         )
 
-        const arrayMatch = /FOREACH target_table IN ARRAY ARRAY\[([\s\S]*?)\]/.exec(
-            tenantConstraintsSql
-        )
+        const arrayMatch =
+            /FOREACH target_table IN ARRAY ARRAY\[([\s\S]*?)\]/.exec(
+                tenantConstraintsSql
+            )
         expect(arrayMatch).not.toBeNull()
-        const guardedTables = [
-            ...arrayMatch![1]!.matchAll(/'([a-z_]+)'/g),
-        ].map((match) => match[1]!)
-
-        expect([...guardedTables].sort()).toEqual(
-            [...TENANT_TABLES].sort()
+        const guardedTables = [...arrayMatch![1]!.matchAll(/'([a-z_]+)'/g)].map(
+            (match) => match[1]!
         )
+
+        expect([...guardedTables].sort()).toEqual([...TENANT_TABLES].sort())
     })
 })
 

@@ -25,15 +25,15 @@ The platform's own services follow the same rule. They live in the reserved root
 
 ## The kinds of connection
 
-| Connection | Meaning |
-| --- | --- |
-| Routes | A request travels this way: domain, router, balancer, service or component. |
-| Binds | A service or component connects to another under a name. |
-| Uses | A service uses a provider or an external API. |
-| Tool | A tool is attached to a service. |
-| Previews | A preview is wired to another preview, a copy or a stub. |
-| Deploys | A Git host or registry delivers code or an image. |
-| Shares | One service with no environments serves all of them. |
+| Connection | Meaning                                                                     |
+| ---------- | --------------------------------------------------------------------------- |
+| Routes     | A request travels this way: domain, router, balancer, service or component. |
+| Binds      | A service or component connects to another under a name.                    |
+| Uses       | A service uses a provider or an external API.                               |
+| Tool       | A tool is attached to a service.                                            |
+| Previews   | A preview is wired to another preview, a copy or a stub.                    |
+| Deploys    | A Git host or registry delivers code or an image.                           |
+| Shares     | One service with no environments serves all of them.                        |
 
 A component also depends on the service instance it belongs to. When an instance is down, everything routed to its components is affected.
 
@@ -58,7 +58,8 @@ The infrastructure screen opens at the top of the tree and shows its groups. You
 - **Crossings.** Every connection that crosses an environment, a boundary group or the platform.
 
 <DocCallout tone="info" title="One model, every screen">
-Routing, previews, tools and bindings are all views of this graph. Learning it once explains how the rest of Deployer fits together.
+    Routing, previews, tools and bindings are all views of this graph. Learning
+    it once explains how the rest of Deployer fits together.
 </DocCallout>
 
 ## Next

@@ -3,7 +3,11 @@ import { Context, Effect } from 'effect'
 
 import { ingressLanePublications } from '@deployer/nest-schema/global/traefik/index'
 
-import { DatabasePort, storage, type StorageFailure } from '../../database/storage'
+import {
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '../../database/storage'
 
 import type { PublishedLaneDocument } from './published-ingress'
 

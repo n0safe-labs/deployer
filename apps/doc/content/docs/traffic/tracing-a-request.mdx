@@ -1,6 +1,6 @@
 ---
 title: Tracing a request
-description: "Follow a request through your configuration without sending one, see why each router matched or not, and compare with the equivalent Traefik configuration."
+description: 'Follow a request through your configuration without sending one, see why each router matched or not, and compare with the equivalent Traefik configuration.'
 order: 7
 ---
 
@@ -14,26 +14,26 @@ Router choice follows explicit priority first, then the most specific rule. Midd
 
 ## Debugging common questions
 
-| Question | Where to look |
-|---|---|
-| Why does this URL go there? | The route map hop: the winning router and the priority or specificity that beat the others. |
-| Why 404? | The routers considered: none matched the host or path, or the default route has nothing behind it. |
-| Why 503? | The backend and endpoint group hops: no ready copy, a failed health check, an open circuit breaker. |
-| Why was I redirected or refused? | The middleware hops: redirect to HTTPS, basic auth, IP allow-list or rate limit. |
+| Question                         | Where to look                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Why does this URL go there?      | The route map hop: the winning router and the priority or specificity that beat the others.         |
+| Why 404?                         | The routers considered: none matched the host or path, or the default route has nothing behind it.  |
+| Why 503?                         | The backend and endpoint group hops: no ready copy, a failed health check, an open circuit breaker. |
+| Why was I redirected or refused? | The middleware hops: redirect to HTTPS, basic auth, IP allow-list or rate limit.                    |
 
 ## Worked example
 
 You open shop.com/api/orders and get a 503. The trace reads:
 
-| Hop | Result | Reason |
-|---|---|---|
-| Domain | Matched | shop.com is verified and points at the environment's address. |
-| Listener | Passed | Port 443, TLS accepted. |
-| Route map | Matched | The path rule for the API won over the root rule. Priority decides first, then how specific the rule is. |
-| Route actions | Applied | Prefix stripped, request identifier added. |
-| Traffic split | 100% to release 41 | No canary is running. |
-| Backend | Failed | Health check failing on every copy. |
-| Endpoint group | Empty | No ready copy in eu-west or us-east. |
+| Hop            | Result             | Reason                                                                                                   |
+| -------------- | ------------------ | -------------------------------------------------------------------------------------------------------- |
+| Domain         | Matched            | shop.com is verified and points at the environment's address.                                            |
+| Listener       | Passed             | Port 443, TLS accepted.                                                                                  |
+| Route map      | Matched            | The path rule for the API won over the root rule. Priority decides first, then how specific the rule is. |
+| Route actions  | Applied            | Prefix stripped, request identifier added.                                                               |
+| Traffic split  | 100% to release 41 | No canary is running.                                                                                    |
+| Backend        | Failed             | Health check failing on every copy.                                                                      |
+| Endpoint group | Empty              | No ready copy in eu-west or us-east.                                                                     |
 
 The routing was right; the problem is that the copies are not ready. You move to the service's health and its latest [release](/docs/operate/releases) rather than editing routes.
 

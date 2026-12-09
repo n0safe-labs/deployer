@@ -22,9 +22,7 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
-import {
-    invitationStatusLabel,
-} from '@/domains/organizations/format'
+import { invitationStatusLabel } from '@/domains/organizations/format'
 import {
     useActiveOrganization,
     useOrganizationInvitations,
@@ -91,7 +89,10 @@ function sortInvitations(
                     factor
                 )
             case 'invitedBy':
-                return (a.invitedBy ?? '').localeCompare(b.invitedBy ?? '') * factor
+                return (
+                    (a.invitedBy ?? '').localeCompare(b.invitedBy ?? '') *
+                    factor
+                )
             case 'expires':
                 return a.expiresAt.localeCompare(b.expiresAt) * factor
             case 'issued':

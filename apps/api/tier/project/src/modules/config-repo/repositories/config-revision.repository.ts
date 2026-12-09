@@ -641,10 +641,7 @@ async function applyProject(
             .where(
                 and(
                     eq(environments.projectId, projectId),
-                    eq(
-                        environments.organizationId,
-                        currentOrganizationId()
-                    ),
+                    eq(environments.organizationId, currentOrganizationId()),
                     eq(environments.name, environment.name)
                 )
             )
@@ -663,10 +660,7 @@ async function applyProject(
                 .where(
                     and(
                         eq(services.projectId, projectId),
-                        eq(
-                            services.organizationId,
-                            currentOrganizationId()
-                        ),
+                        eq(services.organizationId, currentOrganizationId()),
                         eq(services.name, service.name)
                     )
                 )

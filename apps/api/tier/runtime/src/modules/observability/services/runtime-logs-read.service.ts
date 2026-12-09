@@ -107,7 +107,11 @@ export class RuntimeLogsReadService extends Context.Service<
                     (signal) => repository.page(query, signal),
                     (cause) => cause
                 )
-                return this.pageOf(page, now, retention) satisfies RuntimeLogsPage
+                return this.pageOf(
+                    page,
+                    now,
+                    retention
+                ) satisfies RuntimeLogsPage
             })
         }
 

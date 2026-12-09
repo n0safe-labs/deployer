@@ -61,7 +61,9 @@ describe('the runtime log retention resolution', () => {
             maxRows: RUNTIME_LOG_MAX_ROWS,
         })
         expect(resolved.configurationError).toContain('between 7 and 3650')
-        expect(resolved.configurationError).toContain('between 10000 and 5000000')
+        expect(resolved.configurationError).toContain(
+            'between 10000 and 5000000'
+        )
     })
 
     it('keeps a disabled row disabled without changing its parsed window', () => {

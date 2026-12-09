@@ -1,6 +1,6 @@
 ---
 title: Routes and traffic splits
-description: "How a request is matched to a service, changed on the way, and shared between releases, with a worked example for one domain."
+description: 'How a request is matched to a service, changed on the way, and shared between releases, with a worked example for one domain.'
 order: 4
 ---
 
@@ -25,17 +25,17 @@ When services share a domain, for example the primary service on the apex and ot
 
 Once a route matches, actions shape the request and response.
 
-| Action | Default |
-|---|---|
-| Rewrite and prefix strip | Strips the base path when the API declares one. |
-| Redirects | None unless you add them. |
-| Request and response headers | Adds X-Request-Id and the forwarding headers. |
-| CORS | Set per route. |
-| Compression | On for text. |
-| Retries | Two retries on connection failure, for idempotent methods only. You can change the errors, the count and the per-try timeout. |
-| Timeout | The API's request timeout. |
-| Fault injection | Available for tests. |
-| Error pages | From the maintenance page set on the nearest group. |
+| Action                       | Default                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Rewrite and prefix strip     | Strips the base path when the API declares one.                                                                               |
+| Redirects                    | None unless you add them.                                                                                                     |
+| Request and response headers | Adds X-Request-Id and the forwarding headers.                                                                                 |
+| CORS                         | Set per route.                                                                                                                |
+| Compression                  | On for text.                                                                                                                  |
+| Retries                      | Two retries on connection failure, for idempotent methods only. You can change the errors, the count and the per-try timeout. |
+| Timeout                      | The API's request timeout.                                                                                                    |
+| Fault injection              | Available for tests.                                                                                                          |
+| Error pages                  | From the maintenance page set on the nearest group.                                                                           |
 
 ## Traffic splits (layer 7)
 
@@ -52,7 +52,8 @@ A preview's own route is never weighted into production.
 
 shop.com in production (the domain a group above the services owns): the storefront at the root, the API under /api, the back office under /admin, and a new checkout taking 10% of traffic.
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
   D[shop.com global 443] --> E[Edge policy]
   E --> R[Route map by path]
   R --> S[Root to storefront]
@@ -64,7 +65,8 @@ shop.com in production (the domain a group above the services owns): the storefr
   A --> AL[Strip prefix and 2 retries]
   B --> SI[Sign-in required]
   R41 --> BE[Eu west and us east least requests]
-  AL --> OC[1 copy no balancer]`} />
+  AL --> OC[1 copy no balancer]`}
+/>
 
 All of this is generated from five facts: the domain a group above sets, the storefront marked primary, the API's base path, the back office's tool exposure, and a canary rollout on the storefront. The domain is global because the service is placed in two regions. The API has one copy, so it needs no balancer, only a route. The back office is a tool, so sign-in is put in front of it.
 

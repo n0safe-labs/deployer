@@ -1,6 +1,6 @@
 ---
 title: Ports and exposure
-description: "How far each port reaches up the tree, how ports are found, and what the platform generates from them."
+description: 'How far each port reaches up the tree, how ports are found, and what the platform generates from them.'
 order: 8
 ---
 
@@ -10,20 +10,22 @@ Every process opens named ports, and each port says how far it reaches. This pag
 
 Exposure is a distance, narrowest first. A port can be reached from anything narrower than or equal to its exposure, never from anything wider.
 
-| Exposure | Reached by |
-| --- | --- |
-| Process | Only the process that opened it. |
-| Service | Every process and component of the same service. |
-| Group | Every service of the nearest group. |
+| Exposure | Reached by                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------- |
+| Process  | Only the process that opened it.                                                                   |
+| Service  | Every process and component of the same service.                                                   |
+| Group    | Every service of the nearest group.                                                                |
 | Ancestor | Every service below a named ancestor group, up to the root: a team, a division, the whole company. |
-| Public | The internet, through a router. |
+| Public   | The internet, through a router.                                                                    |
 
 The ancestor level replaces the older idea of making a service global and granting it to others. To share something with the whole company, expose its port up to the root group. To share it with one division, expose it up to that division.
 
 A database in the shop service with exposure "service" is reachable from the shop web app and nothing else. Raising it to "group" lets the other services of its group reach it. Defaults come from the [primitive](/docs/concepts/primitives): a web app starts public, an API starts at group level, and a data component inside a stack starts at service level.
 
 <DocCallout tone="info" title="What exists today">
-Today's screens offer process, service, project, global and public, with one level of groups called projects. Group and ancestor exposure over a deeper tree are Planned.
+    Today's screens offer process, service, project, global and public, with one
+    level of groups called projects. Group and ancestor exposure over a deeper
+    tree are Planned.
 </DocCallout>
 
 ## Declared or detected
@@ -36,13 +38,13 @@ A detection carries a **confidence**. It stays a suggestion until you confirm it
 
 You do not build the road to a port by hand. Deployer generates it from the exposure and the number of copies.
 
-| The port is | Deployer generates |
-| --- | --- |
-| Public HTTP | A public web balancer, a host name under the environment's domain, a certificate and a DNS record. |
-| Public TCP | A public TCP balancer passing TLS through. |
+| The port is                            | Deployer generates                                                                                                                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public HTTP                            | A public web balancer, a host name under the environment's domain, a certificate and a DNS record.                                                                                                    |
+| Public TCP                             | A public TCP balancer passing TLS through.                                                                                                                                                            |
 | Group or ancestor, with several copies | An internal web balancer and an internal name, the service's path reversed, such as `shop.storefront.northwind.internal`. Reachable by services inside the distance the port reaches, and no further. |
-| One copy | No balancer, only a route. The internal name goes straight to the copy. |
-| Any port with more than one copy | A backend whose health check copies the runner's probe. |
+| One copy                               | No balancer, only a route. The internal name goes straight to the copy.                                                                                                                               |
+| Any port with more than one copy       | A backend whose health check copies the runner's probe.                                                                                                                                               |
 
 Which kind of balancer is picked depends on the exposure and the protocol. The full path from a domain to a replica is in [The request path](/docs/traffic/request-path), and the balancer kinds are in [Load balancers](/docs/traffic/load-balancers). Each generated piece says which setting it came from, and you can take it over to customise it.
 
@@ -51,7 +53,9 @@ Which kind of balancer is picked depends on the exposure and the protocol. The f
 Putting a database, cache or queue on a public TCP port is almost always a mistake. Deployer generates the balancer you asked for and raises a warning that the component is a data component reachable from the internet. The graph shows it too, since the connection runs from the internet to a data component.
 
 <DocCallout tone="warning" title="Keep data components off the public level">
-If a partner has to reach a database, prefer a binding with the port exposed only as far as the common ancestor. A binding is limited to one name and one environment, where a public port is open to everyone.
+    If a partner has to reach a database, prefer a binding with the port exposed
+    only as far as the common ancestor. A binding is limited to one name and one
+    environment, where a public port is open to everyone.
 </DocCallout>
 
 ## Next

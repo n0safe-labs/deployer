@@ -372,7 +372,12 @@ export const metricSeriesSourceSchema = z.enum(['raw', 'rollup', 'none'])
 export type MetricSeriesSource = z.output<typeof metricSeriesSourceSchema>
 
 /** How a reader should draw a point; every point carries all four aggregates. */
-export const metricSeriesAggregationSchema = z.enum(['avg', 'min', 'max', 'sum'])
+export const metricSeriesAggregationSchema = z.enum([
+    'avg',
+    'min',
+    'max',
+    'sum',
+])
 export type MetricSeriesAggregation = z.output<
     typeof metricSeriesAggregationSchema
 >
@@ -520,12 +525,7 @@ export type ObservabilityDashboard = z.output<
 export const observabilityDashboardCreateSchema = z.object({
     name: z.string().trim().min(1).max(120),
     description: z.string().max(2000).nullable().default(null),
-    timeRangeSeconds: z
-        .number()
-        .int()
-        .min(300)
-        .max(2_592_000)
-        .default(3600),
+    timeRangeSeconds: z.number().int().min(300).max(2_592_000).default(3600),
     stepSeconds: z.number().int().min(10).max(3600).default(60),
     isDefault: z.boolean().default(false),
     panels: z.array(observabilityDashboardPanelInputSchema).max(12).default([]),
@@ -542,12 +542,7 @@ export type ObservabilityDashboardCreate = z.output<
 export const observabilityDashboardUpdateSchema = z.object({
     name: z.string().trim().min(1).max(120).optional(),
     description: z.string().max(2000).nullable().optional(),
-    timeRangeSeconds: z
-        .number()
-        .int()
-        .min(300)
-        .max(2_592_000)
-        .optional(),
+    timeRangeSeconds: z.number().int().min(300).max(2_592_000).optional(),
     stepSeconds: z.number().int().min(10).max(3600).optional(),
     isDefault: z.boolean().optional(),
     panels: z.array(observabilityDashboardPanelInputSchema).max(12).optional(),

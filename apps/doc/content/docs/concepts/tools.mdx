@@ -10,12 +10,12 @@ A tool is a helper that other services use: a database console, a metrics export
 
 A tool does not need to be wired by hand. It declares what it can run on, and the platform detects where it fits.
 
-| A tool declares | Example |
-| --- | --- |
-| What it runs on: kinds, image patterns, port numbers or names, protocols, labels, name patterns | Adminer runs on databases whose image matches postgres, mysql or mariadb. |
-| How it is detected: image, listening port, environment, label, probe | Redis Commander: by image, then by listening on 6379. |
-| Mode | A Postgres exporter is a sidecar. Mailpit is shared. |
-| Where it is attached | On a service, or on a group, which applies it to every matching service below. |
+| A tool declares                                                                                 | Example                                                                        |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| What it runs on: kinds, image patterns, port numbers or names, protocols, labels, name patterns | Adminer runs on databases whose image matches postgres, mysql or mariadb.      |
+| How it is detected: image, listening port, environment, label, probe                            | Redis Commander: by image, then by listening on 6379.                          |
+| Mode                                                                                            | A Postgres exporter is a sidecar. Mailpit is shared.                           |
+| Where it is attached                                                                            | On a service, or on a group, which applies it to every matching service below. |
 
 ## Modes
 
@@ -28,7 +28,9 @@ A tool does not need to be wired by hand. It declares what it can run on, and th
 A tool is attached on a service, and then serves that service. Or it is attached on a group, and then applies to every matching service below that group. Northwind attaches Mailpit and its secrets agent at the root, so they reach every matching service in the company. A console for databases can be attached on one team's group and reach only that team's databases.
 
 <DocCallout tone="warning" title="Planned">
-Attaching a tool on a group will arrive with the rest of the tree. Today a tool is owned by one project or shared, and shared tools are granted to the projects that use them.
+    Attaching a tool on a group will arrive with the rest of the tree. Today a
+    tool is owned by one project or shared, and shared tools are granted to the
+    projects that use them.
 </DocCallout>
 
 ## Proposed, never silently attached
@@ -44,7 +46,9 @@ A tool can also be a component of the service it serves. A database with its Adm
 A tool normally reaches only its group. Consoles can be dangerous if exposed, so admin paths of known tools are meant to sit behind sign-in.
 
 <DocCallout tone="warning" title="Planned">
-Sign-in in front of internal tools and previews belongs to the edge work that is still ahead. Keep consoles off the public level until it is available.
+    Sign-in in front of internal tools and previews belongs to the edge work
+    that is still ahead. Keep consoles off the public level until it is
+    available.
 </DocCallout>
 
 ## Next

@@ -20,16 +20,19 @@ bun run demo         # prints the tree, the per-node rows, the collected layers
 `packages/nest/effect/src/create-module-context.ts` derives one type:
 
 ```ts
-type Services = ProviderServices<M["providers"]> | ImportServices<M["imports"]> | ExtraServices<S>;
+type Services =
+    | ProviderServices<M['providers']>
+    | ImportServices<M['imports']>
+    | ExtraServices<S>
 ```
 
 A union of **provided tokens**. Three gaps follow:
 
-| Gap | Effect |
-|---|---|
-| A `Layer`'s `RIn` is never carried | A layer that needs `DatabasePort` compiles in a module that provides nothing. It fails inside `ManagedRuntime` on the first request that touches the service — or never. |
-| `ImportServices` only reads classes built by `createModuleContext` | `EnvModule`, `HealthModule.forRoot()`, `EffectRuntimeModule.forRoot({ layers })` contribute nothing. Call sites compensate by hand-listing keys after the metadata, which is exactly the list that drifts. |
-| The layer list lives on the runtime | `EffectRuntimeModule.forRoot({ layers: [UserLive, …] })` is a second place to declare what a module owns, and it is the only place that knows the requirements. The module that owns the layer knows neither its own `RIn` nor who provides it. |
+| Gap                                                                | Effect                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A `Layer`'s `RIn` is never carried                                 | A layer that needs `DatabasePort` compiles in a module that provides nothing. It fails inside `ManagedRuntime` on the first request that touches the service — or never.                                                                        |
+| `ImportServices` only reads classes built by `createModuleContext` | `EnvModule`, `HealthModule.forRoot()`, `EffectRuntimeModule.forRoot({ layers })` contribute nothing. Call sites compensate by hand-listing keys after the metadata, which is exactly the list that drifts.                                      |
+| The layer list lives on the runtime                                | `EffectRuntimeModule.forRoot({ layers: [UserLive, …] })` is a second place to declare what a module owns, and it is the only place that knows the requirements. The module that owns the layer knows neither its own `RIn` nor who provides it. |
 
 Two facts about the current call sites make this worse: `identity` and `project` pass seven
 keys to satisfy the type, and none of those keys is checked against the container.
@@ -67,7 +70,7 @@ Two doors remain for code you do not control:
   repo already does with ports (`DatabasePort`, `HealthRegistry`).
 
 What chaining does **not** fix: `DynamicModule` factories stay type-opaque unless wrapped,
-and two modules whose layers depend on each other's *outputs* cannot be ordered (import them
+and two modules whose layers depend on each other's _outputs_ cannot be ordered (import them
 as tokens instead).
 
 ---
@@ -78,12 +81,12 @@ Each module created by `createModuleContext` publishes one node:
 
 ```ts
 interface ModuleGraph {
-  readonly name: string;                  // "HealthDomainModule"
-  readonly provides: readonly string[];   // Context.Service tokens registered here
-  readonly ambient: readonly string[];    // keys visible here only, never importable
-  readonly layers: readonly AnyLayer[];   // layers this module owns
-  readonly imports: readonly ModuleGraph[];
-  readonly opaque: boolean;               // imported without effectModule: no types
+    readonly name: string // "HealthDomainModule"
+    readonly provides: readonly string[] // Context.Service tokens registered here
+    readonly ambient: readonly string[] // keys visible here only, never importable
+    readonly layers: readonly AnyLayer[] // layers this module owns
+    readonly imports: readonly ModuleGraph[]
+    readonly opaque: boolean // imported without effectModule: no types
 }
 ```
 
@@ -91,8 +94,8 @@ plus the type-only halves:
 
 ```ts
 interface EffectGraph<P = never, R = never> extends ModuleGraph {
-  readonly [Provided]?: P;
-  readonly [Required]?: R;
+    readonly [Provided]?: P
+    readonly [Required]?: R
 }
 ```
 
@@ -102,11 +105,11 @@ symbol on the module value, so a node cannot drift from its graph.
 
 Extras are **not** a second providers list. They are:
 
-| Extra | Meaning | In `P` | In `R` | Importable |
-|---|---|---|---|---|
-| `Layer<A, E, R>` | "this module owns this service" | `A` | `R` | yes |
-| `ServiceKey` | ambient: request-scoped, e.g. an actor | no | no | no |
-| `EffectContext<S>` | ambient, already typed | no | no | no |
+| Extra              | Meaning                                | In `P` | In `R` | Importable |
+| ------------------ | -------------------------------------- | ------ | ------ | ---------- |
+| `Layer<A, E, R>`   | "this module owns this service"        | `A`    | `R`    | yes        |
+| `ServiceKey`       | ambient: request-scoped, e.g. an actor | no     | no     | no         |
+| `EffectContext<S>` | ambient, already typed                 | no     | no     | no         |
 
 The ambient column is deliberate. An actor or correlation id is put in the request context by
 the oRPC middleware, not by a module. It belongs in this module's context and nowhere else,
@@ -136,8 +139,8 @@ type MissingServices<M, S> = Exclude<NodeRequirements<S>, NodeProvides<M, S>>;
 `Layer<ROut, E, RIn>` supplies both halves; nothing is restated:
 
 ```ts
-type LayerProvided<L> = L extends Layer.Layer<infer A, any, any> ? A : never;   // ROut
-type LayerRequired<L> = L extends Layer.Layer<any, any, infer R> ? R : never;   // RIn
+type LayerProvided<L> = L extends Layer.Layer<infer A, any, any> ? A : never // ROut
+type LayerRequired<L> = L extends Layer.Layer<any, any, infer R> ? R : never // RIn
 ```
 
 Imports are read through the node, never the class name, so `DynamicModule` works when its
@@ -145,10 +148,13 @@ factory returns a node:
 
 ```ts
 type GraphOf<E> =
-  E extends EffectGraphNode<infer P, infer R> ? EffectGraph<P, R>
-  : E extends { readonly module: infer M }
-    ? M extends EffectGraphNode<infer P, infer R> ? EffectGraph<P, R> : never
-    : never;
+    E extends EffectGraphNode<infer P, infer R>
+        ? EffectGraph<P, R>
+        : E extends { readonly module: infer M }
+          ? M extends EffectGraphNode<infer P, infer R>
+              ? EffectGraph<P, R>
+              : never
+          : never
 ```
 
 The context a handler gets is `NodeContext` — provides plus ambient; the check runs against
@@ -192,8 +198,8 @@ already editing.
 unknown metadata keys):
 
 ```ts
-const { name: moduleName, ...nest } = metadata;
-Module({ ...nest, providers })(EffectContextModule);
+const { name: moduleName, ...nest } = metadata
+Module({ ...nest, providers })(EffectContextModule)
 ```
 
 Rejected alternative: a required second argument carrying the error string. It forces every
@@ -206,9 +212,13 @@ call site to write a magic value and reads as a different API.
 `createModuleContext` appends the module's layers to its Nest providers under one token:
 
 ```ts
-const providers = layers.length === 0
-  ? nest.providers ?? []
-  : [...(nest.providers ?? []), { provide: EFFECT_MODULE_LAYERS, useValue: layers }];
+const providers =
+    layers.length === 0
+        ? (nest.providers ?? [])
+        : [
+              ...(nest.providers ?? []),
+              { provide: EFFECT_MODULE_LAYERS, useValue: layers },
+          ]
 ```
 
 `EffectRuntime` collects those tokens from the container (the same `DiscoveryService` walk it
@@ -216,9 +226,9 @@ already does for providers whose token is a `Context.Service`) and builds them o
 discovered services:
 
 ```ts
-const discovered = collectEffectLayer(discovery);          // existing
-const contributed = Layer.mergeAll(...collectModuleLayers(discovery)); // replaces forRoot({ layers })
-Layer.provideMerge(contributed, discovered);
+const discovered = collectEffectLayer(discovery) // existing
+const contributed = Layer.mergeAll(...collectModuleLayers(discovery)) // replaces forRoot({ layers })
+Layer.provideMerge(contributed, discovered)
 ```
 
 Consequences:
@@ -240,8 +250,8 @@ Consequences:
 `effectModule` is the adapter, not a registry:
 
 ```ts
-effectModule(HealthModule.forRoot({ indicators: "platform" }), [HealthRegistry]);
-effectModule(PlainLifecycleModule, [AppLifecycle]);
+effectModule(HealthModule.forRoot({ indicators: 'platform' }), [HealthRegistry])
+effectModule(PlainLifecycleModule, [AppLifecycle])
 ```
 
 It returns the same value (class or `DynamicModule`) with a node attached, and checks the
@@ -265,14 +275,14 @@ Rules:
 
 ## 8. Which check fires where
 
-| Question | When | Mechanism |
-|---|---|---|
-| May a handler `yield*` this service? | compile, at `.use(Module[EffectContextOf])` | `EffectContext<NodeContext>` |
-| Is a layer's `RIn` provided here? | compile, at `createModuleContext` | `MissingCheck` |
-| Does the import chain actually supply it? | compile, same site | `NodeProvides` includes imports |
-| Does an adapter's claim hold? | definition time | `effectModule` compares declared vs registered |
-| Which provider exists at which point? | any time | `describeEffectModuleTree` |
-| In what order will layers build? | runtime | `moduleLayers` in tree order |
+| Question                                  | When                                        | Mechanism                                      |
+| ----------------------------------------- | ------------------------------------------- | ---------------------------------------------- |
+| May a handler `yield*` this service?      | compile, at `.use(Module[EffectContextOf])` | `EffectContext<NodeContext>`                   |
+| Is a layer's `RIn` provided here?         | compile, at `createModuleContext`           | `MissingCheck`                                 |
+| Does the import chain actually supply it? | compile, same site                          | `NodeProvides` includes imports                |
+| Does an adapter's claim hold?             | definition time                             | `effectModule` compares declared vs registered |
+| Which provider exists at which point?     | any time                                    | `describeEffectModuleTree`                     |
+| In what order will layers build?          | runtime                                     | `moduleLayers` in tree order                   |
 
 Everything except the runtime build is static. There is no boot walk and no app-wide service
 registry; the class definition is the contract.
@@ -320,12 +330,12 @@ import time.
 
 ```ts
 export class HealthDomainModule extends createModuleContext({
-  imports: [HealthModule.forRoot({ indicators: "platform" })],
-  controllers: [HealthController],
-  providers: [
-    { provide: HealthRegistryRepository, useExisting: HealthRegistry },
-    { provide: HealthService, useValue: HealthService.live },
-  ],
+    imports: [HealthModule.forRoot({ indicators: 'platform' })],
+    controllers: [HealthController],
+    providers: [
+        { provide: HealthRegistryRepository, useExisting: HealthRegistry },
+        { provide: HealthService, useValue: HealthService.live },
+    ],
 }) {}
 ```
 
@@ -333,13 +343,17 @@ export class HealthDomainModule extends createModuleContext({
 
 ```ts
 export class HealthDomainModule extends createModuleContext(
-  {
-    name: "HealthDomainModule",
-    // The shared registry is a module we do not own: give it a typed face.
-    imports: [effectModule(HealthModule.forRoot({ indicators: "platform" }), [HealthRegistry])],
-    controllers: [HealthController],
-  },
-  HealthLive, // Layer<HealthService, never, HealthRegistry>
+    {
+        name: 'HealthDomainModule',
+        // The shared registry is a module we do not own: give it a typed face.
+        imports: [
+            effectModule(HealthModule.forRoot({ indicators: 'platform' }), [
+                HealthRegistry,
+            ]),
+        ],
+        controllers: [HealthController],
+    },
+    HealthLive // Layer<HealthService, never, HealthRegistry>
 ) {}
 ```
 
@@ -352,12 +366,17 @@ when the provider lives in a module of your own.
 
 ```ts
 export class ProjectDomainModule extends createModuleContext(
-  {
-    name: "ProjectDomainModule",
-    imports: [DatabasePortModule, ConfigurationCoreModule, EventsModule, CoreDomainModule],
-    controllers: [ProjectController],
-  },
-  ProjectLive,   // Layer<stores + use cases, E, DatabasePort | …>
+    {
+        name: 'ProjectDomainModule',
+        imports: [
+            DatabasePortModule,
+            ConfigurationCoreModule,
+            EventsModule,
+            CoreDomainModule,
+        ],
+        controllers: [ProjectController],
+    },
+    ProjectLive // Layer<stores + use cases, E, DatabasePort | …>
 ) {}
 ```
 
@@ -414,5 +433,5 @@ test/requirements.type-check.ts      compile proofs, run by `bun run type-check`
 ```
 
 `test/requirements.type-check.ts` is the contract: its two `@ts-expect-error` directives
-fail as *unused* if the check ever stops firing, including the one proving that an ambient
+fail as _unused_ if the check ever stops firing, including the one proving that an ambient
 key cannot substitute for an import.

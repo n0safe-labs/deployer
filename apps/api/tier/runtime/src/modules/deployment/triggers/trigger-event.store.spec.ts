@@ -1,7 +1,10 @@
 import { Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 
 import { DeploymentTriggerEventStore } from './trigger-event.store'
 
@@ -124,8 +127,7 @@ describe('DeploymentTriggerEventStore', () => {
     it('surfaces a write failure instead of pretending it recorded', async () => {
         const store = new DeploymentTriggerEventStore.live()
         const failingDb = {
-            use: () =>
-                Effect.fail(new Error('ledger unavailable')),
+            use: () => Effect.fail(new Error('ledger unavailable')),
         }
 
         const exit = await Effect.runPromiseExit(

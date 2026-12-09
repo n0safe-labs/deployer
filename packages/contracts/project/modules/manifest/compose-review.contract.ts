@@ -150,7 +150,9 @@ const composeReviewOps = standard.zod(
 
 export const serviceComposeReviewReadContract = composeReviewOps
     .read()
-    .summary('Read a service compose review (status, baseline and pending diff)')
+    .summary(
+        'Read a service compose review (status, baseline and pending diff)'
+    )
     .input((b) =>
         b.params(
             (p) =>

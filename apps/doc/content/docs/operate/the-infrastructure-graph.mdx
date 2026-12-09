@@ -1,6 +1,6 @@
 ---
 title: The infrastructure graph
-description: "How to read and use the graph screen to see what depends on what, what breaks if something fails, and where boundaries and environments are crossed."
+description: 'How to read and use the graph screen to see what depends on what, what breaks if something fails, and where boundaries and environments are crossed.'
 order: 9
 ---
 
@@ -13,7 +13,9 @@ The graph starts closed, on the children of the root group and nothing more. You
 When a connection leads to something hidden, Deployer lifts it to the nearest visible parent and merges it. Ten services in a closed group that call one database become one line labelled "10 links". Open the group and the ten lines appear.
 
 <DocCallout tone="info" title="One level of groups today">
-    Today's screens show one level of groups, called projects, with their services. Opening groups to any depth is planned, together with nested groups.
+    Today's screens show one level of groups, called projects, with their
+    services. Opening groups to any depth is planned, together with nested
+    groups.
 </DocCallout>
 
 ## Environment is a lens
@@ -26,26 +28,26 @@ Filters narrow the map to what you are looking at, so you can follow one kind of
 
 ## Edges and the direction of dependency
 
-| Edge | Meaning | Who depends on whom |
-| --- | --- | --- |
-| Routes | A request travels this way: domain, router, balancer, service or component | From depends on to |
-| Binds | A service or component connects to another under a name | From depends on to |
-| Uses | A service uses a provider or an outside API | From depends on to |
-| Tool | A tool is attached to a service | From depends on to |
-| Previews | A preview is wired to another preview, a copy or a stub | From depends on to |
-| Deploys | A git host or registry delivers code or an image to a service | To depends on from |
-| Shares | One service with no environments serves all of them | No dependency |
+| Edge     | Meaning                                                                    | Who depends on whom |
+| -------- | -------------------------------------------------------------------------- | ------------------- |
+| Routes   | A request travels this way: domain, router, balancer, service or component | From depends on to  |
+| Binds    | A service or component connects to another under a name                    | From depends on to  |
+| Uses     | A service uses a provider or an outside API                                | From depends on to  |
+| Tool     | A tool is attached to a service                                            | From depends on to  |
+| Previews | A preview is wired to another preview, a copy or a stub                    | From depends on to  |
+| Deploys  | A git host or registry delivers code or an image to a service              | To depends on from  |
+| Shares   | One service with no environments serves all of them                        | No dependency       |
 
 A component also depends on the instance it belongs to, so when an instance is down, everything routed to its components is affected.
 
 ## Questions the graph answers
 
-| Question | What it shows |
-| --- | --- |
+| Question     | What it shows                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------- |
 | Blast radius | What stops working, directly or through others, if this node does. It works for a whole group too. |
-| Dependencies | What this node needs to work, however far down |
-| Path | The shortest chain of connections between two nodes |
-| Crossings | Every edge that crosses an environment, a boundary group or the platform |
+| Dependencies | What this node needs to work, however far down                                                     |
+| Path         | The shortest chain of connections between two nodes                                                |
+| Crossings    | Every edge that crosses an environment, a boundary group or the platform                           |
 
 Crossings matter most. A preview that reads production, or a production service that needs something in staging, is found by the model. Nobody draws it by hand.
 
@@ -55,17 +57,17 @@ For Northwind, "the orders database is slow" starts by opening it and reading it
 
 The graph also lists findings, each with a severity.
 
-| Finding | Severity |
-| --- | --- |
-| A preview reaches production | Danger if it can write, warning if it only reads |
-| Production depends on a non-production service | Danger |
-| A production service is stopped but still routed | Danger |
-| A failing service has dependents | Danger |
-| Staging reads production | Warning |
-| A service calls across a boundary that does not allow it | Warning |
-| A domain points nowhere, or is routed but not verified | Warning |
-| A preview is past its time | Warning |
-| A tool has no target, or a service is not deployed | Info |
+| Finding                                                  | Severity                                         |
+| -------------------------------------------------------- | ------------------------------------------------ |
+| A preview reaches production                             | Danger if it can write, warning if it only reads |
+| Production depends on a non-production service           | Danger                                           |
+| A production service is stopped but still routed         | Danger                                           |
+| A failing service has dependents                         | Danger                                           |
+| Staging reads production                                 | Warning                                          |
+| A service calls across a boundary that does not allow it | Warning                                          |
+| A domain points nowhere, or is routed but not verified   | Warning                                          |
+| A preview is past its time                               | Warning                                          |
+| A tool has no target, or a service is not deployed       | Info                                             |
 
 The environment kind is what these findings key on, so a company that names its environment prod in one group and production in another still gets the same findings.
 
@@ -78,7 +80,8 @@ Opening a service shows its instances, and opening an instance shows its compone
 The platform's own services live under the reserved root group `_internal`. They appear in the graph like a customer's services, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's own queue.
 
 <DocCallout tone="warning" title="Planned: live traffic">
-    The graph shows declared connections. It will also show live traffic on its edges: request rates and errors between services.
+    The graph shows declared connections. It will also show live traffic on its
+    edges: request rates and errors between services.
 </DocCallout>
 
 ## Next

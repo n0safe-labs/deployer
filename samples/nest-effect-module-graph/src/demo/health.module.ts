@@ -1,6 +1,6 @@
-import { createModuleContext } from "../effect-graph";
-import { HealthRegistryModule } from "./health-registry.module";
-import { HealthLive } from "./health.service";
+import { createModuleContext } from '../effect-graph'
+import { HealthRegistryModule } from './health-registry.module'
+import { HealthLive } from './health.service'
 
 /**
  * The domain module chains itself to the registry.
@@ -13,6 +13,6 @@ import { HealthLive } from "./health.service";
  * There is no app-level layer list to update and nothing to check at boot.
  */
 export class HealthDomainModule extends createModuleContext(
-	{ name: "HealthDomainModule", imports: [HealthRegistryModule] },
-	HealthLive,
+    { name: 'HealthDomainModule', imports: [HealthRegistryModule] },
+    HealthLive
 ) {}

@@ -31,7 +31,10 @@ export class EgressController extends MeshController {
 
     egress() {
         return {
-            apply: procedure(egress.apply).effect(function* ({ input, context }) {
+            apply: procedure(egress.apply).effect(function* ({
+                input,
+                context,
+            }) {
                 return yield* serveMeshPeer(context)(
                     Effect.gen(function* () {
                         const executor = yield* EgressExecutor
@@ -39,26 +42,28 @@ export class EgressController extends MeshController {
                     })
                 )
             }),
-            status: procedure(egress.status).effect(
-                function* ({ input, context }) {
-                    return yield* serveMeshPeer(context)(
-                        Effect.gen(function* () {
-                            const executor = yield* EgressExecutor
-                            return yield* executor.status(input)
-                        })
-                    )
-                }
-            ),
-            remove: procedure(egress.remove).effect(
-                function* ({ input, context }) {
-                    return yield* serveMeshPeer(context)(
-                        Effect.gen(function* () {
-                            const executor = yield* EgressExecutor
-                            return yield* executor.remove(input.chain)
-                        })
-                    )
-                }
-            ),
+            status: procedure(egress.status).effect(function* ({
+                input,
+                context,
+            }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const executor = yield* EgressExecutor
+                        return yield* executor.status(input)
+                    })
+                )
+            }),
+            remove: procedure(egress.remove).effect(function* ({
+                input,
+                context,
+            }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const executor = yield* EgressExecutor
+                        return yield* executor.remove(input.chain)
+                    })
+                )
+            }),
         }
     }
 }

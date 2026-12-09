@@ -1,6 +1,6 @@
 ---
-title: "Shared services and the platform group"
-description: "Services exposed up to an ancestor, the reserved platform group, and providers and outside APIs declared on groups."
+title: 'Shared services and the platform group'
+description: 'Services exposed up to an ancestor, the reserved platform group, and providers and outside APIs declared on groups.'
 order: 11
 ---
 
@@ -19,7 +19,9 @@ In the graph, every service's use of one is a connection, so "who depends on ide
 How far a shared service reaches is the exposure of its port: a team, a division or the whole company. A service outside that distance cannot bind to it, and a call into it is flagged as a warning. The binding gives the consumer a stable name and a variable. See [Ports and exposure](/docs/concepts/ports-and-exposure) and [Bindings and the network](/docs/concepts/bindings-and-the-network).
 
 <DocCallout tone="info" title="What exists today">
-Today's screens show shared services beside the projects, and the owner grants each one to the projects that need it. Exposing a port up to an ancestor replaces that in the model Deployer is moving to, and is Planned.
+    Today's screens show shared services beside the projects, and the owner
+    grants each one to the projects that need it. Exposing a port up to an
+    ancestor replaces that in the model Deployer is moving to, and is Planned.
 </DocCallout>
 
 ## The platform group
@@ -35,17 +37,18 @@ What it shows you:
 That gives one answer to "what does my API depend on?", whether the dependency is a customer database or the platform's queue. When you install the platform on its first node, these services appear there.
 
 <DocCallout tone="warning" title="Planned">
-Backing up the platform itself, and moving it to a new server, will be expressed as a backup policy on this group.
+    Backing up the platform itself, and moving it to a new server, will be
+    expressed as a backup policy on this group.
 </DocCallout>
 
 ## Providers and outside APIs
 
 The things outside your platform are nodes too. They are declared on a group and visible to everything below it. Connect a Git host at the root and every service in the company can use it. Connect a different DNS provider on one group and only that subtree does.
 
-| Node | Examples |
-| --- | --- |
-| Provider | Git hosts, DNS providers, registries, clouds, secret managers, notification channels |
-| Outside API | Stripe for payments, Google for maps |
+| Node        | Examples                                                                             |
+| ----------- | ------------------------------------------------------------------------------------ |
+| Provider    | Git hosts, DNS providers, registries, clouds, secret managers, notification channels |
+| Outside API | Stripe for payments, Google for maps                                                 |
 
 A service connects to a provider or an outside API with a "uses" connection. A Git host or registry delivers code or an image, and that delivery is a connection too. Because they are nodes, "what depends on Stripe?" or "what breaks if our registry is down?" is answered the same way as any other dependency question.
 

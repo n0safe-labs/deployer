@@ -23,10 +23,7 @@ import {
     serviceComposeConfigHash,
     type ComposeSourceIdentity,
 } from '../domain/compose-review'
-import type {
-    ComposeDiff,
-    ComposeSnapshot,
-} from '../domain/compose-snapshot'
+import type { ComposeDiff, ComposeSnapshot } from '../domain/compose-snapshot'
 import {
     ServiceComposeReviewRepository,
     type ComposeReviewServiceFacts,
@@ -137,9 +134,7 @@ function missingView(input: {
         branch: input.source.branch,
         path: input.source.path,
         fingerprint:
-            input.snapshot === undefined
-                ? null
-                : fingerprintOf(input.snapshot),
+            input.snapshot === undefined ? null : fingerprintOf(input.snapshot),
         reviewedFingerprint: null,
         serviceConfigHash: input.serviceConfigHash,
         baselineSnapshot: null,
@@ -304,8 +299,7 @@ export class ComposeReviewService extends Context.Service<
                 if (fingerprint !== input.fingerprint) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
-                            reason:
-                                'The snapshot does not match the fingerprint the review was planned with. Check the file again.',
+                            reason: 'The snapshot does not match the fingerprint the review was planned with. Check the file again.',
                         })
                     )
                 }
@@ -318,28 +312,22 @@ export class ComposeReviewService extends Context.Service<
                     if (input.expectedVersion !== 0) {
                         return yield* Effect.fail(
                             new ProjectConflict({
-                                reason:
-                                    'No compose review exists yet; expected version 0 for the first review.',
+                                reason: 'No compose review exists yet; expected version 0 for the first review.',
                             })
                         )
                     }
-                    const row = yield* repository.applyBaseline(
-                        serviceId,
-                        0,
-                        {
-                            source: input.source,
-                            snapshot: input.snapshot,
-                            fingerprint,
-                            serviceConfigHash: configHash,
-                            reviewedBy,
-                            at,
-                        }
-                    )
+                    const row = yield* repository.applyBaseline(serviceId, 0, {
+                        source: input.source,
+                        snapshot: input.snapshot,
+                        fingerprint,
+                        serviceConfigHash: configHash,
+                        reviewedBy,
+                        at,
+                    })
                     if (row === null) {
                         return yield* Effect.fail(
                             new ProjectConflict({
-                                reason:
-                                    'Another reviewer recorded the first compose review at the same time. Reload and review again.',
+                                reason: 'Another reviewer recorded the first compose review at the same time. Reload and review again.',
                             })
                         )
                     }
@@ -359,8 +347,7 @@ export class ComposeReviewService extends Context.Service<
                 ) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'The compose file changed again since this change was planned. Check for changes and review the current file.',
+                            reason: 'The compose file changed again since this change was planned. Check for changes and review the current file.',
                         })
                     )
                 }
@@ -370,24 +357,21 @@ export class ComposeReviewService extends Context.Service<
                 ) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'There is no planned change to accept. Check the compose file for changes first.',
+                            reason: 'There is no planned change to accept. Check the compose file for changes first.',
                         })
                     )
                 }
                 if (!sameComposeSource(existing, input.source)) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'The repository, branch or file changed since the review was planned. Check for changes and review the current file.',
+                            reason: 'The repository, branch or file changed since the review was planned. Check for changes and review the current file.',
                         })
                     )
                 }
                 if (existing.serviceConfigHash !== configHash) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'The service’s compose configuration (builder, file or profiles) changed since the review was planned. Check for changes and review the current configuration.',
+                            reason: 'The service’s compose configuration (builder, file or profiles) changed since the review was planned. Check for changes and review the current configuration.',
                         })
                     )
                 }
@@ -406,8 +390,7 @@ export class ComposeReviewService extends Context.Service<
                 if (row === null) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'The compose review changed while it was being accepted. Reload and review the current state.',
+                            reason: 'The compose review changed while it was being accepted. Reload and review the current state.',
                         })
                     )
                 }

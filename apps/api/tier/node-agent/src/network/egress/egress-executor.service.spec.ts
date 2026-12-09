@@ -7,10 +7,7 @@ import {
     workloadEgressPolicy,
 } from '@deployer/node-agent-contracts/node/egress-rules'
 
-import {
-    DockerEngine,
-    type DockerEngineShape,
-} from '../doors/docker-engine'
+import { DockerEngine, type DockerEngineShape } from '../doors/docker-engine'
 import { HostCommands, type CommandResult } from '../host-commands.port'
 
 import { EgressExecutor } from './egress-executor.service'
@@ -57,7 +54,11 @@ class FakeIptables {
             return { ...base, code: 127, stderr: 'not found' }
         }
         if (this.permissionDenied) {
-            return { ...base, code: 4, stderr: 'Permission denied (you must be root)' }
+            return {
+                ...base,
+                code: 4,
+                stderr: 'Permission denied (you must be root)',
+            }
         }
         const args = argv[0] === '-w' ? argv.slice(2) : argv
         const [verb, first, ...rest] = args
@@ -70,7 +71,11 @@ class FakeIptables {
         if (verb === '-S' && first !== undefined) {
             const rules = this.chains.get(first)
             return rules === undefined
-                ? { ...base, code: 1, stderr: 'No chain/target/match by that name' }
+                ? {
+                      ...base,
+                      code: 1,
+                      stderr: 'No chain/target/match by that name',
+                  }
                 : {
                       ...base,
                       stdout: [`-N ${first}`, ...rules].join('\n'),
@@ -181,11 +186,8 @@ class FakeIptables {
 const fakeHost = (iptables: FakeIptables) => ({
     run: (command: string, argv: readonly string[]) =>
         Effect.succeed(iptables.run(command, argv)),
-    runWithInput: (
-        command: string,
-        argv: readonly string[],
-        input: string
-    ) => Effect.succeed(iptables.restore(command, argv, input)),
+    runWithInput: (command: string, argv: readonly string[], input: string) =>
+        Effect.succeed(iptables.restore(command, argv, input)),
 })
 
 type FakeWorld = {
@@ -447,10 +449,7 @@ describe('EgressExecutor', () => {
             executor.apply({ chain: policy.chain })
         )
         expect(first.scope).toBe('tasks')
-        expect(first.selectors.sort()).toEqual([
-            '10.20.0.5/32',
-            '10.20.0.6/32',
-        ])
+        expect(first.selectors.sort()).toEqual(['10.20.0.5/32', '10.20.0.6/32'])
 
         world.setTasks([
             { label: labels, nodeId: 'node-1', addresses: ['10.20.0.5'] },
@@ -464,9 +463,7 @@ describe('EgressExecutor', () => {
         expect(second.selectors).toEqual(['10.20.0.5/32'])
         expect(
             iptables.dockerUser.filter((rule) => rule.includes(policy.chain))
-        ).toEqual([
-            `-A DOCKER-USER -s 10.20.0.5/32 -j ${policy.chain}`,
-        ])
+        ).toEqual([`-A DOCKER-USER -s 10.20.0.5/32 -j ${policy.chain}`])
 
         // The policy disappears: once the runtime's confirmation window lapses, the next
         // pass removes the chain it left behind.

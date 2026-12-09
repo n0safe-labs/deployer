@@ -142,9 +142,7 @@ export class ContainerTenancy extends Context.Service<
                                 reason: `Service tenant check failed: ${String(cause)}`,
                             })
                     )
-                    if (
-                        service?.organizationId !== organizationId
-                    ) {
+                    if (service?.organizationId !== organizationId) {
                         return yield* new RuntimeNotFound({
                             reason: `Service '${serviceId}' not found`,
                         })

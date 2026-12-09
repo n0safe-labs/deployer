@@ -1,6 +1,6 @@
 ---
 title: The request path
-description: "The ten layers a request crosses from a domain name to a single running copy, and how each one is generated, read and taken over."
+description: 'The ten layers a request crosses from a domain name to a single running copy, and how each one is generated, read and taken over.'
 order: 1
 ---
 
@@ -10,7 +10,8 @@ Every request to your services takes a path that is fully declared and fully con
 
 The path is modelled the way a cloud load balancer is split into an address, a certificate, a routing map, backends and endpoint groups. The difference is that every layer starts with a sensible default.
 
-<Mermaid chart={`flowchart TD
+<Mermaid
+    chart={`flowchart TD
   A[1 Domain] --> B[2 Address]
   B --> C[3 Listener]
   C --> D[4 Edge policy]
@@ -19,20 +20,21 @@ The path is modelled the way a cloud load balancer is split into an address, a c
   F --> G[7 Traffic split]
   G --> H[8 Backend]
   H --> I[9 Endpoint group]
-  I --> J[10 Replica]`} />
+  I --> J[10 Replica]`}
+/>
 
-| Layer | What it is |
-|---|---|
-| 1. Domain | The name people type, its DNS zone and records, and the certificate that proves it. |
-| 2. Address | The IP addresses the name points to: global or regional, IPv4 and IPv6, reserved so they survive rebuilds. |
-| 3. Listener | The ports and protocols that accept connections, the TLS policy and the redirect from HTTP to HTTPS. |
-| 4. Edge policy | Firewall, rate limits, sign-in and other protection applied before any routing. |
-| 5. Route map | The rules that pick a destination from the host, path, headers and priority. |
-| 6. Route actions | What happens to a matched request: rewrite, headers, compression, retries, timeouts, error pages. |
-| 7. Traffic split | How traffic is shared between releases or services: weights, canary steps, mirroring. |
-| 8. Backend | How requests are balanced across copies: algorithm, health check, affinity, circuit breaker. |
-| 9. Endpoint group | Which copies receive traffic, in which environment and region, including endpoints outside the platform. |
-| 10. Replica | One running copy of a component, ready when its health probe passes. |
+| Layer             | What it is                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| 1. Domain         | The name people type, its DNS zone and records, and the certificate that proves it.                        |
+| 2. Address        | The IP addresses the name points to: global or regional, IPv4 and IPv6, reserved so they survive rebuilds. |
+| 3. Listener       | The ports and protocols that accept connections, the TLS policy and the redirect from HTTP to HTTPS.       |
+| 4. Edge policy    | Firewall, rate limits, sign-in and other protection applied before any routing.                            |
+| 5. Route map      | The rules that pick a destination from the host, path, headers and priority.                               |
+| 6. Route actions  | What happens to a matched request: rewrite, headers, compression, retries, timeouts, error pages.          |
+| 7. Traffic split  | How traffic is shared between releases or services: weights, canary steps, mirroring.                      |
+| 8. Backend        | How requests are balanced across copies: algorithm, health check, affinity, circuit breaker.               |
+| 9. Endpoint group | Which copies receive traffic, in which environment and region, including endpoints outside the platform.   |
+| 10. Replica       | One running copy of a component, ready when its health probe passes.                                       |
 
 Details for each group of layers are on the pages that follow: [domains and certificates](/docs/traffic/domains-and-certificates) cover layers 1 to 3, [edge protection](/docs/traffic/edge-protection) layer 4, [routes and traffic splits](/docs/traffic/routes-and-traffic-splits) layers 5 to 7, and [load balancers](/docs/traffic/load-balancers) layers 8 to 10.
 
@@ -40,42 +42,49 @@ Details for each group of layers are on the pages that follow: [domains and cert
 
 A layer is never configured from nothing. Each one reads settings already made higher in the tree. The nearest group that sets a value wins.
 
-| Where it is set | What it contributes to the path |
-|---|---|
+| Where it is set              | What it contributes to the path                                                                                                                                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The groups above the service | The domain, from the nearest group that sets one. The DNS provider and the certificate issuer, from the nearest group that connects one. The regions, from placement. The network stance, from the nearest boundary. |
-| The root group | The baseline edge policy and the access provider used for previews and tools. |
-| The environment | Its kind (production, staging or preview) and therefore its subdomain. |
-| The service | Its tier, its owner and the environments it runs in. |
-| A component | Port exposure and protocol, number of copies, placement, rollout strategy, and the runner's health probe. |
+| The root group               | The baseline edge policy and the access provider used for previews and tools.                                                                                                                                        |
+| The environment              | Its kind (production, staging or preview) and therefore its subdomain.                                                                                                                                               |
+| The service                  | Its tier, its owner and the environments it runs in.                                                                                                                                                                 |
+| A component                  | Port exposure and protocol, number of copies, placement, rollout strategy, and the runner's health probe.                                                                                                            |
 
 So a public web port, a domain on a group above and a health probe are enough to produce a domain, a certificate, a route and a health-checked backend. See [Ports and exposure](/docs/concepts/ports-and-exposure) for how a port becomes public, and [Groups and settings](/docs/concepts/groups-and-settings) for how settings flow down the tree.
 
 <DocCallout tone="warning" title="Planned">
-Today's screens show one level of groups, called projects, and settings on each service. Defaults that come from any ancestor group, and an edge baseline set on the root group, will arrive with nested groups and settings that cascade.
+    Today's screens show one level of groups, called projects, and settings on
+    each service. Defaults that come from any ancestor group, and an edge
+    baseline set on the root group, will arrive with nested groups and settings
+    that cascade.
 </DocCallout>
 
 ## Generated, never hidden
 
 <DocCallout tone="info" title="The principle">
-Every generated piece says which setting it came from, for example "from: port http 3000 of web, exposure public". Changing that setting regenerates the piece. Taking the piece over detaches only that piece: from then on it is yours, the generator leaves it alone, and the screen shows what it would have generated next to what you set.
+    Every generated piece says which setting it came from, for example "from:
+    port http 3000 of web, exposure public". Changing that setting regenerates
+    the piece. Taking the piece over detaches only that piece: from then on it
+    is yours, the generator leaves it alone, and the screen shows what it would
+    have generated next to what you set.
 </DocCallout>
 
 This matters for two reasons. You can always answer "why does this exist?" by reading the piece. And customising one layer does not cost you the rest: if you take over a route map to add a rule, the certificate, the balancers and the edge policy stay generated and keep following your settings.
 
 ## What the model says, what the platform generates
 
-| When the model says | The platform generates |
-|---|---|
-| A component has a public HTTP port | A public web balancer, a host rule under the environment's domain, a certificate and a DNS record. |
-| It has more than one copy | A backend with a health check taken from the runner's probe. One copy needs no balancer, only a route. |
+| When the model says                                                 | The platform generates                                                                                                                                                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A component has a public HTTP port                                  | A public web balancer, a host rule under the environment's domain, a certificate and a DNS record.                                                                                                  |
+| It has more than one copy                                           | A backend with a health check taken from the runner's probe. One copy needs no balancer, only a route.                                                                                              |
 | A port's exposure is group or ancestor and the component has copies | An internal web balancer and an internal name (the service's path reversed, such as shop.storefront.northwind.internal), reachable by services inside the distance the port reaches and no further. |
-| A port is TCP and public | A public TCP balancer with TLS passed through, and a warning when the component is a data store. |
-| The service is critical | Outlier detection, a circuit breaker, zone spreading, a stricter rate limit and alerts to the owner. |
-| The rollout is canary | A traffic split that follows the canary steps, gated by the component's objectives. |
-| A preview is created | Its own host, a route to that preview only, and sign-in in front. |
-| The service's placement spans several regions | A global address, nearest-region routing and failover between regions. |
-| An API declares a base path and shares a domain | A path rule that strips the prefix on the shared host. |
-| The service is in maintenance (planned) | Its routes answer with the maintenance page while private traffic continues. |
+| A port is TCP and public                                            | A public TCP balancer with TLS passed through, and a warning when the component is a data store.                                                                                                    |
+| The service is critical                                             | Outlier detection, a circuit breaker, zone spreading, a stricter rate limit and alerts to the owner.                                                                                                |
+| The rollout is canary                                               | A traffic split that follows the canary steps, gated by the component's objectives.                                                                                                                 |
+| A preview is created                                                | Its own host, a route to that preview only, and sign-in in front.                                                                                                                                   |
+| The service's placement spans several regions                       | A global address, nearest-region routing and failover between regions.                                                                                                                              |
+| An API declares a base path and shares a domain                     | A path rule that strips the prefix on the shared host.                                                                                                                                              |
+| The service is in maintenance (planned)                             | Its routes answer with the maintenance page while private traffic continues.                                                                                                                        |
 
 ## Next
 

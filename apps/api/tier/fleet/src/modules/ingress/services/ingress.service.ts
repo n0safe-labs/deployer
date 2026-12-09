@@ -1460,11 +1460,7 @@ export class IngressService extends Context.Service<
                 // REFUSED: admitting traffic that was asked to be authenticated is the one
                 // outcome the setting exists to prevent.
                 const groupPolicies = yield* store.groupPoliciesForServices(
-                    [
-                        ...new Set(
-                            routeRows.map((row) => row.route.serviceId)
-                        ),
-                    ],
+                    [...new Set(routeRows.map((row) => row.route.serviceId))],
                     input.envKind
                 )
                 if (groupPolicies.size > 0) {
@@ -1474,24 +1470,22 @@ export class IngressService extends Context.Service<
                     for (const policy of groupPolicies.values()) {
                         byGroup.set(policy.groupId, policy)
                     }
-                    const evaluated = [...byGroup.values()].map(
-                        (policy) => ({
-                            policy,
-                            plan: planWorkloadTrafficPolicy({
-                                runtimeKind,
-                                stance: policy.stance,
-                                mutualTls: policy.mutualTls,
-                                // The provisioning plane here mounts no client CA into
-                                // Traefik and injects no workload certificate. Those are
-                                // facts, not guesses; a future sidecar/cert plane flips
-                                // them and the same plan starts emitting fragments.
-                                material: {
-                                    edgeCaFile: false,
-                                    workloadCert: false,
-                                },
-                            }),
-                        })
-                    )
+                    const evaluated = [...byGroup.values()].map((policy) => ({
+                        policy,
+                        plan: planWorkloadTrafficPolicy({
+                            runtimeKind,
+                            stance: policy.stance,
+                            mutualTls: policy.mutualTls,
+                            // The provisioning plane here mounts no client CA into
+                            // Traefik and injects no workload certificate. Those are
+                            // facts, not guesses; a future sidecar/cert plane flips
+                            // them and the same plan starts emitting fragments.
+                            material: {
+                                edgeCaFile: false,
+                                workloadCert: false,
+                            },
+                        }),
+                    }))
                     yield* store.recordTrafficPolicyReports(
                         evaluated.map(({ policy, plan }) =>
                             toTrafficPolicyReportView(plan, {
@@ -1502,12 +1496,8 @@ export class IngressService extends Context.Service<
                         )
                     )
                     const refusal = evaluated
-                        .map(({ plan }) =>
-                            assertTrafficPolicyClaimable(plan)
-                        )
-                        .find(
-                            (reason): reason is string => reason !== null
-                        )
+                        .map(({ plan }) => assertTrafficPolicyClaimable(plan))
+                        .find((reason): reason is string => reason !== null)
                     if (refusal !== undefined) {
                         return yield* Effect.fail(
                             new FleetInvalid({
@@ -1573,9 +1563,7 @@ export class IngressService extends Context.Service<
                     const matcher = matcherOf(row.route.matcher)
                     const split = row.route.split as StoredSplit | null
                     const visibility: 'private' | 'public' =
-                        row.route.visibility === 'public'
-                            ? 'public'
-                            : 'private'
+                        row.route.visibility === 'public' ? 'public' : 'private'
                     const view: RouteView = {
                         name: row.route.name,
                         ...(row.route.externalUrl !== null
@@ -1635,9 +1623,9 @@ export class IngressService extends Context.Service<
                 for (const lane of INGRESS_PUBLISH_LANES) {
                     const laneRoutes = routeEntries
                         .filter((entry) =>
-                            publishLanesForVisibility(entry.visibility).includes(
-                                lane
-                            )
+                            publishLanesForVisibility(
+                                entry.visibility
+                            ).includes(lane)
                         )
                         .map((entry) => entry.view)
                     const result = compileIngress({
@@ -1680,14 +1668,38 @@ export class IngressService extends Context.Service<
                 // a future rollback has the exact data it made live).
                 const snapshotContent: Record<string, unknown> = {
                     http: {
-                        routers: mergeLane(laneDocuments.map((lane) => lane.document.http.routers)),
-                        services: mergeLane(laneDocuments.map((lane) => lane.document.http.services)),
-                        middlewares: mergeLane(laneDocuments.map((lane) => lane.document.http.middlewares)),
-                        serversTransports: mergeLane(laneDocuments.map((lane) => lane.document.http.serversTransports)),
+                        routers: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.http.routers
+                            )
+                        ),
+                        services: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.http.services
+                            )
+                        ),
+                        middlewares: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.http.middlewares
+                            )
+                        ),
+                        serversTransports: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.http.serversTransports
+                            )
+                        ),
                     },
                     udp: {
-                        routers: mergeLane(laneDocuments.map((lane) => lane.document.udp.routers)),
-                        services: mergeLane(laneDocuments.map((lane) => lane.document.udp.services)),
+                        routers: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.udp.routers
+                            )
+                        ),
+                        services: mergeLane(
+                            laneDocuments.map(
+                                (lane) => lane.document.udp.services
+                            )
+                        ),
                     },
                     lanes: Object.fromEntries(
                         laneDocuments.map((lane) => [
@@ -1701,9 +1713,10 @@ export class IngressService extends Context.Service<
                 }
                 const hash = hashDocument(input.envKind, snapshotContent)
 
-                const activeLanes = (
-                    yield* store.listActiveLanePublications()
-                ).filter((row) => row.envKind === input.envKind)
+                const activeLanes =
+                    (yield* store.listActiveLanePublications()).filter(
+                        (row) => row.envKind === input.envKind
+                    )
                 const activeByLane = new Map(
                     activeLanes.map((row) => [row.lane, row])
                 )

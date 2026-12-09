@@ -89,8 +89,8 @@ export default function OrganizationInvitePage() {
             <Shell>
                 <Heading title="Invitation declined" />
                 <InlineAlert tone="info" title="You declined the invitation">
-                    The link no longer works, and the organization's members have
-                    not been changed.
+                    The link no longer works, and the organization's members
+                    have not been changed.
                 </InlineAlert>
                 {session === null ? null : (
                     <Button asChild variant="secondary" className="w-full">
@@ -209,9 +209,9 @@ export default function OrganizationInvitePage() {
             ) : emailMismatch ? (
                 <>
                     <InlineAlert tone="warn" title="Wrong account">
-                        This invitation is for {invitation.email}. You are signed
-                        in as {session.user.email}. Sign out and sign in with the
-                        invited address.
+                        This invitation is for {invitation.email}. You are
+                        signed in as {session.user.email}. Sign out and sign in
+                        with the invited address.
                     </InlineAlert>
                     <Button
                         variant="secondary"
@@ -261,9 +261,7 @@ export default function OrganizationInvitePage() {
                         consequence="The invitation is marked declined and the link stops working. An owner or admin can invite you again."
                         confirmLabel="Decline invitation"
                         pending={decline.pending}
-                        onConfirm={() =>
-                            decline.mutateAsync({ token })
-                        }
+                        onConfirm={() => decline.mutateAsync({ token })}
                     />
                 </>
             )}

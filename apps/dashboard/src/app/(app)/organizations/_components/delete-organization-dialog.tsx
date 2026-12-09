@@ -32,8 +32,8 @@ export function DeleteOrganizationPanel({
         >
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
                 <p className="text-muted-foreground max-w-prose">
-                    The server refuses while the organization still owns projects,
-                    services or databases. Move or delete them first.
+                    The server refuses while the organization still owns
+                    projects, services or databases. Move or delete them first.
                 </p>
                 <Button
                     variant="danger"

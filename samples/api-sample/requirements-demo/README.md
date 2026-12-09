@@ -34,15 +34,15 @@ and on each use of it in the provider's own file (`src/modules/mesh/services/dir
 The facts come from disk, so they refresh when you **save** (the rule re-reads them when a file it was built from changed);
 unsaved edits are not reflected until then. The first lint of a session takes ~1–2 s for this demo.
 
-| Fixture | Expected |
-|---|---|
-| `consumer-ok.module.ts` | clean — imports the module that exports what its controller yields |
-| `declared.module.ts` | clean — a plain `@Module` wrapped with `declareModule` |
-| `consumer-missing-import.module.ts` | `requirementFlow`: `DirectoryReaderController` needs `MeshDirectory` and `ReplicaStore` (one finding each) |
+| Fixture                             | Expected                                                                                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `consumer-ok.module.ts`             | clean — imports the module that exports what its controller yields                                                                                                          |
+| `declared.module.ts`                | clean — a plain `@Module` wrapped with `declareModule`                                                                                                                      |
+| `consumer-missing-import.module.ts` | `requirementFlow`: `DirectoryReaderController` needs `MeshDirectory` and `ReplicaStore` (one finding each)                                                                  |
 | `directory-without-store.module.ts` | `requirementFlow`, at both ends: on `DirectoryReaderController` in the module, and on each use of `ReplicaStore` inside `MeshDirectory`'s own file (`directory.service.ts`) |
-| `broken-exports.module.ts` | `requirementFlow`: `LeaseSigner` exported but not provided or imported (`unknownExport`); `MeshClock` provided twice (`duplicateProvider`) |
-| `unicode-positions.module.ts` | `requirementFlow`: the same gap as `consumer-missing-import`, after accents/emoji/CJK on the same line — positions must stay exact |
-| `legacy.module.ts` | `requireModuleContext`: bare `@Module` |
+| `broken-exports.module.ts`          | `requirementFlow`: `LeaseSigner` exported but not provided or imported (`unknownExport`); `MeshClock` provided twice (`duplicateProvider`)                                  |
+| `unicode-positions.module.ts`       | `requirementFlow`: the same gap as `consumer-missing-import`, after accents/emoji/CJK on the same line — positions must stay exact                                          |
+| `legacy.module.ts`                  | `requireModuleContext`: bare `@Module`                                                                                                                                      |
 
 `MeshClock` / `LeaseSigner` are never reported: `PlatformModule` is global, and the gate subtracts globals like the
 root type check does.
@@ -51,135 +51,140 @@ root type check does.
 
 1. **An endpoint's requirements are its body.**
 
-   ```ts
-   procedure(directoryContract.register)
-     .effect(function* ({ input }) {
-       const directory = yield* MeshDirectory;   // requirements = MeshDirectory | ReplicaStore | MeshClock | LeaseSigner
-       return yield* directory.register(input);
-     });
-   ```
+    ```ts
+    procedure(directoryContract.register).effect(function* ({ input }) {
+        const directory = yield* MeshDirectory // requirements = MeshDirectory | ReplicaStore | MeshClock | LeaseSigner
+        return yield* directory.register(input)
+    })
+    ```
 
-   `procedure()` mirrors `implement()`'s generics exactly — `TContract extends RouterContract`,
-   `TInitialContext extends Context = DefaultInitialContext`, `config?: ProcedureConfig` — and returns
-   `RequirementImplementer<TContract, TInitialContext & object>`. A router contract stays a router (`procedure(router)`
-   maps every procedure key, nested routers included), and `$context()` / `$config()` keep the typed `.effect`.
+    `procedure()` mirrors `implement()`'s generics exactly — `TContract extends RouterContract`,
+    `TInitialContext extends Context = DefaultInitialContext`, `config?: ProcedureConfig` — and returns
+    `RequirementImplementer<TContract, TInitialContext & object>`. A router contract stays a router (`procedure(router)`
+    maps every procedure key, nested routers included), and `$context()` / `$config()` keep the typed `.effect`.
 
-   What differs is only `.effect()`: it returns the `R` of everything the handler yields, carried in the procedure's
-   type. Nothing is declared, nothing drifts from the body, and `.use(middleware)` keeps the same typing at every step.
-   The handler is a plain generator, so yielding several services directly needs no `Effect.gen` wrapper.
+    What differs is only `.effect()`: it returns the `R` of everything the handler yields, carried in the procedure's
+    type. Nothing is declared, nothing drifts from the body, and `.use(middleware)` keeps the same typing at every step.
+    The handler is a plain generator, so yielding several services directly needs no `Effect.gen` wrapper.
 
 2. **A module follows Nest's visibility rules.**
 
-   ```ts
-   export const MeshDomainModule = createModuleContext({
-     imports: [PlatformModule],                       // MeshClock + LeaseSigner come from its exports
-     controllers: [MeshDirectoryController, MeshRelayController],
-     providers: [{ provide: MeshDirectory, useValue: MeshDirectory.live }, ...],
-     exports: [MeshDirectory],                        // what its importers may use
-   });
+    ```ts
+    export const MeshDomainModule = createModuleContext({
+      imports: [PlatformModule],                       // MeshClock + LeaseSigner come from its exports
+      controllers: [MeshDirectoryController, MeshRelayController],
+      providers: [{ provide: MeshDirectory, useValue: MeshDirectory.live }, ...],
+      exports: [MeshDirectory],                        // what its importers may use
+    });
 
-   export type MeshRequirements = UnmetOf<typeof MeshDomainModule>; // never
-   ```
+    export type MeshRequirements = UnmetOf<typeof MeshDomainModule>; // never
+    ```
 
-   | Visible to a module's controllers | Not visible |
-   |---|---|
-   | its own `providers` | a sibling's providers |
-   | the `exports` of the modules it `imports` | a **parent's** providers |
-   | what an imported module **re-exports** (`exports: [SomeModule]`) | an import's un-exported providers |
-   | the `exports` of every **global** module | |
+    | Visible to a module's controllers                                | Not visible                       |
+    | ---------------------------------------------------------------- | --------------------------------- |
+    | its own `providers`                                              | a sibling's providers             |
+    | the `exports` of the modules it `imports`                        | a **parent's** providers          |
+    | what an imported module **re-exports** (`exports: [SomeModule]`) | an import's un-exported providers |
+    | the `exports` of every **global** module                         |                                   |
 
-   A module cannot be fixed by its importer: if it needs a service, it imports the module that exports it. `UnmetOf<M>`
-   is therefore `ControllerNeeds<M> - Visible<M>`, and the root's set is its own plus everything its subtree could not
-   resolve — never a subtraction.
+    A module cannot be fixed by its importer: if it needs a service, it imports the module that exports it. `UnmetOf<M>`
+    is therefore `ControllerNeeds<M> - Visible<M>`, and the root's set is its own plus everything its subtree could not
+    resolve — never a subtraction.
 
-   `createModuleContext<const M, const S>(metadata): RequirementModule<M, S>` keeps `M` as a type parameter, so the
-   requirement set is **computed from the metadata** — a pure type function, no static fields, no runtime registry. A
-   wrapper keeps the generic:
+    `createModuleContext<const M, const S>(metadata): RequirementModule<M, S>` keeps `M` as a type parameter, so the
+    requirement set is **computed from the metadata** — a pure type function, no static fields, no runtime registry. A
+    wrapper keeps the generic:
 
-   ```ts
-   const withMetadata = <const M extends MetadataInput>(metadata: M) => createModuleContext(metadata);
-   const App = withMetadata({ imports: [PlatformModule, MeshDomainModule] });
-   ```
+    ```ts
+    const withMetadata = <const M extends MetadataInput>(metadata: M) =>
+        createModuleContext(metadata)
+    const App = withMetadata({ imports: [PlatformModule, MeshDomainModule] })
+    ```
 
 3. **The composition root resolves, and is checked.**
 
-   ```ts
-   const rootModule = assertRequirementsMet(AppModule); // main.ts
-   ```
+    ```ts
+    const rootModule = assertRequirementsMet(AppModule) // main.ts
+    ```
 
-   `assertRequirementsMet` takes `M & RequirementsMet<M>`. A missing service is a type error naming it:
-   `Missing<MeshClock>`. When everything resolves it is the identity — there is nothing to forget at runtime.
+    `assertRequirementsMet` takes `M & RequirementsMet<M>`. A missing service is a type error naming it:
+    `Missing<MeshClock>`. When everything resolves it is the identity — there is nothing to forget at runtime.
 
 4. **Globals are explicit, and they are globals at runtime too.**
 
-   ```ts
-   export const PlatformModule = declareModule(PlatformNestModule, {
-     provides: [MeshClock, LeaseSigner],
-     global: true,                      // type-side marker *and* Nest's `@Global()`
-   });
+    ```ts
+    export const PlatformModule = declareModule(PlatformNestModule, {
+      provides: [MeshClock, LeaseSigner],
+      global: true,                      // type-side marker *and* Nest's `@Global()`
+    });
 
-   createModuleContext({ ... }, { global: true }); // same, for a module you own
-   ```
+    createModuleContext({ ... }, { global: true }); // same, for a module you own
+    ```
 
-   A module's `UnmetOf` still lists what it cannot resolve — a module does not know the app's globals — and the
-   composition root, the only place that sees the whole tree, subtracts them (`ResolveGlobals`). The option also applies
-   `@Global()` to the class, because the runtime reads `Module.isGlobal` to scope request contexts; a type-only global
-   would compile and then fail at runtime.
+    A module's `UnmetOf` still lists what it cannot resolve — a module does not know the app's globals — and the
+    composition root, the only place that sees the whole tree, subtracts them (`ResolveGlobals`). The option also applies
+    `@Global()` to the class, because the runtime reads `Module.isGlobal` to scope request contexts; a type-only global
+    would compile and then fail at runtime.
 
 5. **Foreign modules join by annotation, unmodified.**
 
-   ```ts
-   @Module({ providers: [{ provide: MeshClock, useValue: MeshClock.live }], exports: [MeshClock] })
-   class PlatformNestModule {}
+    ```ts
+    @Module({
+        providers: [{ provide: MeshClock, useValue: MeshClock.live }],
+        exports: [MeshClock],
+    })
+    class PlatformNestModule {}
 
-   export const PlatformModule = declareModule(PlatformNestModule, { provides: [MeshClock] });
-   ```
+    export const PlatformModule = declareModule(PlatformNestModule, {
+        provides: [MeshClock],
+    })
+    ```
 
-   `declareModule` is a type annotation plus one runtime guarantee: every claimed `provides` token is checked against the
-   module's Nest metadata, so a lie throws when the module file is imported instead of failing on the first request.
-   `exports` defaults to `provides`, which is what a module that hands on its providers does. No `requires`: a module's
-   needs come from its own controllers, which a foreign module's type does not expose. The module keeps its `@Module`,
-   providers and exports untouched.
+    `declareModule` is a type annotation plus one runtime guarantee: every claimed `provides` token is checked against the
+    module's Nest metadata, so a lie throws when the module file is imported instead of failing on the first request.
+    `exports` defaults to `provides`, which is what a module that hands on its providers does. No `requires`: a module's
+    needs come from its own controllers, which a foreign module's type does not expose. The module keeps its `@Module`,
+    providers and exports untouched.
 
 6. **The runtime context is scoped exactly like the types.**
 
-   ```ts
-   // app.module.ts — the ORPC context is chosen per controller, not per app
-   context: (executionContext: ExecutionContext) => ({
-     "effect/context": runtime.contextFor(executionContext.getClass()),
-   }),
-   ```
+    ```ts
+    // app.module.ts — the ORPC context is chosen per controller, not per app
+    context: (executionContext: ExecutionContext) => ({
+      "effect/context": runtime.contextFor(executionContext.getClass()),
+    }),
+    ```
 
-   `EffectRuntime.contextFor(controller)` looks up the `Module` that owns the controller and builds its context from
-   `module.providers`, the `exports` of its imports (re-exports resolved), and the `exports` of every module where
-   `isGlobal` is true. A controller whose module never imported a service cannot reach it — the same rule `UnmetOf`
-   enforces at compile time, enforced again at runtime from Nest's own graph.
+    `EffectRuntime.contextFor(controller)` looks up the `Module` that owns the controller and builds its context from
+    `module.providers`, the `exports` of its imports (re-exports resolved), and the `exports` of every module where
+    `isGlobal` is true. A controller whose module never imported a service cannot reach it — the same rule `UnmetOf`
+    enforces at compile time, enforced again at runtime from Nest's own graph.
 
-   ```ts
-   export type AppServices = AllServicesOfModule<typeof AppModule>; // every provider in the tree
-   export type ForControllers = ModuleServices<typeof MeshDomainModule>; // what one module can yield
-   ```
+    ```ts
+    export type AppServices = AllServicesOfModule<typeof AppModule> // every provider in the tree
+    export type ForControllers = ModuleServices<typeof MeshDomainModule> // what one module can yield
+    ```
 
-   Before flipping a service, ask what changes: `EFFECT_SCOPE_REPORT=1` logs, per controller, the services that are
-   registered in the container but outside its module scope — exactly the set that will start failing.
+    Before flipping a service, ask what changes: `EFFECT_SCOPE_REPORT=1` logs, per controller, the services that are
+    registered in the container but outside its module scope — exactly the set that will start failing.
 
-   Derive it where you consume it, never inside the root: a type-level reference from the root back to its own derived
-   type is a cycle, and TypeScript silently degrades inference to the constraint — which is how an inline `imports: [...]`
-   ends up rejected.
+    Derive it where you consume it, never inside the root: a type-level reference from the root back to its own derived
+    type is a cycle, and TypeScript silently degrades inference to the constraint — which is how an inline `imports: [...]`
+    ends up rejected.
 
 ## The types
 
-| Type | Meaning |
-|---|---|
-| `RequirementModule<M, S>` | a Nest class + `[EffectContextOf]`, `[ExportsOf]`, `[UnmetRequirementsOf]`, `[AllServicesOf]` (all type-only) |
-| `UnmetOf<typeof M>` | what the module and its subtree could not resolve (globals included, until the root) |
-| `GlobalServices<typeof M>` | the exports of every global module in the subtree |
-| `declareModule(M, { provides, exports })` | brings a foreign Nest module into the flow, type-only |
-| `procedure(contract, config?).effect(handler)` | `implement()` whose `.effect()` returns the handler's requirements |
-| `ModuleServices<typeof M>` | what its own controllers can `yield*` (providers + imports' exports) |
-| `AllServicesOfModule<typeof M>` | every provider in its subtree — the container the runtime builds |
-| `RequirementsMet<M>` | `M`, or `Missing<U>` when a requirement is unmet |
-| `RequiredBy<P>` | the services a procedure declared, read off its context type |
+| Type                                           | Meaning                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `RequirementModule<M, S>`                      | a Nest class + `[EffectContextOf]`, `[ExportsOf]`, `[UnmetRequirementsOf]`, `[AllServicesOf]` (all type-only) |
+| `UnmetOf<typeof M>`                            | what the module and its subtree could not resolve (globals included, until the root)                          |
+| `GlobalServices<typeof M>`                     | the exports of every global module in the subtree                                                             |
+| `declareModule(M, { provides, exports })`      | brings a foreign Nest module into the flow, type-only                                                         |
+| `procedure(contract, config?).effect(handler)` | `implement()` whose `.effect()` returns the handler's requirements                                            |
+| `ModuleServices<typeof M>`                     | what its own controllers can `yield*` (providers + imports' exports)                                          |
+| `AllServicesOfModule<typeof M>`                | every provider in its subtree — the container the runtime builds                                              |
+| `RequirementsMet<M>`                           | `M`, or `Missing<U>` when a requirement is unmet                                                              |
+| `RequiredBy<P>`                                | the services a procedure declared, read off its context type                                                  |
 
 ## Layout
 
@@ -212,7 +217,7 @@ given, `declareModule` and `assertRequirementsMet` are identity, `requires()` st
 `effect/context` and forwards the context untouched, and the whole app serves a real request.
 
 `requirements.test-d.ts` proves the type contract with `expectTypeOf` / `toEqualTypeOf`: what a module sees (own
-providers, imports' exports, re-exports, and the two things it must *not* see — an import's private providers and a
+providers, imports' exports, re-exports, and the two things it must _not_ see — an import's private providers and a
 parent's providers), what each endpoint's body declares, that the root gate is callable only when resolved, that a
 generic wrapper keeps the requirement set, and how a foreign annotation contributes.
 
@@ -224,7 +229,7 @@ compiling with `Missing<[DirectoryReaderController, ReplicaStore]>`, because the
 ## Why `procedure()` and not a global `.effect` override
 
 A `declare module "@orpc/server"` overload was the first attempt. It works only while the package's own `.effect`
-signature is *inapplicable* — which is true for `implement(contract).effect(...)`, and stops being true the moment a
+signature is _inapplicable_ — which is true for `implement(contract).effect(...)`, and stops being true the moment a
 middleware injects `effect/context`, because then the package's signature is applicable again and wins overload
 resolution:
 
@@ -245,8 +250,8 @@ Type 'RequirementModule<{...}>' is not assignable to type 'Missing<[MeshRelayCon
 ```
 
 The pair matters under Nest semantics: a parent cannot fix a child, so the service name alone would send you to the
-wrong file. An error at the composition root means *"some module declares a controller that uses this and provides it
-nowhere"*, and the pair says which one.
+wrong file. An error at the composition root means _"some module declares a controller that uses this and provides it
+nowhere"_, and the pair says which one.
 
 Unmet requirements surface at the root because they are types, not expressions: a module with a hole is still a valid
 Nest module, and only an assertion fails. To get the error at the module's own definition instead, wrap it:
@@ -259,7 +264,7 @@ export const MeshDomainModule = assertRequirementsMet(createModuleContext({ ... 
 message, assert through the type instead — same check, one line:
 
 ```ts
-const rootModule: RequirementsMet<typeof AppModule> = AppModule;
+const rootModule: RequirementsMet<typeof AppModule> = AppModule
 // Type 'RequirementModule<{...}>' is not assignable to type 'Missing<LeaseSigner>'.
 ```
 
