@@ -188,11 +188,15 @@ services:
           path: ../../../../../tooling
           target: /app/tooling
           ignore: *watch-ignore
-        - action: sync
-          initial_sync: true
-          path: ../../../../../vendor
-          target: /app/vendor
-          ignore: *watch-ignore
+        # ── NO `vendor` SYNC, ON PURPOSE ─────────────────────────────────────
+        # The committed lockfile is registry-mode (no `vendor/*` workspaces)
+        # because `vendor/` is git-ignored and absent from a public checkout,
+        # and the image installs from the registry. Syncing the host's
+        # linked-development `vendor/` tree into `/app` reintroduced workspaces
+        # the lockfile does not describe, and Turbo's first build discovery
+        # failed with "Workspace 'vendor/packages/errors' not found in lockfile".
+        # The image already carries the one vendored launcher it needs
+        # (`vendor/tooling/bin-pkg-build/bin`); no package source comes from here.
         - action: sync
           initial_sync: true
           path: ../../../../../infra
