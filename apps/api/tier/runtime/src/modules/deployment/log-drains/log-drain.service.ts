@@ -17,6 +17,8 @@ import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
 import {
     LogDrainNotFoundError,
     LogDrainValidationError,
+    decodeLogDrainDeliveryCursor,
+    encodeLogDrainDeliveryCursor,
     normalizeLogDrainFilter,
     sanitizeLogDrainHeaders,
     validateLogDrainUrl,
@@ -45,6 +47,7 @@ export type LogDrainServiceShape = {
         drainId?: string | undefined
         status?: 'retrying' | 'delivered' | 'failed' | 'dead-letter' | undefined
         limit?: number | undefined
+        cursor?: string | undefined
     }) => Effect.Effect<LogDrainDeliveries, unknown>
 }
 
@@ -283,13 +286,45 @@ export class LogDrainService extends Context.Service<
             status?:
                 'retrying' | 'delivered' | 'failed' | 'dead-letter' | undefined
             limit?: number | undefined
+            cursor?: string | undefined
         }): ReturnType<LogDrainServiceShape['deliveries']> {
             return Effect.gen({ self: this }, function* () {
+                const limit = input.limit ?? 50
+                const cursor =
+                    input.cursor === undefined
+                        ? null
+                        : decodeLogDrainDeliveryCursor(input.cursor)
+                if (input.cursor !== undefined && cursor === null) {
+                    return yield* new RuntimeInvalid({
+                        reason: 'The delivery cursor is not valid.',
+                    })
+                }
+                // One extra row answers "is there an older page?" without a
+                // second count query; the page itself stays `limit` rows.
                 const rows = yield* attempt(() =>
-                    this.store.listDeliveries(input)
+                    this.store.listDeliveries({
+                        ...(input.drainId === undefined
+                            ? {}
+                            : { drainId: input.drainId }),
+                        ...(input.status === undefined
+                            ? {}
+                            : { status: input.status }),
+                        ...(cursor === null ? {} : { cursor }),
+                        limit: limit + 1,
+                    })
                 )
+                const page = rows.slice(0, limit)
+                const last = page.at(-1)
+                const nextCursor =
+                    rows.length > limit && last !== undefined
+                        ? encodeLogDrainDeliveryCursor({
+                              createdAt: last.createdAt,
+                              id: last.id,
+                          })
+                        : null
                 return {
-                    deliveries: rows.map(toDeliveryView),
+                    deliveries: page.map(toDeliveryView),
+                    nextCursor,
                     generatedAt: new Date().toISOString(),
                 }
             })

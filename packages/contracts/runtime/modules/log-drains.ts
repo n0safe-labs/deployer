@@ -7,10 +7,14 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 /**
  * Outbound log drains.
  *
- * A drain copies deployment/service log lines to one operator-chosen HTTP endpoint.
- * The runtime persists the drain, batches the lines and records every delivery
+ * A drain copies deployment log lines to one operator-chosen HTTP endpoint. The
+ * runtime persists the drain, batches the lines and records every delivery
  * attempt; the local `deployment_logs` rows remain the record and keep working when
  * every destination is down.
+ *
+ * Service/container logs (`runtime_logs`) are NOT forwarded yet: the collector
+ * never calls this pipeline, so the screen and this contract say "deployment logs"
+ * rather than promising a stream the runtime does not send.
  *
  * `headers` and `token` are write-only: the API accepts them on create/update and
  * reports only header NAMES and `tokenConfigured`. They are encrypted at rest.
@@ -217,10 +221,20 @@ export const logDrainDeliveryQuerySchema = z.object({
     drainId: z.uuid().optional(),
     status: logDrainDeliveryStatusSchema.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
+    /**
+     * Opaque keyset cursor: the `nextCursor` of the previous page.
+     *
+     * The ledger is not a fixed window. A cursor lets an old drain page back
+     * through its whole history instead of the screen saying "no recent
+     * delivery" because only the newest 500 rows were ever read.
+     */
+    cursor: z.string().trim().min(1).max(200).optional(),
 })
 
 export const logDrainDeliveriesSchema = z.object({
     deliveries: z.array(logDrainDeliverySchema),
+    /** The cursor for the next (older) page, or null when this is the last page. */
+    nextCursor: z.string().nullable(),
     generatedAt: z.string(),
 })
 export type LogDrainDeliveries = z.output<typeof logDrainDeliveriesSchema>

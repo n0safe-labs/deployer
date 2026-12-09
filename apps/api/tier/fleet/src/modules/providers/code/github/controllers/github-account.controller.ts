@@ -352,6 +352,10 @@ export class GitHubAppsController {
                     redirectBase ?? `${base}/github/manifest/callback`
 
                 const stateToken = crypto.randomUUID()
+                // A SECOND, independent single-use token: the manifest callback
+                // proves the code, the install callback proves the installation
+                // belongs to a flow this user started.
+                const installStateToken = crypto.randomUUID()
                 const appName = `deployer-${Math.random().toString(36).slice(2, 10)}`
 
                 // GitHub echoes this in the callback. Persist it for this user
@@ -360,6 +364,12 @@ export class GitHubAppsController {
                 yield* apps.putManifestState(stateToken, {
                     userId,
                     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+                })
+                yield* apps.putManifestState(installStateToken, {
+                    userId,
+                    // Installing on an organisation may wait for an owner's
+                    // approval; 30 minutes is short enough to be a nonce.
+                    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
                 })
 
                 // After the user INSTALLS the app (choosing all/subset repos),
@@ -374,7 +384,7 @@ export class GitHubAppsController {
                           /\/callback$/,
                           ''
                       )
-                const installCallbackUrl = `${webCallbackBase}/install-callback?appName=${encodeURIComponent(appName)}`
+                const installCallbackUrl = `${webCallbackBase}/install-callback?appName=${encodeURIComponent(appName)}&state=${encodeURIComponent(installStateToken)}`
 
                 // The GitHub App manifest definition — POSTed to GitHub so the
                 // create-app page is PREFILLED (instead of a blank manual form).
@@ -414,6 +424,7 @@ export class GitHubAppsController {
                     reachable: true,
                     publicUrl: state.publicUrl,
                     appName,
+                    installState: installStateToken,
                 }
             })
     }
@@ -473,8 +484,9 @@ export class GitHubAppsController {
             .use(requireAuth())
             .use(accessRequired(Registry.can('write')))
             .use(requirePlatformRole(CODE_ADMIN_ROLES))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const apps = yield* GithubAppsStore
+                const gitHub = yield* GitHub
                 return yield* Effect.gen(function* () {
                     // Guard: the installation id must be numeric (GitHub returns a number).
                     const parsed = Number(input.installationId)
@@ -483,7 +495,56 @@ export class GitHubAppsController {
                             reason: `Invalid installation id: ${input.installationId}`,
                         })
                     }
+
+                    // The setup URL carried a single-use token minted at
+                    // manifest start for THIS user. Consume it before any read
+                    // or write, so a crafted callback cannot attach an
+                    // installation to the platform.
+                    const stateValid = yield* apps.consumeManifestState(
+                        input.state,
+                        context.auth.user.id
+                    )
+                    if (!stateValid) {
+                        return yield* new FleetInvalid({
+                            reason: 'The installation state is invalid, expired or was already used. Start the installation again from Git providers.',
+                        })
+                    }
+
                     // Match by the unique appName embedded in the setup URL.
+                    const row = yield* apps.findByName(input.appName)
+                    if (row === null) {
+                        return yield* new FleetNotFound({
+                            reason: `GitHub App not found by name: ${input.appName}`,
+                        })
+                    }
+
+                    // Proving the installation is real and belongs to THIS app
+                    // needs the app's credentials. A callback that names an
+                    // arbitrary installation id must not attach it: GitHub must
+                    // list the id among this app's installations, BEFORE the
+                    // row is updated.
+                    yield* ensureAppRegistered(row)
+                    const installations = yield* gitHub
+                        .listInstallations(row.id)
+                        .pipe(
+                            Effect.catch((error) =>
+                                Effect.fail(
+                                    new FleetInvalid({
+                                        reason: `Could not verify the installation with GitHub: ${describeFailure(error)}`,
+                                    })
+                                )
+                            )
+                        )
+                    if (
+                        !installations.some(
+                            (installation) => installation.id === parsed
+                        )
+                    ) {
+                        return yield* new FleetInvalid({
+                            reason: `Installation ${String(parsed)} does not belong to GitHub App ${input.appName}.`,
+                        })
+                    }
+
                     const updated = yield* apps.setInstallationByName(
                         input.appName,
                         String(parsed)
@@ -493,6 +554,7 @@ export class GitHubAppsController {
                             reason: `GitHub App not found by name: ${input.appName}`,
                         })
                     }
+
                     yield* Effect.logInfo(
                         `GitHub App ${updated.appId} installation recorded: ${String(parsed)}`
                     )

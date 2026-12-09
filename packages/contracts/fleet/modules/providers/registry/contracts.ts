@@ -19,6 +19,11 @@ export const registrySchema = z.object({
     host: z.string().min(1),
     username: z.string().min(1),
     isActive: z.boolean(),
+    /**
+     * Whether a token/password is stored. The value itself is never returned;
+     * this is the only fact the screen needs to say "saved" vs "none".
+     */
+    hasPassword: z.boolean(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

@@ -19,7 +19,8 @@ const CONFIG = {
 
 function makeService(
     mesh: Record<string, unknown>,
-    targetNodeId: string | null = 'node-a'
+    targetNodeId: string | null = 'node-a',
+    stepUpCritical = true
 ) {
     const fleet = {
         getLocalNode: vi.fn(() =>
@@ -28,8 +29,11 @@ function makeService(
             )
         ),
     }
+    const identity = {
+        status: vi.fn(() => Effect.succeed({ critical: stepUpCritical })),
+    }
     const effectFor = vi.fn((name: string) =>
-        name === 'fleet' ? { ...fleet, ...mesh } : {}
+        name === 'fleet' ? { ...fleet, ...mesh } : identity
     )
     const service = provideTo(new NodeService.live(), (effect) =>
         effect.pipe(
@@ -42,7 +46,7 @@ function makeService(
 }
 
 describe('the node settings write surface', () => {
-    it('forwards a matching node config update without the target id', async () => {
+    it('forwards a matching node config update without the target id or a node-reported field', async () => {
         const mesh = {
             updateNodeConfig: vi.fn(() =>
                 Effect.succeed({ success: true, config: CONFIG })
@@ -60,14 +64,51 @@ describe('the node settings write surface', () => {
             service.updateConfig(input.nodeId, input)
         )
 
+        // `region` is reported by the node; the shared mesh controller discards
+        // it, so the BFF no longer forwards it (and no longer claims it was saved).
         expect(mesh.updateNodeConfig).toHaveBeenCalledWith({
-            region: 'eu',
             databaseUrl: 'postgres://deployer:secret@db:5432/deployer',
         })
         expect(config.nodeId).toBe('node-a')
         expect(config.databaseUrlMasked).toBe(
             'postgres://deployer:••••@db:5432/deployer'
         )
+    })
+
+    it('refuses a database URL change without a critical step-up', async () => {
+        const mesh = {
+            updateNodeConfig: vi.fn(() =>
+                Effect.succeed({ success: true, config: CONFIG })
+            ),
+        }
+        const { service } = makeService(mesh, 'node-a', false)
+
+        await expect(
+            Effect.runPromise(
+                service.updateConfig('node-a', {
+                    databaseUrl: 'postgres://elsewhere/db',
+                })
+            )
+        ).rejects.toMatchObject({ _tag: 'SettingsNodeStepUpRequired' })
+        expect(mesh.updateNodeConfig).not.toHaveBeenCalled()
+    })
+
+    it('does not require a step-up for the fields the file actually stores', async () => {
+        const mesh = {
+            updateNodeConfig: vi.fn(() =>
+                Effect.succeed({ success: true, config: CONFIG })
+            ),
+        }
+        const { service } = makeService(mesh, 'node-a', false)
+
+        await expect(
+            Effect.runPromise(
+                service.updateConfig('node-a', { strategy: 'local' })
+            )
+        ).resolves.toMatchObject({ nodeId: 'node-a' })
+        expect(mesh.updateNodeConfig).toHaveBeenCalledWith({
+            strategy: 'local',
+        })
     })
 
     it('forwards a database test for the matching node', async () => {
@@ -95,6 +136,26 @@ describe('the node settings write surface', () => {
         expect(mesh.testNodeConfigDb).toHaveBeenCalledWith({
             databaseUrl: 'postgres://db:5432/app',
         })
+    })
+
+    it('refuses a database test without a critical step-up', async () => {
+        const mesh = {
+            testNodeConfigDb: vi.fn(() =>
+                Effect.succeed({
+                    connected: true,
+                    isNewDatabase: false,
+                    error: null,
+                })
+            ),
+        }
+        const { service } = makeService(mesh, 'node-a', false)
+
+        await expect(
+            Effect.runPromise(
+                service.testDatabase('node-a', 'postgres://db:5432/app')
+            )
+        ).rejects.toMatchObject({ _tag: 'SettingsNodeStepUpRequired' })
+        expect(mesh.testNodeConfigDb).not.toHaveBeenCalled()
     })
 
     it('refuses a mismatched node without calling the mesh write', async () => {

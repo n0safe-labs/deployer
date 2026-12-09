@@ -19,15 +19,6 @@ import { ServiceClients } from '@/clients/service-clients'
 import { NetworkReadService } from '../../network/services/network-read.service'
 import { NodeService } from '../../settings/services/node.service'
 
-const configNullableString = z.string().max(200).nullable()
-const configRoles = z
-    .array(z.enum(['edge', 'relay', 'partition-owner', 'observer']))
-    .nullable()
-const configRouting = z
-    .enum(['latency', 'balanced', 'throughput', 'resilience'])
-    .nullable()
-const configConsistency = z.enum(['ap', 'cp', 'hybrid']).nullable()
-
 /** The swarm participation as the cluster contract reports it. */
 type SwarmFacts = {
     mode: 'create' | 'join'
@@ -267,71 +258,23 @@ class ConfigServiceImpl {
             const service = yield* ConfigService
             const settings = yield* NodeService
 
-            if (key === 'node.region' || key === 'node.zone') {
-                const parsed = configNullableString.safeParse(value)
-                if (!parsed.success) {
-                    return deferred(
-                        key,
-                        'invalid_value',
-                        'Expected a string or null.'
-                    )
-                }
-                yield* settings.updateConfig({
-                    [key === 'node.region' ? 'region' : 'zone']: parsed.data,
-                })
-                return yield* service.applied(key)
-            }
-
-            if (key === 'node.version') {
-                const parsed = configNullableString.safeParse(value)
-                if (!parsed.success) {
-                    return deferred(
-                        key,
-                        'invalid_value',
-                        'Expected a string or null.'
-                    )
-                }
-                yield* settings.updateConfig({ version: parsed.data })
-                return yield* service.applied(key)
-            }
-
-            if (key === 'node.roles') {
-                const parsed = configRoles.safeParse(value)
-                if (!parsed.success) {
-                    return deferred(
-                        key,
-                        'invalid_value',
-                        'Expected a list of mesh roles or null.'
-                    )
-                }
-                yield* settings.updateConfig({ roles: parsed.data })
-                return yield* service.applied(key)
-            }
-
-            if (key === 'node.routingMode') {
-                const parsed = configRouting.safeParse(value)
-                if (!parsed.success) {
-                    return deferred(
-                        key,
-                        'invalid_value',
-                        'Expected latency, balanced, throughput, resilience or null.'
-                    )
-                }
-                yield* settings.updateConfig({ routingMode: parsed.data })
-                return yield* service.applied(key)
-            }
-
-            if (key === 'node.consistencyMode') {
-                const parsed = configConsistency.safeParse(value)
-                if (!parsed.success) {
-                    return deferred(
-                        key,
-                        'invalid_value',
-                        'Expected ap, cp, hybrid or null.'
-                    )
-                }
-                yield* settings.updateConfig({ consistencyMode: parsed.data })
-                return yield* service.applied(key)
+            // Region, zone, version, roles and the two modes are REPORTED BY THE NODE.
+            // The shared mesh controller returns them from the running process and
+            // discards any input, so claiming `applied: true` here was a lie: nothing
+            // the caller sent was stored.
+            if (
+                key === 'node.region' ||
+                key === 'node.zone' ||
+                key === 'node.version' ||
+                key === 'node.roles' ||
+                key === 'node.routingMode' ||
+                key === 'node.consistencyMode'
+            ) {
+                return deferred(
+                    key,
+                    'unsupported_key',
+                    'This key is reported by the node and is read-only here. The running process owns its region, zone, version and roles.'
+                )
             }
 
             if (key === 'database.url') {

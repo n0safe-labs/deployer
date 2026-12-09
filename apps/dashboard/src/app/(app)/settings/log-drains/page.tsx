@@ -3,27 +3,24 @@
 import { Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import type { LogDrain, LogDrainDelivery } from '@deployer/bff-contracts'
+import type { LogDrain } from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
     DataTable,
     EmptyState,
-    Num,
     PageFrame,
     PageHeader,
     Panel,
-    ReadError,
-    Select,
     StatusMark,
     Switch,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { isForbiddenError } from '@/domains/access/format'
 import {
     useDeleteLogDrain,
-    useLogDrainDeliveries,
     useLogDrains,
     useTestLogDrain,
     useToggleLogDrain,
@@ -35,16 +32,13 @@ import {
     kindLabel,
 } from '@/domains/log-drains/model'
 
-import { LogDrainSheet } from './_components/log-drain-sheet'
+import { SourceGate } from '../_components/source-gate'
 
-const ALL_DRAINS = '__all__'
+import { DeliveryLedger } from './_components/delivery-ledger'
+import { LogDrainSheet } from './_components/log-drain-sheet'
 
 export default function LogDrainsPage() {
     const query = useLogDrains()
-    const [drainFilter, setDrainFilter] = useState(ALL_DRAINS)
-    const deliveries = useLogDrainDeliveries({
-        ...(drainFilter === ALL_DRAINS ? {} : { drainId: drainFilter }),
-    })
     const test = useTestLogDrain()
     const toggle = useToggleLogDrain()
     const remove = useDeleteLogDrain()
@@ -52,8 +46,13 @@ export default function LogDrainsPage() {
     const [doomed, setDoomed] = useState<LogDrain | null>(null)
 
     const drains = query.data?.drains ?? []
-    const byId = new Map(drains.map((drain) => [drain.id, drain]))
-    const deliveryRows = deliveries.data?.deliveries ?? []
+    // Log-drain configuration is platform-administrator only. A member who opens
+    // the route sees the denial, not an outage, and is not offered a control that
+    // would only answer 403.
+    const denied =
+        query.isError &&
+        query.data === undefined &&
+        isForbiddenError(query.error)
 
     const columns: DataTableColumn<LogDrain>[] = [
         {
@@ -106,7 +105,7 @@ export default function LogDrainsPage() {
             cell: (drain) =>
                 drain.lastDelivery === null ? (
                     <span className="text-muted-foreground text-sm">
-                        No recent delivery
+                        No delivery yet
                     </span>
                 ) : (
                     <span className="flex flex-col gap-0.5">
@@ -138,74 +137,11 @@ export default function LogDrainsPage() {
         },
     ]
 
-    const deliveryColumns: DataTableColumn<LogDrainDelivery>[] = [
-        {
-            id: 'drain',
-            header: 'Drain',
-            primary: true,
-            cell: (delivery) =>
-                byId.get(delivery.drainId)?.name ?? 'Deleted drain',
-        },
-        {
-            id: 'status',
-            header: 'Result',
-            cell: (delivery) => (
-                <StatusMark {...DELIVERY_STATUS[delivery.status]} />
-            ),
-        },
-        {
-            id: 'batch',
-            header: 'Lines',
-            align: 'end',
-            cell: (delivery) => <Num value={delivery.batchSize} />,
-        },
-        {
-            id: 'attempts',
-            header: 'Attempts',
-            align: 'end',
-            cell: (delivery) => <Num value={delivery.attempts} />,
-        },
-        {
-            id: 'http',
-            header: 'HTTP',
-            align: 'end',
-            hideBelow: 'md',
-            cell: (delivery) =>
-                delivery.statusCode === null ? (
-                    <span className="text-muted-foreground">No answer</span>
-                ) : (
-                    <Num value={delivery.statusCode} />
-                ),
-        },
-        {
-            id: 'error',
-            header: 'Detail',
-            hideBelow: 'lg',
-            cell: (delivery) =>
-                delivery.error === null ? (
-                    <span className="text-muted-foreground">—</span>
-                ) : (
-                    <span
-                        className="block max-w-80 truncate"
-                        title={delivery.error}
-                    >
-                        {delivery.error}
-                    </span>
-                ),
-        },
-        {
-            id: 'when',
-            header: 'When',
-            align: 'end',
-            cell: (delivery) => <Time value={delivery.createdAt} />,
-        },
-    ]
-
     return (
         <PageFrame>
             <PageHeader
                 title="Log drains"
-                description="Copy deployment and service logs to an HTTP webhook, a Loki instance or an OTLP collector. The local log is always the record."
+                description="Copy deployment logs to an HTTP webhook, a Loki instance or an OTLP collector. Service/container logs are not forwarded yet; the local deployment log is always the record."
                 actions={
                     <>
                         <Button
@@ -213,21 +149,22 @@ export default function LogDrainsPage() {
                             loading={query.isFetching}
                             onClick={() => {
                                 void query.refetch()
-                                void deliveries.refetch()
                             }}
                         >
                             <RefreshCw aria-hidden />
                             Refresh
                         </Button>
-                        <Button
-                            variant="primary"
-                            onClick={() => {
-                                setSheet(null)
-                            }}
-                        >
-                            <Plus aria-hidden />
-                            Add drain
-                        </Button>
+                        {denied ? null : (
+                            <Button
+                                variant="primary"
+                                onClick={() => {
+                                    setSheet(null)
+                                }}
+                            >
+                                <Plus aria-hidden />
+                                Add drain
+                            </Button>
+                        )}
                     </>
                 }
             />
@@ -258,107 +195,71 @@ export default function LogDrainsPage() {
                 title="Destinations"
                 description="Each enabled drain matches the saved filters and batches its own lines. Disabling one stops new sends without deleting its history."
             >
-                <DataTable<LogDrain>
-                    caption="Log drain destinations"
-                    rows={drains}
-                    getRowId={(drain) => drain.id}
-                    columns={columns}
-                    loading={query.isPending}
-                    error={
-                        query.isError && !query.data ? (
-                            <ReadError
-                                what="the log drains"
-                                onRetry={() => void query.refetch()}
+                <SourceGate
+                    what="the log drains"
+                    pending={query.isPending}
+                    failed={
+                        query.isError && query.data === undefined && !denied
+                    }
+                    denied={denied}
+                    onRetry={() => {
+                        void query.refetch()
+                    }}
+                >
+                    <DataTable<LogDrain>
+                        caption="Log drain destinations"
+                        rows={drains}
+                        getRowId={(drain) => drain.id}
+                        columns={columns}
+                        empty={
+                            <EmptyState
+                                title="No log drain yet"
+                                hint="Add an HTTP webhook, a Loki push URL or an OTLP/HTTP logs endpoint."
+                                action={
+                                    <Button
+                                        variant="primary"
+                                        onClick={() => {
+                                            setSheet(null)
+                                        }}
+                                    >
+                                        Add drain
+                                    </Button>
+                                }
                             />
-                        ) : undefined
-                    }
-                    empty={
-                        <EmptyState
-                            title="No log drain yet"
-                            hint="Add an HTTP webhook, a Loki push URL or an OTLP/HTTP logs endpoint."
-                            action={
-                                <Button
-                                    variant="primary"
-                                    onClick={() => {
-                                        setSheet(null)
-                                    }}
-                                >
-                                    Add drain
-                                </Button>
-                            }
-                        />
-                    }
-                    rowActions={(drain) => [
-                        {
-                            label: test.isPending
-                                ? 'Sending test…'
-                                : 'Send test',
-                            onSelect: () => {
-                                if (!test.isPending)
-                                    test.mutate({ params: { id: drain.id } })
+                        }
+                        rowActions={(drain) => [
+                            {
+                                label: test.isPending
+                                    ? 'Sending test…'
+                                    : 'Send test',
+                                onSelect: () => {
+                                    if (!test.isPending)
+                                        test.mutate({
+                                            params: { id: drain.id },
+                                        })
+                                },
                             },
-                        },
-                        {
-                            label: 'Edit',
-                            onSelect: () => {
-                                setSheet(drain)
+                            {
+                                label: 'Edit',
+                                onSelect: () => {
+                                    setSheet(drain)
+                                },
                             },
-                        },
-                        {
-                            label: 'Delete',
-                            tone: 'danger',
-                            separatorBefore: true,
-                            onSelect: () => {
-                                setDoomed(drain)
+                            {
+                                label: 'Delete',
+                                tone: 'danger',
+                                separatorBefore: true,
+                                onSelect: () => {
+                                    setDoomed(drain)
+                                },
                             },
-                        },
-                    ]}
-                    rowActionsLabel={(drain) => `Actions for ${drain.name}`}
-                />
+                        ]}
+                        rowActionsLabel={(drain) => `Actions for ${drain.name}`}
+                    />
+                </SourceGate>
             </Panel>
 
-            <Panel
-                title="Recent deliveries"
-                description="One row per batch attempt chain. A failed batch retries with bounded backoff, then becomes dead-lettered; the local log is untouched."
-                meta={`${String(deliveryRows.length)} loaded`}
-            >
-                <DataTable<LogDrainDelivery>
-                    caption="Recent log drain deliveries"
-                    rows={deliveryRows}
-                    getRowId={(delivery) => delivery.id}
-                    columns={deliveryColumns}
-                    loading={deliveries.isPending}
-                    error={
-                        deliveries.isError && !deliveries.data ? (
-                            <ReadError
-                                what="the delivery log"
-                                onRetry={() => void deliveries.refetch()}
-                            />
-                        ) : undefined
-                    }
-                    empty={
-                        <EmptyState
-                            title="No delivery recorded"
-                            hint="A row appears when a drain sends a batch or you press Send test."
-                        />
-                    }
-                    toolbar={
-                        <Select
-                            aria-label="Drain"
-                            value={drainFilter}
-                            onValueChange={setDrainFilter}
-                            options={[
-                                { value: ALL_DRAINS, label: 'All drains' },
-                                ...drains.map((drain) => ({
-                                    value: drain.id,
-                                    label: drain.name,
-                                })),
-                            ]}
-                            className="w-64"
-                        />
-                    }
-                />
-            </Panel>
+            <DeliveryLedger drains={drains} />
 
             {sheet !== undefined ? (
                 <LogDrainSheet
@@ -376,7 +277,7 @@ export default function LogDrainsPage() {
                     if (!open) setDoomed(null)
                 }}
                 title={`Delete ${doomed?.name ?? 'log drain'}?`}
-                consequence="The destination and its delivery history are removed. New log lines stop being copied there; local logs are not affected."
+                consequence="The destination and its delivery history are removed. New deployment log lines stop being copied there; local logs are not affected."
                 confirmLabel="Delete log drain"
                 destructive
                 pending={remove.pending}

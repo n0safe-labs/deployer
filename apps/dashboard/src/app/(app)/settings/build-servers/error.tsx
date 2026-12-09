@@ -6,5 +6,5 @@ import {
 } from '@/components/states/route-error'
 
 export default function SegmentError(props: RouteErrorProps) {
-    return <RouteError {...props} area="build servers" />
+    return <RouteError {...props} area="build server" />
 }

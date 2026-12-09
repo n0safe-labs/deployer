@@ -32,6 +32,8 @@ export function useLogDrainDeliveries(input: {
     drainId?: string
     status?: LogDrainDeliveryStatus
     limit?: number
+    cursor?: string
+    enabled?: boolean
 }) {
     return useQuery({
         ...orpc.logDrains.deliveries.queryOptions({
@@ -43,10 +45,14 @@ export function useLogDrainDeliveries(input: {
                     ...(input.status === undefined
                         ? {}
                         : { status: input.status }),
+                    ...(input.cursor === undefined
+                        ? {}
+                        : { cursor: input.cursor }),
                     limit: input.limit ?? 50,
                 },
             },
         }),
+        enabled: input.enabled ?? true,
         placeholderData: keepPreviousData,
     })
 }

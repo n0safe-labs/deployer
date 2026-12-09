@@ -37,6 +37,8 @@ export type RegistryLike = {
     host: string
     username: string
     isActive: boolean
+    /** Forwarded when the credential read carries it; absent means unknown. */
+    hasPassword?: boolean | undefined
     createdAt: DateLike
     updatedAt: DateLike
 }
@@ -48,6 +50,9 @@ export function toRegistryRow(view: RegistryLike): RegistryRow {
         host: view.host,
         username: view.username,
         isActive: view.isActive,
+        ...(view.hasPassword === undefined
+            ? {}
+            : { hasPassword: view.hasPassword }),
         kind: kindOfHost(view.host),
         createdAt: iso(view.createdAt),
         updatedAt: iso(view.updatedAt),

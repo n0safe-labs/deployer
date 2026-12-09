@@ -6,14 +6,12 @@ import type { SettingNodeConfig } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
-    Checkbox,
     Field,
     FormSheet,
     InlineAlert,
     KeyValueList,
     Panel,
     RadioGroup,
-    Select,
     Textarea,
     TextInput,
     Time,
@@ -24,19 +22,10 @@ import {
 import { useTestDatabase, useUpdateNodeConfig } from '@/domains/settings/hooks'
 
 import {
-    CONSISTENCY_MODES,
-    ROLES,
-    ROUTING_MODES,
     seedConfigForm,
     toConfigInput,
-    UNSET,
     type ConfigFormValues,
 } from './config-model'
-
-const modeOptions = (modes: readonly string[]) => [
-    { value: UNSET, label: 'Not set' },
-    ...modes.map((mode) => ({ value: mode, label: mode })),
-]
 
 function ConfigSheet({
     config,
@@ -136,7 +125,7 @@ function ConfigSheet({
                 </Field>
                 <Field
                     label="Database URL"
-                    hint="Leave blank to keep the stored URL. It is never shown here because it holds the password."
+                    hint="Leave blank to keep the stored URL. It is never shown here because it holds the password. Changing it requires a passkey step-up."
                     error={form.error('databaseUrl')}
                     optional
                 >
@@ -147,58 +136,6 @@ function ConfigSheet({
                         autoComplete="off"
                     />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="Region" optional>
-                        <TextInput {...form.bind('region')} />
-                    </Field>
-                    <Field label="Zone" optional>
-                        <TextInput {...form.bind('zone')} />
-                    </Field>
-                    <Field label="Version" optional>
-                        <TextInput {...form.bind('version')} />
-                    </Field>
-                </div>
-                <Field label="Roles" group optional>
-                    <div className="flex flex-wrap gap-x-6 gap-y-2">
-                        {ROLES.map((role) => (
-                            <Checkbox
-                                key={role}
-                                label={role}
-                                checked={form.values.roles.includes(role)}
-                                onCheckedChange={(checked) => {
-                                    form.set(
-                                        'roles',
-                                        checked
-                                            ? [...form.values.roles, role]
-                                            : form.values.roles.filter(
-                                                  (held) => held !== role
-                                              )
-                                    )
-                                }}
-                            />
-                        ))}
-                    </div>
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Routing mode" optional>
-                        <Select
-                            value={form.values.routingMode}
-                            onValueChange={(value) => {
-                                form.set('routingMode', value)
-                            }}
-                            options={modeOptions(ROUTING_MODES)}
-                        />
-                    </Field>
-                    <Field label="Consistency mode" optional>
-                        <Select
-                            value={form.values.consistencyMode}
-                            onValueChange={(value) => {
-                                form.set('consistencyMode', value)
-                            }}
-                            options={modeOptions(CONSISTENCY_MODES)}
-                        />
-                    </Field>
-                </div>
             </div>
         </FormSheet>
     )
@@ -212,7 +149,7 @@ function DatabaseTest({ nodeId }: { nodeId: string }) {
     return (
         <Panel
             title="Test a database URL"
-            description="Checks that this console node can reach a PostgreSQL database. Nothing is saved."
+            description="Checks that this console node can reach a PostgreSQL database. Nothing is saved. A passkey step-up is required, like the save it prepares."
             padded
         >
             <form
@@ -276,7 +213,7 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
         <>
             <Panel
                 title="Configuration file"
-                description="What this console node loads on startup. Saving writes the file only: restart the service from the host to apply it."
+                description="What this console node loads on startup. Saving writes the file only: restart the service from the host to apply it. Region, zone, version, roles and the two modes are reported by the running node; they are not written here."
                 actions={
                     <Button
                         size="sm"
@@ -296,22 +233,6 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
                             label: 'Strategy',
                             value: <Badge>{config.strategy}</Badge>,
                         },
-                        { label: 'Region', value: config.region },
-                        { label: 'Zone', value: config.zone },
-                        { label: 'Version', value: config.version },
-                        {
-                            label: 'Roles',
-                            value:
-                                config.roles.length === 0
-                                    ? null
-                                    : config.roles.join(', '),
-                        },
-                        { label: 'Routing mode', value: config.routingMode },
-                        {
-                            label: 'Consistency mode',
-                            value: config.consistencyMode,
-                        },
-                        { label: 'State', value: config.lifecycleState },
                         {
                             label: 'Database URL',
                             value: config.databaseUrlMasked,
@@ -344,6 +265,40 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
                         },
                     ]}
                 />
+                <div className="border-border mt-5 border-t pt-4">
+                    <p className="text-sm font-medium">Reported by the node</p>
+                    <p className="text-muted-foreground mb-2 text-sm">
+                        Read from the running process. These values are not part
+                        of the configuration file and cannot be edited here.
+                    </p>
+                    <KeyValueList
+                        empty="Not reported by the node"
+                        items={[
+                            { label: 'Region', value: config.region },
+                            { label: 'Zone', value: config.zone },
+                            { label: 'Version', value: config.version },
+                            {
+                                label: 'Roles',
+                                value:
+                                    config.roles.length === 0
+                                        ? null
+                                        : config.roles.join(', '),
+                            },
+                            {
+                                label: 'Routing mode',
+                                value: config.routingMode,
+                            },
+                            {
+                                label: 'Consistency mode',
+                                value: config.consistencyMode,
+                            },
+                            {
+                                label: 'Lifecycle state',
+                                value: config.lifecycleState,
+                            },
+                        ]}
+                    />
+                </div>
             </Panel>
             <ConfigSheet
                 key={config.updatedAt}

@@ -60,9 +60,16 @@ export function useTestRegistry(
         ...orpc.registries.check.mutationOptions(),
         label: 'Test connection',
         success: (probe) =>
-            probe.reachable
-                ? 'The registry answered'
-                : 'The registry refused the credential',
+            `The registry answered${
+                probe.status === null ? '' : ` (HTTP ${String(probe.status)})`
+            }`,
+        // A refused credential is a result, not a failed request.
+        successWhen: (probe) => probe.reachable,
+        failure: (probe) =>
+            probe.detail ??
+            (probe.status === null
+                ? 'The registry did not answer.'
+                : `The registry answered HTTP ${String(probe.status)}.`),
         onSuccess: (probe, variables) => {
             onResult?.(variables.params.id, probe)
         },
@@ -83,6 +90,7 @@ export function useSaveRegistry(
                 name: values.name,
                 host: values.host,
                 username: values.username,
+                isActive: values.isActive,
             }
             if (editing === null) {
                 return orpcClient.registries.create({
@@ -105,6 +113,16 @@ export function useSaveRegistry(
         onSuccess: () => {
             onSaved?.()
         },
+    })
+}
+
+/** Which services still pull from this host; the delete dialog names them. */
+export function useRegistryDependants(id: string | null) {
+    return useQuery({
+        ...orpc.registries.dependants.queryOptions({
+            input: { params: { id: id ?? '' } },
+        }),
+        enabled: id !== null && id !== '',
     })
 }
 

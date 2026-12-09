@@ -3,6 +3,11 @@ import { randomBytes } from 'node:crypto'
 import { Context, Effect, Layer } from 'effect'
 
 import { nodeConfig } from '@deployer/nest-schema/local'
+import {
+    decryptSecret,
+    encryptSecret,
+    isSealedValue,
+} from '@deployer/nest-schema/codecs/codec-registry'
 import { mergePlatformSecretRing } from '@deployer/node-agent-contracts'
 
 import {
@@ -40,6 +45,48 @@ export type NodeConfigRecordStore = {
     readonly write: (
         row: NewNodeConfigRow
     ) => Effect.Effect<NodeConfigRow | null>
+}
+
+/**
+ * Seal the onboarding database URL before it reaches the local SQLite file.
+ *
+ * ── WHY THE REPOSITORY AND NOT A COLUMN CODEC ──────────────────────────────
+ * `node_config` is a SQLite table, and the app-configured `encryptedText` codec is a
+ * Postgres `customType`. The same crypto helper the sealed columns use
+ * (`encryptSecret`/`decryptSecret`) is applied at this one boundary instead, so the
+ * file holds an `enc:v1:` envelope and no migration or new dependency is needed.
+ *
+ * The URL is written once by setup and re-written only by an explicit node-config
+ * edit, so the per-row cost is negligible.
+ */
+function sealDatabaseUrl<T extends string | null | undefined>(value: T): T {
+    // Loose equality is the one check that narrows both null and undefined here;
+    // the type parameter keeps the caller's own nullability on the way out.
+    if (value == null) return value
+    if (value.trim() === '' || isSealedValue(value)) return value
+    return encryptSecret(value) as T
+}
+
+/**
+ * Open a stored URL for the application.
+ *
+ * A legacy plaintext row is returned as-is so an upgrade never loses the value.
+ * A process that has no encryption key configured (the read-only CLI) still gets
+ * the stored envelope instead of a crash; it must not be used as a connection
+ * string, and it is not.
+ */
+function openDatabaseUrl(value: string | null): string | null {
+    if (value === null || value === '') return value
+    if (!isSealedValue(value)) return value
+    try {
+        return decryptSecret(value)
+    } catch {
+        return value
+    }
+}
+
+function withOpenedDatabaseUrl(row: NodeConfigRow): NodeConfigRow {
+    return { ...row, databaseUrl: openDatabaseUrl(row.databaseUrl) }
 }
 
 export type NodeConfigRepositoryShape = {
@@ -124,6 +171,9 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
                 (db) => db.select().from(nodeConfig).limit(1).all()[0] ?? null
             )
             .pipe(
+                Effect.map((row) =>
+                    row === null ? null : withOpenedDatabaseUrl(row)
+                ),
                 Effect.catch((error: LocalDatabaseError) =>
                     isMissingTable(new Error(error.reason), 'node_config')
                         ? Effect.succeed(null)
@@ -186,12 +236,16 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
     ): Effect.Effect<NodeConfigRow, LocalDatabaseError | NodeStateConflict> {
         return Effect.gen({ self: this }, function* () {
             const now = new Date().toISOString()
+            const stored = {
+                ...data,
+                databaseUrl: sealDatabaseUrl(data.databaseUrl),
+            }
             yield* this.database.use('write node_config', (db) => {
                 db.insert(nodeConfig)
-                    .values({ id: 1, ...data, updatedAt: now })
+                    .values({ id: 1, ...stored, updatedAt: now })
                     .onConflictDoUpdate({
                         target: nodeConfig.id,
-                        set: { ...data, updatedAt: now },
+                        set: { ...stored, updatedAt: now },
                     })
                     .run()
             })

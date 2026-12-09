@@ -13,6 +13,7 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    InlineAlert,
     NotChecked,
     Panel,
     ReadError,
@@ -34,7 +35,11 @@ import {
     useGitProviders,
     useStartGithubManifest,
 } from '@/domains/integrations/hooks'
-import { githubCallbackUrl } from '@/domains/integrations/model'
+import {
+    githubCallbackUrl,
+    isAccessDenied,
+    matchesActiveWord,
+} from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
@@ -75,8 +80,14 @@ export default function GitProvidersPage() {
     const data = query.data
     const retry = () => void query.refetch()
     const wholeFailure = query.isError && !data
-    const githubUnread = data?.notChecked.includes('github')
-    const gitlabUnread = data?.notChecked.includes('gitlab')
+    const wholeDenied = wholeFailure && isAccessDenied(query.error)
+    const githubDenied = data?.denied.includes('github') ?? false
+    const gitlabDenied = data?.denied.includes('gitlab') ?? false
+    // A refusal is already named as such; it is not "not checked".
+    const githubUnread =
+        Boolean(data?.notChecked.includes('github')) && !githubDenied
+    const gitlabUnread =
+        Boolean(data?.notChecked.includes('gitlab')) && !gitlabDenied
 
     const [addApp, setAddApp] = useState(false)
     const [addToken, setAddToken] = useState(false)
@@ -120,8 +131,17 @@ export default function GitProvidersPage() {
             gitlabNeedle === '' ||
             account.name.toLowerCase().includes(gitlabNeedle) ||
             account.url.toLowerCase().includes(gitlabNeedle) ||
-            (account.isActive ? 'active' : 'inactive').includes(gitlabNeedle)
+            matchesActiveWord(account.isActive, gitlabNeedle)
     )
+
+    if (wholeDenied) {
+        return (
+            <InlineAlert title="Not available to your role">
+                Your role cannot read the git providers. Ask someone who
+                administers the platform if you need them.
+            </InlineAlert>
+        )
+    }
 
     return (
         <>
@@ -161,6 +181,12 @@ export default function GitProvidersPage() {
                     </div>
                 }
             >
+                {githubDenied ? (
+                    <InlineAlert title="Not available to your role">
+                        Your role cannot read the GitHub apps. The list is not
+                        empty; it is refused.
+                    </InlineAlert>
+                ) : null}
                 <DataTable<IntegrationGithubApp>
                     caption="GitHub apps and tokens"
                     rows={githubRows}
@@ -341,6 +367,12 @@ export default function GitProvidersPage() {
                     </Button>
                 }
             >
+                {gitlabDenied ? (
+                    <InlineAlert title="Not available to your role">
+                        Your role cannot read the GitLab accounts. The list is
+                        not empty; it is refused.
+                    </InlineAlert>
+                ) : null}
                 <DataTable<IntegrationGitlabAccount>
                     caption="GitLab accounts"
                     rows={gitlabRows}

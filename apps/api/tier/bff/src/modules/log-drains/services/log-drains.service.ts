@@ -79,6 +79,7 @@ class LogDrainsServiceImpl {
         drainId?: string | undefined
         status?: 'retrying' | 'delivered' | 'failed' | 'dead-letter' | undefined
         limit?: number | undefined
+        cursor?: string | undefined
     }) {
         return Effect.gen({ self: this }, function* () {
             const runtime = yield* this.runtime()

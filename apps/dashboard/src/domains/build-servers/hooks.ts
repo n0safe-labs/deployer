@@ -62,6 +62,10 @@ export function useTestBuildServer() {
         ...orpc.buildServers.test.mutationOptions(),
         label: 'Test build server',
         success: (result) => buildServerTestSummary(result),
+        // An unreachable daemon is a result, not a failed request: report it
+        // as a failure with the probe's own sentence.
+        successWhen: (result) => result.reachable,
+        failure: (result) => result.error ?? buildServerTestSummary(result),
         invalidate: SCOPE,
     })
 }

@@ -280,3 +280,16 @@ export function failedSources<N extends string>(
         sections.some((section) => section.name === name && !section.ok)
     )
 }
+
+/** Sources whose read was refused (401/403), kept apart from "did not answer". */
+export function deniedSources<N extends string>(
+    sections: readonly { name: string; ok: boolean; denied?: boolean }[],
+    names: readonly N[]
+): N[] {
+    return names.filter((name) =>
+        sections.some(
+            (section) =>
+                section.name === name && !section.ok && section.denied === true
+        )
+    )
+}

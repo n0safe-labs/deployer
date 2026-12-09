@@ -49,6 +49,7 @@ export function LogDrainSheet({
             flushIntervalMs: String(drain?.flushIntervalMs ?? 5000),
             enabled: drain?.enabled ?? true,
             clearToken: false,
+            clearHeaders: false,
         },
         rules: {
             name: [rules.required('Enter a name for this drain')],
@@ -87,16 +88,18 @@ export function LogDrainSheet({
                 if (!open) onClose()
             }}
             title={drain ? `Edit ${drain.name}` : 'Add log drain'}
-            description="Copy deployment and service logs to an HTTP endpoint. The local log stays the record; this is an extra."
+            description="Copy deployment logs to an HTTP endpoint. The local log stays the record; this is an extra."
             submitLabel={drain ? 'Save drain' : 'Add drain'}
             pending={save.pending}
             error={save.error ? errorMessage(save.error) : undefined}
             onSubmit={form.submit((values) => {
                 const headersText = values.headersText.trim()
                 const headers =
-                    headersText === ''
-                        ? undefined
-                        : parseHeadersText(headersText)
+                    drain !== null && values.clearHeaders
+                        ? null
+                        : headersText === ''
+                          ? undefined
+                          : parseHeadersText(headersText)
                 const token = values.token.trim()
                 const payload = {
                     name: values.name.trim(),
@@ -209,11 +212,21 @@ export function LogDrainSheet({
                     description="The destination will be called without an Authorization header."
                 />
             ) : null}
+            {drain !== null && drain.headerNames.length > 0 ? (
+                <Switch
+                    checked={form.values.clearHeaders}
+                    onCheckedChange={(checked) => {
+                        form.set('clearHeaders', checked)
+                    }}
+                    label="Clear the saved extra headers"
+                    description="The destination will be called with only the transport headers. Typing new lines below replaces the saved set instead."
+                />
+            ) : null}
             <Field
                 label="Extra headers"
                 hint={
                     drain !== null && drain.headerNames.length > 0
-                        ? `Saved: ${drain.headerNames.join(', ')}. Leave empty to keep them; type new lines to replace the set.`
+                        ? `Saved: ${drain.headerNames.join(', ')}. Leave empty to keep them; type new lines to replace the set, or use the clear switch to remove them.`
                         : 'One Name: value per line. Values are encrypted at rest and never returned.'
                 }
                 error={form.error('headersText')}

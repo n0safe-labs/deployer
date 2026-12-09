@@ -129,10 +129,31 @@ export const integrationGitProvidersSchema = z.object({
     bitbucketAccounts: z.array(integrationBitbucketAccountSchema).optional(),
     /** Sources that did not answer: their blocks are empty, not zero. */
     notChecked: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
+    /** Sources that answered 401/403: readable in principle, not by this caller. */
+    denied: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
     generatedAt: z.string(),
 })
 export type IntegrationGitProviders = z.output<
     typeof integrationGitProvidersSchema
+>
+
+/**
+ * One git provider, resolved by id.
+ *
+ * `notChecked` is the partial-failure signal: when a provider source did not
+ * answer, the screen must say "not checked", never "does not exist". Exactly
+ * one of the three blocks is non-null when the id resolved.
+ */
+export const integrationGitProviderDetailSchema = z.object({
+    githubApp: integrationGithubAppSchema.nullable(),
+    gitlabAccount: integrationGitlabAccountSchema.nullable(),
+    giteaAccount: integrationGiteaAccountSchema.nullable(),
+    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea'])),
+    denied: z.array(z.enum(['github', 'gitlab', 'gitea'])),
+    generatedAt: z.string(),
+})
+export type IntegrationGitProviderDetail = z.output<
+    typeof integrationGitProviderDetailSchema
 >
 
 /**
@@ -722,6 +743,10 @@ const gitProvidersOps = standard.zod(
     integrationGitProvidersSchema,
     'integrationGitProviders'
 )
+const gitProviderDetailOps = standard.zod(
+    integrationGitProviderDetailSchema,
+    'integrationGitProviderDetail'
+)
 const githubAppOps = standard.zod(
     integrationGithubAppSchema,
     'integrationGithubApp'
@@ -880,13 +905,31 @@ const pushTestOps = standard.zod(
     'integrationPushTest'
 )
 
-export const integrationsGitProvidersContract = gitProvidersOps
+export const integrationsGitProvidersListContract = gitProvidersOps
     .list()
     .path('/integrations/git-providers')
     .input(z.object({}))
     .output(integrationGitProvidersSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+/**
+ * One provider by id. A 404 here is real: the page no longer finds the entity
+ * by scanning the whole list, and a source that did not answer is reported as
+ * `notChecked` instead of a missing row.
+ */
+export const integrationsGitProviderGetContract = gitProviderDetailOps
+    .read()
+    .path('/integrations/git-providers/{id}')
+    .input((b) => b.params(z.object({ id: z.string().min(1) })))
+    .output(integrationGitProviderDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsGitProvidersContract = oc.router({
+    list: integrationsGitProvidersListContract,
+    get: integrationsGitProviderGetContract,
+})
 
 export const integrationsGithubAppCheckContract = githubAppCheckOps
     .list()
@@ -1012,6 +1055,8 @@ export const integrationsGithubInstallFinishContract = githubInstallFinishOps
             z.object({
                 appName: z.string().min(1),
                 installationId: z.string().min(1),
+                /** Single-use token minted at manifest start; see fleet. */
+                state: z.string().min(1),
             })
         )
     )

@@ -69,6 +69,17 @@ export class RegistriesController {
             })
     }
 
+    @Implement(bffContract.registries.dependants)
+    dependants() {
+        return procedure(bffContract.registries.dependants)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.dependants(input.params.id)
+            })
+    }
+
     @Implement(bffContract.registries.check)
     check() {
         return procedure(bffContract.registries.check)

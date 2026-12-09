@@ -8,6 +8,30 @@ import type {
  * No React, no `next/*`, so each can be tested on its own.
  */
 
+/**
+ * Was this failure a 401/403 refusal? A refusal is not an outage and must not
+ * be rendered as "not checked" or as an empty list.
+ */
+export function isAccessDenied(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as {
+        code?: unknown
+        status?: unknown
+        data?: { status?: unknown; code?: unknown } | null
+    }
+    const denied = (value: unknown): boolean =>
+        value === 401 ||
+        value === 403 ||
+        value === 'UNAUTHORIZED' ||
+        value === 'FORBIDDEN'
+    return (
+        denied(candidate.code) ||
+        denied(candidate.status) ||
+        denied(candidate.data?.status) ||
+        denied(candidate.data?.code)
+    )
+}
+
 /** The operator's word for each channel kind. */
 export const CHANNEL_KIND_LABEL: Record<IntegrationChannelKind, string> = {
     slack: 'Slack',
@@ -36,6 +60,16 @@ const URL_KINDS: ReadonlySet<IntegrationChannelKind> = new Set([
     'lark',
     'apprise',
 ])
+
+/**
+ * Does a row's status match the search needle? "active" must not match an
+ * inactive row just because the word contains it.
+ */
+export function matchesActiveWord(active: boolean, needle: string): boolean {
+    if (needle === '') return true
+    const word = active ? 'active' : 'inactive'
+    return word.startsWith(needle)
+}
 
 export function requiresUrl(kind: IntegrationChannelKind): boolean {
     return URL_KINDS.has(kind)

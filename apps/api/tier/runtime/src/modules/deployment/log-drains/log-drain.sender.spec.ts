@@ -112,4 +112,42 @@ describe('LogDrainSender', () => {
         expect(result.error).not.toContain('hunter2')
         expect(result.error).not.toContain('abc123secret')
     })
+
+    it('redacts the drain’s own token and header values from an error body', async () => {
+        const own = 'drain-own-value-123'
+        const sender = new LogDrainSender.live({
+            fetch: () =>
+                Promise.resolve(
+                    new Response(`rejected credential ${own}`, {
+                        status: 401,
+                    })
+                ),
+            resolve: resolvesPublic,
+        })
+        const result = await sender.send(
+            drain({
+                token: own,
+                headers: { 'X-Scope-OrgID': own, 'X-Other': `${own}-2` },
+            }),
+            [record()]
+        )
+        expect(result.delivered).toBe(false)
+        expect(result.error).not.toContain(own)
+        expect(result.error).toContain('***')
+    })
+
+    it('keeps the refusal reason but never the target host', async () => {
+        const sender = new LogDrainSender.live({
+            fetch: () => Promise.reject(new Error('should not be called')),
+            resolve: () =>
+                Promise.resolve([{ address: '127.0.0.1', family: 4 }]),
+        })
+        const result = await sender.send(
+            drain({ url: 'https://private.example.com/hook' }),
+            [record()]
+        )
+        expect(result.delivered).toBe(false)
+        expect(result.error).toContain('The target')
+        expect(result.error).not.toContain('private.example.com')
+    })
 })

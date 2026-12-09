@@ -20,14 +20,25 @@ const DELEGATED =
  */
 @Controller()
 export class GitProvidersController {
-    @Implement(bffContract.integrations.gitProviders)
+    @Implement(bffContract.integrations.gitProviders.list)
     gitProviders() {
-        return procedure(bffContract.integrations.gitProviders)
+        return procedure(bffContract.integrations.gitProviders.list)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* () {
                 const providers = yield* GitProvidersService
                 return yield* providers.list()
+            })
+    }
+
+    @Implement(bffContract.integrations.gitProviders.get)
+    gitProvider() {
+        return procedure(bffContract.integrations.gitProviders.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* GitProvidersService
+                return yield* providers.get(input.params.id)
             })
     }
 

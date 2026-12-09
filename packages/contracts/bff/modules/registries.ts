@@ -47,6 +47,12 @@ export const registryRowSchema = z.object({
     host: z.string().min(1),
     username: z.string(),
     isActive: z.boolean(),
+    /**
+     * Whether a token/password is stored. Optional because fleet's read model
+     * does not expose the credential column yet: `undefined` means "the read
+     * cannot confirm it", never "none".
+     */
+    hasPassword: z.boolean().optional(),
     /** Derived from `host`; see the module note. */
     kind: registryKindSchema,
     createdAt: z.string(),
@@ -86,6 +92,27 @@ export type RegistryCheck = z.output<typeof registryCheckSchema>
 
 export const registryRemovedSchema = z.object({ removed: z.literal(true) })
 export type RegistryRemoved = z.output<typeof registryRemovedSchema>
+
+/**
+ * Services that pull an image from one saved registry host.
+ *
+ * The scan runs server-side over the project service rows; the dialog names
+ * the dependants and the delete is refused while one exists.
+ */
+export const registryDependantsSchema = z.object({
+    id: z.string().min(1),
+    host: z.string().min(1),
+    services: z.array(
+        z.object({
+            id: z.string().min(1),
+            name: z.string(),
+            image: z.string(),
+        })
+    ),
+    /** True when the scan stopped early; `services` is what it could see. */
+    truncated: z.boolean(),
+})
+export type RegistryDependants = z.output<typeof registryDependantsSchema>
 
 /**
  * FEAT-042 — the read-only image browser.
@@ -167,6 +194,10 @@ const registryIdOps = standard.zod(
 const registryListOps = standard.zod(registryListSchema, 'registryList')
 const registryCheckOps = standard.zod(registryCheckSchema, 'registryCheck')
 const registryRemoveOps = standard.zod(registryRemovedSchema, 'registryRemove')
+const registryDependantsOps = standard.zod(
+    registryDependantsSchema,
+    'registryDependants'
+)
 const registryRepositoriesOps = standard.zod(
     registryRepositoriesSchema,
     'registryRepositories'
@@ -226,12 +257,21 @@ export const registryUpdateContract = registryIdOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Delete a credential. Fleet refuses nothing here; a removal is immediate. */
+/** Delete a credential. Refused while a service still pulls from its host. */
 export const registryRemoveContract = registryRemoveOps
     .delete()
     .path('/settings/registries/{id}')
     .input((b) => b.params(idParams))
     .output(registryRemovedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Which services pull from this registry's host, named for the delete dialog. */
+export const registryDependantsContract = registryDependantsOps
+    .read()
+    .path('/settings/registries/{id}/dependants')
+    .input((b) => b.params(idParams))
+    .output(registryDependantsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -324,6 +364,7 @@ export const registriesContract = oc.router({
     create: registryCreateContract,
     update: registryUpdateContract,
     remove: registryRemoveContract,
+    dependants: registryDependantsContract,
     check: registryCheckContract,
     embeddedStatus: registryEmbeddedStatusContract,
     embeddedEnable: registryEmbeddedEnableContract,

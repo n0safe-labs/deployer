@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
+
 import { RegistriesClientsPort } from '../registries.ports'
 
 import { RegistriesService } from './registries.service'
@@ -20,6 +22,15 @@ function makeService() {
         effect.pipe(
             Effect.provideService(RegistriesClientsPort, {
                 effectFor,
+            } as never),
+            Effect.provideService(ProjectReadsPort, {
+                effect: {
+                    service: {
+                        crud: {
+                            list: () => Effect.succeed({ data: [], meta: {} }),
+                        },
+                    },
+                },
             } as never)
         )
     )

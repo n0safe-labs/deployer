@@ -232,6 +232,41 @@ export function knownSecretsOf(drain: {
     ].filter((value) => value.length >= KNOWN_SECRET_MIN_LENGTH)
 }
 
+/**
+ * A position in the delivery ledger, encoded as one opaque string.
+ *
+ * `(createdAt, id)` is the keyset: createdAt alone can collide when two attempts
+ * land in the same millisecond, and id alone is random. The pair is total and
+ * stable, so a page boundary never skips or repeats a row.
+ */
+export type LogDrainDeliveryCursor = {
+    readonly createdAt: Date
+    readonly id: string
+}
+
+const DELIVERY_CURSOR_ID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function encodeLogDrainDeliveryCursor(
+    cursor: LogDrainDeliveryCursor
+): string {
+    return `${String(cursor.createdAt.getTime())}.${cursor.id}`
+}
+
+/** The position, or null for anything the client did not receive from us. */
+export function decodeLogDrainDeliveryCursor(
+    cursor: string
+): LogDrainDeliveryCursor | null {
+    const dot = cursor.indexOf('.')
+    if (dot <= 0 || dot === cursor.length - 1) return null
+    const at = Number(cursor.slice(0, dot))
+    const id = cursor.slice(dot + 1)
+    if (!Number.isFinite(at) || !DELIVERY_CURSOR_ID.test(id)) return null
+    const createdAt = new Date(at)
+    if (Number.isNaN(createdAt.getTime())) return null
+    return { createdAt, id }
+}
+
 /** Redact and bound one line for an outbound payload. */
 export const MAX_OUTBOUND_MESSAGE_BYTES = 32 * 1024
 

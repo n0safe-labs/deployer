@@ -65,6 +65,8 @@ const toView = (row: {
     name: string
     host: string
     username: string
+    /** Decrypted only to answer whether it exists; the value never leaves. */
+    password: string
     isActive: boolean
     createdAt: Date
     updatedAt: Date
@@ -74,6 +76,7 @@ const toView = (row: {
     host: row.host,
     username: row.username,
     isActive: row.isActive,
+    hasPassword: row.password.length > 0,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
 })

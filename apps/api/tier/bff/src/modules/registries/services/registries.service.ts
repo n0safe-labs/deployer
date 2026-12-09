@@ -2,16 +2,43 @@ import { Context, Effect } from 'effect'
 
 import type {
     RegistryCreateBody,
+    RegistryDependants,
     RegistryManifestResult,
     RegistryRepositories,
     RegistryTags,
     RegistryUpdateBody,
 } from '@deployer/bff-contracts'
 import { providersContract } from '@deployer/fleet-contracts'
+import { standardErrorActions } from '@deployer/orpc-utils'
 import { runtimeContract } from '@deployer/runtime-contracts'
+
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 import { kindOfHost, toRegistryRow } from '../mappers'
 import { RegistriesClientsPort } from '../registries.ports'
+
+/** How many service rows one dependant page may read (the project list's max). */
+const DEPENDANT_SCAN_LIMIT = 100
+/** How many pages the reference scan walks before declaring itself incomplete. */
+const DEPENDANT_SCAN_PAGES = 10
+
+/** The host part of an image reference; no host means Docker Hub. */
+function imageHostOf(image: string): string {
+    const first = image.trim().split('/')[0] ?? ''
+    const hasHost =
+        image.includes('/') &&
+        (first.includes('.') || first.includes(':') || first === 'localhost')
+    return hasHost ? first.toLowerCase() : 'docker.io'
+}
+
+/** Docker Hub is stored and referenced under three spellings; they are one host. */
+function sameRegistryHost(left: string, right: string): boolean {
+    const canonical = (host: string): string =>
+        host === 'registry-1.docker.io' || host === 'index.docker.io'
+            ? 'docker.io'
+            : host.toLowerCase()
+    return canonical(left) === canonical(right)
+}
 
 /**
  * The registry as the browser header names it. The screen derives `kind` from the host exactly
@@ -72,8 +99,103 @@ class RegistriesServiceImpl {
         })
     }
 
+    /**
+     * Which services pull an image from this credential's host.
+     *
+     * The scan is server-side over the project service rows, so the dialog and
+     * the delete guard see the same list. A registry host is matched on the
+     * image reference; a reference with no host means Docker Hub.
+     */
+    private dependantsOf(id: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
+            const rows = yield* registry.list({})
+            const row = rows.registries.find((entry) => entry.id === id)
+            if (row === undefined) {
+                return yield* Effect.fail(
+                    standardErrorActions.NOT_FOUND(
+                        `Registry '${id}' does not exist`
+                    )
+                )
+            }
+            const projects = yield* ProjectReadsPort
+            const services: RegistryDependants['services'] = []
+            let truncated = false
+            for (
+                let pageIndex = 0;
+                pageIndex < DEPENDANT_SCAN_PAGES;
+                pageIndex += 1
+            ) {
+                const page = yield* projects.effect.service.crud.list({
+                    query: {
+                        limit: DEPENDANT_SCAN_LIMIT,
+                        offset: pageIndex * DEPENDANT_SCAN_LIMIT,
+                    },
+                })
+                for (const service of page.data) {
+                    const config = service.providerConfig as {
+                        image?: unknown
+                    } | null
+                    const image = config?.image
+                    if (typeof image !== 'string' || image.trim() === '')
+                        continue
+                    if (!sameRegistryHost(imageHostOf(image), row.host))
+                        continue
+                    services.push({ id: service.id, name: service.name, image })
+                }
+                // A short page is the end of the list. A full last page at the
+                // bound means there may be rows this scan did not see.
+                if (page.data.length < DEPENDANT_SCAN_LIMIT) {
+                    truncated = false
+                    break
+                }
+                truncated = pageIndex === DEPENDANT_SCAN_PAGES - 1
+            }
+            const result: RegistryDependants = {
+                id,
+                host: row.host,
+                services,
+                truncated,
+            }
+            return result
+        })
+    }
+
+    dependants(id: string) {
+        return this.dependantsOf(id)
+    }
+
     remove(id: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
+            const dependants = yield* this.dependantsOf(id)
+            if (dependants.services.length > 0) {
+                const names = dependants.services
+                    .slice(0, 3)
+                    .map((service) => service.name)
+                    .join(', ')
+                return yield* Effect.fail(
+                    standardErrorActions.CONFLICT(
+                        `Registry '${dependants.host}' is still used by ${names}${
+                            dependants.services.length > 3
+                                ? ` and ${String(dependants.services.length - 3)} more`
+                                : ''
+                        }. Point those services at another registry first.`
+                    )
+                )
+            }
+            if (dependants.truncated) {
+                // No dependant was found, but the scan did not reach the end
+                // of the service list: deleting would be a blind delete.
+                return yield* Effect.fail(
+                    standardErrorActions.CONFLICT(
+                        `The reference scan for registry '${dependants.host}' examined the first ${String(DEPENDANT_SCAN_LIMIT * DEPENDANT_SCAN_PAGES)} services and did not reach the end. Delete refused rather than risk removing a credential a service still pulls with.`
+                    )
+                )
+            }
             const clients = yield* RegistriesClientsPort
             const registry = clients.effectFor(
                 'fleet',

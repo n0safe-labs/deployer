@@ -6,8 +6,10 @@ import {
     describeEvents,
     githubCallbackUrl,
     httpLabel,
+    isAccessDenied,
     isHttpsUrl,
     mapWithConcurrency,
+    matchesActiveWord,
     parseRecipients,
     toggleEvent,
     urlBase64ToBytes,
@@ -116,6 +118,23 @@ describe('urlBase64ToBytes', () => {
         ])
         // `-` and `_` stand for `+` and `/`.
         expect([...urlBase64ToBytes('-_8')]).toEqual([251, 255])
+    })
+})
+
+describe('access refusals and status search', () => {
+    it('recognises a 401/403 from the code or the HTTP status', () => {
+        expect(isAccessDenied({ code: 'FORBIDDEN' })).toBe(true)
+        expect(isAccessDenied({ status: 401 })).toBe(true)
+        expect(isAccessDenied({ data: { status: 403 } })).toBe(true)
+        expect(isAccessDenied(new Error('Forbidden'))).toBe(false)
+        expect(isAccessDenied(null)).toBe(false)
+    })
+
+    it('does not match "active" inside "inactive"', () => {
+        expect(matchesActiveWord(true, 'active')).toBe(true)
+        expect(matchesActiveWord(false, 'active')).toBe(false)
+        expect(matchesActiveWord(false, 'inactive')).toBe(true)
+        expect(matchesActiveWord(true, '')).toBe(true)
     })
 })
 

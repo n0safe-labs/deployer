@@ -80,6 +80,32 @@ export interface RegistryValues {
     host: string
     username: string
     password: string
+    /** A disabled credential is kept but never used for a pull. */
+    isActive: boolean
+}
+
+/**
+ * Was this failure a 401/403 refusal? A refusal is not an outage and must not
+ * be rendered as "couldn't read the registries".
+ */
+export function isAccessDenied(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as {
+        code?: unknown
+        status?: unknown
+        data?: { status?: unknown; code?: unknown } | null
+    }
+    const denied = (value: unknown): boolean =>
+        value === 401 ||
+        value === 403 ||
+        value === 'UNAUTHORIZED' ||
+        value === 'FORBIDDEN'
+    return (
+        denied(candidate.code) ||
+        denied(candidate.status) ||
+        denied(candidate.data?.status) ||
+        denied(candidate.data?.code)
+    )
 }
 
 /**

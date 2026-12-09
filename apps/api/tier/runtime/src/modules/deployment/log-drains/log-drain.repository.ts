@@ -1,4 +1,4 @@
-import { desc, eq, and } from 'drizzle-orm'
+import { and, desc, eq, lt, or } from 'drizzle-orm'
 
 import {
     logDrainDeliveries,
@@ -69,6 +69,9 @@ export type LogDrainDeliveryListInput = {
     readonly drainId?: string | undefined
     readonly status?: LogDrainDeliveryStatus | undefined
     readonly limit?: number | undefined
+    /** Keyset position: only rows older than this (createdAt, id) are returned. */
+    readonly cursor?:
+        { readonly createdAt: Date; readonly id: string } | undefined
 }
 
 /** The persistence surface the dispatcher needs, so a spec can fake it without the database. */
@@ -259,6 +262,23 @@ export class LogDrainRepository {
             ...(input.status === undefined
                 ? []
                 : [eq(logDrainDeliveries.status, input.status)]),
+            ...(input.cursor === undefined
+                ? []
+                : [
+                      or(
+                          lt(
+                              logDrainDeliveries.createdAt,
+                              input.cursor.createdAt
+                          ),
+                          and(
+                              eq(
+                                  logDrainDeliveries.createdAt,
+                                  input.cursor.createdAt
+                              ),
+                              lt(logDrainDeliveries.id, input.cursor.id)
+                          )
+                      ),
+                  ]),
         ]
         const where =
             conditions.length === 0
@@ -270,7 +290,10 @@ export class LogDrainRepository {
             .select()
             .from(logDrainDeliveries)
             .where(where)
-            .orderBy(desc(logDrainDeliveries.createdAt))
+            .orderBy(
+                desc(logDrainDeliveries.createdAt),
+                desc(logDrainDeliveries.id)
+            )
             .limit(input.limit ?? 50)
         return rows.map(toDelivery)
     }
@@ -278,21 +301,25 @@ export class LogDrainRepository {
     /**
      * The newest delivery per drain, for the list/status read.
      *
-     * The ledger window is bounded (the newest 500 rows): an old drain with no recent
-     * delivery shows "none" on this screen, which is what "recent deliveries" means.
+     * `DISTINCT ON` reads one row per drain instead of taking the newest 500
+     * ledger rows and hoping every drain is in that window. An old drain with a
+     * recent delivery therefore still shows it, which is the fact the screen
+     * claims to display.
      */
     async latestDeliveryByDrain(): Promise<
         Map<string, LogDrainDeliveryRecord>
     > {
         const rows = await this.databaseService.db
-            .select()
+            .selectDistinctOn([logDrainDeliveries.drainId])
             .from(logDrainDeliveries)
-            .orderBy(desc(logDrainDeliveries.createdAt))
-            .limit(500)
+            .orderBy(
+                logDrainDeliveries.drainId,
+                desc(logDrainDeliveries.createdAt),
+                desc(logDrainDeliveries.id)
+            )
         const byDrain = new Map<string, LogDrainDeliveryRecord>()
         for (const row of rows) {
-            if (!byDrain.has(row.drainId))
-                byDrain.set(row.drainId, toDelivery(row))
+            byDrain.set(row.drainId, toDelivery(row))
         }
         return byDrain
     }

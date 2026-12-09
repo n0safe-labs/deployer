@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type {
     IntegrationGithubAppCheck,
+    IntegrationGitProviderDetail,
     IntegrationGitProviders,
 } from '@deployer/bff-contracts'
 import {
@@ -9,6 +10,7 @@ import {
     githubCodeProviderContract,
     gitlabCodeProviderContract,
 } from '@deployer/fleet-contracts'
+import { standardErrorActions } from '@deployer/orpc-utils'
 
 import {
     optional,
@@ -16,6 +18,7 @@ import {
 } from '../../shared/services/screen-read.service'
 import { IntegrationsClientsPort } from '../integrations.ports'
 import {
+    deniedSources,
     failedSources,
     githubInstallUrl,
     toGiteaAccount,
@@ -64,20 +67,67 @@ class GitProvidersServiceImpl {
                     { concurrency: 'unbounded' }
                 )
 
+            const sources = ['github', 'gitlab', 'gitea'] as const
+            const denied = deniedSources(sections, sources)
             const view: IntegrationGitProviders = {
                 githubApps: (githubApps?.apps ?? []).map(toGithubApp),
                 gitlabAccounts: (gitlabAccounts?.apps ?? []).map(
                     toGitlabAccount
                 ),
                 giteaAccounts: (giteaAccounts?.apps ?? []).map(toGiteaAccount),
-                notChecked: failedSources(sections, [
-                    'github',
-                    'gitlab',
-                    'gitea',
-                ] as const),
+                // A refusal is named in `denied`; the two lists stay distinct
+                // so the screen never says "not checked" for a 403.
+                notChecked: failedSources(sections, sources).filter(
+                    (name) => !(denied as readonly string[]).includes(name)
+                ),
+                denied,
                 generatedAt: new Date().toISOString(),
             }
             return view
+        })
+    }
+
+    /**
+     * One provider by id.
+     *
+     * A 404 is only safe when every source answered: an empty list on a source
+     * that timed out or refused proves nothing, so it is reported through
+     * `notChecked`/`denied` and the screen says "not checked", not "deleted".
+     */
+    get(id: string) {
+        return Effect.gen({ self: this }, function* () {
+            const view = yield* this.list()
+            const detail: IntegrationGitProviderDetail = {
+                githubApp: view.githubApps.find((app) => app.id === id) ?? null,
+                gitlabAccount:
+                    view.gitlabAccounts.find((account) => account.id === id) ??
+                    null,
+                giteaAccount:
+                    view.giteaAccounts.find((account) => account.id === id) ??
+                    null,
+                // Bitbucket is not part of the per-id read; keep the other
+                // sources' outcomes so the page can say "not checked".
+                notChecked: view.notChecked.filter(
+                    (name): name is 'github' | 'gitlab' | 'gitea' =>
+                        name !== 'bitbucket'
+                ),
+                denied: view.denied.filter(
+                    (name): name is 'github' | 'gitlab' | 'gitea' =>
+                        name !== 'bitbucket'
+                ),
+                generatedAt: view.generatedAt,
+            }
+            if (
+                detail.githubApp !== null ||
+                detail.gitlabAccount !== null ||
+                detail.giteaAccount !== null
+            )
+                return detail
+            if (detail.notChecked.length > 0 || detail.denied.length > 0)
+                return detail
+            return yield* Effect.fail(
+                standardErrorActions.NOT_FOUND(`Git provider '${id}' not found`)
+            )
         })
     }
 
@@ -336,7 +386,11 @@ class GitProvidersServiceImpl {
         })
     }
 
-    finishInstall(input: { appName: string; installationId: string }) {
+    finishInstall(input: {
+        appName: string
+        installationId: string
+        state: string
+    }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
             const github = clients.effectFor(

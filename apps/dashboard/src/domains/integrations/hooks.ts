@@ -35,8 +35,22 @@ const AFTER_CHANNEL_WRITE = [CHANNELS, WEBHOOKS, DELIVERIES] as const
 
 export function useGitProviders() {
     return useQuery({
-        ...orpc.integrations.gitProviders.queryOptions({ input: {} }),
+        ...orpc.integrations.gitProviders.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * One provider by id, with a real 404 for a deleted/unknown id and
+ * `notChecked`/`denied` when a source did not answer. The detail page never
+ * scans the list to decide whether the entity exists.
+ */
+export function useGitProvider(id: string) {
+    return useQuery({
+        ...orpc.integrations.gitProviders.get.queryOptions({
+            input: { params: { id } },
+        }),
+        enabled: id !== '',
     })
 }
 

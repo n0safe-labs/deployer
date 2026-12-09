@@ -4,8 +4,10 @@ import {
     errorMessage,
     Field,
     FormSheet,
+    InlineAlert,
     rules,
     Select,
+    Switch,
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
@@ -35,6 +37,7 @@ export function RegistrySheet({
             host: registry?.host ?? 'docker.io',
             username: registry?.username ?? '',
             password: '',
+            isActive: registry?.isActive ?? true,
         },
         rules: {
             name: [rules.required('Enter a name for this registry')],
@@ -87,6 +90,7 @@ export function RegistrySheet({
                     name: values.name.trim(),
                     host: hostOf(values.host),
                     username: values.username.trim(),
+                    isActive: values.isActive,
                 })
             })}
         >
@@ -134,7 +138,24 @@ export function RegistrySheet({
                     {...form.bind('password')}
                     autoComplete="new-password"
                 />
+                {registry === null ? null : (
+                    <InlineAlert title="Saved credential">
+                        {registry.hasPassword === true
+                            ? 'A token is saved. Leave the field empty to keep it.'
+                            : registry.hasPassword === false
+                              ? 'No token is saved for this credential. Enter one, or pulls will fail.'
+                              : 'This read cannot confirm whether a token is saved; leave the field empty to keep whatever is stored.'}
+                    </InlineAlert>
+                )}
             </Field>
+            <Switch
+                checked={form.values.isActive}
+                onCheckedChange={(checked) => {
+                    form.set('isActive', checked)
+                }}
+                label="Enabled"
+                description="A disabled credential is kept but never used: pulls from its host go anonymous and fail if the image is private."
+            />
         </FormSheet>
     )
 }

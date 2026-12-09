@@ -16,6 +16,7 @@ import {
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { consoleNodePhrase } from '@/domains/console-node/model'
 import { useNode } from '@/domains/settings/hooks'
+import { AppLink } from '@/lib/app-link'
 
 import { SourceGate } from '../_components/source-gate'
 
@@ -95,9 +96,20 @@ export default function NodePage() {
                 description="The web app, mesh agent and bootstrap configuration of the node this console talks to."
                 meta={
                     consoleNode.resolution.kind === 'known' ? (
-                        <Badge>
-                            {consoleNodePhrase(consoleNode.resolution)}
-                        </Badge>
+                        consoleNode.href === null ? (
+                            <Badge>
+                                {consoleNodePhrase(consoleNode.resolution)}
+                            </Badge>
+                        ) : (
+                            <AppLink
+                                href={consoleNode.href}
+                                className="hover:underline"
+                            >
+                                <Badge>
+                                    {consoleNodePhrase(consoleNode.resolution)}
+                                </Badge>
+                            </AppLink>
+                        )
                     ) : undefined
                 }
                 actions={

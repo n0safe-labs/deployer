@@ -6,6 +6,7 @@ import type {
     SettingNodeSource,
 } from '@deployer/bff-contracts'
 import { meshContract, platformContract } from '@deployer/fleet-contracts'
+import { stepUpContract } from '@deployer/identity-contracts'
 
 import { assertNodeScope } from '../../../core/node-scope'
 import {
@@ -17,6 +18,7 @@ import {
     type AppInstanceLike,
     type ManagedWebLike,
 } from '../mappers'
+import { SettingsNodeStepUpRequired } from '../node.errors'
 import { attempt, newOutcomes } from '../read-outcome'
 import { SettingsClientsPort } from '../settings.ports'
 
@@ -197,6 +199,12 @@ class NodeServiceImpl {
                     ? (maybeInput ?? {})
                     : nodeIdOrInput
 
+            // The database URL can point the platform at another Postgres. It is a
+            // credential write, so it asks for the same passkey proof a reveal does.
+            if (input.databaseUrl !== undefined) {
+                yield* this.requireStepUp()
+            }
+
             const targetNodeId = yield* this.localNodeId()
             if (requestedNodeId !== null) {
                 const scopeError = assertNodeScope(
@@ -219,22 +227,6 @@ class NodeServiceImpl {
                     ...(input.databaseUrl === undefined
                         ? {}
                         : { databaseUrl: input.databaseUrl }),
-                    ...(input.region === undefined
-                        ? {}
-                        : { region: input.region }),
-                    ...(input.zone === undefined ? {} : { zone: input.zone }),
-                    ...(input.version === undefined
-                        ? {}
-                        : { version: input.version }),
-                    ...(input.roles === undefined
-                        ? {}
-                        : { roles: input.roles }),
-                    ...(input.routingMode === undefined
-                        ? {}
-                        : { routingMode: input.routingMode }),
-                    ...(input.consistencyMode === undefined
-                        ? {}
-                        : { consistencyMode: input.consistencyMode }),
                 })
             return toNodeConfig(answer.config)
         })
@@ -242,6 +234,9 @@ class NodeServiceImpl {
 
     testDatabase(nodeId: string, databaseUrl: string) {
         return Effect.gen({ self: this }, function* () {
+            // A probe is an outbound connection with the pasted credential; it gets
+            // the same step-up as the write it is preparing, not a weaker gate.
+            yield* this.requireStepUp()
             const targetNodeId = yield* this.localNodeId()
             const scopeError = assertNodeScope(nodeId, targetNodeId)
             if (scopeError !== null) return yield* Effect.fail(scopeError)
@@ -254,6 +249,19 @@ class NodeServiceImpl {
                 connected: answer.connected,
                 isNewDatabase: answer.isNewDatabase ?? null,
                 error: answer.error ?? null,
+            }
+        })
+    }
+
+    /** Identity answers the caller's own session; a non-critical proof is refused. */
+    private requireStepUp() {
+        return Effect.gen(function* () {
+            const clients = yield* SettingsClientsPort
+            const stepUp = yield* clients
+                .effectFor('identity', stepUpContract)
+                .status({})
+            if (!stepUp.critical) {
+                return yield* new SettingsNodeStepUpRequired({})
             }
         })
     }

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
     LogDrainValidationError,
+    decodeLogDrainDeliveryCursor,
+    encodeLogDrainDeliveryCursor,
     matchesLogDrainFilters,
     normalizeLogDrainFilter,
     redactLogLine,
@@ -203,5 +205,31 @@ describe('redaction', () => {
         expect(redactLogLine('value=opaque-thing', ['opaque-thing'])).toBe(
             'value=***'
         )
+    })
+})
+
+describe('delivery cursor', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const createdAt = new Date('2026-12-08T12:00:00.000Z')
+
+    it('round-trips the (createdAt, id) keyset position', () => {
+        const encoded = encodeLogDrainDeliveryCursor({ createdAt, id })
+        expect(decodeLogDrainDeliveryCursor(encoded)).toEqual({
+            createdAt,
+            id,
+        })
+    })
+
+    it('rejects anything the client did not receive from us', () => {
+        expect(decodeLogDrainDeliveryCursor('')).toBeNull()
+        expect(decodeLogDrainDeliveryCursor('nope')).toBeNull()
+        expect(
+            decodeLogDrainDeliveryCursor('1700000000000.not-a-uuid')
+        ).toBeNull()
+        expect(
+            decodeLogDrainDeliveryCursor(
+                'NaN.11111111-1111-4111-8111-111111111111'
+            )
+        ).toBeNull()
     })
 })

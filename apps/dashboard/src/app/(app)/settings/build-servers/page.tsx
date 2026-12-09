@@ -1,6 +1,7 @@
 'use client'
 
 import {
+    InlineAlert,
     PageFrame,
     PageHeader,
     Panel,
@@ -8,35 +9,51 @@ import {
     SkeletonRows,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/use-can'
 import {
     useBuildServer,
     useBuildServerStatus,
     useTestBuildServer,
 } from '@/domains/build-servers/hooks'
+import { useRegistries } from '@/domains/registries/hooks'
 
 import { BuildServerForm } from './_components/build-server-form'
 import { BuildServerStatusPanel } from './_components/build-server-status'
 
 /**
- * Settings → Build servers.
+ * Settings → Build server.
  *
  * One remote Docker daemon can build `dockerfile`, `static` and generated-
  * Dockerfile images; the image is pushed to the configured registry and the
  * runtime deploys its digest. The form is a whole-document save, and the status
  * probe runs when this page opens (never on a poll).
+ *
+ * Reads are available to everyone; every write and the live test need a
+ * platform operator. The capability mirrors the roles the BFF accepts; the
+ * server stays the authority.
  */
-export default function BuildServersPage() {
+export default function BuildServerPage() {
+    const canOperate = useCan('registry:write')
     const config = useBuildServer()
     const status = useBuildServerStatus()
+    const registries = useRegistries()
     const test = useTestBuildServer()
     const view = config.data
 
     return (
         <PageFrame>
             <PageHeader
-                title="Build servers"
+                title="Build server"
                 description="Build Dockerfile, static and custom-command images on a remote Docker daemon, then deploy the pushed digest as usual."
             />
+
+            {canOperate ? null : (
+                <InlineAlert title="Read-only for your role">
+                    Saving this configuration and testing the connection are
+                    platform-operator actions. You can read the saved server and
+                    its last status.
+                </InlineAlert>
+            )}
 
             {config.isError && view === undefined ? (
                 <ReadError
@@ -55,12 +72,18 @@ export default function BuildServersPage() {
                         <BuildServerForm
                             key={view.updatedAt ?? 'unconfigured'}
                             view={view}
+                            readOnly={!canOperate}
                         />
                     </Panel>
                     <BuildServerStatusPanel
                         status={status.data}
                         testResult={test.data}
                         testing={test.isPending}
+                        canOperate={canOperate}
+                        registries={registries.data?.registries ?? null}
+                        registryReadDenied={
+                            registries.isError && !registries.data
+                        }
                         error={status.isError}
                         onRetry={() => void status.refetch()}
                         onTest={() => {

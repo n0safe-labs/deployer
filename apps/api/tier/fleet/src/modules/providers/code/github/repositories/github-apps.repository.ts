@@ -61,6 +61,30 @@ export class GithubAppsStoreImpl {
         })
     }
 
+    /** Select the full app row by its (non-unique) display name, newest first. */
+    findByName(name: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const rows = await db
+                    .select({
+                        id: githubApps.id,
+                        name: githubApps.name,
+                        appId: githubApps.appId,
+                        privateKey: githubApps.privateKey,
+                        clientId: githubApps.clientId,
+                        clientSecret: githubApps.clientSecret,
+                        webhookSecret: githubApps.webhookSecret,
+                        installationId: githubApps.installationId,
+                    })
+                    .from(githubApps)
+                    .where(eq(githubApps.name, name))
+                    .limit(1)
+                return rows[0] ?? null
+            })
+        })
+    }
+
     /** Select app rows for provider operations (active apps, optionally scoped by id). */
     findProviderApps(providerAppId?: string) {
         return Effect.gen(function* () {

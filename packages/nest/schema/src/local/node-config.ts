@@ -76,7 +76,14 @@ export const nodeConfig = sqliteTable('node_config', {
         string[]
     >(),
 
-    /** Stored database URL (null for not-yet-configured nodes) */
+    /**
+     * Stored database URL (null for not-yet-configured nodes).
+     *
+     * The column holds an `enc:v1:` envelope, not the plaintext URL: the
+     * `NodeConfigRepository` seals it with the same crypto helper the app's
+     * encrypted Postgres columns use, and opens it on read. A row written before
+     * that change is still plaintext and is read as-is until the next write.
+     */
     databaseUrl: text('database_url'),
 
     /**

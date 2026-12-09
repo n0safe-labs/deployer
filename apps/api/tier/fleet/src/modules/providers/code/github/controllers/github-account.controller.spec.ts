@@ -70,6 +70,12 @@ describe('GitHubAppsController', () => {
         findProviderApps: vi.fn((_providerAppId?: string) =>
             Effect.succeed([row] as (typeof row)[])
         ),
+        findByName: vi.fn((_name: string) =>
+            Effect.succeed(row as typeof row | null)
+        ),
+        consumeManifestState: vi.fn((_token: string, _userId: string) =>
+            Effect.succeed(true)
+        ),
     }
     const gitHub = {
         registerInstallation: vi.fn(() => Effect.void),
@@ -122,6 +128,13 @@ describe('GitHubAppsController', () => {
             Effect.succeed({ id: 'a1', clientId: 'cid' })
         )
         store.findProviderApps.mockReturnValue(Effect.succeed([row]))
+        store.findByName.mockReturnValue(Effect.succeed(row))
+        store.consumeManifestState.mockReturnValue(Effect.succeed(true))
+        gitHub.listInstallations.mockReturnValue(
+            Effect.succeed([
+                { id: 42, accountLogin: 'acme', accountType: 'Organization' },
+            ])
+        )
         row.installationId = null
     })
 
@@ -188,8 +201,13 @@ describe('GitHubAppsController', () => {
         const result = await call(controller.installCallback(), {
             appName: 'deployer-abc',
             installationId: '42',
+            state: 'install-state',
         })
 
+        expect(store.consumeManifestState).toHaveBeenCalledWith(
+            'install-state',
+            'u1'
+        )
         expect(store.setInstallationByName).toHaveBeenCalledWith(
             'deployer-abc',
             '42'
@@ -201,11 +219,48 @@ describe('GitHubAppsController', () => {
         })
     })
 
+    it('refuses an installation that GitHub does not list for this app', async () => {
+        gitHub.listInstallations.mockReturnValue(Effect.succeed([]))
+
+        await expect(
+            call(controller.installCallback(), {
+                appName: 'deployer-abc',
+                installationId: '43',
+                state: 'install-state',
+            })
+        ).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+            message:
+                'Installation 43 does not belong to GitHub App deployer-abc.',
+        })
+        // The unverified id must not be persisted.
+        expect(store.setInstallationByName).not.toHaveBeenCalled()
+    })
+
+    it('refuses a missing, expired or reused installation state before any read', async () => {
+        store.consumeManifestState.mockReturnValue(Effect.succeed(false))
+
+        await expect(
+            call(controller.installCallback(), {
+                appName: 'deployer-abc',
+                installationId: '42',
+                state: 'stale-state',
+            })
+        ).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+            message:
+                'The installation state is invalid, expired or was already used. Start the installation again from Git providers.',
+        })
+        expect(store.findByName).not.toHaveBeenCalled()
+        expect(store.setInstallationByName).not.toHaveBeenCalled()
+    })
+
     it('refuses an installation id that is not a positive number', async () => {
         await expect(
             call(controller.installCallback(), {
                 appName: 'deployer-abc',
                 installationId: 'nope',
+                state: 'install-state',
             })
         ).rejects.toMatchObject({
             code: 'BAD_REQUEST',
@@ -221,6 +276,7 @@ describe('GitHubAppsController', () => {
             call(controller.installCallback(), {
                 appName: 'deployer-abc',
                 installationId: '42',
+                state: 'install-state',
             })
         ).rejects.toMatchObject({
             code: 'NOT_FOUND',

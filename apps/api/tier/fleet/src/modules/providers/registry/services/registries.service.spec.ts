@@ -99,10 +99,21 @@ describe('RegistriesService', () => {
             host: 'ghcr.io',
             username: 'robot',
             isActive: true,
+            hasPassword: true,
             createdAt: '2026-11-18T00:00:00.000Z',
             updatedAt: '2026-11-18T00:00:00.000Z',
         })
         expect(JSON.stringify(view)).not.toContain('s3cret')
+    })
+
+    it('reports an empty stored credential as hasPassword: false', async () => {
+        const [view] = await run(
+            service.list(),
+            store({
+                list: () => Effect.succeed([row({ password: '' })]),
+            })
+        )
+        expect(view?.hasPassword).toBe(false)
     })
 
     it('creates a registry with a normalized host', async () => {

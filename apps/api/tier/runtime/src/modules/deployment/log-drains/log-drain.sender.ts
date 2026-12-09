@@ -2,7 +2,11 @@ import type { TargetGuardOptions } from '@deployer/shared/core/modules/notificat
 import { assertSafeNotificationUrl } from '@deployer/shared/core/modules/notifications/ssrf'
 
 import { buildLogDrainPayload } from './log-drain.payloads'
-import { LOG_DRAIN_RESERVED_HEADERS, redactLogLine } from './log-drain.rules'
+import {
+    LOG_DRAIN_RESERVED_HEADERS,
+    knownSecretsOf,
+    redactLogLine,
+} from './log-drain.rules'
 
 import type {
     LogDrainDestination,
@@ -51,6 +55,10 @@ export class LogDrainSender {
             drain: LogDrainDestination,
             records: readonly LogDrainRecord[]
         ): Promise<LogDrainSenderResult> {
+            // Everything this drain knows must never come back in a delivery
+            // error: the ledger is rendered on the settings screen, and the
+            // contract promises no header, token or target.
+            const secrets = knownSecretsOf(drain)
             try {
                 await assertSafeNotificationUrl(drain.url, {
                     allowInsecure: true,
@@ -62,11 +70,7 @@ export class LogDrainSender {
                 return {
                     delivered: false,
                     statusCode: null,
-                    error: bounded(
-                        error instanceof Error
-                            ? error.message
-                            : 'Target refused'
-                    ),
+                    error: targetRefusal(error, secrets),
                 }
             }
 
@@ -125,11 +129,14 @@ export class LogDrainSender {
                 const detail =
                     body.length === 0
                         ? ''
-                        : `: ${redactLogLine(body).slice(0, 200)}`
+                        : `: ${redactLogLine(body, secrets).slice(0, 200)}`
                 return {
                     delivered: false,
                     statusCode: response.status,
-                    error: bounded(`HTTP ${String(response.status)}${detail}`),
+                    error: bounded(
+                        `HTTP ${String(response.status)}${detail}`,
+                        secrets
+                    ),
                 }
             } catch (error) {
                 return {
@@ -153,10 +160,24 @@ const safeNetworkError = (error: unknown): string => {
     return 'Connection failed'
 }
 
-const bounded = (value: string): string =>
+/**
+ * The guard's message names the target host ("Notification target 'x' is
+ * refused: …"). Keep the reason, drop the host, and redact the drain's own
+ * secrets again in case the URL embedded one.
+ */
+const targetRefusal = (error: unknown, secrets: readonly string[]): string => {
+    if (!(error instanceof Error)) return 'Target refused'
+    const withoutHost = error.message.replace(
+        /Notification target '[^']*'/i,
+        'The target'
+    )
+    return bounded(withoutHost, secrets)
+}
+
+const bounded = (value: string, secrets: readonly string[] = []): string =>
     value.length <= MAX_ERROR_CHARS
-        ? redactLogLine(value)
-        : `${redactLogLine(value.slice(0, MAX_ERROR_CHARS))}…`
+        ? redactLogLine(value, secrets)
+        : `${redactLogLine(value.slice(0, MAX_ERROR_CHARS), secrets)}…`
 
 async function discard(response: Response): Promise<void> {
     try {

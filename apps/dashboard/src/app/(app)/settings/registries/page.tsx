@@ -8,6 +8,7 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    InlineAlert,
     Num,
     PageFrame,
     PageHeader,
@@ -26,35 +27,30 @@ import { RegistryBrowserSheet } from '@/domains/registries/components/registry-b
 import {
     useDeleteRegistry,
     useRegistries,
+    useRegistryDependants,
     useRegistryImageCounts,
     useTestRegistry,
 } from '@/domains/registries/hooks'
 import {
     hostOf,
+    isAccessDenied,
     typeLabel,
     type Registry,
     type RegistryProbe,
-    type RegistryStatus,
 } from '@/domains/registries/model'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 import { RegistrySheet } from './_components/registry-sheet'
 
-const STATUS: Record<RegistryStatus, { tone: Tone; word: string }> = {
+const STATUS: Record<
+    'reachable' | 'unauthorized',
+    { tone: Tone; word: string }
+> = {
     reachable: { tone: 'live', word: 'Reachable' },
-    unauthorized: { tone: 'fault', word: 'Unauthorized' },
-}
-
-/**
- * Enabled/disabled is what fleet stores; reachable/unauthorized is a live probe. They answer
- * different questions, so they are two columns: one always true, one only after a test.
- */
-function probeStatus(
-    probe: RegistryProbe | undefined
-): { tone: Tone; word: string } | null {
-    if (probe === undefined) return null
-    return STATUS[probe.reachable ? 'reachable' : 'unauthorized']
+    // Not every failure is an auth failure: the detail cell carries the
+    // registry's own status and sentence, this word only says "refused".
+    unauthorized: { tone: 'fault', word: 'Refused' },
 }
 
 const LIST = {
@@ -98,6 +94,22 @@ export default function RegistriesPage() {
     // `undefined` is closed, `null` adds a registry, a registry edits it.
     const [sheet, setSheet] = useState<Registry | null | undefined>(undefined)
     const [doomed, setDoomed] = useState<Registry | null>(null)
+    const dependants = useRegistryDependants(doomed?.id ?? null)
+    const denied = query.isError && isAccessDenied(query.error)
+    const stale = query.isError && query.data !== undefined && !denied
+
+    if (denied) {
+        return (
+            <PageFrame>
+                <PageHeader title="Registries" />
+                <InlineAlert title="Not available to your role">
+                    Your role cannot read the registry credentials. This is a
+                    refusal, not an empty list. Ask someone who operates the
+                    platform if you need it.
+                </InlineAlert>
+            </PageFrame>
+        )
+    }
 
     return (
         <PageFrame>
@@ -115,6 +127,24 @@ export default function RegistriesPage() {
                     </Button>
                 }
             />
+            {stale ? (
+                <InlineAlert
+                    tone="warn"
+                    title="Showing the last successful read"
+                    action={
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={query.isFetching}
+                            onClick={() => void query.refetch()}
+                        >
+                            Try again
+                        </Button>
+                    }
+                >
+                    The refresh failed, so these rows may be out of date.
+                </InlineAlert>
+            ) : null}
             <DataTable
                 caption="Container registries"
                 rows={rows}
@@ -174,23 +204,38 @@ export default function RegistriesPage() {
                         id: 'connection',
                         header: 'Connection',
                         cell: (registry) => {
-                            const status = probeStatus(probes[registry.id])
-                            return status === null ? (
-                                <span className="text-muted-foreground text-sm">
-                                    Not checked
-                                </span>
-                            ) : (
-                                <span className="flex flex-col gap-0.5">
-                                    <StatusMark {...status} />
-                                    <span className="text-muted-foreground text-xs">
-                                        Checked{' '}
-                                        <Time
-                                            value={
-                                                probes[registry.id]
-                                                    ?.checkedAt ?? ''
-                                            }
-                                        />
+                            const probe = probes[registry.id]
+                            if (probe === undefined) {
+                                return (
+                                    <span className="text-muted-foreground text-sm">
+                                        Not checked
                                     </span>
+                                )
+                            }
+                            return (
+                                <span className="flex flex-col gap-0.5">
+                                    <StatusMark
+                                        {...STATUS[
+                                            probe.reachable
+                                                ? 'reachable'
+                                                : 'unauthorized'
+                                        ]}
+                                    />
+                                    <span className="text-muted-foreground text-xs">
+                                        {probe.status === null
+                                            ? 'No HTTP answer'
+                                            : `HTTP ${String(probe.status)}`}
+                                        {' · '}
+                                        <Time value={probe.checkedAt} />
+                                    </span>
+                                    {probe.detail === null ? null : (
+                                        <span
+                                            className="text-muted-foreground max-w-72 text-xs"
+                                            title={probe.detail}
+                                        >
+                                            {probe.detail}
+                                        </span>
+                                    )}
                                 </span>
                             )
                         },
@@ -394,7 +439,37 @@ export default function RegistriesPage() {
                         ? remove.mutateAsync({ params: { id: doomed.id } })
                         : undefined
                 }
-            />
+            >
+                {dependants.isPending ? (
+                    <p>Checking which services pull from this host…</p>
+                ) : dependants.data !== undefined &&
+                  dependants.data.services.length > 0 ? (
+                    <InlineAlert tone="danger" title="Still in use">
+                        The platform refuses this delete while these services
+                        pull images from {dependants.data.host}:{' '}
+                        {dependants.data.services
+                            .map((service) => service.name)
+                            .join(', ')}
+                        {dependants.data.truncated
+                            ? ' (the scan stopped at its bound; there may be more)'
+                            : ''}
+                        . Point them at another registry first.
+                    </InlineAlert>
+                ) : dependants.isError ? (
+                    <InlineAlert tone="warn" title="Couldn’t scan services">
+                        The delete is still guarded on the server; every service
+                        that pulls from this host will refuse it.
+                    </InlineAlert>
+                ) : dependants.data.truncated ? (
+                    <InlineAlert tone="warn" title="Reference scan incomplete">
+                        The scan stopped at its bound before the end of the
+                        service list. The server refuses this delete rather than
+                        remove a credential a service may still pull with.
+                    </InlineAlert>
+                ) : (
+                    <p>No service currently pulls an image from this host.</p>
+                )}
+            </ConfirmDialog>
         </PageFrame>
     )
 }

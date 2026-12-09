@@ -10,6 +10,8 @@ import type {
 } from '@deployer/bff-contracts'
 import {
     Badge,
+    Button,
+    InlineAlert,
     KeyValueList,
     Panel,
     SkeletonCard,
@@ -87,9 +89,15 @@ function CapabilitiesBlock({
 function RepositoriesBlock({
     repos,
     pending,
+    failed = false,
+    message = null,
+    onRetry,
 }: {
     repos: readonly IntegrationGithubRepo[]
     pending: boolean
+    failed?: boolean
+    message?: string | null
+    onRetry?: () => void
 }) {
     const [query, setQuery] = useState('')
     const shown = useMemo(() => {
@@ -116,12 +124,37 @@ function RepositoriesBlock({
         >
             {pending ? (
                 <SkeletonCard lines={6} />
+            ) : failed ? (
+                <InlineAlert
+                    tone="danger"
+                    title="Couldn’t read the repositories"
+                    action={
+                        onRetry === undefined ? undefined : (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={onRetry}
+                            >
+                                Try again
+                            </Button>
+                        )
+                    }
+                >
+                    The installation may exist; this read failed. That is not
+                    the same as an installation with no repositories.
+                </InlineAlert>
             ) : repos.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                    No repository was listed for this integration.
+                    {message ??
+                        'No repository was listed for this integration.'}
                 </p>
             ) : (
                 <>
+                    {message === null ? null : (
+                        <InlineAlert tone="warn" title="GitHub’s answer">
+                            {message}
+                        </InlineAlert>
+                    )}
                     <TextInput
                         value={query}
                         onChange={(event) => {
@@ -399,6 +432,46 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
                 <KeyValueList items={identity} />
             </Panel>
 
+            {check.isError ? (
+                <InlineAlert
+                    tone="danger"
+                    title="Couldn’t check the installation"
+                    action={
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={check.isFetching}
+                            onClick={() => void check.refetch()}
+                        >
+                            Try again
+                        </Button>
+                    }
+                >
+                    GitHub did not answer. Nothing is claimed about the
+                    installation until it does.
+                </InlineAlert>
+            ) : null}
+
+            {facts?.checked === false ? (
+                <InlineAlert
+                    tone="warn"
+                    title="GitHub did not answer the check"
+                    action={
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={check.isFetching}
+                            onClick={() => void check.refetch()}
+                        >
+                            Check again
+                        </Button>
+                    }
+                >
+                    {facts.reason ??
+                        'Nothing is claimed about the installation until GitHub answers.'}
+                </InlineAlert>
+            ) : null}
+
             {app.kind === 'app' ? (
                 <AccountsBlock
                     accounts={accounts}
@@ -410,6 +483,9 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
             <RepositoriesBlock
                 repos={repos.data?.repos ?? []}
                 pending={repos.isPending}
+                failed={repos.isError}
+                message={repos.data?.message ?? null}
+                onRetry={() => void repos.refetch()}
             />
 
             <CapabilitiesBlock
@@ -632,9 +708,38 @@ export function RegistryIntegrationPanel({
                                 probe === null ? (
                                     'Not checked'
                                 ) : (
-                                    <Time value={probe.checkedAt} />
+                                    <span className="flex flex-col gap-1">
+                                        <StatusMark
+                                            tone={
+                                                probe.reachable
+                                                    ? 'live'
+                                                    : 'fault'
+                                            }
+                                            word={
+                                                probe.reachable
+                                                    ? 'Reachable'
+                                                    : 'Refused'
+                                            }
+                                        />
+                                        <span className="text-muted-foreground text-xs">
+                                            {probe.status === null
+                                                ? 'No HTTP answer'
+                                                : `HTTP ${String(probe.status)}`}
+                                            {' · '}
+                                            <Time value={probe.checkedAt} />
+                                        </span>
+                                    </span>
                                 ),
                         },
+                        ...(probe?.detail === null ||
+                        probe?.detail === undefined
+                            ? []
+                            : [
+                                  {
+                                      label: 'Probe detail',
+                                      value: probe.detail,
+                                  },
+                              ]),
                         {
                             label: 'Added',
                             value: <Time value={registry.createdAt} />,
