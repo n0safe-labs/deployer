@@ -70,7 +70,7 @@
         "@n0safe-labs/config-vitest": "^1.0.0",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
-        "unplugin-swc": "^1.6.0",
+        "unplugin-swc": "^2.0.0",
         "vitest": "catalog:testing"
     }
 }

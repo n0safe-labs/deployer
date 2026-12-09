@@ -12,6 +12,8 @@ import {
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
+import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
+
 import {
     adminClient,
     type BootedAgent,
@@ -25,6 +27,26 @@ import type { AddressInfo } from 'node:net'
 
 const SECRET = 'mesh-cluster-spec-secret-of-at-least-32-chars'
 
+/**
+ * A host under a test runner spikes above the lease threshold — a booted agent's first relay call sees the whole
+ * startup in its event-loop histogram — and would hand out a direct grant instead of brokering. Relay routing is what
+ * this spec tests; pressure leasing has its own specs (`rules/lease-policy.spec.ts`, `services/relay.service.spec.ts`).
+ */
+const IDLE_LOAD: AgentLoadShape = {
+    sample: () => ({
+        eventLoopLagMs: 0,
+        bytesPerSecond: 0,
+        openStreams: 0,
+    }),
+    callStarted: () => 0,
+    streamOpened: () => undefined,
+    streamClosed: () => undefined,
+    bytesMoved: () => undefined,
+}
+
+/** Gossip and directory convergence take a few 100ms rounds; the 1s default flakes on a loaded test host. */
+const CONVERGENCE = { timeout: 15_000, interval: 100 } as const
+
 type Agent = BootedAgent
 
 /** A dev agent: its credential is pinned, so the test needs no join. Its replica answers on loopback, so that prefix is
@@ -33,6 +55,7 @@ const bootAgentNamed = (nodeId: string, seeds: string[] = []) =>
     bootAgent({
         pin: { nodeId, secret: SECRET, seeds },
         env: { MESH_SWARM_CIDR: '127.0.0.0/8' },
+        agentLoad: IDLE_LOAD,
     })
 
 const linkTo = (agent: Agent) =>
@@ -131,7 +154,7 @@ describe('mesh cluster over real sockets', () => {
                 reason: 'key-holder',
                 replica: { replicaId: 'runtime-1', nodeId: 'node-a' },
             })
-        })
+        }, CONVERGENCE)
     })
 
     it("answers a call made to agent B with the replica's own answer, relayed over real links", async () => {
@@ -189,7 +212,7 @@ describe('mesh cluster over real sockets', () => {
             await Effect.runPromise(
                 peerClient(a, SECRET).directory.resolve({ service: 'runtime' })
             )
-        })
+        }, CONVERGENCE)
         const caller = linkTo(a)
 
         // Agent B has no runtime replica of its own, so a call pinned to node-b has nowhere to go.
@@ -266,7 +289,7 @@ describe('mesh cluster over real sockets', () => {
                 expect(announced).toMatchObject({
                     replica: { nodeId: 'node-c' },
                 })
-            })
+            }, CONVERGENCE)
         } finally {
             await c.stop()
             removeDataDir(c.dataDir)

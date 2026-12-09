@@ -19,7 +19,7 @@
         "@deployer/config-eslint": "^0.1.0",
         "@nestjs/testing": "catalog:api:nest",
         "@orpc/effect": "catalog:orpc",
-        "@types/dockerode": "*",
+        "@types/dockerode": "^4.0.2",
         "@types/node": "catalog:build",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",

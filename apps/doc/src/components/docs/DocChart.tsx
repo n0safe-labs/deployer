@@ -109,15 +109,17 @@ export function DocChart({
                 marks: [
                     barY(points, { id: 'doc-chart', x: 'label', y: 'value' }),
                 ],
-                x: {
-                    scale: () => scaleBand().padding(0.18),
-                    ...(xLabel ? { axis: { label: xLabel } } : {}),
-                },
-                y: {
-                    scale: scaleLinear,
-                    nice: true,
-                    grid: true,
-                    ...(yLabel ? { axis: { label: yLabel } } : {}),
+                scales: {
+                    x: {
+                        scale: () => scaleBand().padding(0.18),
+                        ...(xLabel ? { axis: { label: xLabel } } : {}),
+                    },
+                    y: {
+                        scale: scaleLinear,
+                        nice: true,
+                        grid: true,
+                        ...(yLabel ? { axis: { label: yLabel } } : {}),
+                    },
                 },
                 svgAnimation: true,
                 tooltip,
@@ -133,15 +135,17 @@ export function DocChart({
                     points: true,
                 }),
             ],
-            x: {
-                scale: () => scalePoint().padding(0.2),
-                ...(xLabel ? { axis: { label: xLabel } } : {}),
-            },
-            y: {
-                scale: scaleLinear,
-                nice: true,
-                grid: true,
-                ...(yLabel ? { axis: { label: yLabel } } : {}),
+            scales: {
+                x: {
+                    scale: () => scalePoint().padding(0.2),
+                    ...(xLabel ? { axis: { label: xLabel } } : {}),
+                },
+                y: {
+                    scale: scaleLinear,
+                    nice: true,
+                    grid: true,
+                    ...(yLabel ? { axis: { label: yLabel } } : {}),
+                },
             },
             svgAnimation: true,
             tooltip,

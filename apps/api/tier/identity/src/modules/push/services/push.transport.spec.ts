@@ -18,14 +18,12 @@ import {
 } from './push.transport'
 
 vi.mock('web-push', () => ({
-    default: {
-        generateRequestDetails: vi.fn(() => ({
-            method: 'POST',
-            headers: { authorization: 'vapid t=…' },
-            body: Buffer.from('encrypted'),
-            endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
-        })),
-    },
+    generateRequestDetails: vi.fn(() => ({
+        method: 'POST',
+        headers: { authorization: 'vapid t=…' },
+        body: Buffer.from('encrypted'),
+        endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+    })),
     generateVAPIDKeys: vi.fn(),
 }))
 

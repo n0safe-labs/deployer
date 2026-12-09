@@ -82,6 +82,10 @@ describe("a service on the node, through the agent's local socket", () => {
             advertiseUrl: replicaWs,
             keys: () => ['stream-1'],
             heartbeatMs: 50,
+            // The default TTL (4× the beat, so 200ms) is shorter than one stall on a loaded test host: the replica then
+            // vanishes from the directory between two calls. Lease timing has its own spec (`packages/mesh/service/src/
+            // join-mesh.spec.ts`); this fixture only needs the registration to stay put.
+            ttlMs: 10_000,
         })
     }, 60_000)
 

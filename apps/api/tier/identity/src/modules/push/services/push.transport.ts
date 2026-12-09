@@ -1,7 +1,8 @@
 import { request as httpsRequest } from 'node:https'
 
 import { Effect } from 'effect'
-import webpush from 'web-push'
+// `web-push` 4 ships ESM with named exports only; there is no default export.
+import * as webpush from 'web-push'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 

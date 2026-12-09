@@ -15,7 +15,6 @@ import {
     MESH_WEBSOCKET_PATH,
     type nodeAgentContract,
 } from '@deployer/node-agent-contracts'
-import { createApiServerApp } from '@deployer/shared/server'
 
 import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
 import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents.service'
@@ -167,6 +166,10 @@ export async function bootAgent(
         process.env.MESH_SEEDS = options.pin.seeds.join(',')
 
     vi.resetModules()
+    // Loaded after the reset, IN THE SAME MODULE GENERATION as the root module below. Vitest 5 re-evaluates
+    // externalized dependencies on `resetModules()`; a `createApiServerApp` captured before it would hold a second
+    // `@nestjs/core`, and the container would reject the root graph's `HttpAdapterHost` token as unknown.
+    const { createApiServerApp } = await import('@deployer/shared/server')
     // The Effect extension patches `@orpc/server`, and a reset gives the new graph a fresh, unpatched copy.
     await import('@orpc/effect/extensions/effect')
     await import('@deployer/shared/core/orpc/context')
