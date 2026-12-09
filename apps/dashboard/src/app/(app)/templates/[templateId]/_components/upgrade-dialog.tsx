@@ -21,9 +21,10 @@ import { diffTemplateConfig } from '@/domains/templates/model'
 import { ConfigChanges } from './config-changes'
 
 /**
- * The confirmation step of an upgrade. It shows the server's exact before/after
- * fields, the transform chain and every safety check; the apply button sends
- * `confirm: true` and writes the template and installation in one transaction.
+ * The confirmation step of an installation update. It shows the server's exact
+ * before/after fields, the transform chain and every safety check; the update
+ * button sends `confirm: true` and writes the template and installation records
+ * in one transaction. The running service is not touched by this write.
  */
 export function UpgradeDialog({
     open,
@@ -70,8 +71,8 @@ export function UpgradeDialog({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
-                title={`Upgrade ${template.name} from ${installation.templateVersion} to ${targetVersion}?`}
-                description="The stored template and its installation provenance are written in one transaction. No service is redeployed by this step."
+                title={`Update the ${template.name} installation from ${installation.templateVersion} to ${targetVersion}?`}
+                description="Only the stored template and installation record are written, in one transaction. The running service keeps its current environment variables, mounts, image and config; applying them is a separate step."
                 size="lg"
                 footer={
                     <>
@@ -89,12 +90,22 @@ export function UpgradeDialog({
                             disabled={preview === undefined || blocked}
                             onClick={onConfirm}
                         >
-                            Apply migration
+                            Update installation
                         </Button>
                     </>
                 }
             >
                 <div className="space-y-4">
+                    <InlineAlert
+                        tone="info"
+                        title="The running service is not changed"
+                    >
+                        This writes the template and installation records only.
+                        The service keeps its current environment variables,
+                        mounts, image and config; apply the new configuration
+                        from the service page after this update.
+                    </InlineAlert>
+
                     {previewing ? <SkeletonRows rows={4} /> : null}
 
                     {previewError ? (

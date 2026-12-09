@@ -37,6 +37,7 @@ import {
     installationOverrideCount,
     installationStanding,
     sourceVersionForInstallation,
+    templateMigrationOf,
     templateVersionStanding,
     toTemplateEntry,
     upgradeTargetFor,
@@ -551,16 +552,22 @@ export default function TemplatePage() {
                             const recordsOverrides = Array.isArray(
                                 installation.metadata?.envOverrideKeys
                             )
+                            const migration = templateMigrationOf(
+                                installation.metadata
+                            )
+                            const serviceId = installation.serviceId
                             const word =
                                 installState === 'current'
                                     ? 'Current'
-                                    : installState === 'outdated'
-                                      ? pair === null
-                                          ? 'No upgrade path'
-                                          : `Upgrade to ${pair.target.version}`
-                                      : installState === 'mismatch'
-                                        ? 'Source version not in catalogue'
-                                        : 'Version not checked'
+                                    : installState === 'config-pending'
+                                      ? 'Installation updated — service unchanged'
+                                      : installState === 'outdated'
+                                        ? pair === null
+                                            ? 'No update path'
+                                            : `Update installation to ${pair.target.version}`
+                                        : installState === 'mismatch'
+                                          ? 'Source version not in catalogue'
+                                          : 'Version not checked'
                             return (
                                 <div
                                     key={installation.id}
@@ -608,6 +615,28 @@ export default function TemplatePage() {
                                                     : 'Template defaults only'}
                                             </p>
                                         ) : null}
+                                        {installState === 'config-pending' ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                The template and installation
+                                                records are at version{' '}
+                                                <span className="font-mono text-xs">
+                                                    {
+                                                        installation.templateVersion
+                                                    }
+                                                </span>
+                                                {migration === null
+                                                    ? null
+                                                    : ` (from ${migration.fromVersion} to ${migration.toVersion})`}
+                                                , but the running service still
+                                                has the pre-upgrade environment
+                                                variables, mounts and config.
+                                                Applying that configuration is a
+                                                separate step.
+                                                {serviceId === null
+                                                    ? ' No service is linked to this installation.'
+                                                    : ''}
+                                            </p>
+                                        ) : null}
                                         {installState === 'mismatch' ? (
                                             <p className="text-muted-foreground text-sm">
                                                 The recorded source row is not
@@ -625,6 +654,29 @@ export default function TemplatePage() {
                                             </p>
                                         ) : null}
                                     </div>
+                                    {installState === 'config-pending' &&
+                                    serviceId !== null ? (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Button asChild variant="secondary">
+                                                <AppLink
+                                                    href={`/services/${serviceId}/variables`}
+                                                >
+                                                    Review service variables
+                                                </AppLink>
+                                            </Button>
+                                            <Button
+                                                asChild
+                                                variant="quiet"
+                                                size="sm"
+                                            >
+                                                <AppLink
+                                                    href={`/services/${serviceId}`}
+                                                >
+                                                    Open service
+                                                </AppLink>
+                                            </Button>
+                                        </div>
+                                    ) : null}
                                     {pair !== null ? (
                                         <Button
                                             variant="secondary"
@@ -632,7 +684,7 @@ export default function TemplatePage() {
                                                 startUpgrade(installation)
                                             }}
                                         >
-                                            Preview upgrade
+                                            Preview update
                                         </Button>
                                     ) : null}
                                 </div>

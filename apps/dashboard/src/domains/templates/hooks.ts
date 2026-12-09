@@ -140,9 +140,9 @@ export function useApplyTemplateMigration(
         Error,
         TemplateVersionMigrationApplyInput
     >({
-        label: 'Apply template migration',
+        label: 'Update template installation',
         success: (result) =>
-            `Template migrated from ${result.previousVersion} to ${result.nextVersion}`,
+            `Installation updated from ${result.previousVersion} to ${result.nextVersion}; running service unchanged`,
         invalidate: [orpc.template.key()],
         mutationFn: (input) => orpcClient.template.applyVersionMigration(input),
         onSuccess: (result) => {

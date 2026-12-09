@@ -511,20 +511,54 @@ export function versionChangesBetween(
 }
 
 export type InstallationStanding =
-    'current' | 'outdated' | 'mismatch' | 'unknown'
+    'current' | 'config-pending' | 'outdated' | 'mismatch' | 'unknown'
+
+export interface TemplateMigration {
+    fromVersion: string
+    toVersion: string
+}
+
+/**
+ * The migration an installation records, when it has one. Only a complete
+ * `{ fromVersion, toVersion }` pair counts: a partial or malformed metadata blob
+ * proves nothing about what was written.
+ */
+export function templateMigrationOf(
+    metadata: TemplateInstallation['metadata'] | undefined
+): TemplateMigration | null {
+    if (!isRecord(metadata)) return null
+    const migration = metadata.migration
+    if (!isRecord(migration)) return null
+    const fromVersion = migration.fromVersion
+    const toVersion = migration.toVersion
+    if (typeof fromVersion !== 'string' || fromVersion.trim() === '')
+        return null
+    if (typeof toVersion !== 'string' || toVersion.trim() === '') return null
+    return { fromVersion, toVersion }
+}
 
 /**
  * Whether an install can be upgraded from the stored template. `mismatch` means
  * the installation records a version the template row no longer carries, so the
  * console cannot reconstruct the source config and must not offer a migration.
+ *
+ * `config-pending` is the installation a migration moved to the latest version
+ * without touching the running service: the records say latest, the service
+ * still runs the pre-migration environment, mounts and config.
  */
 export function installationStanding(
-    installation: Pick<TemplateInstallation, 'templateVersion'>,
+    installation: Pick<TemplateInstallation, 'templateVersion'> & {
+        metadata?: TemplateInstallation['metadata']
+    },
     templateVersion: string,
     latest: string | null
 ): InstallationStanding {
     if (latest === null) return 'unknown'
-    if (installation.templateVersion === latest) return 'current'
+    if (installation.templateVersion === latest) {
+        return templateMigrationOf(installation.metadata) === null
+            ? 'current'
+            : 'config-pending'
+    }
     if (installation.templateVersion === templateVersion) return 'outdated'
     return 'mismatch'
 }

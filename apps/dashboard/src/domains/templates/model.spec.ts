@@ -21,6 +21,7 @@ import {
     latestVersionForKind,
     missingRequiredConfig,
     sourceVersionForInstallation,
+    templateMigrationOf,
     templateVersionStanding,
     upgradeTargetFor,
     validationSummary,
@@ -159,17 +160,135 @@ describe('template version standing', () => {
 
     it('only offers an upgrade when the installation matches the stored template version', () => {
         expect(
-            installationStanding({ templateVersion: '1.0.0' }, '1.0.0', '2.0.0')
+            installationStanding(
+                { templateVersion: '1.0.0', metadata: null },
+                '1.0.0',
+                '2.0.0'
+            )
         ).toBe('outdated')
         expect(
-            installationStanding({ templateVersion: '2.0.0' }, '2.0.0', '2.0.0')
+            installationStanding(
+                { templateVersion: '2.0.0', metadata: null },
+                '2.0.0',
+                '2.0.0'
+            )
         ).toBe('current')
         expect(
-            installationStanding({ templateVersion: '0.9.0' }, '1.0.0', '2.0.0')
+            installationStanding(
+                { templateVersion: '0.9.0', metadata: null },
+                '1.0.0',
+                '2.0.0'
+            )
         ).toBe('mismatch')
         expect(
-            installationStanding({ templateVersion: '1.0.0' }, '1.0.0', null)
+            installationStanding(
+                { templateVersion: '1.0.0', metadata: null },
+                '1.0.0',
+                null
+            )
         ).toBe('unknown')
+    })
+})
+
+const migrationMetadata = (
+    fromVersion = '1.0.0',
+    toVersion = '2.0.0'
+): Record<string, unknown> => ({
+    migration: {
+        fromVersion,
+        toVersion,
+        transformIds: [],
+        appliedAt: '2026-01-02T00:00:00.000Z',
+    },
+})
+
+describe('installation standing after a migration', () => {
+    const latest = '2.0.0'
+
+    it('flags a migrated installation whose service was not rolled', () => {
+        expect(
+            installationStanding(
+                { templateVersion: '2.0.0', metadata: migrationMetadata() },
+                '2.0.0',
+                latest
+            )
+        ).toBe('config-pending')
+    })
+
+    it('keeps a never-migrated installation current at the latest version', () => {
+        expect(
+            installationStanding(
+                { templateVersion: '2.0.0', metadata: null },
+                '2.0.0',
+                latest
+            )
+        ).toBe('current')
+        expect(
+            installationStanding(
+                { templateVersion: '2.0.0', metadata: {} },
+                '2.0.0',
+                latest
+            )
+        ).toBe('current')
+    })
+
+    it('keeps a migrated but older installation outdated', () => {
+        expect(
+            installationStanding(
+                {
+                    templateVersion: '1.1.0',
+                    metadata: migrationMetadata('1.0.0', '1.1.0'),
+                },
+                '1.1.0',
+                latest
+            )
+        ).toBe('outdated')
+    })
+
+    it('does not treat a malformed migration as a pending config', () => {
+        const malformed: (Record<string, unknown> | null)[] = [
+            null,
+            {},
+            { migration: '1.0.0 -> 2.0.0' },
+            { migration: { fromVersion: '1.0.0' } },
+            { migration: { fromVersion: '', toVersion: '2.0.0' } },
+            { migration: { fromVersion: 1, toVersion: '2.0.0' } },
+        ]
+        for (const metadata of malformed) {
+            expect(
+                installationStanding(
+                    { templateVersion: '2.0.0', metadata },
+                    '2.0.0',
+                    latest
+                )
+            ).toBe('current')
+        }
+    })
+})
+
+describe('template migration metadata', () => {
+    it('reads only a complete from/to pair', () => {
+        expect(templateMigrationOf(migrationMetadata())).toEqual({
+            fromVersion: '1.0.0',
+            toVersion: '2.0.0',
+        })
+        expect(templateMigrationOf(undefined)).toBeNull()
+        expect(templateMigrationOf(null)).toBeNull()
+        expect(templateMigrationOf({})).toBeNull()
+        expect(templateMigrationOf({ migration: [] })).toBeNull()
+        expect(
+            templateMigrationOf({ migration: { fromVersion: '1.0.0' } })
+        ).toBeNull()
+        expect(
+            templateMigrationOf({
+                migration: { fromVersion: ' ', toVersion: '2.0.0' },
+            })
+        ).toBeNull()
+        expect(
+            templateMigrationOf({
+                migration: { fromVersion: '1.0.0', toVersion: 2 },
+            })
+        ).toBeNull()
     })
 })
 
