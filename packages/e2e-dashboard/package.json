@@ -19,7 +19,7 @@
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
-        "@playwright/test": "1.64.0",
+        "@playwright/test": "catalog:testing",
         "@types/node": "catalog:build",
         "eslint": "catalog:linting",
         "typescript": "catalog:build"

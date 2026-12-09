@@ -1,6 +1,5 @@
 import type { NextConfig } from 'next'
 import { createMDX } from 'fumadocs-mdx/next'
-import { withRedact } from '@tanstack/redact/next'
 import path from 'node:path'
 
 // When this file is loaded as a CJS module by Next.js, `__dirname` is the
@@ -112,14 +111,8 @@ const config: NextConfig = {
     trailingSlash: true,
 }
 
-// ── Redact runs in the BROWSER only ─────────────────────────────────────────
-// `withRedact` replaces React's browser runtime (bundled for the client) while
-// Next keeps React for SSR, Server Components and Flight. Imports stay
-// `react`/`react-dom`; the adapter rewrites the RESOLVED entry files per bundle
-// for both Turbopack and Webpack.
-//
-// It sits INSIDE `withMDX`: the MDX wrapper spreads `nextConfig.turbopack.rules`
-// and appends, so giving it the already-wrapped config keeps Redact's `*.js`
-// loader rules. Next 16.4 is one of the adapter's pinned versions; the `next`
-// catalog is an exact pin because the adapter throws outside 15.5 / 16.0–16.4.
-export default withMDX(withRedact(config))
+// The docs app uses the shared `catalog:next` version (same as dashboard and
+// setup). It no longer wraps the build with TanStack Redact: that adapter's
+// peer range stops at Next 16.4, and the docs site has no browser-secret runtime
+// to redact. Keep `next` and `eslint-config-next` on the Bun catalog.
+export default withMDX(config)

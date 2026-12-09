@@ -84,8 +84,7 @@
                 "@tanstack/eslint-plugin-query": "^5.108.7",
                 "@tanstack/react-table": "^9.3.1",
                 "@tanstack/react-table-devtools": "^9.3.2",
-                "@tanstack/react-virtual": "^3.14.32",
-                "@tanstack/redact": "^0.3.1"
+                "@tanstack/react-virtual": "^3.14.32"
             },
             "styling": {
                 "tailwindcss": "^4.3.5",
@@ -106,7 +105,8 @@
                 "@testing-library/user-event": "^14.6.14",
                 "jsdom": "^31.0.1",
                 "@vitejs/plugin-react": "^6.3.1",
-                "@vitest/coverage-istanbul": "^5.1.2"
+                "@vitest/coverage-istanbul": "^5.1.2",
+                "@playwright/test": "1.65.2"
             },
             "ui": {
                 "lucide-react": "^1.89.0",
@@ -354,7 +354,7 @@
         "@n0safe/envcli": "^1.0.2",
         "@n0safe/rununtil": "^1.0.5",
         "@n0safe/trycli": "^1.0.4",
-        "@playwright/test": "1.65.2",
+        "@playwright/test": "catalog:testing",
         "@tsc-rs/linux-x64": "0.8.0",
         "@types/bun": "catalog:build",
         "@vitest/coverage-v8": "catalog:testing",

@@ -56,24 +56,14 @@ Content sources:
 
 - Do not invent documentation—derive from actual repo state and update the canonical files under `docs/`.
 
-## Browser Runtime — TanStack Redact
+## Next version — the shared Bun catalog
 
-`next.config.ts` exports `withMDX(withRedact(config))`: Redact replaces React's
-**browser** runtime; Next keeps React for SSR, Server Components and Flight, and
-the static export is unaffected (the adapter's matrix covers static export +
-trailing slashes). Keep importing from `react`/`react-dom`, and never set
-`jsxImportSource` to Redact.
-
-`withRedact` must sit **inside** `withMDX` (the MDX wrapper spreads
-`turbopack.rules` and appends; the other order would drop Redact's rules), and
-the adapter supports stable **Next 15.5 and 16.0–16.4 only** — which is why
-`next` and `eslint-config-next` are direct exact `16.4.6` pins in
-`apps/doc/package.json` rather than the shared `catalog:next`, which moved to
-16.5.1 for the dashboard and setup apps. `@tanstack/redact` 0.3.1 declares its
-`next` peer as `~15.5.0 || ~16.0.0 || ~16.1.0 || ~16.2.0 || ~16.3.0 ||
-~16.4.0`, so this app cannot take Next 16.5 until Redact publishes a matching
-adapter. Bump Next and `@tanstack/redact` together, and only to a listed
-version.
+`apps/doc/package.json` uses `catalog:next` for `next` and `eslint-config-next`,
+exactly like `apps/dashboard` and `apps/setup`. The repo previously pinned this
+app to Next 16.4 because TanStack Redact's adapter refused 16.5; the docs site
+has no browser-secret runtime, so the Redact wrapper and dependency were removed
+rather than keeping a second Next version. Keep the docs app on the catalog when
+bumping Next.
 
 ## Turbopack Filesystem Cache
 
