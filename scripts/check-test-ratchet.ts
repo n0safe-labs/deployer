@@ -121,7 +121,9 @@ function retryOne(task: string): { ok: boolean; output: string } {
             'turbo',
             'run',
             'test',
-            `--filter=${task}`,
+            // Turbo's `--filter` matches a package, not `package#task`; a batch
+            // summary names `<pkg>#test`, so retry the package's test task.
+            `--filter=${task.split('#')[0]}`,
             '--concurrency=1',
             '--force',
             '--output-logs=full',
