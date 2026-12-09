@@ -28,6 +28,7 @@ const INGRESS: TraefikIngress = {
     accessLogEnabled: true,
     accessLogFormat: 'json',
     writesToFile: false,
+    platformManaged: false,
 }
 
 function query(overrides: Partial<RequestsQuery> = {}): RequestsQuery {
@@ -252,6 +253,79 @@ describe('RequestsReadService', () => {
         expect(listEvents).toHaveBeenCalled()
     })
 
+    describe('paging', () => {
+        it('returns the oldest row as the next-page cursor and says when more exist', async () => {
+            const newest = event({
+                id: '00000000-0000-4000-8000-000000000001',
+                occurredAt: new Date('2026-12-08T11:59:50.000Z'),
+            })
+            const older = event({
+                id: '00000000-0000-4000-8000-000000000002',
+                occurredAt: new Date('2026-12-08T11:59:40.000Z'),
+            })
+            const { run } = setup({ rows: [newest, older] })
+
+            const read = await run(query({ limit: 1 }))
+
+            expect(read.events.map((row) => row.id)).toEqual([newest.id])
+            expect(read.hasMore).toBe(true)
+            expect(read.nextCursor).toEqual({
+                before: newest.occurredAt.toISOString(),
+                beforeId: newest.id,
+            })
+        })
+
+        it('reads an older page below the cursor while the summary still covers the window', async () => {
+            const newest = event({
+                id: '00000000-0000-4000-8000-000000000001',
+                occurredAt: new Date('2026-12-08T11:59:50.000Z'),
+            })
+            const older = event({
+                id: '00000000-0000-4000-8000-000000000002',
+                occurredAt: new Date('2026-12-08T11:59:40.000Z'),
+            })
+            const { run, listEvents } = setup()
+            vi.mocked(listEvents)
+                .mockResolvedValueOnce([newest, older])
+                .mockResolvedValueOnce([older])
+
+            const read = await run(
+                query({
+                    limit: 1,
+                    before: newest.occurredAt,
+                    beforeId: newest.id,
+                })
+            )
+
+            expect(read.events.map((row) => row.id)).toEqual([older.id])
+            expect(read.hasMore).toBe(false)
+            expect(read.nextCursor).toEqual({
+                before: older.occurredAt.toISOString(),
+                beforeId: older.id,
+            })
+            // The figures describe the selected window, not the older page.
+            expect(read.summary.total).toBe(2)
+            expect(listEvents).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    before: newest.occurredAt,
+                    beforeId: newest.id,
+                }),
+                2,
+                expect.any(AbortSignal)
+            )
+        })
+
+        it('has no next page when the store is empty', async () => {
+            const { run } = setup({ rows: [] })
+
+            const read = await run(query())
+
+            expect(read.nextCursor).toBeNull()
+            expect(read.hasMore).toBe(false)
+        })
+    })
+
     describe('live tail', () => {
         it('passes the caller filters and starts at the reconnect cursor', async () => {
             const { runStream, repository } = setup()
@@ -273,6 +347,59 @@ describe('RequestsReadService', () => {
                     statusClass: '2xx',
                 }),
                 since,
+                500,
+                expect.any(AbortSignal)
+            )
+        })
+
+        it('does not advance the cursor on an empty poll, so a late row with a past occurredAt is emitted', async () => {
+            const latest = new Date('2026-12-08T11:59:30.000Z')
+            const { runStream, repository } = setup({ latest })
+            const late = event({
+                id: 'late-row',
+                occurredAt: new Date('2026-12-08T11:59:45.000Z'),
+            })
+            // Poll 1 finds nothing; the collector stores a row whose StartUTC is
+            // already ten seconds old; poll 2 must still see it. Advancing the
+            // cursor to `now` on the empty poll is what used to lose it.
+            vi.mocked(repository.listEventsSince)
+                .mockResolvedValueOnce([])
+                .mockResolvedValueOnce([late])
+
+            const events = await runStream({})
+
+            expect(events).toEqual([
+                expect.objectContaining({ id: 'late-row' }),
+            ])
+            expect(repository.latestOccurredAt).toHaveBeenCalledTimes(1)
+            expect(repository.listEventsSince).toHaveBeenNthCalledWith(
+                1,
+                expect.anything(),
+                latest,
+                500,
+                expect.any(AbortSignal)
+            )
+            expect(repository.listEventsSince).toHaveBeenNthCalledWith(
+                2,
+                expect.anything(),
+                latest,
+                500,
+                expect.any(AbortSignal)
+            )
+        })
+
+        it('starts at now when the store has no event to anchor on', async () => {
+            const { runStream, repository } = setup({ latest: null })
+            vi.mocked(repository.listEventsSince).mockResolvedValue([
+                event({ id: 'first-row', occurredAt: new Date(NOW) }),
+            ])
+
+            const events = await runStream({})
+
+            expect(events).toHaveLength(1)
+            expect(repository.listEventsSince).toHaveBeenCalledWith(
+                expect.anything(),
+                new Date(NOW),
                 500,
                 expect.any(AbortSignal)
             )

@@ -84,6 +84,19 @@ function filtersFor(
     }
 }
 
+/** The window's filters plus the keyset page cursor, for an older page only. */
+function pageFiltersFor(
+    query: RequestsQuery,
+    from: Date,
+    to: Date
+): RequestEventFilters {
+    return {
+        ...filtersFor(query, from, to),
+        ...(query.before === undefined ? {} : { before: query.before }),
+        ...(query.beforeId === undefined ? {} : { beforeId: query.beforeId }),
+    }
+}
+
 function filtersForStream(
     query: RequestsStreamQuery,
     from: Date,
@@ -116,7 +129,10 @@ export type RequestsReadShape = {
     readonly read: (
         query: RequestsQuery
     ) => Effect.Effect<RequestsReadOutput, unknown, RequestsReadRequirements>
-    /** The live tail, from `query.since` (or now) onwards, filtered like the table. */
+    /**
+     * The live tail, from `query.since` (or the newest stored event, capped at
+     * now) onwards, filtered like the table.
+     */
     readonly stream: (
         query: RequestsStreamQuery
     ) => Stream.Stream<RequestsEvent, never, RequestsReadRequirements>
@@ -162,7 +178,28 @@ export class RequestsReadService extends Context.Service<
                     ? rows.slice(0, REQUEST_EVENT_MAX_ROWS)
                     : rows
                 const summary = aggregateRequestEvents(sample, window)
-                const page = sample.slice(0, limit)
+                // Page one is a prefix of the aggregate sample. An older page is
+                // its own keyset read: the summary still describes the whole
+                // selected window, not just the rows on this page.
+                let pageRows: readonly RequestEventRecord[]
+                let hasMore: boolean
+                if (query.before === undefined) {
+                    pageRows = sample.slice(0, limit)
+                    hasMore = sample.length > limit
+                } else {
+                    pageRows = yield* fromAbortable(
+                        (signal) =>
+                            repository.listEvents(
+                                pageFiltersFor(query, window.from, window.to),
+                                limit + 1,
+                                signal
+                            ),
+                        (cause) => cause
+                    )
+                    hasMore = pageRows.length > limit
+                }
+                const page = pageRows.slice(0, limit)
+                const oldest = page.at(-1)
                 const captured = yield* fromAbortable(
                     (signal) =>
                         repository.captureIds(
@@ -191,10 +228,20 @@ export class RequestsReadService extends Context.Service<
                             captured: captured.has(row.id),
                         })
                     ),
+                    nextCursor:
+                        oldest === undefined
+                            ? null
+                            : {
+                                  before: oldest.occurredAt.toISOString(),
+                                  beforeId: oldest.id,
+                              },
+                    hasMore,
                     summary,
                     source: {
                         configured,
                         ingress: discovery.ingress?.name ?? null,
+                        platformManaged:
+                            discovery.ingress?.platformManaged ?? false,
                         accessLogEnabled:
                             discovery.ingress?.accessLogEnabled ?? false,
                         format: discovery.ingress?.accessLogFormat ?? null,
@@ -226,6 +273,7 @@ export class RequestsReadService extends Context.Service<
             // Per-subscription state: the service is a singleton, so a cursor on
             // `this` would make two dashboards consume one another's window.
             let cursor: Date | null = null
+            let initialized = false
             const seen = new Set<string>()
             const trimSeen = () => {
                 if (seen.size <= 5_000) return
@@ -240,7 +288,30 @@ export class RequestsReadService extends Context.Service<
             const readBatch = Effect.gen({ self: this }, function* () {
                 const repository = yield* RequestsRepositoryPort
                 const now = this.options.now?.() ?? new Date()
-                const since = cursor ?? query.since ?? now
+                if (!initialized) {
+                    initialized = true
+                    // Anchor at the client's reconnect cursor, or else the newest
+                    // STORED event — never wall-clock now. The collector inserts
+                    // rows up to one collection interval late, with their own
+                    // (past) `StartUTC`; capping at `now` keeps a future-dated row
+                    // from pushing the cursor past real traffic.
+                    let anchor: Date | null
+                    if (query.since !== undefined) {
+                        anchor = query.since
+                    } else {
+                        anchor = yield* fromAbortable(
+                            (signal) => repository.latestOccurredAt(signal),
+                            (cause) => cause
+                        ).pipe(Effect.catch(() => Effect.succeed(null)))
+                    }
+                    cursor =
+                        anchor === null
+                            ? now
+                            : new Date(
+                                  Math.min(now.getTime(), anchor.getTime())
+                              )
+                }
+                const since = cursor ?? now
                 const rows = yield* fromAbortable(
                     (signal) =>
                         repository.listEventsSince(
@@ -263,10 +334,11 @@ export class RequestsReadService extends Context.Service<
                     (cause) => cause
                 ).pipe(Effect.catch(() => Effect.succeed(new Set<string>())))
                 const newest = fresh.at(-1)
+                // An empty batch says "nothing to read YET", never "read up to
+                // now": advancing here is what dropped a late-collected row whose
+                // occurredAt was below wall-clock now.
                 if (newest !== undefined) {
                     cursor = new Date(newest.occurredAt.getTime())
-                } else {
-                    cursor ??= now
                 }
                 return fresh.map((row) =>
                     toEventView({

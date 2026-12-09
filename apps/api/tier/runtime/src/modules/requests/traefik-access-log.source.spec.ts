@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    describeSource,
     toTraefikIngress,
     traefikAccessLogUsable,
 } from './traefik-access-log.source'
 
-function ingress(args: readonly string[]) {
+function ingress(
+    args: readonly string[],
+    labels?: Readonly<Record<string, string>>
+) {
     return toTraefikIngress(
         'container-id',
-        { Image: 'traefik:v3.6', Names: ['/deployer-traefik.1.abc'] },
+        {
+            Image: 'traefik:v3.6',
+            Names: ['/deployer-traefik.1.abc'],
+            ...(labels === undefined ? {} : { Labels: labels }),
+        },
         {
             Name: '/deployer-traefik.1.abc',
             Args: [...args],
@@ -68,5 +76,37 @@ describe('toTraefikIngress', () => {
         )
         expect(traefikAccessLogUsable(source)).toBe(true)
         expect(source.image).toBe('traefik:v3.6')
+    })
+
+    it('marks the platform ingress from its role label', () => {
+        const source = ingress(
+            ['--accesslog=true', '--accesslog.format=json'],
+            {
+                'deployer.platform.role': 'ingress',
+            }
+        )
+        expect(source.platformManaged).toBe(true)
+
+        expect(ingress([]).platformManaged).toBe(false)
+    })
+
+    it('tells a platform-managed ingress to reconcile, not to add flags by hand', () => {
+        const managed = ingress([], {
+            'deployer.platform.role': 'ingress',
+        })
+        expect(describeSource(managed)).toContain('older spec')
+        expect(describeSource(managed)).toContain('Reconcile')
+
+        const managedCommon = ingress(
+            ['--accesslog=true', '--accesslog.format=common'],
+            { 'deployer.platform.role': 'ingress' }
+        )
+        expect(describeSource(managedCommon)).toContain('older spec')
+
+        const external = ingress([])
+        expect(describeSource(external)).toContain(
+            'running without access logs'
+        )
+        expect(describeSource(external)).toContain('--accesslog=true')
     })
 })

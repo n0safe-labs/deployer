@@ -27,6 +27,7 @@ const INGRESS: TraefikIngress = {
     accessLogEnabled: true,
     accessLogFormat: 'json',
     writesToFile: false,
+    platformManaged: false,
 }
 
 function logLine(overrides: Record<string, unknown> = {}): string {

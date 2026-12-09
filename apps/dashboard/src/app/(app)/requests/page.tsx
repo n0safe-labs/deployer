@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import type {
     RequestsCount,
@@ -50,6 +50,7 @@ import {
     sourceNotice,
     sourceSummary,
 } from '@/domains/requests/model'
+import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
@@ -67,7 +68,7 @@ const RANGE_VALUES = REQUESTS_RANGES.map((entry) => entry.value)
 const STATUS_VALUES = REQUESTS_STATUS_CLASSES.map((entry) => entry)
 const METHOD_VALUES = ['', ...METHODS] as const
 
-/** The screen's address: window, filters and page size never pollute each other. */
+/** The screen's address: window, filters and the open detail never pollute each other. */
 const LIST = {
     range: param.oneOf<RequestsRange>(RANGE_VALUES, '1h'),
     host: param.string(),
@@ -77,6 +78,8 @@ const LIST = {
     statusClass: param.oneOf<string>(['', ...STATUS_VALUES], ''),
     service: param.string(),
     router: param.string(),
+    /** `?request=<id>`: a real deep link that opens the detail drawer. */
+    request: param.string(),
 }
 
 const TONE_BAR: Record<'live' | 'motion' | 'fault' | 'idle', string> = {
@@ -266,8 +269,18 @@ function RequestsDetailSheet({
                                     Router / service
                                 </dt>
                                 <dd className="font-mono text-xs">
-                                    {detail.event.router ?? '—'} /{' '}
-                                    {detail.event.service ?? '—'}
+                                    {detail.event.router === null ? (
+                                        '—'
+                                    ) : (
+                                        <AppLink
+                                            href="/network/routes"
+                                            className="underline underline-offset-2"
+                                            title="Open the network routes"
+                                        >
+                                            {detail.event.router}
+                                        </AppLink>
+                                    )}{' '}
+                                    / {detail.event.service ?? '—'}
                                 </dd>
                             </div>
                             <div>
@@ -283,7 +296,19 @@ function RequestsDetailSheet({
                                     Request id
                                 </dt>
                                 <dd className="font-mono text-xs">
-                                    {detail.event.requestId ?? '—'}
+                                    {detail.event.requestId === null ? (
+                                        '—'
+                                    ) : (
+                                        <AppLink
+                                            href={`/logs?q=${encodeURIComponent(
+                                                detail.event.requestId
+                                            )}`}
+                                            className="underline underline-offset-2"
+                                            title="Search the logs for this request id"
+                                        >
+                                            {detail.event.requestId}
+                                        </AppLink>
+                                    )}
                                 </dd>
                             </div>
                             <div>
@@ -336,7 +361,7 @@ function RequestsDetailSheet({
 
 export default function RequestsPage() {
     const { state, set, reset } = useUrlState(LIST)
-    const [selected, setSelected] = useState<string | null>(null)
+    const selected = state.request === '' ? null : state.request
     const query = useRequests({
         range: state.range,
         host: state.host === '' ? undefined : state.host,
@@ -352,6 +377,8 @@ export default function RequestsPage() {
         router: state.router === '' ? undefined : state.router,
         limit: 100,
     })
+    const pages = query.data?.pages
+    const newest = pages?.[0]
     const live = useRequestsStream(
         {
             host: state.host === '' ? undefined : state.host,
@@ -368,11 +395,11 @@ export default function RequestsPage() {
             service: state.service === '' ? undefined : state.service,
             router: state.router === '' ? undefined : state.router,
         },
-        query.data?.events[0]?.occurredAt ?? null,
-        query.data !== undefined
+        newest?.events[0]?.occurredAt ?? null,
+        newest !== undefined
     )
 
-    const data = query.data
+    const data = newest
     const failed = query.isError && data === undefined
     const notice = data === undefined ? null : sourceNotice(data)
     const series = useMemo(
@@ -381,14 +408,16 @@ export default function RequestsPage() {
     )
     const events = useMemo(() => {
         const byId = new Map<string, RequestsEvent>()
-        for (const event of data?.events ?? []) byId.set(event.id, event)
+        // Newest page first, then each older page the operator loaded. The live
+        // tail may overlap a page; the id is the one identity, so it wins.
+        for (const page of pages ?? []) {
+            for (const event of page.events) byId.set(event.id, event)
+        }
         for (const event of live.events) byId.set(event.id, event)
-        return [...byId.values()]
-            .sort((left, right) =>
-                right.occurredAt.localeCompare(left.occurredAt)
-            )
-            .slice(0, 500)
-    }, [data?.events, live.events])
+        return [...byId.values()].sort((left, right) =>
+            right.occurredAt.localeCompare(left.occurredAt)
+        )
+    }, [pages, live.events])
     const filtering =
         state.host !== '' ||
         state.path !== '' ||
@@ -502,7 +531,7 @@ export default function RequestsPage() {
         <PageFrame>
             <PageHeader
                 title="Requests"
-                description="What the ingress actually answered, read from Traefik's JSON access log. Paths are stored without query strings; a source without access logs is shown as not configured, never as zero traffic."
+                description="What the ingress actually answered, read from Traefik's JSON access log. Paths are stored without query strings; an ingress without access logs says so instead of charting zero traffic."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <StatusMark
@@ -746,8 +775,38 @@ export default function RequestsPage() {
                             loading={query.isPending}
                             maxHeight="none"
                             onRowClick={(row) => {
-                                setSelected(row.id)
+                                set({ request: row.id })
                             }}
+                            footer={
+                                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                                    <p className="text-muted-foreground text-sm">
+                                        {query.hasNextPage
+                                            ? 'Older matching requests are available.'
+                                            : 'No older requests in this window.'}
+                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        {query.isFetchNextPageError ? (
+                                            <p className="text-fault text-sm">
+                                                Could not read the older page.
+                                            </p>
+                                        ) : null}
+                                        {query.hasNextPage ? (
+                                            <Button
+                                                variant="quiet"
+                                                size="sm"
+                                                loading={
+                                                    query.isFetchingNextPage
+                                                }
+                                                onClick={() => {
+                                                    void query.fetchNextPage()
+                                                }}
+                                            >
+                                                Load older
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            }
                             empty={
                                 <EmptyState
                                     title="No matching requests"
@@ -845,7 +904,7 @@ export default function RequestsPage() {
                 eventId={selected}
                 open={selected !== null}
                 onOpenChange={(open) => {
-                    if (!open) setSelected(null)
+                    if (!open) set({ request: '' })
                 }}
             />
         </PageFrame>

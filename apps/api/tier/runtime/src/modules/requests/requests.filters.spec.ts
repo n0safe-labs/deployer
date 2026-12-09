@@ -59,6 +59,32 @@ describe('matchesRequestFilters', () => {
         ).toBe(false)
     })
 
+    it('applies the keyset page cursor with an id tie-break', () => {
+        expect(
+            matchesRequestFilters(EVENT, {
+                from: FROM,
+                to: TO,
+                before: EVENT.occurredAt,
+                beforeId: '8f3f8d6e-0000-4000-8000-000000000002',
+            })
+        ).toBe(true)
+        expect(
+            matchesRequestFilters(EVENT, {
+                from: FROM,
+                to: TO,
+                before: EVENT.occurredAt,
+                beforeId: EVENT.id,
+            })
+        ).toBe(false)
+        expect(
+            matchesRequestFilters(EVENT, {
+                from: FROM,
+                to: TO,
+                before: new Date('2026-12-08T11:59:59.000Z'),
+            })
+        ).toBe(false)
+    })
+
     it('rejects an event outside the window and a different status class', () => {
         expect(
             matchesRequestFilters(EVENT, {

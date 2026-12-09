@@ -121,6 +121,9 @@ export type RequestEventFilters = {
     statusClass?: RequestsStatusClass
     service?: string
     router?: string
+    /** Keyset paging: only events older than this instant (and id, when set). */
+    before?: Date
+    beforeId?: string
 }
 
 /** The live tail's cursor: every matching event at or after this instant. */

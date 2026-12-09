@@ -10,10 +10,12 @@ import { isRecord } from '@n0safe-labs/type-guards'
  * `[redacted]`, then the remaining text is capped.
  *
  * ── WHAT IS CAPTURED ────────────────────────────────────────────────────────
- * Traefik only emits these when the access log is configured with
- * `fields.headers` (and, for bodies, a body field). Absence is `null`, which the
- * drawer says differently from "captured and empty". Every map is bounded by
- * count and value length so one request cannot bloat the store.
+ * Traefik emits headers only when the access log is configured with
+ * `fields.headers` (the platform ingress spec does). It does NOT emit request or
+ * response bodies; the body fields remain supported for a proxy/plugin capture
+ * path. Absence is `null`, which the drawer says differently from "captured and
+ * empty". Every map is bounded by count and value length so one request cannot
+ * bloat the store.
  */
 
 /** A body larger than this is cut and flagged; the rest of the event is unaffected. */
@@ -31,6 +33,58 @@ const SENSITIVE_BODY_KEY =
 
 const JWT = /\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
+const BASIC = /\bBasic\s+[A-Za-z0-9+/=]+/gi
+const PEM_PRIVATE_KEY =
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g
+/** AWS access key ids: `AKIA…` (long-lived) and `ASIA…` (temporary). */
+const AWS_ACCESS_KEY = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g
+/** GitHub tokens: ghp_/gho_/ghu_/ghs_/ghr_. */
+const GITHUB_TOKEN = /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g
+/** Slack tokens: xoxb/xoxp/xoxa/xoxo/xoxr/xoxs. */
+const SLACK_TOKEN = /\bxox[aboprs]-[A-Za-z0-9-]{10,}\b/g
+const STRIPE_KEY = /\bsk_(?:live|test)_[A-Za-z0-9]{10,}\b/g
+/** Google API keys: `AIza` plus 35 characters. */
+const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{35}\b/g
+
+/**
+ * Known credential shapes, applied to EVERY string (a JSON value and plain
+ * text alike). Key-based redaction alone misses a token under a harmless key.
+ */
+const SECRET_SHAPES: readonly {
+    readonly pattern: RegExp
+    readonly replacement: string
+}[] = [
+    {
+        pattern: PEM_PRIVATE_KEY,
+        replacement: '[redacted private key]',
+    },
+    { pattern: BEARER, replacement: 'Bearer [redacted]' },
+    { pattern: BASIC, replacement: 'Basic [redacted]' },
+    { pattern: JWT, replacement: '[redacted]' },
+    { pattern: AWS_ACCESS_KEY, replacement: '[redacted]' },
+    { pattern: GITHUB_TOKEN, replacement: '[redacted]' },
+    { pattern: SLACK_TOKEN, replacement: '[redacted]' },
+    { pattern: STRIPE_KEY, replacement: '[redacted]' },
+    { pattern: GOOGLE_API_KEY, replacement: '[redacted]' },
+]
+
+/** `key=value` pairs in a form-encoded body (or a URL query inside a string). */
+const FORM_PAIR = /(^|[&;])([^=&\s;]+)=([^&;\s]*)/g
+
+function redactFormPairs(text: string): string {
+    return text.replace(FORM_PAIR, (match, separator: string, key: string) =>
+        SENSITIVE_BODY_KEY.test(key) ? `${separator}${key}=[redacted]` : match
+    )
+}
+
+/** Replace known credential shapes and sensitive form-encoded values. */
+function redactSecretShapes(text: string): string {
+    let output = text
+    for (const { pattern, replacement } of SECRET_SHAPES) {
+        output = output.replace(pattern, replacement)
+    }
+    return redactFormPairs(output)
+}
 
 export type CapturedHeaders = {
     readonly headers: Record<string, string> | null
@@ -117,6 +171,9 @@ function redactJsonValue(value: unknown, depth: number): unknown {
             .slice(0, 100)
             .map((entry) => redactJsonValue(entry, depth + 1))
     }
+    // A string value is redacted by SHAPE too: a JWT under `note` is still a
+    // credential. This is the branch the JSON path used to skip.
+    if (typeof value === 'string') return redactSecretShapes(value)
     if (!isRecord(value)) return value
     const output: Record<string, unknown> = {}
     for (const [key, entry] of Object.entries(value)) {
@@ -138,20 +195,19 @@ function textBody(value: unknown): string | null {
 /**
  * Redact then cap a body.
  *
- * A JSON body is redacted structurally (keys are matched, nested values are
- * walked to a bounded depth); any other text has JWTs and bearer tokens replaced.
+ * A JSON body is redacted structurally (keys are matched and every string value
+ * has credential shapes removed); any other text — including a form-encoded
+ * body — has the same shapes and sensitive `key=value` pairs replaced.
  */
 export function redactBody(raw: string): CapturedBody {
-    let redacted = raw
-        .replace(BEARER, 'Bearer [redacted]')
-        .replace(JWT, '[redacted]')
+    let redacted = redactSecretShapes(raw)
     try {
         const parsed: unknown = JSON.parse(raw)
         if (isRecord(parsed) || Array.isArray(parsed)) {
             redacted = JSON.stringify(redactJsonValue(parsed, 0))
         }
     } catch {
-        // Not JSON: the pattern redaction above is the whole rule.
+        // Not JSON: the shape redaction above is the whole rule.
     }
 
     const bytes = Buffer.from(redacted, 'utf8')

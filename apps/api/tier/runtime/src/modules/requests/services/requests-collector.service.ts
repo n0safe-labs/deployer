@@ -54,8 +54,9 @@ export type RequestsCollectorOptions = {
  * deduplicated by the row fingerprint.
  *
  * When the ingress is not configured to emit JSON access logs, the tick records
- * that reason and writes nothing: the screen then says "not configured" instead
- * of charting a synthetic zero.
+ * that reason and writes nothing: the screen shows the source's own explanation
+ * (a manual prerequisite, or an older platform spec to reconcile) instead of
+ * charting a synthetic zero.
  */
 export class RequestsCollector extends Context.Service<
     RequestsCollector,

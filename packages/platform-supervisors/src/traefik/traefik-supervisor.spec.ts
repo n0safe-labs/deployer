@@ -240,6 +240,25 @@ describe('traefik — the service', () => {
         )
     })
 
+    it('runs JSON access logs with a bounded, redactable header set', async () => {
+        const { traefik, reconciled } = setup()
+        await run(traefik.spec.converge)
+        const args = reconciled[0]?.args ?? []
+        expect(args).toEqual(
+            expect.arrayContaining([
+                '--accesslog=true',
+                '--accesslog.format=json',
+                '--accesslog.fields.headers.defaultmode=drop',
+                '--accesslog.fields.headers.names.User-Agent=keep',
+                '--accesslog.fields.headers.names.X-Request-Id=keep',
+                '--accesslog.fields.headers.names.X-Forwarded-For=keep',
+                '--accesslog.fields.headers.names.Authorization=keep',
+                '--accesslog.fields.headers.names.Cookie=keep',
+                '--accesslog.fields.headers.names.Set-Cookie=keep',
+            ])
+        )
+    })
+
     it('publishes NO host port for the local, private and tunnel lanes: the door owns the entry port', async () => {
         const { traefik, reconciled } = setup()
         await run(traefik.spec.converge)

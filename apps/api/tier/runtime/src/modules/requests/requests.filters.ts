@@ -18,6 +18,19 @@ export function matchesRequestFilters(
 ): boolean {
     const at = event.occurredAt.getTime()
     if (at < filters.from.getTime() || at > filters.to.getTime()) return false
+    if (filters.before !== undefined) {
+        const before = filters.before.getTime()
+        if (at > before) return false
+        // Canonical lower-case UUIDs order the same way as Postgres's byte-wise
+        // uuid comparison, so the SQL keyset and this predicate agree.
+        if (
+            at === before &&
+            filters.beforeId !== undefined &&
+            event.id >= filters.beforeId
+        ) {
+            return false
+        }
+    }
     if (
         filters.host !== undefined &&
         event.host.toLowerCase() !== filters.host.toLowerCase()

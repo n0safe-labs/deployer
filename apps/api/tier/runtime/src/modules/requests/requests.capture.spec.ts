@@ -59,6 +59,69 @@ describe('request capture', () => {
         expect(body.truncated).toBe(false)
     })
 
+    it('redacts a JWT that sits under a benign JSON key', () => {
+        // Built from parts so the fixture is not itself a scannable JWT literal.
+        const jwt = [
+            'eyJhbGciOiJIUzI1NiJ9',
+            'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+            'c2lnbmF0dXJlLXZhbHVl',
+        ].join('.')
+        const body = redactBody(
+            JSON.stringify({ note: `session ${jwt}`, keep: 'yes' })
+        )
+        expect(body.text).not.toContain(jwt)
+        expect(body.text).toContain('[redacted]')
+        expect(body.text).toContain('keep')
+    })
+
+    it('redacts a Bearer token inside a nested JSON string', () => {
+        const body = redactBody(
+            JSON.stringify({
+                outer: { inner: 'Authorization: Bearer abc.def.ghi' },
+            })
+        )
+        expect(body.text).not.toContain('abc.def.ghi')
+        expect(body.text).toContain('Bearer [redacted]')
+    })
+
+    it('redacts a PEM private key block', () => {
+        const pem = [
+            '-----BEGIN RSA PRIVATE KEY-----',
+            'MIIEpAIBAAKCAQEA',
+            '-----END RSA PRIVATE KEY-----',
+        ].join('\n')
+        const body = redactBody(JSON.stringify({ note: pem }))
+        expect(body.text).not.toContain('MIIEpAIBAAKCAQEA')
+        expect(body.text).toContain('[redacted private key]')
+    })
+
+    it('redacts known provider key shapes wherever they appear', () => {
+        const shapes = [
+            'AKIAIOSFODNN7EXAMPLE',
+            `ghp_${'a'.repeat(30)}`,
+            `xoxb-${'1'.repeat(12)}-${'2'.repeat(12)}`,
+            `sk_live_${'a'.repeat(24)}`,
+            `AIza${'A'.repeat(35)}`,
+            `Basic ${Buffer.from('user:pass').toString('base64')}`,
+        ]
+        const body = redactBody(JSON.stringify({ values: shapes }))
+        for (const shape of shapes) {
+            expect(body.text).not.toContain(shape)
+        }
+        expect(
+            (body.text ?? '').match(/\[redacted\]/g)?.length
+        ).toBeGreaterThanOrEqual(shapes.length)
+    })
+
+    it('redacts sensitive values in a form-encoded body', () => {
+        const body = redactBody(
+            'user=alice&password=hunter2&access_token=abc123&keep=yes'
+        )
+        expect(body.text).toBe(
+            'user=alice&password=[redacted]&access_token=[redacted]&keep=yes'
+        )
+    })
+
     it('redacts bearer tokens and JWTs in non-JSON bodies', () => {
         // Built from parts so the fixture is not itself a scannable JWT literal.
         const jwt = [
@@ -77,6 +140,20 @@ describe('request capture', () => {
             'x'.repeat(REQUEST_CAPTURE_MAX_BODY_BYTES + 100)
         )
         expect(body.truncated).toBe(true)
+        expect(Buffer.byteLength(body.text ?? '', 'utf8')).toBe(
+            REQUEST_CAPTURE_MAX_BODY_BYTES
+        )
+    })
+
+    it('caps a JSON body after redaction, never leaving the secret in the cut', () => {
+        const body = redactBody(
+            JSON.stringify({
+                note: 'Bearer abcdefghijklmnop',
+                padding: 'x'.repeat(REQUEST_CAPTURE_MAX_BODY_BYTES + 100),
+            })
+        )
+        expect(body.truncated).toBe(true)
+        expect(body.text).not.toContain('abcdefghijklmnop')
         expect(Buffer.byteLength(body.text ?? '', 'utf8')).toBe(
             REQUEST_CAPTURE_MAX_BODY_BYTES
         )

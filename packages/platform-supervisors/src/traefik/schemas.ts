@@ -9,6 +9,49 @@ import {
 export const PLATFORM_INGRESS_SUPERVISOR_ID = 'platform-ingress-traefik'
 export const PLATFORM_INGRESS_ROLE = 'ingress'
 
+/**
+ * The headers the ingress access log captures.
+ *
+ * `defaultmode=drop` keeps every header that is not named here out of the log,
+ * so this list IS the capture policy. It is deliberately bounded to what the
+ * Requests screen can show and redact: correlation ids, proxy hops, content
+ * negotiation and credential headers (which the runtime replaces with
+ * `[redacted]` before it stores them).
+ */
+export const TRAEFIK_ACCESS_LOG_CAPTURED_HEADERS = [
+    'User-Agent',
+    'Referer',
+    'X-Request-Id',
+    'X-Forwarded-For',
+    'X-Real-Ip',
+    'Content-Type',
+    'Accept',
+    'Authorization',
+    'Cookie',
+    'Set-Cookie',
+    'Location',
+    'Content-Length',
+] as const
+
+/**
+ * The access-log flags BOTH ingress incarnations run with.
+ *
+ * The Requests screen reads Traefik's JSON access log from the container's
+ * stdout; an ingress started without these flags has no source at all. Setup's
+ * bootstrap container and the platform supervisor's GLOBAL swarm service import
+ * this ONE list, so the two incarnations cannot drift into different capture
+ * policies. Header capture is opt-in per header: `defaultmode=drop` plus the
+ * explicit `names.<Header>=keep` entries above.
+ */
+export const TRAEFIK_ACCESS_LOG_ARGS: readonly string[] = [
+    '--accesslog=true',
+    '--accesslog.format=json',
+    '--accesslog.fields.headers.defaultmode=drop',
+    ...TRAEFIK_ACCESS_LOG_CAPTURED_HEADERS.map(
+        (header) => `--accesslog.fields.headers.names.${header}=keep`
+    ),
+]
+
 /** Where the ACME account and issued certificates are persisted (ACME edges only). */
 export const TRAEFIK_ACME_STORAGE_MOUNT = '/acme'
 export const TRAEFIK_ACME_STORAGE_PATH = `${TRAEFIK_ACME_STORAGE_MOUNT}/acme.json`

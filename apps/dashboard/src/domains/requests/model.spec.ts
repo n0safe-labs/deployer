@@ -68,10 +68,13 @@ function screen(overrides: Partial<RequestsScreen> = {}): RequestsScreen {
             limit: 100,
         },
         events: [],
+        nextCursor: null,
+        hasMore: false,
         summary: SUMMARY,
         source: {
             configured: true,
             ingress: 'deployer-traefik',
+            platformManaged: false,
             accessLogEnabled: true,
             format: 'json',
             reason: null,
@@ -124,6 +127,32 @@ describe('honest states', () => {
         )
         expect(notice?.title).toBe('Access logs are not configured')
         expect(notice?.hint).toContain('without access logs')
+    })
+
+    it('says a platform-managed ingress needs a reconcile, not manual flags', () => {
+        const notice = sourceNotice(
+            screen({
+                status: 'not-configured',
+                summary: { ...SUMMARY, total: 0 },
+                source: {
+                    ...screen().source!,
+                    platformManaged: true,
+                    configured: false,
+                    accessLogEnabled: false,
+                    format: null,
+                    reason: 'The platform-managed Traefik ingress is running an older spec without JSON access logs.',
+                },
+            })
+        )
+        expect(notice?.title).toBe('The ingress is running an older spec')
+        expect(notice?.hint).toContain('older spec')
+        expect(
+            sourceSummary({
+                ...screen().source!,
+                configured: false,
+                platformManaged: true,
+            })
+        ).toContain('Older ingress spec')
     })
 
     it('distinguishes an unavailable runtime from an empty window', () => {

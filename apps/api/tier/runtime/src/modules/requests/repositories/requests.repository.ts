@@ -8,6 +8,7 @@ import {
     inArray,
     lt,
     lte,
+    or,
     sql,
 } from 'drizzle-orm'
 
@@ -145,6 +146,22 @@ export class RequestsRepository implements RequestsRepositoryShape {
                     filters.router.toLowerCase()
                 )
             )
+        }
+        if (filters.before !== undefined) {
+            // Keyset paging, not OFFSET: new rows at the head must not shift the
+            // page an operator is reading. The id tie-break keeps several events
+            // sharing one instant from being skipped between pages.
+            const older =
+                filters.beforeId === undefined
+                    ? lt(requestEvents.occurredAt, filters.before)
+                    : or(
+                          lt(requestEvents.occurredAt, filters.before),
+                          and(
+                              eq(requestEvents.occurredAt, filters.before),
+                              lt(requestEvents.id, filters.beforeId)
+                          )
+                      )
+            if (older !== undefined) conditions.push(older)
         }
 
         const rows = await this.databaseService.db

@@ -13,6 +13,7 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import { DockerNotFound, platformNetworkName } from '@deployer/docker'
+import { TRAEFIK_ACCESS_LOG_ARGS } from '@deployer/platform-supervisors/traefik/schemas'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 import type { ManagedServicesShape } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 
@@ -750,7 +751,8 @@ class BootstrapIngressServiceImpl {
     }
 
     /**
-     * Provider flags for the BOOTSTRAP incarnation.
+     * Command-line flags for the BOOTSTRAP incarnation: the shared access-log
+     * capture plus the provider flags.
      *
      * Only `docker` + `file`: the swarm provider is deliberately omitted. It is
      * useless before a cluster exists, and enables nothing here — whereas the API's
@@ -764,6 +766,9 @@ class BootstrapIngressServiceImpl {
      */
     private command(): string[] {
         return [
+            // JSON access logs with the same bounded header capture as the
+            // platform supervisor's swarm incarnation (ONE shared list).
+            ...TRAEFIK_ACCESS_LOG_ARGS,
             '--providers.docker=true',
             '--providers.docker.exposedbydefault=false',
             `--providers.file.directory=${BootstrapIngressServiceImpl.CONFIG_MOUNT}`,

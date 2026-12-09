@@ -6,6 +6,7 @@ import {
     requestsAppliedFiltersSchema,
     requestsDetailSchema,
     requestsEventSchema,
+    requestsPageCursorSchema,
     requestsQuerySchema as runtimeRequestsQuerySchema,
     requestsRangeSchema,
     requestsSourceSchema,
@@ -40,6 +41,10 @@ export const requestsScreenSchema = z.object({
     range: requestsRangeSchema,
     applied: requestsAppliedFiltersSchema,
     events: z.array(requestsEventSchema),
+    /** Cursor for the next (older) page; null on the last page. */
+    nextCursor: requestsPageCursorSchema.nullable(),
+    /** True when older matching events exist beyond this page. */
+    hasMore: z.boolean(),
     /** Null only when the runtime could not be read at all. */
     summary: requestsSummarySchema.nullable(),
     /** Null only when the runtime could not be read at all. */
@@ -117,6 +122,7 @@ export type {
     RequestsDetail,
     RequestsEvent,
     RequestsMethod,
+    RequestsPageCursor,
     RequestsRange,
     RequestsSource,
     RequestsStatusClass,

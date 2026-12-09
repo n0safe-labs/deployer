@@ -6,28 +6,48 @@ import { useEffect, useRef, useState } from 'react'
 import type {
     RequestsDetail,
     RequestsEvent,
+    RequestsPageCursor,
     RequestsQueryInput,
     RequestsStreamQuery,
 } from '@deployer/bff-contracts/modules/requests'
 
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 
 /**
  * Data hook for the Requests screen.
  *
  * Deliberately no polling: the collector reads the ingress every 10s, and the
- * screen is refetched by an explicit Refresh or by invalidation. A live stream is
- * a separate future feature, not a hidden timer in a table.
+ * screen is refetched by an explicit Refresh or by invalidation. The list is
+ * keyset-paged: each page asks for events older than its `nextCursor`, so new
+ * rows at the head never shift the page an operator is reading.
  */
 const REQUESTS = [orpc.requests.key()] as const
 
-export function useRequests(query: RequestsQueryInput) {
-    return useQuery({
-        ...orpc.requests.get.queryOptions({ input: { query } }),
-        placeholderData: keepPreviousData,
-        refetchOnWindowFocus: false,
-    })
+/** The filters, without the paging cursor the hook owns. */
+export type RequestsListQuery = Omit<RequestsQueryInput, 'before' | 'beforeId'>
+
+export function useRequests(query: RequestsListQuery) {
+    return useInfiniteQuery(
+        orpc.requests.get.infiniteOptions({
+            input: (cursor: RequestsPageCursor | undefined) => ({
+                query: {
+                    ...query,
+                    ...(cursor === undefined
+                        ? {}
+                        : { before: cursor.before, beforeId: cursor.beforeId }),
+                },
+            }),
+            initialPageParam: undefined as RequestsPageCursor | undefined,
+            // The runtime always reports the page's oldest row as a cursor, even
+            // on the last page (useful metadata). Only offer another page when
+            // the server says one exists.
+            getNextPageParam: (page) =>
+                page.hasMore ? (page.nextCursor ?? undefined) : undefined,
+            placeholderData: keepPreviousData,
+            refetchOnWindowFocus: false,
+        })
+    )
 }
 
 export function useRequestDetail(eventId: string | null) {

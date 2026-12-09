@@ -12,6 +12,13 @@ export type TraefikIngress = {
     accessLogEnabled: boolean
     accessLogFormat: TraefikAccessLogFormat | null
     writesToFile: boolean
+    /**
+     * True when the container carries the platform's ingress-role label. A
+     * managed ingress is started by the supervisor/setup from a spec this
+     * repository owns, so a missing access log means the running task is an
+     * older spec that a reconcile will fix — not an operator prerequisite.
+     */
+    platformManaged: boolean
 }
 
 export type TraefikAccessLogDiscovery = {
@@ -70,15 +77,19 @@ export function traefikAccessLogUsable(ingress: TraefikIngress): boolean {
     )
 }
 
-function describeSource(ingress: TraefikIngress): string | null {
+export function describeSource(ingress: TraefikIngress): string | null {
     if (!ingress.accessLogEnabled) {
-        return 'The Traefik ingress is running without access logs. Start it with --accesslog=true --accesslog.format=json, then restart the ingress.'
+        return ingress.platformManaged
+            ? 'The platform-managed Traefik ingress is running an older spec without JSON access logs. Reconcile the ingress to apply the current platform spec (--accesslog=true --accesslog.format=json); no manual flags are needed.'
+            : 'The Traefik ingress is running without access logs. Start it with --accesslog=true --accesslog.format=json, then restart the ingress.'
     }
     if (ingress.writesToFile) {
         return 'Traefik writes access logs to a file instead of its container stdout; the Requests collector reads the ingress container log stream.'
     }
     if (ingress.accessLogFormat !== 'json') {
-        return 'Traefik access logs use the common format. Set --accesslog.format=json so the Requests page can read method, host, path, status, duration and bytes.'
+        return ingress.platformManaged
+            ? 'The platform-managed Traefik ingress is running an older spec with the common access-log format. Reconcile the ingress to apply the current platform spec (--accesslog.format=json); no manual flags are needed.'
+            : 'Traefik access logs use the common format. Set --accesslog.format=json so the Requests page can read method, host, path, status, duration and bytes.'
     }
     return null
 }
@@ -88,6 +99,7 @@ export function toTraefikIngress(
     listed: {
         readonly Image?: string
         readonly Names?: readonly string[]
+        readonly Labels?: Readonly<Record<string, string>>
     },
     inspected: {
         readonly Name?: string
@@ -95,6 +107,7 @@ export function toTraefikIngress(
         readonly Config?: {
             readonly Cmd?: readonly string[]
             readonly Image?: string
+            readonly Labels?: Readonly<Record<string, string>>
         }
     }
 ): TraefikIngress {
@@ -125,6 +138,9 @@ export function toTraefikIngress(
         accessLogEnabled,
         accessLogFormat,
         writesToFile: filePath !== null && filePath.trim() !== '',
+        platformManaged:
+            listed.Labels?.[INGRESS_ROLE_LABEL] === 'ingress' ||
+            inspected.Config?.Labels?.[INGRESS_ROLE_LABEL] === 'ingress',
     }
 }
 

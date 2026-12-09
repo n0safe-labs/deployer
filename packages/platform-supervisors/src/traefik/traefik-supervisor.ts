@@ -70,6 +70,7 @@ import {
 import {
     PLATFORM_INGRESS_ROLE,
     PLATFORM_INGRESS_SUPERVISOR_ID,
+    TRAEFIK_ACCESS_LOG_ARGS,
     TRAEFIK_ACME_STORAGE_MOUNT,
     TRAEFIK_ACME_STORAGE_PATH,
     TRAEFIK_ACME_VOLUME,
@@ -295,6 +296,9 @@ export function makeTraefikSupervisor({
                 const acme = servesAcme() ? acmeSettings() : null
                 const token = config.providerToken()
                 const args = [
+                    // The Requests screen's source: JSON on stdout with a bounded
+                    // header set. Shared with setup's bootstrap incarnation.
+                    ...TRAEFIK_ACCESS_LOG_ARGS,
                     `--providers.http.endpoint=${providerEndpoint()}`,
                     `--providers.http.pollInterval=${PROVIDER_POLL_INTERVAL}`,
                     `--providers.http.pollTimeout=${PROVIDER_POLL_INTERVAL}`,

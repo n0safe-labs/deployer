@@ -116,6 +116,12 @@ export const requestsSourceSchema = z.object({
     configured: z.boolean(),
     /** The ingress container's name, never a raw container or service id. */
     ingress: z.string().nullable(),
+    /**
+     * True when the platform started the ingress from its own spec (the
+     * `deployer.platform.role=ingress` label). Such an ingress without access
+     * logs is an older spec to reconcile, not a manual prerequisite.
+     */
+    platformManaged: z.boolean(),
     accessLogEnabled: z.boolean(),
     format: z.enum(['json', 'common']).nullable(),
     /** Why the source is not usable, or null when it is. */
@@ -155,6 +161,14 @@ export const requestsQuerySchema = z.object({
     /** Traefik service name, e.g. `api@docker`. Null until one is derivable. */
     service: z.string().trim().min(1).max(200).optional(),
     router: z.string().trim().min(1).max(200).optional(),
+    /**
+     * Paging cursor: return events strictly older than this instant. Send the
+     * `nextCursor.before` of the last page, with `beforeId` from the same
+     * cursor, so rows sharing one instant cannot be skipped.
+     */
+    before: z.coerce.date().optional(),
+    /** Tie-break within `before`: only ids ordered below this one are returned. */
+    beforeId: z.uuid().optional(),
     limit: z.int().min(1).max(200).default(100),
 })
 export type RequestsQuery = z.output<typeof requestsQuerySchema>
@@ -203,12 +217,28 @@ export const requestsDetailQuerySchema = z.object({
     id: z.uuid(),
 })
 
+/** Keyset paging cursor: the instant and id of the oldest event on a page. */
+export const requestsPageCursorSchema = z.object({
+    /** `occurredAt` of the page's oldest event, ISO-8601. */
+    before: z.string(),
+    /** Id of that event; the tie-break for several events at the same instant. */
+    beforeId: z.uuid(),
+})
+export type RequestsPageCursor = z.output<typeof requestsPageCursorSchema>
+
 export const requestsReadOutputSchema = z.object({
     range: requestsRangeSchema,
     applied: requestsAppliedFiltersSchema,
     events: z.array(requestsEventSchema),
     summary: requestsSummarySchema,
     source: requestsSourceSchema,
+    /**
+     * The next (older) page's cursor, or null when this page reached the start
+     * of the retained window. Events one page older are strictly below it.
+     */
+    nextCursor: requestsPageCursorSchema.nullable(),
+    /** True when at least one older matching event exists beyond this page. */
+    hasMore: z.boolean(),
     /**
      * True when the bounded aggregate sample was full: the figures cover the
      * newest `maxRows` matching requests, not every request in the window.

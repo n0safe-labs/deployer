@@ -30,6 +30,8 @@ function read(overrides: Partial<RequestsReadOutput> = {}): RequestsReadOutput {
             limit: 100,
         },
         events: [],
+        nextCursor: null,
+        hasMore: false,
         summary: {
             total: 2,
             errors: 1,
@@ -54,6 +56,7 @@ function read(overrides: Partial<RequestsReadOutput> = {}): RequestsReadOutput {
         source: {
             configured: true,
             ingress: 'deployer-traefik',
+            platformManaged: true,
             accessLogEnabled: true,
             format: 'json',
             reason: null,
@@ -99,8 +102,24 @@ describe('RequestsService.screen', () => {
         expect(screen.range).toBe('1h')
         expect(screen.summary?.total).toBe(2)
         expect(screen.source?.configured).toBe(true)
+        expect(screen.source?.platformManaged).toBe(true)
         expect(screen.notChecked).toEqual([])
         expect(screen.denied).toEqual([])
+    })
+
+    it('forwards the next-page cursor and hasMore', async () => {
+        const cursor = {
+            before: '2026-12-08T11:59:00.000Z',
+            beforeId: '00000000-0000-4000-8000-000000000001',
+        }
+        const { run } = setup({
+            read: read({ nextCursor: cursor, hasMore: true }),
+        })
+
+        const screen = await run(query())
+
+        expect(screen.nextCursor).toEqual(cursor)
+        expect(screen.hasMore).toBe(true)
     })
 
     it('distinguishes an empty window from an unconfigured source', async () => {

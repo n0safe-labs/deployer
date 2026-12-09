@@ -79,6 +79,24 @@ function makeService(
     return { service, create }
 }
 
+describe('BootstrapIngressService ingress spec', () => {
+    it('runs the same JSON access-log capture as the platform ingress', () => {
+        const { service } = makeService()
+        const args = (service as unknown as { command(): string[] }).command()
+
+        expect(args).toEqual(
+            expect.arrayContaining([
+                '--accesslog=true',
+                '--accesslog.format=json',
+                '--accesslog.fields.headers.defaultmode=drop',
+                '--accesslog.fields.headers.names.User-Agent=keep',
+                '--accesslog.fields.headers.names.X-Request-Id=keep',
+                '--accesslog.fields.headers.names.Authorization=keep',
+            ])
+        )
+    })
+})
+
 describe('BootstrapIngressService.releaseEntryPort', () => {
     it('reports success when the swarm ingress is running', async () => {
         const { service } = makeService({ promoted: true })

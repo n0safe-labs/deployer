@@ -94,7 +94,9 @@ export function sourceNotice(
     }
     if (screen.source !== null && !screen.source.configured) {
         return {
-            title: 'Access logs are not configured',
+            title: screen.source.platformManaged
+                ? 'The ingress is running an older spec'
+                : 'Access logs are not configured',
             hint:
                 screen.source.reason ??
                 'The ingress is not emitting JSON access logs, so there are no events to read.',
@@ -136,7 +138,9 @@ export function eventKey(event: RequestsEvent): string {
 export function sourceSummary(source: RequestsSource | null): string {
     if (source === null) return 'The runtime did not report a source.'
     if (!source.configured) {
-        return `Not configured${source.ingress === null ? '' : ` · ${source.ingress}`}`
+        return `${
+            source.platformManaged ? 'Older ingress spec' : 'Not configured'
+        }${source.ingress === null ? '' : ` · ${source.ingress}`}`
     }
     return `Ingress ${source.ingress ?? 'unknown'} · JSON access log · keeps ${String(source.retentionDays)} days / ${source.maxRows.toLocaleString('en-US')} rows`
 }
