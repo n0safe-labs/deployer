@@ -45,5 +45,28 @@ describe('postSetupRedirect', () => {
                 )
             )
         ).toBe('/')
+        // Browsers treat `\` as `/` in special URLs, so `/\evil.test` is
+        // protocol-relative even though it starts with one slash.
+        expect(
+            postSetupRedirect(
+                at('web.deployer.localhost', '?redirectTo=%2F%5Cevil.test')
+            )
+        ).toBe('/')
+        expect(
+            postSetupRedirect(
+                at('setup.deployer.localhost', '?redirectTo=%2F%5Cevil.test')
+            )
+        ).toBe('http://web.deployer.localhost/')
+    })
+
+    it('keeps the query and hash of a same-origin captured path', () => {
+        expect(
+            postSetupRedirect(
+                at(
+                    'setup.deployer.localhost',
+                    '?redirectTo=%2Fprojects%3Ftab%3D1%23top'
+                )
+            )
+        ).toBe('http://web.deployer.localhost/projects?tab=1#top')
     })
 })
