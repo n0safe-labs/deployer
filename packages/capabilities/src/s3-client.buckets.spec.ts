@@ -74,13 +74,13 @@ const service = (fetch: S3Fetch) =>
         now: () => NOW,
     })
 
-const bucketClient = (fetch: S3Fetch, prefix: string | undefined = 'app') =>
+const bucketClient = (fetch: S3Fetch, prefix = 'app') =>
     createS3Client({
         endpoint: 'http://s3.test:9000',
         region: 'eu-west-1',
         bucket: 'tenant-bucket',
         credentials: CREDENTIALS,
-        ...(prefix === undefined ? {} : { prefix }),
+        prefix,
         forcePathStyle: true,
         fetch,
         now: () => NOW,

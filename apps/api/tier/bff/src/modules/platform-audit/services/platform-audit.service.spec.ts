@@ -5,10 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
     PlatformAuditEvent,
-    PlatformAuditLegalHoldCreate,
     PlatformAuditLegalHoldsQuery,
     PlatformAuditListQuery,
-    PlatformAuditRetentionUpdate,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
 import type {

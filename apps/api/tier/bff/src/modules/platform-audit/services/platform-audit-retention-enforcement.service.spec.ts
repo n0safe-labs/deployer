@@ -5,7 +5,10 @@ import type {
     RetentionPolicyRow,
     RetentionEnforcementRunRow,
 } from '@deployer/nest-schema/global/platform/retention'
-import { DatabasePort, StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
 import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
@@ -67,9 +70,8 @@ function doubles() {
     let nextRun = 1
 
     const retention = {
-        policy: vi.fn(
-            (): Effect.Effect<RetentionPolicyRow, StorageFailure, never> =>
-                Effect.succeed(policyRow())
+        policy: vi.fn((): Effect.Effect<RetentionPolicyRow, StorageFailure> =>
+            Effect.succeed(policyRow())
         ),
         recordRun: vi.fn((input: RetentionRunRecord) => {
             runs.push(input)

@@ -157,13 +157,13 @@ export function isoOfSeconds(seconds: number): string | null {
 /** A span id is exactly 8 bytes: a 16-byte trace id in that field is unreadable. */
 function canonicalSpanId(value: unknown): string | null {
     const id = canonicalId(value)
-    return id !== null && id.length === 16 ? id : null
+    return id?.length === 16 ? id : null
 }
 
 /** A trace id is exactly 16 bytes. */
 function canonicalTraceId(value: unknown): string | null {
     const id = canonicalId(value)
-    return id !== null && id.length === 32 ? id : null
+    return id?.length === 32 ? id : null
 }
 
 /** Epoch milliseconds → ISO; null for a missing or non-finite value. */

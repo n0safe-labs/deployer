@@ -66,6 +66,21 @@ export type AccessReviewActor = {
 
 type DateLike = Date | string
 
+/**
+ * True when a loaded campaign belongs to the caller's active organization.
+ *
+ * Kept as a predicate so each caller narrows the campaign once, and so the
+ * null checks stay separate from the property comparison (a mixed
+ * `a === null || a.x !== b.y` chain is not an optional chain).
+ */
+function campaignBelongsToOrganization(
+    campaign: AccessReviewCampaignRow | null,
+    organization: { readonly id: string } | null
+): campaign is AccessReviewCampaignRow {
+    if (campaign === null || organization === null) return false
+    return campaign.organizationId === organization.id
+}
+
 /** One organization the caller can enter, and the tenant the session is in. */
 interface OrganizationListAnswer {
     readonly data: readonly {
@@ -770,11 +785,7 @@ const get: AccessReviewServiceShape['get'] = (id) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -833,11 +844,7 @@ const start: AccessReviewServiceShape['start'] = (actor, id) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -889,11 +896,7 @@ const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -963,11 +966,7 @@ const complete: AccessReviewServiceShape['complete'] = (actor, id) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -1006,11 +1005,7 @@ const retry: AccessReviewServiceShape['retry'] = (actor, id) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -1051,11 +1046,7 @@ const cancel: AccessReviewServiceShape['cancel'] = (actor, id) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
@@ -1100,11 +1091,7 @@ const exportReview: AccessReviewServiceShape['export'] = (id, format) =>
         const repository = yield* AccessReviewRepository
         const organization = yield* activeOrganization()
         const campaign = yield* repository.findCampaign(id)
-        if (
-            campaign === null ||
-            organization === null ||
-            campaign.organizationId !== organization.id
-        ) {
+        if (!campaignBelongsToOrganization(campaign, organization)) {
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )

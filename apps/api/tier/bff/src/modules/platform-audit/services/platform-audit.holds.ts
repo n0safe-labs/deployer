@@ -42,9 +42,7 @@ export type HoldableAuditEvent = {
 }
 
 function instantOf(value: Date | string): number {
-    return value instanceof Date
-        ? value.getTime()
-        : new Date(value).getTime()
+    return value instanceof Date ? value.getTime() : new Date(value).getTime()
 }
 
 /** A released hold never matches, even if its selectors still cover an event. */
@@ -68,7 +66,10 @@ export function holdCoversEvent(
     if (hold.actorUserId !== null && hold.actorUserId !== event.actorUserId) {
         return false
     }
-    if (hold.resourceType !== null && hold.resourceType !== event.resourceType) {
+    if (
+        hold.resourceType !== null &&
+        hold.resourceType !== event.resourceType
+    ) {
         return false
     }
     if (hold.resourceId !== null && hold.resourceId !== event.resourceId) {
@@ -79,7 +80,8 @@ export function holdCoversEvent(
     }
 
     const at = instantOf(event.occurredAt)
-    if (hold.windowFrom !== null && at < instantOf(hold.windowFrom)) return false
+    if (hold.windowFrom !== null && at < instantOf(hold.windowFrom))
+        return false
     if (hold.windowTo !== null && at > instantOf(hold.windowTo)) return false
     return true
 }
@@ -96,7 +98,6 @@ export function hasLegalHoldSubject(input: {
     readonly resourceId?: string | null | undefined
     readonly projectId?: string | null | undefined
 }): boolean {
-    void input.resourceType
     const present = (value: string | null | undefined): boolean =>
         value !== undefined && value !== null && value.trim() !== ''
     return (
