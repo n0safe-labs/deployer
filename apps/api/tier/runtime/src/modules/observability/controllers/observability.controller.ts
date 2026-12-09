@@ -9,17 +9,24 @@ import {
 } from '@deployer/runtime-contracts'
 import { logsExplorerContract } from '@deployer/runtime-contracts/modules/logs'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
+import { attempt } from '../../../core/effects'
+import { RuntimeNotFound } from '../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { ObservabilityScrapeService } from '../services/observability-scrape.service'
 import { RuntimeLogsReadService } from '../services/runtime-logs-read.service'
 
+/** Anyone who may read the service may read its persisted logs. */
+const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
+
 /**
  * Project membership is decided beside the data (`SEC-010`): the runtime cannot see the
- * project tier's collaborator rows, so the handler delegates the check to the service,
- * which resolves the service's project and asserts the caller's role.
+ * project tier's collaborator rows, so the handler resolves the service's project and
+ * asserts the caller's role before any log or descriptor is read.
  */
 const READ_SCOPE_REASON =
-    'the observability service resolves the service\u2019s project and asserts the caller\u2019s project role before reading settings'
+    'the observability handler resolves the service\u2019s project and asserts the caller\u2019s project role before reading logs or settings'
 
 @Controller()
 export class ObservabilityController {
@@ -49,8 +56,26 @@ export class ObservabilityController {
         return procedure(observabilityContract.logs)
             .use(requireAuth())
             .use(accessDelegated(READ_SCOPE_REASON))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const logs = yield* RuntimeLogsReadService
+                const deployments = yield* DeploymentRepositoryPort
+                const access = yield* ProjectAccessService
+                const requesterId = callerId(context)
+
+                const projectId = yield* attempt(() =>
+                    deployments.getServiceProjectId(input.query.serviceId)
+                )
+                if (projectId === null) {
+                    throw new RuntimeNotFound({
+                        reason: `Service '${input.query.serviceId}' not found`,
+                    })
+                }
+                yield* access.assertProjectAccess(
+                    projectId,
+                    requesterId,
+                    READ_ROLES
+                )
+
                 return yield* logs.read(input.query)
             })
     }
@@ -69,8 +94,35 @@ export class ObservabilityController {
         return procedure(logsExplorerContract)
             .use(requireAuth())
             .use(accessDelegated(READ_SCOPE_REASON))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const logs = yield* RuntimeLogsReadService
+                const deployments = yield* DeploymentRepositoryPort
+                const access = yield* ProjectAccessService
+                const requesterId = callerId(context)
+
+                // The caller supplies the service ids, so every one of them must
+                // resolve to a project the caller may read. Deduplicate projects
+                // so a selection of ten replicas is one access check per project.
+                const projectIds = new Set<string>()
+                for (const serviceId of input.query.serviceIds) {
+                    const projectId = yield* attempt(() =>
+                        deployments.getServiceProjectId(serviceId)
+                    )
+                    if (projectId === null) {
+                        throw new RuntimeNotFound({
+                            reason: `Service '${serviceId}' not found`,
+                        })
+                    }
+                    projectIds.add(projectId)
+                }
+                for (const projectId of projectIds) {
+                    yield* access.assertProjectAccess(
+                        projectId,
+                        requesterId,
+                        READ_ROLES
+                    )
+                }
+
                 return yield* logs.explore(input.query)
             })
     }
