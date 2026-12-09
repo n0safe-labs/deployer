@@ -86,6 +86,27 @@ export class RuntimeRunnerRegistry extends Context.Service<
                 const kubernetes = yield* KubernetesRuntimeRunner
                 const nomad = yield* NomadRuntimeRunner
                 const normalizedRunner = yield* resolveRunnerKind(runnerKind)
+                // ── EGRESS IS A HOST FIREWALL, NOT A KUBERNETES/NOMAD/COMPOSE ONE ──
+                // Only the Docker and Swarm runners own the node-agent executor and the
+                // per-workload network boundary. A `none`/`static` request aimed at any
+                // other runner would otherwise deploy with the platform default while the
+                // boundary says otherwise — silently allowing egress. Refuse it instead.
+                const egressMode = input.deployment.network?.egress.mode
+                const unsupportedEgressRunner = new Set([
+                    'compose',
+                    'kubernetes',
+                    'nomad',
+                ]).has(normalizedRunner)
+                if (
+                    unsupportedEgressRunner &&
+                    (egressMode === 'none' || egressMode === 'static')
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Workload egress '${egressMode}' is enforced by the Docker and Swarm runners only; the '${normalizedRunner}' runner cannot install a host firewall. Deploy this service on Docker/Swarm or choose network.egress = platform.`,
+                        })
+                    )
+                }
                 const all: readonly DeploymentRuntimeRunner<RunnerRegistryServices>[] =
                     [
                         docker,

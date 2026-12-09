@@ -170,6 +170,27 @@ describe('compileIngress', () => {
         })
     })
 
+    it('refuses a host or header that could escape the Traefik matcher', () => {
+        const badHost = compile({
+            routes: [
+                route({
+                    hosts: ['shop.example.com`) || HostRegexp(`.*'],
+                }),
+            ],
+        })
+        expect(badHost.errors[0]?.code).toBe('unsafe-matcher')
+        expect(badHost.document.http.routers).toEqual({})
+
+        const badHeader = compile({
+            routes: [
+                route({
+                    headers: { 'X-Tenant': 'acme`) || HostRegexp(`.*' },
+                }),
+            ],
+        })
+        expect(badHeader.errors[0]?.code).toBe('unsafe-matcher')
+    })
+
     it('refuses a route whose middleware is invalid instead of publishing it', () => {
         const result = compile({
             definitions: [
@@ -229,11 +250,20 @@ describe('compileIngress', () => {
         const ok = compile({ routes: [route({ split })] })
         expect(ok.document.http.services['api-public']).toEqual({
             weighted: {
-                services: split.map((backend) => ({
-                    name: backend.serviceName,
-                    port: backend.port,
-                    weight: backend.weight,
-                })),
+                services: [
+                    { name: 'api-public-0', weight: 90 },
+                    { name: 'api-public-1', weight: 10 },
+                ],
+            },
+        })
+        expect(ok.document.http.services['api-public-0']).toEqual({
+            loadBalancer: {
+                servers: [{ url: 'http://api-a:3000' }],
+            },
+        })
+        expect(ok.document.http.services['api-public-1']).toEqual({
+            loadBalancer: {
+                servers: [{ url: 'http://api-b:3000' }],
             },
         })
 

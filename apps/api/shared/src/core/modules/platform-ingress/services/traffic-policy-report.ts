@@ -92,14 +92,11 @@ export function toTrafficPolicyReportView(
     return {
         envKind,
         scopeKind: scope.scopeKind,
-        groupId:
-            scope.groupId === undefined || scope.groupId === null
-                ? null
-                : scope.groupId,
+        groupId: scope.groupId ?? null,
         serviceId:
             scope.scopeKind === 'service'
                 ? scope.serviceId
-                : (scope.serviceId ?? null),
+                : null,
         runtimeKind: plan.runtimeKind,
         stance: plan.stance,
         mutualTls: plan.mutualTls,

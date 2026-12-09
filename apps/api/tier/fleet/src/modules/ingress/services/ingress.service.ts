@@ -1610,6 +1610,20 @@ export class IngressService extends Context.Service<
                     return { visibility, view }
                 })
 
+                // The lane dataplane has no UDP entrypoint; publishing a UDP router would
+                // make the console say "Live" while the merge drops it. Refuse it at publish
+                // time instead of pretending.
+                const udpRoute = routeEntries.find(
+                    (entry) => entry.view.protocol === 'udp'
+                )
+                if (udpRoute !== undefined) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `Route '${udpRoute.view.name}' uses UDP, but the lane dataplane has no UDP entrypoint. Remove the UDP route or publish a TCP route.`,
+                        })
+                    )
+                }
+
                 // One document per lane. A private route is compiled into local+private only; a
                 // public route into all three. Compiling per lane (rather than once and copying)
                 // keeps lane-suffixed router/service/middleware names and lane entrypoints correct.

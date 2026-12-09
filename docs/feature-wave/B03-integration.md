@@ -47,8 +47,9 @@ Add to the **fleet** section:
     traffic_policy_reports: 'fleet',
 ```
 
-`table-ownership.spec.ts` is red until these three lines exist; this is the only intentional
-registry gap in the tree.
+These lines are already applied in the integration tree (commits `cfd4a04c3` /
+`cd2eb745c`); the snippet is kept here so a rebase onto B01/B02 can verify them. If the
+lines are absent, `table-ownership.spec.ts` is red until they are added.
 
 ### 1.2 Schema barrel
 
@@ -63,9 +64,11 @@ Only the **runtime** barrel is shared. Add to
 export * from './egress-enforcement'
 ```
 
-No change to `packages/nest/schema/src/index.ts` is needed (it re-exports the global
-sub-barrels). After the snippet, run `bun run build` in `packages/nest/schema` (and
-`bun run build:types` where the workspace consumes dist types).
+No change to `packages/nest/schema/src/index.ts` is needed: it exports codecs, migrations
+and the ownership registry, **not** the table barrels. Consumers import
+`@deployer/nest-schema/global/...` directly; the `global/index.ts` barrel is what the
+ownership test reads. After the snippet, run `bun run build` in `packages/nest/schema`
+(and `bun run build:types` where the workspace consumes dist types).
 
 ---
 
@@ -110,6 +113,12 @@ RUN apk add --no-cache wireguard-tools iproute2 iptables libc6-compat ca-certifi
 `NET_ADMIN` is already granted by `nodeAgentCapabilitiesAdd` (`packages/node/agent-container`),
 and the agent already runs root in the host network namespace. The API image needs **no**
 iptables: `svc-runtime` no longer installs host rules.
+
+The agent's rootfs is read-only and only `/tmp` is a writable tmpfs. iptables' default
+lock (`/run/xtables.lock`) cannot be created there, so `runIptables` sets
+`XTABLES_LOCKFILE=/tmp/xtables.lock` before spawning (the same value `iptables-restore`
+inherits). If a deployment instead mounts a writable `/run`, that env can be provided to
+the agent container; do **not** remove it while the rootfs stays read-only.
 
 ### 3.2 Compose env / capabilities: no change
 
@@ -225,9 +234,12 @@ is B03-owned and already edited.
 **Honest limitation:** no provisioning plane here mounts a client CA into Traefik or
 injects workload certificates, so `mutualTls = true` currently refuses publication on
 Docker/Swarm (and on Kubernetes without material) rather than silently allowing
-unauthenticated traffic. When such material exists, `traefikTrafficPolicyDocument` already
-emits the Traefik `tls.options.clientAuth` fragment; the planner and the report flip to
-`enforced` without changing the settings shape.
+unauthenticated traffic. When such material exists, `traefikTrafficPolicyDocument` is the
+pure fragment emitter a future provisioning plane can call; today it has no production
+caller, and the enforced behaviour is the **refusal + report**. A settings change to
+`network.mutualTls` takes effect on the next publish or rollback: an already-live lane
+document is not revoked by the settings write itself (that hook belongs to the project
+settings service, outside B03).
 
 ---
 
@@ -259,12 +271,33 @@ cd apps/api/shared && bun --bun vitest run src/core/modules/platform-ingress/ser
 
 | Concern | Docker (standalone) | Swarm | Kubernetes / Nomad / Compose |
 |---|---|---|---|
-| `none` | internal bridge + no platform attachment + real DROP chain | internal overlay + no platform attachment + real DROP chain | not wired to the host executor; `network.egress` is refused for these runners (only Docker/Swarm enforce) |
-| `static` | per-task `DOCKER-USER` jumps; allow established/boundary/DNS/destinations; DROP rest | same, reconciled by each node's agent from labels | not wired |
-| `platform` | NAT egress + NEW connections to platform subnet dropped (cross-project) | same | not wired |
-| fail closed | no agent/iptables/EPERM/pending → deployment fails | same | n/a |
+| `none` | internal bridge + no platform attachment + real DROP chain | internal overlay + no platform attachment + real DROP chain | **refused by the runtime-runner registry** (`static`/`none` cannot be honoured) |
+| `static` | per-task `DOCKER-USER` jumps on the workload's own bridge; allow established/boundary/DNS/destinations; DROP rest (no project-wide sibling boundary on standalone Docker) | per-task jumps on the shared project overlay; allow established/boundary/DNS/destinations; DROP rest | **refused by the runtime-runner registry** |
+| `platform` | NAT egress only (single-host install has no shared project overlay to cross-isolate) | NAT egress + NEW connections to the shared platform subnet dropped (cross-project isolation) | `platform` deploys, but no host firewall is installed (documented, not claimed) |
+| fail closed | no agent/iptables/EPERM/pending → deployment fails | same | `static`/`none` refused before the runner starts |
 | edge rate limit/retry/timeout/IP allow-list | rendered through published chains → Traefik | same | same (same Traefik dataplane) |
 | public ingress | merged lane documents, static routes win | same | same |
 | `mutualTls` | **unsupported** → publish refused + report | **unsupported** → publish refused + report | workload mTLS only with workload cert material (not provisioned here); otherwise refused + report |
 | `stance = deny-all` | reported as Traefik default deny; unmatched ingress is refused | same | same |
 | UDP ingress | unsupported by the lane dataplane; published UDP routers are dropped with a warning | same | same |
+
+## 9. Remaining follow-ups (not B03-owned files)
+
+- **Settings-change hook for mTLS:** writing `network.mutualTls=true` on a live boundary
+  must deactivate the affected env's `ingress_lane_publications` (or force a republish).
+  B03 enforces the setting at publish time and records the refusal; the settings service
+  is outside B03 ownership.
+- **Read surface for `traffic_policy_reports`:** the table is written, but no API/dashboard
+  screen reads it yet. Add a fleet read when the network screen lands.
+- **`docs/ORPC-TYPE-CONTRACTS.md`:** add the new `node.egress` procedure when the contract
+  documentation is next regenerated.
+- **Retention:** old `ingress_lane_publications` (inactive) and
+  `workload_egress_enforcements` rows have no pruning job yet.
+- **Operational note — `none` on an existing project overlay:** switching a project that
+  already has a non-internal `deployer-<projectId>` overlay to `none` is refused by
+  `ensureOverlay` until the old network is removed. This is fail-closed and intentional;
+  the operator must delete the old overlay (no workloads attached) before switching.
+- **Dashboard "Live" vs merged:** `compiled` reports the active snapshot's routers; a
+  router the merge drops later (reserved host, static-route overlap, disabled entrypoint)
+  is not distinguished. The merge warnings are logged; a future `compiled` response should
+  include the effective router set.

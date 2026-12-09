@@ -447,19 +447,16 @@ describe('TraefikIngressConfigService', () => {
             expect(http.routers['platform-api-local']).toBeDefined()
         })
 
-        it('serves the static configuration when the publication store is unavailable', async () => {
-            const { http } = await (
-                await makeService({
-                    publishedFailure: new Error('relation does not exist'),
-                })
-            ).buildDynamicConfig()
+        it('fails the poll (so Traefik keeps its last config) when the publication store is unavailable', async () => {
+            const service = await makeService({
+                publishedFailure: new Error('relation does not exist'),
+            })
 
-            expect(http.routers['platform-api-local']).toBeDefined()
-            expect(
-                Object.keys(http.routers).some((name) =>
-                    name.startsWith('pub-')
-                )
-            ).toBe(false)
+            // A 200 with the tenant routes missing would make Traefik replace a good
+            // configuration with 404s; the failed poll leaves the last one in place.
+            await expect(service.buildDynamicConfig()).rejects.toThrow(
+                'relation does not exist'
+            )
         })
     })
 

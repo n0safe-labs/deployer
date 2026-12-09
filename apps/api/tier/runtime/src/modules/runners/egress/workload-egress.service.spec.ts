@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 import type { WorkloadEgressEnforcement } from '@deployer/node-agent-contracts/node/egress'
+import { resolveWorkloadEgress } from '@deployer/node-agent-contracts/node/egress-rules'
 import { WorkloadEgressEnforcementRepository } from '@deployer/shared/core/modules/egress/workload-egress-enforcement.repository'
 
 import { NodeAgentLink } from './node-agent-link'
@@ -26,11 +27,23 @@ const request: WorkloadEgressRequest = {
     staticDestinations: ['203.0.113.0/24'],
 }
 
+const expectedChain = resolveWorkloadEgress({
+    mode: request.mode,
+    serviceName: request.serviceName,
+    boundaryId: request.projectId,
+    networkName: null,
+    boundaryNetworkName: request.boundaryNetworkName,
+    platformNetworkName: request.platformNetworkName,
+    boundarySubnet: request.boundarySubnet,
+    platformSubnet: request.platformSubnet,
+    staticDestinations: request.staticDestinations,
+}).chain
+
 const status = (
     state: WorkloadEgressEnforcement['state'],
     detail = 'detail'
 ): WorkloadEgressEnforcement => ({
-    chain: 'DEPLOYER-EG-abcdef01',
+    chain: expectedChain,
     mode: 'static',
     state,
     scope: 'tasks',
@@ -158,7 +171,7 @@ describe('WorkloadEgress', () => {
         expect(calls).toContain('node.egress.status')
         expect(repository.record).toHaveBeenCalledWith(
             expect.objectContaining({
-                chain: 'DEPLOYER-EG-abcdef01',
+                chain: expectedChain,
                 mode: 'static',
                 state: 'enforced',
                 scope: 'tasks',

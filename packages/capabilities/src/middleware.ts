@@ -343,7 +343,7 @@ function circuitBreakerExpressionIssue(expression: unknown): string | null {
         return parseOr()
     }
 
-    if (!parseExpression() || failure !== null) return failure
+    if (!parseExpression()) return failure
     if (position !== tokens.length) {
         const token = tokens[position]
         return `Unexpected '${token?.value ?? ''}' after the expression.`

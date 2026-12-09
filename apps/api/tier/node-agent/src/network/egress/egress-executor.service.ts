@@ -540,6 +540,13 @@ export class EgressExecutor extends Context.Service<
                             continue
                         }
                         if (!plan.enforceable) {
+                            // Leaving the previous chain installed keeps a policy the
+                            // operator has already replaced. Remove it; fail closed beats
+                            // preserving a stale (possibly permissive) rule set.
+                            yield* this.clearLocalChain(
+                                host,
+                                desired.policy.chain
+                            )
                             yield* Effect.logWarning(
                                 `Egress chain ${desired.policy.chain} is not enforceable: ${plan.unenforceableReason ?? 'unknown reason'}`
                             )

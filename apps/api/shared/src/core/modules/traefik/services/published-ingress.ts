@@ -179,6 +179,21 @@ function hostsOf(rule: string): string[] {
     return matched(rule, HOST_PATTERN)
 }
 
+const PATH_PREFIX_PATTERN = /PathPrefix\(\s*`([^`]+)`\s*\)/g
+
+/** A rule with no `PathPrefix` claims the whole host. */
+function pathsOf(rule: string): string[] {
+    return matched(rule, PATH_PREFIX_PATTERN)
+}
+
+/** Two path sets overlap when either claims the root, or one prefix contains the other. */
+function pathsOverlap(left: readonly string[], right: readonly string[]): boolean {
+    if (left.length === 0 || right.length === 0) return true
+    return left.some((a) =>
+        right.some((b) => a.startsWith(b) || b.startsWith(a))
+    )
+}
+
 function ruleOf(router: unknown): string {
     const record = recordOf(router)
     return typeof record?.rule === 'string' ? record.rule : ''
@@ -276,13 +291,15 @@ function publishedService(
     const copy = structuredClone(service)
     const weighted = recordOf(copy.weighted)
     if (weighted !== null && Array.isArray(weighted.services)) {
-        weighted.services = weighted.services.map((member) => {
-            const record = recordOf(member)
-            const name = record?.name
-            return typeof name === 'string' && rename.has(name)
-                ? { ...record, name: rename.get(name) }
-                : member
-        })
+        weighted.services = (weighted.services as unknown[]).map(
+            (member): unknown => {
+                const record = recordOf(member)
+                const name = record?.name
+                return typeof name === 'string' && rename.has(name)
+                    ? { ...record, name: rename.get(name) }
+                    : member
+            }
+        )
     }
     const loadBalancer = recordOf(copy.loadBalancer)
     const transport = loadBalancer?.serversTransport
@@ -326,6 +343,10 @@ export function mergePublishedIngress(
         ...(input.base.http.serversTransport ?? {}),
     }
     const claimedHosts = staticClaimedHosts(input.base)
+    // Hosts earlier published routers already serve, with the paths they claim. Two
+    // tenants may share a host only on disjoint paths; anything else is a silent
+    // shadowing of the first route.
+    const publishedClaims: { host: string; paths: string[] }[] = []
 
     for (const document of input.documents) {
         if (!isLane(document.lane)) {
@@ -403,6 +424,20 @@ export function mergePublishedIngress(
                 )
                 continue
             }
+            const paths = pathsOf(rule)
+            const shadowed = hosts.find((host) =>
+                publishedClaims.some(
+                    (claim) =>
+                        claim.host === normalizeHost(host) &&
+                        pathsOverlap(claim.paths, paths)
+                )
+            )
+            if (shadowed !== undefined) {
+                warnings.push(
+                    `${label} '${name}' (env '${document.envKind}', lane '${lane}') dropped: Host '${shadowed}' and path are already served by an earlier published route.`
+                )
+                continue
+            }
 
             const routerName = `${PUBLISHED_ROUTER_PREFIX}${name}`
             if (routers[routerName] !== undefined) {
@@ -459,8 +494,12 @@ export function mergePublishedIngress(
                 const transport = loadBalancer?.serversTransport
                 if (typeof transport === 'string') {
                     usedTransports.add(transport)
-                    serversTransports[`${PUBLISHED_ROUTER_PREFIX}${transport}`] =
-                        parts.serversTransports[transport] as RouterRecord
+                    const definition = parts.serversTransports[transport]
+                    if (definition !== undefined) {
+                        serversTransports[
+                            `${PUBLISHED_ROUTER_PREFIX}${transport}`
+                        ] = definition
+                    }
                 }
             }
             for (const service of closure.names) {
@@ -481,6 +520,12 @@ export function mergePublishedIngress(
                 ...(lane === 'public' && input.publicAcme
                     ? { tls: { certResolver: input.tlsResolver } }
                     : {}),
+            }
+            for (const host of hosts) {
+                publishedClaims.push({
+                    host: normalizeHost(host),
+                    paths,
+                })
             }
             for (const middleware of middlewareNames) {
                 const definition = parts.middlewares[middleware]

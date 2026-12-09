@@ -53,6 +53,8 @@ export const workloadEgressPolicySchema = z.object({
     interfaceName: z.string().min(1),
     boundarySubnet: z.string().nullable(),
     platformSubnet: z.string().nullable(),
+    /** Older labels default to the Swarm requirement; Docker writes `optional`. */
+    platformIsolation: z.enum(['required', 'optional']).default('required'),
     staticDestinations: z.array(z.string()).readonly(),
     dnsResolvers: z.array(z.string()).readonly(),
 })

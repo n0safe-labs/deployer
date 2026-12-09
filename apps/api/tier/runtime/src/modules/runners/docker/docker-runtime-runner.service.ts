@@ -394,7 +394,7 @@ export class DockerRuntimeRunner extends Context.Service<
             retryBaseDelayMs: number
         ): Effect.Effect<
             {
-                applied: true
+                applied: boolean
                 syncResult: {
                     configId: string
                     configName: string
@@ -882,6 +882,17 @@ export class DockerRuntimeRunner extends Context.Service<
                 // network: that network is shared and non-internal, so a second attachment
                 // would restore exactly the egress the internal bridge removed.
                 const egressMode = deployment.network?.egress.mode ?? 'platform'
+                // Host networking is the host's namespace: there is no Docker bridge to
+                // scope a `DOCKER-USER` jump to and no task IP to select. `none`/`static`
+                // would be a promise this runner cannot keep; refuse them.
+                const hostNetworking = networkMode === 'host'
+                if (hostNetworking && egressMode !== 'platform') {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Workload egress '${egressMode}' cannot be enforced with host networking: the host namespace has no per-workload bridge or task address to filter. Use bridge networking or choose network.egress = platform.`,
+                        })
+                    )
+                }
                 const egressBridgeName = `dkre-${egressMode.slice(0, 2)}${deployment.serviceId
                     .replace(/-/g, '')
                     .slice(0, 8)}`
@@ -925,10 +936,10 @@ export class DockerRuntimeRunner extends Context.Service<
                             : egressNetworkName,
                     boundaryNetworkName:
                         egressMode === 'platform' ? null : egressNetworkName,
-                    platformNetworkName:
-                        networkMode === 'host' || networkMode === 'none'
-                            ? null
-                            : networkMode,
+                    // Standalone Docker has no shared project overlay: each workload's
+                    // boundary is its own bridge, so there is nothing to cross-isolate.
+                    platformNetworkName: null,
+                    platformIsolation: 'optional',
                     boundarySubnet:
                         egressMode === 'platform' ? null : egressSubnet,
                     interfaceName:
@@ -938,7 +949,11 @@ export class DockerRuntimeRunner extends Context.Service<
                     dnsResolvers:
                         deployment.network?.egress.dnsResolvers ?? [],
                 }
-                const egressPlan = yield* workloadEgress.plan(egressRequest)
+                // Host networking has no workload boundary to label; platform is the only
+                // mode allowed there and it is the host's own NAT path.
+                const egressPlan = hostNetworking
+                    ? { labels: {} as Record<string, string> }
+                    : yield* workloadEgress.plan(egressRequest)
                 Object.assign(managedLabels, egressPlan.labels)
                 const storageMaterialization: ReturnType<
                     typeof materializeStorageBinding
@@ -1277,10 +1292,17 @@ export class DockerRuntimeRunner extends Context.Service<
                     // C10/B03: the container is up but must not pass the readiness gate
                     // until the node agent confirmed its egress chain. A runtime without an
                     // agent link fails here instead of running the workload unfiltered.
-                    const egress = yield* workloadEgress.enforce(egressRequest)
-                    yield* Effect.logInfo(
-                        `Container ${containerName} egress ${egress.state} (chain=${egress.chain}, scope=${egress.scope})`
-                    )
+                    if (!hostNetworking) {
+                        const egress =
+                            yield* workloadEgress.enforce(egressRequest)
+                        yield* Effect.logInfo(
+                            `Container ${containerName} egress ${egress.state} (chain=${egress.chain}, scope=${egress.scope})`
+                        )
+                    } else {
+                        yield* Effect.logWarning(
+                            `Container ${containerName} uses host networking; network.egress=platform is the host NAT path and no workload firewall is installed.`
+                        )
+                    }
                     // DEPLOY-005: the image is present on this engine now (the pull just happened), so
                     // the engine can name the exact bytes that started — a prebuilt `repo:tag` has no
                     // digest until it is pulled. A failed inspect must not fail a healthy deploy.
@@ -1295,11 +1317,27 @@ export class DockerRuntimeRunner extends Context.Service<
                             )
                         )
 
-                    const routeVerification = yield* this.applyRouteAndVerify(
-                        deployment.serviceId,
-                        resolvedConvergenceConfig.traefikSyncMaxAttempts,
-                        resolvedConvergenceConfig.retryBaseDelayMs
-                    )
+                    const routeVerification =
+                        egressMode === 'none'
+                            ? {
+                                  applied: false as const,
+                                  syncResult: {
+                                      configId: deployment.serviceId,
+                                      configName: deployment.serviceId,
+                                      action: 'skipped_no_ingress',
+                                      message:
+                                          'network.egress=none: the workload is not attached to the platform network, so no route is published',
+                                      syncedAt: null,
+                                  },
+                                  healthSummary: null,
+                                  attempts: 0,
+                                  verifiedAt: new Date().toISOString(),
+                              }
+                            : yield* this.applyRouteAndVerify(
+                                  deployment.serviceId,
+                                  resolvedConvergenceConfig.traefikSyncMaxAttempts,
+                                  resolvedConvergenceConfig.retryBaseDelayMs
+                              )
                     // An HTTP probe only makes sense for a service that SAVED a path.
                     // A TCP service (redis, a database) has no path and does not speak
                     // HTTP; probing it was a guaranteed 67-retry failure.

@@ -1267,6 +1267,63 @@ class IngressStoreImpl {
                                 .set({ active: true, source: 'rollback' })
                                 .where(eq(ingressConfigSnapshots.id, id))
                                 .returning()
+                            // The live Traefik config reads `ingress_lane_publications`,
+                            // not the snapshot. A rollback that only flips the snapshot
+                            // would report the old document while the edge keeps serving
+                            // the new one. Restore the lane rows in the same transaction.
+                            const content = snapshot.content as {
+                                readonly lanes?: Record<
+                                    string,
+                                    {
+                                        readonly hash?: unknown
+                                        readonly document?: unknown
+                                    }
+                                >
+                            }
+                            for (const [lane, entry] of Object.entries(
+                                content.lanes ?? {}
+                            )) {
+                                if (
+                                    typeof entry.hash !== 'string' ||
+                                    typeof entry.document !== 'object' ||
+                                    entry.document === null
+                                ) {
+                                    continue
+                                }
+                                await tx
+                                    .update(ingressLanePublications)
+                                    .set({ active: false })
+                                    .where(
+                                        and(
+                                            eq(
+                                                ingressLanePublications.envKind,
+                                                snapshot.envKind
+                                            ),
+                                            eq(
+                                                ingressLanePublications.lane,
+                                                lane
+                                            ),
+                                            eq(
+                                                ingressLanePublications.active,
+                                                true
+                                            )
+                                        )
+                                    )
+                                await tx
+                                    .insert(ingressLanePublications)
+                                    .values({
+                                        envKind: snapshot.envKind,
+                                        lane,
+                                        hash: entry.hash,
+                                        document: entry.document as Record<
+                                            string,
+                                            unknown
+                                        >,
+                                        reason: `rollback to snapshot ${id}`,
+                                        actor: null,
+                                        active: true,
+                                    })
+                            }
                             return updated[0] ?? null
                         }
                     )

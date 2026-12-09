@@ -96,6 +96,7 @@ export type CompileError = {
         | 'external-conflict'
         | 'invalid-external-url'
         | 'missing-target'
+        | 'unsafe-matcher'
     readonly message: string
     readonly issues?: readonly MiddlewareIssue[]
 }
@@ -173,6 +174,14 @@ export function isHttpUrl(value: string): boolean {
         return false
     }
 }
+
+/** A hostname that cannot escape the `Host(`…`)` matcher. */
+const SAFE_HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})$/
+/** An HTTP header name: RFC token characters only; no backtick, space or parenthesis. */
+const SAFE_HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_|~-]+$/
+/** A header value interpolated into a backtick string: no backtick, CR or LF. */
+const unsafeHeaderValue = (value: string): boolean =>
+    value.includes('`') || /[\r\n]/.test(value)
 
 /** `Host(a) || Host(b)` joined with the route's path, method and header matchers. */
 export function routerRule(route: RouteView): string | null {
@@ -359,6 +368,25 @@ export function compileIngress(input: CompileInput): CompileResult {
             continue
         }
 
+        // A host or header is interpolated into Traefik's backtick matcher. Refuse a
+        // value that could close it and append a catch-all matcher; the merge must not
+        // be the only line of defence against a crafted published route.
+        const unsafeHost = route.hosts.find((host) => !SAFE_HOST.test(host))
+        const unsafeHeader = Object.entries(route.headers ?? {}).find(
+            ([name, value]) =>
+                !SAFE_HEADER_NAME.test(name) || unsafeHeaderValue(value)
+        )
+        if (unsafeHost !== undefined || unsafeHeader !== undefined) {
+            errors.push({
+                route: route.name,
+                code: 'unsafe-matcher',
+                message:
+                    unsafeHost !== undefined
+                        ? `Host '${unsafeHost}' contains characters that cannot be embedded in a Traefik matcher.`
+                        : `Header '${unsafeHeader?.[0] ?? ''}' contains characters that cannot be embedded in a Traefik matcher.`,
+            })
+            continue
+        }
         const rule = routerRule(route)
         if (rule === null) {
             errors.push({
@@ -410,10 +438,8 @@ export function compileIngress(input: CompileInput): CompileResult {
             )
             .find((rendered) => rendered !== null)
         const transportName =
-            transport === undefined || transport === null
-                ? null
-                : serviceTransportName(route.name)
-        if (transportName !== null && transport !== undefined && transport !== null) {
+            transport == null ? null : serviceTransportName(route.name)
+        if (transportName !== null && transport != null) {
             serversTransports[transportName] = transport
         }
 
@@ -462,41 +488,29 @@ export function compileIngress(input: CompileInput): CompileResult {
                 })
                 continue
             }
-            if (transportName === null) {
-                // Keep the historical inline shape when no service policy is attached.
-                services[serviceName] = {
-                    weighted: {
-                        services: (route.split ?? []).map((backend) => ({
-                            name: backend.serviceName,
-                            port: backend.port,
-                            weight: backend.weight,
-                        })),
+            // A Traefik weighted service only points at other services by name. Emit the
+            // member load-balancer services ALWAYS: the old inline `{name, port}` shape is
+            // not a service Traefik can resolve, and the merge would drop the router.
+            services[serviceName] = {
+                weighted: {
+                    services: (route.split ?? []).map((backend, index) => ({
+                        name: `${serviceName}-${String(index)}`,
+                        weight: backend.weight,
+                    })),
+                },
+            }
+            for (const [index, backend] of (route.split ?? []).entries()) {
+                services[`${serviceName}-${String(index)}`] = {
+                    loadBalancer: {
+                        servers: [
+                            {
+                                url: `http://${backend.serviceName}:${String(backend.port)}`,
+                            },
+                        ],
+                        ...(transportName === null
+                            ? {}
+                            : { serversTransport: transportName }),
                     },
-                }
-            } else {
-                // A weighted service cannot carry a serversTransport. Give each backend a real
-                // load-balancer service so the transport is attached to the hop that uses it.
-                services[serviceName] = {
-                    weighted: {
-                        services: (route.split ?? []).map(
-                            (backend, index) => ({
-                                name: `${serviceName}-${String(index)}`,
-                                weight: backend.weight,
-                            })
-                        ),
-                    },
-                }
-                for (const [index, backend] of (route.split ?? []).entries()) {
-                    services[`${serviceName}-${String(index)}`] = {
-                        loadBalancer: {
-                            servers: [
-                                {
-                                    url: `http://${backend.serviceName}:${String(backend.port)}`,
-                                },
-                            ],
-                            serversTransport: transportName,
-                        },
-                    }
                 }
             }
         } else {

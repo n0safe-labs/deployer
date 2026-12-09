@@ -2,6 +2,7 @@ import { Context, Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { SafeHttpShape } from '@deployer/effect-infra'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 
 import { DeploymentProbePort } from '../deployment.ports'
@@ -15,6 +16,7 @@ const DEPLOYMENT_ID = '11111111-1111-4111-8111-111111111111'
 
 const row = (overrides: Partial<Row> = {}): Row => ({
     id: DEPLOYMENT_ID,
+    organizationId: DEFAULT_ORGANIZATION_ID,
     serviceId: '22222222-2222-4222-8222-222222222222',
     triggeredBy: null,
     status: 'success',

@@ -94,13 +94,13 @@ describe('organizationIdOf', () => {
 })
 
 describe('runWithTenant', () => {
-    it('isolates nested runs and restores the outer tenant', async () => {
+    it('isolates nested runs and restores the outer tenant', () => {
         expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
 
-        await runWithTenant('org-outer', async () => {
+        runWithTenant('org-outer', () => {
             expect(currentOrganizationId()).toBe('org-outer')
 
-            await runWithTenant('org-inner', async () => {
+            runWithTenant('org-inner', () => {
                 expect(currentOrganizationId()).toBe('org-inner')
             })
 

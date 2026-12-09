@@ -10,8 +10,9 @@ import { Effect } from 'effect'
 
 import { isWorkloadEgressChain } from '@deployer/node-agent-contracts/node/egress-rules'
 
-import type { CommandResult, HostCommands } from '../host-commands.port'
 import { EgressUnavailable } from './egress.errors'
+
+import type { CommandResult, HostCommands } from '../host-commands.port'
 
 /** How long iptables may wait for the xtables lock; a concurrent Docker rule insert must not make ours fail. */
 export const IPTABLES_WAIT_SECONDS = '5'
@@ -24,11 +25,21 @@ export type InstalledEgressJump = {
     readonly chain: string
 }
 
+/**
+ * The agent runs with a read-only rootfs whose only writable tmpfs is `/tmp`.
+ * iptables' default lock is `/run/xtables.lock`, which cannot be created there;
+ * point it at the writable tmpfs once, before the process inherits the env.
+ */
+export function ensureIptablesLockfile(): void {
+    process.env.XTABLES_LOCKFILE ??= '/tmp/xtables.lock'
+}
+
 /** Run iptables with the lock wait in front of every argument list. */
 export function runIptables(
     host: EgressIptables,
     argv: readonly string[]
 ): Effect.Effect<CommandResult> {
+    ensureIptablesLockfile()
     return host.run('iptables', ['-w', IPTABLES_WAIT_SECONDS, ...argv])
 }
 

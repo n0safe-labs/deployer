@@ -351,6 +351,11 @@ describe('EgressExecutor', () => {
         const world = fakeWorld()
         const executor = new EgressExecutor.live({ now: () => 123 })
         const policy = policyFor('static')
+        const labels = workloadEgressLabels(policy)
+        world.setServices([labels])
+        world.setTasks([
+            { label: labels, nodeId: 'node-1', addresses: ['10.20.0.5'] },
+        ])
         const applied = await run(
             executor,
             world,
@@ -358,7 +363,8 @@ describe('EgressExecutor', () => {
             executor.apply({ chain: policy.chain, policy })
         )
         expect(applied.state).toBe('enforced')
-        expect(applied.scope).toBe('boundary')
+        expect(applied.scope).toBe('tasks')
+        expect(applied.selectors).toEqual(['10.20.0.5/32'])
         expect(applied.checkedAt).toBe(123)
         const jumps = iptables.dockerUser.filter((rule) =>
             rule.includes(policy.chain)
@@ -375,6 +381,23 @@ describe('EgressExecutor', () => {
         expect(
             iptables.dockerUser.filter((rule) => rule.includes(policy.chain))
         ).toHaveLength(1)
+    })
+
+    it('never widens a supplied policy to the boundary subnet when no task is local', async () => {
+        const iptables = new FakeIptables()
+        const executor = new EgressExecutor.live({ now: () => 5 })
+        const policy = policyFor('static')
+        const applied = await run(
+            executor,
+            fakeWorld(),
+            iptables,
+            executor.apply({ chain: policy.chain, policy })
+        )
+        expect(applied.state).toBe('pending')
+        expect(applied.scope).toBe('none')
+        expect(applied.selectors).toEqual([])
+        expect(iptables.dockerUser).toEqual([])
+        expect(iptables.chains.has(policy.chain)).toBe(false)
     })
 
     it('rejects an unknown chain and an invalid policy', async () => {
@@ -459,15 +482,21 @@ describe('EgressExecutor', () => {
         const iptables = new FakeIptables()
         const executor = new EgressExecutor.live({ now: () => 7 })
         const policy = policyFor('none')
+        const labels = workloadEgressLabels(policy)
+        const world = fakeWorld()
+        world.setServices([labels])
+        world.setTasks([
+            { label: labels, nodeId: 'node-1', addresses: ['10.20.0.5'] },
+        ])
         await run(
             executor,
-            fakeWorld(),
+            world,
             iptables,
             executor.apply({ chain: policy.chain, policy })
         )
         const status = await run(
             executor,
-            fakeWorld(),
+            world,
             iptables,
             executor.status({ chain: policy.chain, policy })
         )
@@ -480,7 +509,7 @@ describe('EgressExecutor', () => {
         ])
         const tampered = await run(
             executor,
-            fakeWorld(),
+            world,
             iptables,
             executor.status({ chain: policy.chain, policy })
         )
@@ -489,7 +518,7 @@ describe('EgressExecutor', () => {
 
         const removed = await run(
             executor,
-            fakeWorld(),
+            world,
             iptables,
             executor.remove(policy.chain)
         )

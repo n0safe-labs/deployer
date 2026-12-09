@@ -30,7 +30,7 @@ import {
 } from '@deployer/contracts-entities/entities/ingress/index'
 import { DockerEngine } from '@deployer/docker'
 
-import { DatabasePort } from '../../database/storage'
+
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes.service'
 import {
@@ -56,7 +56,6 @@ import { TraefikRepository } from '../repositories/traefik.repository'
 import {
     mergePublishedIngress,
     selectLiveIngressDocuments,
-    type PublishedLaneDocument,
 } from './published-ingress'
 import { PublishedIngressStore } from './published-ingress-store.service'
 
@@ -328,24 +327,21 @@ class TraefikIngressConfigServiceImpl {
     }
 
     /**
-     * The active published lane documents, or none when the store is unavailable.
+     * The active published lane documents.
      *
-     * A missing table (migration not applied yet) or a database outage must not blank the ingress:
-     * the platform's own routes are still served. That is availability, not policy — the published
-     * routes are simply absent until the store answers again.
+     * A read failure is returned, not swallowed into `[]`: Traefik's HTTP provider keeps
+     * the last good configuration when the endpoint fails, while a 200 with the published
+     * routes missing would replace every tenant route with a 404. A missing table during a
+     * rolling upgrade is reported the same way and the next poll retries.
      */
-    private publishedLaneDocuments(): Effect.Effect<
-        readonly PublishedLaneDocument[],
-        never,
-        PublishedIngressStore | DatabasePort
-    > {
+    private publishedLaneDocuments() {
         return Effect.gen(function* () {
             const store = yield* PublishedIngressStore
             return yield* store.listActive().pipe(
-                Effect.catch((error) =>
+                Effect.tapError((error) =>
                     Effect.logWarning(
-                        `Published ingress documents unavailable; serving static platform routes only (${error.message})`
-                    ).pipe(Effect.as([] as readonly PublishedLaneDocument[]))
+                        `Published ingress documents unavailable; keeping the last served configuration (${error.message})`
+                    )
                 )
             )
         })

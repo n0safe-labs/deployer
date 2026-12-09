@@ -122,12 +122,10 @@ const platformSubnetOf = (
     networks: readonly DockerodeNetworkSummary[],
     name: string | null | undefined
 ): string | null => {
-    const named = networkSubnet(networks, name)
-    if (named !== null) return named
-    const platform = networks.find(
-        (network) => network.Labels['deployer.platform'] === 'true'
-    )
-    return platform === undefined ? null : subnetOf(platform)
+    // Only an explicit platform network counts. The standalone Docker runner passes
+    // `null` on purpose: it has no shared project overlay, so the label fallback would
+    // reintroduce a cross-project DROP that blocks its own platform services.
+    return networkSubnet(networks, name)
 }
 
 const failure = (reason: string): RuntimeInvalid =>
@@ -265,7 +263,13 @@ export class WorkloadEgress extends Context.Service<
                         boundarySubnet: planned.policy.boundarySubnet,
                         platformSubnet: planned.policy.platformSubnet,
                         checkedAt: Date.now(),
-                    })
+                    }).pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Could not record the unavailable egress enforcement: ${error instanceof Error ? error.message : String(error)}`
+                            )
+                        )
+                    )
                     return yield* Effect.fail(
                         failure(
                             `Workload egress '${request.mode}' cannot be enforced for ${request.serviceName}: this runtime has no node agent link. The node agent must run on this host and NODE_AGENT_SOCKET must point at its local socket; refusing to deploy with egress allowed.`
@@ -310,6 +314,12 @@ export class WorkloadEgress extends Context.Service<
                                 repository,
                                 request,
                                 outcome.status
+                            ).pipe(
+                                Effect.mapError((error) =>
+                                    failure(
+                                        `Workload egress '${request.mode}' was verified for ${request.serviceName}, but the enforcement record could not be written: ${error instanceof Error ? error.message : String(error)}`
+                                    )
+                                )
                             )
                             return outcome.status
                         } else {
@@ -344,7 +354,13 @@ export class WorkloadEgress extends Context.Service<
                     boundarySubnet: planned.policy.boundarySubnet,
                     platformSubnet: planned.policy.platformSubnet,
                     checkedAt: Date.now(),
-                })
+                }).pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Could not record the failed egress enforcement: ${error instanceof Error ? error.message : String(error)}`
+                        )
+                    )
+                )
                 return yield* Effect.fail(
                     failure(
                         `Workload egress '${request.mode}' could not be enforced for ${request.serviceName} (chain ${chain}): ${
@@ -425,7 +441,7 @@ const record = (
     repository: WorkloadEgressEnforcementRepositoryShape,
     request: WorkloadEgressRequest,
     status: WorkloadEgressEnforcement
-): Effect.Effect<void> =>
+): Effect.Effect<void, unknown> =>
     repository
         .record({
             deploymentId: request.deploymentId,
@@ -447,10 +463,3 @@ const record = (
                     ? new Date(status.checkedAt)
                     : null,
         })
-        .pipe(
-            Effect.catch((error) =>
-                Effect.logWarning(
-                    `Could not record the workload egress enforcement for ${status.chain}: ${error instanceof Error ? error.message : String(error)}`
-                )
-            )
-        )

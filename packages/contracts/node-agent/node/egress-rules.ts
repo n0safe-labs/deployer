@@ -264,7 +264,7 @@ export function resolveWorkloadEgress(
 ): WorkloadEgressPlan {
     if (!WORKLOAD_EGRESS_MODES.includes(input.mode)) {
         throw new WorkloadEgressRulesError(
-            `Unknown workload egress mode '${String(input.mode)}'`
+            `Unknown workload egress mode '${input.mode}'`
         )
     }
     const serviceName = input.serviceName.trim()
