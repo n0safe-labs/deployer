@@ -34,6 +34,26 @@ export const PLATFORM_AUDIT_ACTIONS = [
     'organization-invitation-revoked',
     'organization-invitation-accepted',
     'organization-invitation-declined',
+    // B07 governance vocabulary. These are recorded explicitly by the
+    // retention, access-review and compliance services; the domain-event
+    // mapper only claims the two unambiguous families below.
+    'retention-policy-changed',
+    'retention-enforced',
+    'retention-enforcement-failed',
+    'legal-hold-created',
+    'legal-hold-released',
+    'access-review-created',
+    'access-review-completed',
+    'access-review-revocations-applied',
+    'evidence-bundle-generated',
+    'dsar-exported',
+    'dsar-erasure-refused',
+    'dsar-erasure-completed',
+    'plan-changed',
+    'quota-exceeded',
+    'sso-sign-in',
+    'api-key-used',
+    'access-denied',
 ] as const
 
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number]
@@ -90,6 +110,16 @@ export function platformAuditEventFromDomainEvent(
     if (typeof scope === 'string') detail.scope = scope
     const reason = payload.reason
     if (typeof reason === 'string') detail.reason = reason
+    // Plan/quota events name the plan and the quota they crossed; both are
+    // labels or numbers, never a value the event is about.
+    const planId = payload.planId
+    if (typeof planId === 'string') detail.planId = planId
+    const quota = payload.quota
+    if (typeof quota === 'string') detail.quota = quota
+    const limit = payload.limit
+    if (typeof limit === 'number') detail.limit = limit
+    const used = payload.used
+    if (typeof used === 'number') detail.used = used
 
     switch (event.eventType) {
         case 'deployment.created':
@@ -155,6 +185,21 @@ export function platformAuditEventFromDomainEvent(
         case 'node.up':
             return {
                 action: 'node-up',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'plan.changed':
+        case 'plan.updated':
+            return {
+                action: 'plan-changed',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'quota.exceeded':
+            return {
+                action: 'quota-exceeded',
                 actorId,
                 targetId: event.aggregateId,
                 detail,

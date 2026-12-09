@@ -1,13 +1,13 @@
 import { Context } from 'effect'
 
+import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 import type {
     RuntimeLogLevel,
     RuntimeLogsQuery,
     RuntimeLogStream,
 } from '@deployer/runtime-contracts/modules/observability/index'
-import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 
-import type { ParsedRuntimeLog } from './logs.parse'
+import type { ParsedRuntimeLog, RuntimeLogRetentionPolicy, StoredRuntimeLogPolicy } from './logs.parse'
 
 /** One stored line, with `occurredAt` as a Date rather than the wire's ISO string. */
 export type RuntimeLogRecord = {
@@ -49,7 +49,12 @@ export type RuntimeLogsRepositoryShape = {
         containerIds: readonly string[]
     ) => Promise<ReadonlyMap<string, Date>>
     readonly insertLogs: (lines: readonly ParsedRuntimeLog[]) => Promise<number>
-    readonly prune: (now: Date) => Promise<void>
+    /** The stored policy row, or null when absent; a read failure rejects. */
+    readonly readRetentionPolicy: () => Promise<StoredRuntimeLogPolicy | null>
+    readonly prune: (
+        now: Date,
+        retention: RuntimeLogRetentionPolicy
+    ) => Promise<void>
 }
 
 export class RuntimeLogsRepositoryPort extends Context.Service<

@@ -10,9 +10,14 @@ import {
 } from '@/core/modules/auth/orpc/middlewares'
 
 import { PlatformAudit } from '../platform-audit.access'
+import { platformAuditActor } from '../platform-audit.actor'
+import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
+import { PlatformAuditRetentionEnforcement } from '../services/platform-audit-retention-enforcement.service'
 import { PlatformAuditService } from '../services/platform-audit.service'
 
 const contract = bffContract.audit
+
+const ADMIN_ROLES = ['superAdmin', 'admin'] as const
 
 /**
  * The platform audit screen's reads and its one destructive operation.
@@ -82,6 +87,103 @@ export class PlatformAuditController {
             .effect(function* ({ input }) {
                 const audit = yield* PlatformAuditService
                 return yield* audit.prune(input)
+            })
+    }
+
+    @Implement(contract.retentionUpdate)
+    updateRetention() {
+        return (
+            procedure(contract.retentionUpdate)
+                .use(requireAuth())
+                .use(requirePlatformRole([...ADMIN_ROLES]))
+                // `audit:export` is the privileged audit capability; there is no
+                // `audit:manage`, and a new permission string would need a catalog
+                // change this module does not own.
+                .use(accessRequired(PlatformAudit.can('export')))
+                .effect(function* ({ context, input }) {
+                    const audit = yield* PlatformAuditService
+                    return yield* audit.updateRetention(
+                        input,
+                        platformAuditActor(context.auth.requireAuth().user)
+                    )
+                })
+        )
+    }
+
+    @Implement(contract.retentionEnforce)
+    enforceRetention() {
+        return procedure(contract.retentionEnforce)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context }) {
+                const enforcement = yield* PlatformAuditRetentionEnforcement
+                const run = yield* enforcement.enforce({
+                    trigger: 'manual',
+                    actor: platformAuditActor(context.auth.requireAuth().user),
+                })
+                // Manual enforcement takes the blocking lock, so a null here
+                // means the guard above changed; refusing beats a null body.
+                if (run === null) {
+                    return yield* new PlatformAuditEnforcementFailedError({
+                        runId: null,
+                        reason: 'The retention enforcement lock was not acquired.',
+                    })
+                }
+                return run
+            })
+    }
+
+    @Implement(contract.retentionPolicies)
+    retentionPolicies() {
+        return procedure(contract.retentionPolicies)
+            .use(requireAuth())
+            .use(accessRequired(PlatformAudit.can('read')))
+            .effect(function* () {
+                const audit = yield* PlatformAuditService
+                const page = yield* audit.retentionPolicies()
+                return { items: [...page.items] }
+            })
+    }
+
+    @Implement(contract.holds)
+    holds() {
+        return procedure(contract.holds)
+            .use(requireAuth())
+            .use(accessRequired(PlatformAudit.can('read')))
+            .effect(function* ({ input }) {
+                const audit = yield* PlatformAuditService
+                return yield* audit.holds(input.query ?? {})
+            })
+    }
+
+    @Implement(contract.holdCreate)
+    createHold() {
+        return procedure(contract.holdCreate)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context, input }) {
+                const audit = yield* PlatformAuditService
+                return yield* audit.createHold(
+                    input,
+                    platformAuditActor(context.auth.requireAuth().user)
+                )
+            })
+    }
+
+    @Implement(contract.holdRelease)
+    releaseHold() {
+        return procedure(contract.holdRelease)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context, input }) {
+                const audit = yield* PlatformAuditService
+                return yield* audit.releaseHold(
+                    { id: input.params.id, reason: input.body.reason },
+                    platformAuditActor(context.auth.requireAuth().user)
+                )
             })
     }
 }

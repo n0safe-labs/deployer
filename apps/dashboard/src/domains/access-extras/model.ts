@@ -450,108 +450,133 @@ export function exportFilename(now: Date, extension: 'csv' | 'json'): string {
 
 // ── Access review ────────────────────────────────────────────────────────────
 
-export const INACTIVE_LIMIT_DAYS = 60
+export type ReviewDecision = 'keep' | 'revoke' | 'flag'
 
-export interface ReviewPerson {
-    id: string
-    name: string
-    email: string
-    roleLabel: string | null
-    /** The role SLUG, when the row carries it; the policy names slugs, not labels. */
-    role?: string | null
-    suspended: boolean
-    /** `null` when unknown. */
-    lastActiveAt: string | null
-    /** `null` when unknown. */
-    mfa: boolean | null
+/** The facts the progress bar needs; both the contract item and a stored row fit. */
+export interface ReviewCountedItem {
+    decision: ReviewDecision | null
+    appliedAt: string | null
+    applyError: string | null
 }
 
-/** The part of the MFA policy the review needs: whether it is on, and which roles it names. */
-export interface ReviewMfaPolicy {
-    enabled: boolean
-    factor: 'totp' | 'passkey' | 'either'
-    roles: string[]
-}
-
-/** Whether the policy requires a factor for this person. An empty role list means every role. */
-export function policyAppliesToPerson(
-    person: Pick<ReviewPerson, 'role' | 'roleLabel'>,
-    policy: ReviewMfaPolicy | null | undefined
-): boolean {
-    if (!policy?.enabled) return false
-    if (policy.roles.length === 0) return true
-    const role = person.role ?? person.roleLabel
-    return role != null && policy.roles.includes(role)
-}
-
-/** Whole days since `lastActiveAt`; `null` when it is unknown or unreadable. */
-export function inactiveDays(
-    lastActiveAt: string | null,
-    now: Date
-): number | null {
-    if (lastActiveAt === null) return null
-    const at = Date.parse(lastActiveAt)
-    if (Number.isNaN(at)) return null
-    return Math.max(0, Math.floor((now.getTime() - at) / DAY_MS))
-}
-
-/** Why a person is on the review list, in words. Empty when they are not. */
-export function reviewReasons(
-    person: ReviewPerson,
-    now: Date,
-    policy?: ReviewMfaPolicy | null
-): string[] {
-    const reasons: string[] = []
-    const days = inactiveDays(person.lastActiveAt, now)
-    if (days !== null && days > INACTIVE_LIMIT_DAYS) {
-        reasons.push(`Inactive for ${String(days)} days`)
-    }
-    if (person.mfa === false) {
-        reasons.push(
-            policyAppliesToPerson(person, policy)
-                ? 'Required by the sign-in policy: no second factor'
-                : 'No multi-factor sign-in'
-        )
-    }
-    return reasons
-}
-
-export function needsReview(
-    person: ReviewPerson,
-    now: Date,
-    policy?: ReviewMfaPolicy | null
-): boolean {
-    return reviewReasons(person, now, policy).length > 0
-}
-
-export type ReviewDecision = 'keep' | 'remove'
-
-export interface ReviewSummary {
+export interface ReviewProgress {
     total: number
-    kept: number
-    removed: number
+    decided: number
+    keep: number
+    revoke: number
+    flag: number
     undecided: number
+    /** Revokes the server confirmed. */
+    applied: number
+    /** Revokes that failed and may be retried. */
+    failed: number
+    /** Decided share, 0–100; `0` for an empty campaign (never NaN). */
+    percent: number
 }
 
-export function summarizeReview(
-    people: readonly { id: string }[],
-    decisions: Readonly<Record<string, ReviewDecision | undefined>>
-): ReviewSummary {
-    let kept = 0
-    let removed = 0
-    for (const person of people) {
-        const decision = decisions[person.id]
-        if (decision === 'keep') kept += 1
-        else if (decision === 'remove') removed += 1
+/** Real counters over real items. A failed revoke is not counted as applied. */
+export function reviewProgress(
+    items: readonly ReviewCountedItem[]
+): ReviewProgress {
+    let keep = 0
+    let revoke = 0
+    let flag = 0
+    let applied = 0
+    let failed = 0
+    for (const item of items) {
+        if (item.decision === 'keep') keep += 1
+        else if (item.decision === 'revoke') {
+            revoke += 1
+            if (item.appliedAt !== null) applied += 1
+            else if (item.applyError !== null) failed += 1
+        } else if (item.decision === 'flag') flag += 1
     }
+    const decided = keep + revoke + flag
     return {
-        total: people.length,
-        kept,
-        removed,
-        undecided: people.length - kept - removed,
+        total: items.length,
+        decided,
+        keep,
+        revoke,
+        flag,
+        undecided: items.length - decided,
+        applied,
+        failed,
+        percent:
+            items.length === 0 ? 0 : Math.round((decided / items.length) * 100),
     }
 }
 
+/** A deadline passed while the campaign was still draft or active. */
+export function reviewOverdue(
+    dueAt: string | null,
+    status: string,
+    now: Date
+): boolean {
+    if (dueAt === null) return false
+    if (status !== 'draft' && status !== 'active') return false
+    const at = Date.parse(dueAt)
+    return !Number.isNaN(at) && at < now.getTime()
+}
+
+const RECURRENCE_LABELS: Readonly<Record<string, string>> = {
+    none: 'One-off',
+    monthly: 'Every month',
+    quarterly: 'Every quarter',
+    annual: 'Every year',
+}
+
+export function recurrenceLabel(recurrence: string): string {
+    return RECURRENCE_LABELS[recurrence] ?? recurrence
+}
+
+const SCOPE_LABELS: Readonly<Record<string, string>> = {
+    organization: 'Whole organization',
+    platform: 'Platform',
+    project: 'Project',
+    group: 'Group',
+    environment: 'Environment',
+    service: 'Service',
+}
+
+/** The grant in words: role plus where it applies. */
+export function reviewGrantLabel(item: {
+    grantKind: string
+    grantSnapshot: { scope: string | null; scopeId: string | null }
+    grantRef: { scopeId: string | null }
+}): string {
+    const scope = item.grantSnapshot.scope ?? item.grantKind
+    const label = SCOPE_LABELS[scope] ?? scope
+    const id = item.grantSnapshot.scopeId ?? item.grantRef.scopeId
+    return id === null || scope === 'organization' || scope === 'platform'
+        ? label
+        : `${label} ${id}`
+}
+
+/** The campaign's scope in words, with the project id when it has one. */
+export function reviewCampaignScope(
+    scope: string,
+    projectId: string | null
+): string {
+    if (scope === 'project') {
+        return projectId === null ? 'Project' : `Project ${projectId}`
+    }
+    return 'Whole organization'
+}
+
+export function reviewStatusLabel(status: string): string {
+    switch (status) {
+        case 'draft':
+            return 'Draft'
+        case 'active':
+            return 'Active'
+        case 'completed':
+            return 'Completed'
+        case 'cancelled':
+            return 'Cancelled'
+        default:
+            return status
+    }
+}
 // ── API keys ─────────────────────────────────────────────────────────────────
 
 export const EXPIRING_SOON_DAYS = 14

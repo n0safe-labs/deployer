@@ -83,6 +83,10 @@ export type PushServiceShape = {
         PushFailure,
         Ambient | PushRepository | DatabasePort
     >
+    /** DSAR admin read: one account's devices, safe fields only. */
+    readonly dsarListForUser: (
+        userId: string
+    ) => Effect.Effect<PushSubscription[], PushFailure, DatabasePort>
     readonly stats: () => Effect.Effect<
         PushStats,
         PushFailure,
@@ -284,6 +288,25 @@ export class PushService extends Context.Service<
             return Effect.gen(function* () {
                 const userId = yield* actingUserId
                 return yield* subscriptions.listByUser(userId, true)
+            })
+        }
+
+        dsarListForUser(
+            userId: string
+        ): ReturnType<PushServiceShape['dsarListForUser']> {
+            const subscriptions = this.subscriptions
+            return Effect.gen(function* () {
+                const rows = yield* subscriptions.listByUser(userId, false)
+                // Never include p256dh/auth: they are delivery keys, not export data.
+                return rows.map((row) => ({
+                    id: row.id,
+                    endpoint: row.endpoint,
+                    deviceName: row.deviceName,
+                    userAgent: row.userAgent,
+                    isActive: row.isActive,
+                    createdAt: row.createdAt,
+                    lastUsedAt: row.lastUsedAt,
+                }))
             })
         }
 

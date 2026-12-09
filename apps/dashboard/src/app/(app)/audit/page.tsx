@@ -33,6 +33,10 @@ import {
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
+import { DsarSection } from './_components/dsar-section'
+import { EvidenceSection } from './_components/evidence-section'
+import { RetentionSection } from './_components/retention-section'
+
 const FILTERS = {
     q: param.string(),
     action: param.string(),
@@ -441,6 +445,12 @@ export default function PlatformAuditPage() {
                     </div>
                 }
             />
+
+            <div className="space-y-6">
+                <RetentionSection />
+                <EvidenceSection />
+                <DsarSection />
+            </div>
 
             {open ? (
                 <Sheet

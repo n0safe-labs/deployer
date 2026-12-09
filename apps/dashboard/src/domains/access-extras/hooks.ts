@@ -1,20 +1,28 @@
 'use client'
 
+import { keepPreviousData } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 
+import type {
+    AccessReviewCampaign,
+    AccessReviewDetail,
+    AccessReviewExport,
+    AccessReviewScope,
+    AccessReviewStatus,
+} from '@deployer/bff-contracts'
+
 import { usePeople } from '@/domains/access/hooks'
-import { createStore, useStore } from '@/lib/store'
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import {
     buildDirectory,
     resolveActor,
     resolveTarget,
-    summarizeReview,
     type ActorDirectory,
     type ActorInput,
     type ActorView,
-    type ReviewDecision,
-    type ReviewSummary,
 } from './model'
 
 // ── Actor names (REAL: the users list) ───────────────────────────────────────
@@ -78,48 +86,156 @@ export function useActorNames(): ActorNames {
     }
 }
 
-// ── Access review (MOCK decisions over real people) ──────────────────────────
+// ── Access review (REAL: persisted campaigns) ────────────────────────────────
 
-interface ReviewState {
-    decisions: Record<string, ReviewDecision>
-    completed: { at: string; summary: ReviewSummary; removed: string[] } | null
+/** Every review mutation refreshes the same scope: the list counters and the open detail. */
+const REVIEW_SCOPE = () => [orpc.access.review.key()]
+
+export interface AccessReviewFilters {
+    status?: AccessReviewStatus | undefined
+    scope?: AccessReviewScope | undefined
+    limit?: number | undefined
 }
 
-const reviewStore = createStore<ReviewState>(() => ({
-    decisions: {},
-    completed: null,
-}))
-
-export function useReview() {
-    const state = useStore(reviewStore)
-    const decide = useCallback(
-        (id: string, decision: ReviewDecision | null) => {
-            reviewStore.update((current) => {
-                const next = { ...current.decisions }
-                if (decision === null) Reflect.deleteProperty(next, id)
-                else next[id] = decision
-                return { ...current, decisions: next }
-            })
-        },
-        []
-    )
-    const complete = useCallback((people: readonly { id: string }[]) => {
-        const current = reviewStore.get()
-        reviewStore.set({
-            ...current,
-            completed: {
-                at: new Date().toISOString(),
-                summary: summarizeReview(people, current.decisions),
-                removed: people
-                    .filter(
-                        (person) => current.decisions[person.id] === 'remove'
-                    )
-                    .map((person) => person.id),
+/**
+ * The campaign list for the active organization.
+ *
+ * `keepPreviousData` is deliberate: switching a filter must not flash an empty table while the
+ * server answers, and the previous page is still a truthful answer for the old filter.
+ */
+export function useAccessReviews(filters: AccessReviewFilters = {}) {
+    return useQuery({
+        ...orpc.access.review.list.queryOptions({
+            input: {
+                query: {
+                    ...(filters.status === undefined
+                        ? {}
+                        : { status: filters.status }),
+                    ...(filters.scope === undefined
+                        ? {}
+                        : { scope: filters.scope }),
+                    limit: filters.limit ?? 50,
+                },
             },
-        })
-    }, [])
-    const restart = useCallback(() => {
-        reviewStore.reset()
-    }, [])
-    return { ...state, decide, complete, restart }
+        }),
+        placeholderData: keepPreviousData,
+        staleTime: 10_000,
+    })
+}
+
+/** One campaign with its frozen items. `null` disables the read (no campaign selected yet). */
+export function useAccessReview(campaignId: string | null) {
+    return useQuery({
+        ...orpc.access.review.get.queryOptions({
+            input: { params: { id: campaignId ?? '' } },
+        }),
+        enabled: campaignId !== null && campaignId !== '',
+        placeholderData: keepPreviousData,
+        staleTime: 5_000,
+    })
+}
+
+/** The projects a project-scoped campaign can review. Same source as the key-scope picker. */
+export function useReviewProjects() {
+    return useQuery({
+        ...orpc.projects.list.queryOptions({
+            input: { query: { limit: 100, offset: 0 } },
+        }),
+        staleTime: 60_000,
+    })
+}
+
+export function useCreateAccessReview(
+    onCreated?: (campaign: AccessReviewCampaign) => void
+) {
+    return useMutationToast({
+        ...orpc.access.review.create.mutationOptions(),
+        label: 'Create access review',
+        success: 'Access review created',
+        invalidate: REVIEW_SCOPE(),
+        onSuccess: (detail: AccessReviewDetail) => {
+            onCreated?.(detail.campaign)
+        },
+    })
+}
+
+export function useStartAccessReview(
+    onStarted?: (detail: AccessReviewDetail) => void
+) {
+    return useMutationToast({
+        ...orpc.access.review.start.mutationOptions(),
+        label: 'Start access review',
+        success: 'Access review started',
+        invalidate: REVIEW_SCOPE(),
+        onSuccess: onStarted,
+    })
+}
+
+export function useDecideReviewItem() {
+    return useMutationToast({
+        ...orpc.access.review.decide.mutationOptions(),
+        label: 'Record decision',
+        success: 'Decision recorded',
+        invalidate: REVIEW_SCOPE(),
+    })
+}
+
+export function useCompleteAccessReview() {
+    return useMutationToast({
+        ...orpc.access.review.complete.mutationOptions(),
+        label: 'Complete access review',
+        // A partial run is not a completion; the toast must say so even while it is a success.
+        success: (result) =>
+            result.outcome === 'completed'
+                ? 'Access review completed'
+                : `Review is still open — ${String(result.failed.length)} ${result.failed.length === 1 ? 'revoke' : 'revokes'} failed`,
+        invalidate: REVIEW_SCOPE(),
+    })
+}
+
+export function useRetryAccessReview() {
+    return useMutationToast({
+        ...orpc.access.review.retry.mutationOptions(),
+        label: 'Retry revocations',
+        success: (result) =>
+            result.outcome === 'completed'
+                ? 'Access review completed'
+                : `Retry incomplete — ${String(result.failed.length)} ${result.failed.length === 1 ? 'revoke still fails' : 'revokes still fail'}`,
+        invalidate: REVIEW_SCOPE(),
+    })
+}
+
+export function useCancelAccessReview() {
+    return useMutationToast({
+        ...orpc.access.review.cancel.mutationOptions(),
+        label: 'Cancel access review',
+        success: 'Access review cancelled',
+        invalidate: REVIEW_SCOPE(),
+    })
+}
+
+/**
+ * Fetch the evidence file.
+ *
+ * The server owns the canonical body and its hash; the browser only turns the returned text
+ * into a download. No file is assembled client-side, so the hash covers exactly what was stored.
+ */
+export function useExportAccessReview() {
+    return useMutationToast({
+        ...orpc.access.review.export.mutationOptions(),
+        label: 'Export access review',
+        success: 'Export ready',
+        onSuccess: (file: AccessReviewExport) => {
+            const type =
+                file.format === 'csv'
+                    ? 'text/csv;charset=utf-8'
+                    : 'application/json;charset=utf-8'
+            const url = URL.createObjectURL(new Blob([file.content], { type }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = file.filename
+            link.click()
+            URL.revokeObjectURL(url)
+        },
+    })
 }

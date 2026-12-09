@@ -11,19 +11,19 @@ import {
     expiringSoon,
     expiryPresets,
     filterAudit,
-    inactiveDays,
-    needsReview,
     parseSavedFilters,
-    policyAppliesToPerson,
     rangeBounds,
     resolveActor,
     resolveTarget,
     resourceOf,
-    reviewReasons,
-    summarizeReview,
+    recurrenceLabel,
+    reviewCampaignScope,
+    reviewGrantLabel,
+    reviewOverdue,
+    reviewProgress,
+    reviewStatusLabel,
     upsertSavedFilter,
     type AuditExportRow,
-    type ReviewPerson,
 } from './model'
 
 const NOW = new Date('2026-11-25T12:00:00Z')
@@ -214,73 +214,69 @@ describe('csv and json export', () => {
     })
 })
 
-describe('access review', () => {
-    const person: ReviewPerson = {
-        id: 'p',
-        name: 'P',
-        email: 'p@example.com',
-        roleLabel: 'Admin',
-        suspended: false,
-        lastActiveAt: daysAgo(10),
-        mfa: true,
-    }
-
-    it('counts whole days of inactivity', () => {
-        expect(inactiveDays(daysAgo(74), NOW)).toBe(74)
-        expect(inactiveDays(null, NOW)).toBeNull()
-        expect(inactiveDays('garbage', NOW)).toBeNull()
+describe('access review progress', () => {
+    it('counts decisions, applied revokes and retryable failures', () => {
+        expect(
+            reviewProgress([
+                { decision: 'keep', appliedAt: null, applyError: null },
+                { decision: 'flag', appliedAt: null, applyError: null },
+                {
+                    decision: 'revoke',
+                    appliedAt: '2026-12-09T00:00:00Z',
+                    applyError: null,
+                },
+                {
+                    decision: 'revoke',
+                    appliedAt: null,
+                    applyError: 'identity refused',
+                },
+                { decision: 'revoke', appliedAt: null, applyError: null },
+                { decision: null, appliedAt: null, applyError: null },
+            ])
+        ).toEqual({
+            total: 6,
+            decided: 5,
+            keep: 1,
+            revoke: 3,
+            flag: 1,
+            undecided: 1,
+            applied: 1,
+            failed: 1,
+            percent: 83,
+        })
     })
 
-    it('flags more than 60 days and missing MFA, not exactly 60', () => {
-        expect(needsReview(person, NOW)).toBe(false)
-        expect(needsReview({ ...person, lastActiveAt: daysAgo(60) }, NOW)).toBe(
-            false
+    it('is 0 percent, not NaN, for an empty scope', () => {
+        expect(reviewProgress([])).toMatchObject({
+            total: 0,
+            percent: 0,
+            undecided: 0,
+        })
+    })
+})
+
+describe('access review dates and labels', () => {
+    it('marks overdue only while the campaign is open', () => {
+        const due = '2026-11-01T00:00:00Z'
+        expect(reviewOverdue(due, 'active', NOW)).toBe(true)
+        expect(reviewOverdue(due, 'completed', NOW)).toBe(false)
+        expect(reviewOverdue(null, 'active', NOW)).toBe(false)
+    })
+
+    it('words recurrence, status and grant scope', () => {
+        expect(recurrenceLabel('quarterly')).toBe('Every quarter')
+        expect(reviewStatusLabel('active')).toBe('Active')
+        expect(reviewCampaignScope('organization', null)).toBe(
+            'Whole organization'
         )
+        expect(reviewCampaignScope('project', 'p-1')).toBe('Project p-1')
         expect(
-            reviewReasons({ ...person, lastActiveAt: daysAgo(61) }, NOW)
-        ).toEqual(['Inactive for 61 days'])
-        expect(reviewReasons({ ...person, mfa: false }, NOW)).toEqual([
-            'No multi-factor sign-in',
-        ])
-        expect(
-            needsReview({ ...person, mfa: null, lastActiveAt: null }, NOW)
-        ).toBe(false)
-    })
-
-    it('marks the policy requirement, and only for the roles it names (AUTH-064)', () => {
-        const person: ReviewPerson = {
-            id: 'u1',
-            name: 'Ada',
-            email: 'ada@example.com',
-            role: 'admin',
-            roleLabel: 'Administrator',
-            suspended: false,
-            lastActiveAt: daysAgo(1),
-            mfa: false,
-        }
-        const policy = {
-            enabled: true,
-            factor: 'passkey' as const,
-            roles: ['admin'],
-        }
-
-        expect(policyAppliesToPerson(person, policy)).toBe(true)
-        expect(
-            policyAppliesToPerson({ ...person, role: 'viewer' }, policy)
-        ).toBe(false)
-        expect(reviewReasons(person, NOW, policy)).toEqual([
-            'Required by the sign-in policy: no second factor',
-        ])
-        expect(reviewReasons({ ...person, mfa: true }, NOW, policy)).toEqual([])
-        expect(policyAppliesToPerson(person, null)).toBe(false)
-    })
-
-    it('summarises decisions', () => {
-        const summary = summarizeReview(
-            [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
-            { a: 'keep', b: 'remove' }
-        )
-        expect(summary).toEqual({ total: 3, kept: 1, removed: 1, undecided: 1 })
+            reviewGrantLabel({
+                grantKind: 'role_grant',
+                grantSnapshot: { scope: 'project', scopeId: 'p-1' },
+                grantRef: { scopeId: 'p-1' },
+            })
+        ).toBe('Project p-1')
     })
 })
 

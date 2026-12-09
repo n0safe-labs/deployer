@@ -50,6 +50,12 @@ function isoOf(value: Date | string): string {
  * Only the four documented keys survive, and `changedKeys` is de-duplicated, sorted and stripped
  * to strings. This doubles as the sanitizer the recorder uses before insert: a caller that passes
  * a body or a header in metadata cannot make it into a row or a hash.
+ *
+ * ── WHY `reason` IS NOT IN THIS ARRAY ───────────────────────────────────────
+ * A legal-hold row carries the operator's sentence in `metadata.reason`. Appending it here would
+ * change the canonical form of EVERY event written before this version, and every one of those
+ * rows would fail verification. The same sentence is part of `summary`, which IS hashed, so the
+ * evidentiary copy is still covered; the metadata field is a UI convenience.
  */
 export function canonicalAuditMetadata(
     metadata: unknown

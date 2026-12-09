@@ -87,6 +87,8 @@ export class PushDomainModule extends createModuleContext(
         // The channel store and dispatcher are exported by the global NotificationsModule;
         // importing it is what puts them in this module's Effect context.
         imports: [NotificationsModule],
+        // The DSAR admin read is composed by UserService.
+        exports: [PushService],
     },
     DatabasePort
 ) {}

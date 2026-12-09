@@ -1,48 +1,58 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
+import type {
+    AccessReviewDecision,
+    AccessReviewItem,
+    AccessReviewRecurrence,
+    AccessReviewScope,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
     ConfirmDialog,
     DataTable,
     EmptyState,
+    errorMessage,
+    Field,
     InlineAlert,
-    NotChecked,
+    ProgressBar,
     ReadError,
-    SearchInput,
     SegmentedControl,
-    StatusMark,
+    Select,
+    TextInput,
     Time,
 } from '@deployer/ui/dashboard'
 
 import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
-import { useReview } from '@/domains/access-extras/hooks'
 import {
-    INACTIVE_LIMIT_DAYS,
-    inactiveDays,
-    needsReview,
-    policyAppliesToPerson,
-    reviewReasons,
-    summarizeReview,
-    type ReviewDecision,
-    type ReviewPerson,
+    useAccessReview,
+    useAccessReviews,
+    useCancelAccessReview,
+    useCompleteAccessReview,
+    useCreateAccessReview,
+    useDecideReviewItem,
+    useExportAccessReview,
+    useRetryAccessReview,
+    useReviewProjects,
+    useStartAccessReview,
+} from '@/domains/access-extras/hooks'
+import {
+    recurrenceLabel,
+    reviewCampaignScope,
+    reviewGrantLabel,
+    reviewProgress,
+    reviewStatusLabel,
 } from '@/domains/access-extras/model'
-import { useMfaPolicy } from '@/domains/identity-sso/hooks'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
-const VIEWS = ['needs', 'all'] as const
+const STATE = { review: param.string() }
 
-const LIST = {
-    view: param.oneOf(VIEWS, 'needs'),
-    q: param.string(),
-}
-
-/** The first 100 people: every account on a small install. */
-const PAGE = {
+/** The first 100 accounts, matching the people screen: every account on a small install. */
+const REVIEWERS_PAGE = {
     q: '',
     role: '',
     status: 'all',
@@ -52,380 +62,759 @@ const PAGE = {
     offset: 0,
 } as const
 
-type Row = ReviewPerson & { isYou: boolean }
+const RECURRENCE_OPTIONS: readonly {
+    value: AccessReviewRecurrence
+    label: string
+}[] = [
+    { value: 'none', label: 'One-off' },
+    { value: 'monthly', label: 'Every month' },
+    { value: 'quarterly', label: 'Every quarter' },
+    { value: 'annual', label: 'Every year' },
+]
+
+/** A deadline date input is a calendar day; send the end of that day so the day is included. */
+function dueAtOf(day: string): string | undefined {
+    return day === '' ? undefined : `${day}T23:59:59.000Z`
+}
 
 function DecisionButtons({
-    person,
-    decision,
+    item,
+    isYou,
+    disabled,
     onDecide,
 }: {
-    person: Row
-    decision: ReviewDecision | undefined
-    onDecide: (decision: ReviewDecision | null) => void
+    item: AccessReviewItem
+    isYou: boolean
+    disabled: boolean
+    onDecide: (decision: AccessReviewDecision) => void
 }) {
+    const decide = (decision: AccessReviewDecision) => {
+        onDecide(decision)
+    }
     return (
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
             <Button
                 size="sm"
-                variant={decision === 'keep' ? 'primary' : 'quiet'}
-                aria-pressed={decision === 'keep'}
-                aria-label={`Keep access for ${person.name}`}
+                variant={item.decision === 'keep' ? 'primary' : 'quiet'}
+                aria-pressed={item.decision === 'keep'}
+                disabled={disabled}
                 onClick={() => {
-                    onDecide(decision === 'keep' ? null : 'keep')
+                    decide('keep')
                 }}
             >
                 Keep
             </Button>
             <Button
                 size="sm"
-                variant={decision === 'remove' ? 'danger' : 'quiet'}
-                aria-pressed={decision === 'remove'}
-                aria-label={`Remove access for ${person.name}`}
-                disabled={person.isYou}
+                variant={item.decision === 'revoke' ? 'danger' : 'quiet'}
+                aria-pressed={item.decision === 'revoke'}
+                disabled={disabled || isYou}
+                title={
+                    isYou
+                        ? 'You cannot revoke your own access in a review'
+                        : undefined
+                }
                 onClick={() => {
-                    onDecide(decision === 'remove' ? null : 'remove')
+                    decide('revoke')
                 }}
             >
-                Remove access
+                Revoke
+            </Button>
+            <Button
+                size="sm"
+                variant={item.decision === 'flag' ? 'primary' : 'quiet'}
+                aria-pressed={item.decision === 'flag'}
+                disabled={disabled}
+                onClick={() => {
+                    decide('flag')
+                }}
+            >
+                Flag
             </Button>
         </span>
     )
 }
 
+/**
+ * The create form.
+ *
+ * It asks only for what the server can honestly use: a name, the scope, the recurrence and an
+ * optional deadline. The snapshot itself is taken by Start, so a review composed today never
+ * reviews grants it never saw.
+ */
+function CreateReviewForm({
+    viewerId,
+    onCreated,
+    onCancel,
+}: {
+    viewerId: string
+    onCreated: (campaignId: string) => void
+    onCancel: () => void
+}) {
+    const people = usePeople(REVIEWERS_PAGE)
+    const [reviewers, setReviewers] = useState<string[]>(
+        viewerId === '' ? [] : [viewerId]
+    )
+    const [name, setName] = useState('')
+    const [scope, setScope] = useState<AccessReviewScope>('organization')
+    const [projectId, setProjectId] = useState('')
+    const [recurrence, setRecurrence] = useState<AccessReviewRecurrence>('none')
+    const [dueDay, setDueDay] = useState('')
+    const projects = useReviewProjects()
+    const create = useCreateAccessReview((campaign) => {
+        onCreated(campaign.id)
+    })
+    const projectOptions = (projects.data?.items ?? []).map((project) => ({
+        value: project.id,
+        label: project.name,
+    }))
+    const problem =
+        name.trim() === ''
+            ? 'Name the review'
+            : scope === 'project' && projectId === ''
+              ? 'Choose the project this review covers'
+              : undefined
+
+    return (
+        <div className="border-border space-y-4 rounded-lg border p-4">
+            <div>
+                <p className="font-medium">Start a review</p>
+                <p className="text-muted-foreground text-sm">
+                    The grants are frozen when you start the review. Undecided
+                    grants block completion; a revoke that identity refuses
+                    leaves the campaign open.
+                </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                    label="Name"
+                    required
+                    hint="Shown in the list and export."
+                >
+                    <TextInput
+                        value={name}
+                        maxLength={120}
+                        autoComplete="off"
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field label="Scope" required>
+                    <SegmentedControl
+                        aria-label="Review scope"
+                        value={scope}
+                        onValueChange={(next) => {
+                            setScope(
+                                next === 'project' ? 'project' : 'organization'
+                            )
+                        }}
+                        options={[
+                            { value: 'organization', label: 'Organization' },
+                            { value: 'project', label: 'Project' },
+                        ]}
+                    />
+                </Field>
+                {scope === 'project' ? (
+                    <Field
+                        label="Project"
+                        required
+                        hint="Only role grants scoped to this project are reviewed."
+                    >
+                        <Select
+                            value={projectId}
+                            onValueChange={setProjectId}
+                            options={projectOptions}
+                            placeholder="Choose a project"
+                        />
+                    </Field>
+                ) : null}
+                <Field label="Recurrence">
+                    <Select
+                        value={recurrence}
+                        onValueChange={(next) => {
+                            setRecurrence(next as AccessReviewRecurrence)
+                        }}
+                        options={[...RECURRENCE_OPTIONS]}
+                    />
+                </Field>
+                <Field
+                    label="Due date"
+                    optional
+                    hint="A recurring review without a due date uses the next period from today."
+                >
+                    <TextInput
+                        type="date"
+                        value={dueDay}
+                        onChange={(event) => {
+                            setDueDay(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field
+                    label="Reviewers"
+                    optional
+                    hint="Accounts asked to review. Reviewer ids are recorded on the campaign and carried to the next cycle."
+                >
+                    {people.data?.items.length === undefined ||
+                    people.data.items.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            The people list is unavailable; the review can still
+                            be created without named reviewers.
+                        </p>
+                    ) : (
+                        <div className="border-border max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2">
+                            {people.data.items.map((person) => (
+                                <label
+                                    key={person.id}
+                                    className="flex items-center gap-2 text-sm"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={reviewers.includes(person.id)}
+                                        onChange={(event) => {
+                                            setReviewers((current) =>
+                                                event.target.checked
+                                                    ? [...current, person.id]
+                                                    : current.filter(
+                                                          (id) =>
+                                                              id !== person.id
+                                                      )
+                                            )
+                                        }}
+                                    />
+                                    <span>{person.name}</span>
+                                    <span className="text-muted-foreground text-xs">
+                                        {person.email}
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </Field>
+            </div>
+            {projects.isError ? (
+                <InlineAlert tone="warn" title="Projects could not be read">
+                    A project-scoped review needs the project list. The
+                    organization scope still works.
+                </InlineAlert>
+            ) : null}
+            {create.error ? (
+                <InlineAlert tone="danger" title="The review was not created">
+                    {errorMessage(create.error)}
+                </InlineAlert>
+            ) : null}
+            <div className="flex items-center gap-2">
+                <Button
+                    variant="primary"
+                    loading={create.pending}
+                    disabled={problem !== undefined}
+                    onClick={() => {
+                        if (problem !== undefined) return
+                        create.mutate({
+                            name: name.trim(),
+                            scope,
+                            ...(scope === 'project' ? { projectId } : {}),
+                            recurrence,
+                            ...(dueAtOf(dueDay) === undefined
+                                ? {}
+                                : { dueAt: dueAtOf(dueDay) }),
+                            reviewerUserIds: reviewers,
+                        })
+                    }}
+                >
+                    Create review
+                </Button>
+                <Button variant="quiet" onClick={onCancel}>
+                    Cancel
+                </Button>
+                {problem === undefined ? null : (
+                    <span className="text-muted-foreground text-sm">
+                        {problem}
+                    </span>
+                )}
+            </div>
+        </div>
+    )
+}
+
 export default function AccessReviewPage() {
-    const { state, set } = useUrlState(LIST)
+    const { state, set } = useUrlState(STATE)
     const caps = useAccessCapabilities()
-    const query = usePeople(PAGE)
-    const review = useReview()
-    const policy = useMfaPolicy()
+    const campaignsQuery = useAccessReviews({ limit: 50 })
+    const campaigns = campaignsQuery.data?.items ?? []
+    const selectedId =
+        state.review !== '' ? state.review : (campaigns[0]?.id ?? '')
+    const detailQuery = useAccessReview(selectedId === '' ? null : selectedId)
+    const detail = detailQuery.data
+    const start = useStartAccessReview()
+    const decide = useDecideReviewItem()
+    const complete = useCompleteAccessReview()
+    const retry = useRetryAccessReview()
+    const cancel = useCancelAccessReview()
+    const exportReview = useExportAccessReview()
+    const [creating, setCreating] = useState(false)
     const [completing, setCompleting] = useState(false)
-    const data = query.data
-    const mfaPolicy = policy.data ?? null
+    const [cancelling, setCancelling] = useState(false)
 
-    const now = useMemo(() => new Date(), [])
-    const people = useMemo<Row[]>(
-        () =>
-            (data?.items ?? []).map((user) => ({
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                roleLabel: user.roleLabel,
-                suspended: user.suspended,
-                isYou: user.isYou,
-                lastActiveAt: user.lastActiveAt,
-                mfa: user.twoFactorEnabled,
-            })),
-        [data]
-    )
-    const flagged = useMemo(
-        () => people.filter((person) => needsReview(person, now, mfaPolicy)),
-        [people, now, mfaPolicy]
-    )
+    const canRead = caps.known && caps.can('audit:read')
+    const canWrite =
+        caps.known &&
+        caps.can('audit:export') &&
+        (caps.viewer?.role === 'superAdmin' || caps.viewer?.role === 'admin')
+    const viewerId = caps.viewer?.userId ?? ''
 
-    if (caps.known && !caps.can('user:list')) {
+    const campaign = detail?.campaign
+    const items = detail?.items ?? []
+    const progress = reviewProgress(items)
+    // The latest action wins: a successful retry must clear the failure panel even while the
+    // earlier complete response is still in mutation state.
+    const retryForCampaign =
+        retry.data !== undefined && retry.data.campaign.id === campaign?.id
+            ? retry.data
+            : null
+    const completeForCampaign =
+        complete.data !== undefined &&
+        complete.data.campaign.id === campaign?.id
+            ? complete.data
+            : null
+    const currentPartial =
+        retryForCampaign !== null
+            ? retryForCampaign.outcome === 'partial'
+                ? retryForCampaign
+                : null
+            : completeForCampaign?.outcome === 'partial'
+              ? completeForCampaign
+              : null
+    const failed =
+        currentPartial?.failed ??
+        items
+            .filter(
+                (item) =>
+                    item.decision === 'revoke' &&
+                    item.appliedAt === null &&
+                    item.applyError !== null
+            )
+            .map((item) => ({
+                itemId: item.id,
+                subjectLabel: item.subjectLabel,
+                error: item.applyError ?? 'The revocation did not apply.',
+            }))
+
+    if (caps.known && !canRead) {
         return (
             <EmptyState
-                title="You can’t see the people list"
-                hint="An access review needs the user:list capability. Ask an administrator for a role that has it."
+                title="You can’t see the access reviews"
+                hint="Reading a review needs the audit:read capability."
             />
         )
     }
 
-    const needle = state.q.trim().toLowerCase()
-    const rows = (state.view === 'needs' ? flagged : people)
-        .filter(
-            (person) =>
-                needle === '' ||
-                person.name.toLowerCase().includes(needle) ||
-                person.email.toLowerCase().includes(needle)
+    if (campaignsQuery.isError && !campaignsQuery.data) {
+        return (
+            <ReadError
+                what="the access reviews"
+                onRetry={() => void campaignsQuery.refetch()}
+            />
         )
-        .sort(
-            (a, b) =>
-                (inactiveDays(b.lastActiveAt, now) ?? -1) -
-                (inactiveDays(a.lastActiveAt, now) ?? -1)
-        )
+    }
 
-    const summary = summarizeReview(people, review.decisions)
-    const flaggedUndecided = flagged.filter(
-        (person) => review.decisions[person.id] === undefined
-    ).length
-    const toRemove = people.filter(
-        (person) => review.decisions[person.id] === 'remove'
-    )
-    const completed = review.completed
-    const removedPeople =
-        completed === null
-            ? []
-            : people.filter((person) => completed.removed.includes(person.id))
-    const policyAffected = people.filter((person) =>
-        policyAppliesToPerson(person, mfaPolicy)
-    ).length
+    const pickerOptions = campaigns.map((row) => ({
+        value: row.id,
+        label: `${row.name} — ${reviewStatusLabel(row.status)}`,
+        description: row.overdue
+            ? 'Overdue'
+            : row.dueAt === null
+              ? 'No deadline'
+              : `Due ${row.dueAt.slice(0, 10)}`,
+    }))
 
     return (
         <>
-            {mfaPolicy?.enabled === true ? (
-                <InlineAlert tone="info" title="A sign-in factor is required">
-                    {`${String(policyAffected)} ${policyAffected === 1 ? 'person is' : 'people are'} covered by the ${mfaPolicy.factor === 'passkey' ? 'passkey' : 'multi-factor'} policy. Until they enrol, their session keeps read capabilities and loses every mutating one.`}
-                </InlineAlert>
-            ) : null}
-            {completed === null ? null : (
-                <InlineAlert tone="info" title="Review completed">
-                    <p>
-                        {`Recorded ${String(completed.summary.kept)} kept and ${String(completed.summary.removed)} marked for removal. `}
-                        <Time value={completed.at} />. This preview does not
-                        change anyone’s access: apply each removal on the
-                        person’s page.
-                    </p>
-                    {removedPeople.length > 0 ? (
-                        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                            {removedPeople.map((person) => (
-                                <li key={person.id}>
-                                    <AppLink
-                                        href={`/access/users/${person.id}`}
-                                        className="text-primary font-medium hover:underline"
-                                    >
-                                        {`Open ${person.name}`}
-                                    </AppLink>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : null}
-                    <div className="mt-3">
-                        <Button size="sm" onClick={review.restart}>
-                            Start a new review
-                        </Button>
-                    </div>
-                </InlineAlert>
-            )}
-            {data && data.notChecked.length > 0 ? (
-                <NotChecked
-                    sources={data.notChecked}
-                    onRetry={() => void query.refetch()}
+            {creating ? (
+                <CreateReviewForm
+                    viewerId={viewerId}
+                    onCreated={(campaignId) => {
+                        setCreating(false)
+                        set({ review: campaignId })
+                    }}
+                    onCancel={() => {
+                        setCreating(false)
+                    }}
                 />
             ) : null}
-            {data !== undefined && data.total > data.items.length ? (
-                <InlineAlert tone="warn" title="Only part of the list is here">
-                    {`This review covers the first ${String(data.items.length)} of ${String(data.total)} people. Narrow the people list by role to review the rest.`}
-                </InlineAlert>
-            ) : null}
-            <DataTable
-                caption="Access review"
-                rows={rows}
-                getRowId={(row) => row.id}
-                minWidth={880}
-                maxHeight="none"
-                columns={[
-                    {
-                        id: 'person',
-                        header: 'Person',
-                        primary: true,
-                        cell: (row) => (
-                            <span className="flex flex-col">
-                                <span className="flex items-center gap-2">
-                                    <AppLink
-                                        href={`/access/users/${row.id}`}
-                                        className="hover:underline"
-                                    >
-                                        {row.name}
-                                    </AppLink>
-                                    {row.isYou ? <Badge>You</Badge> : null}
-                                    {row.suspended ? (
-                                        <Badge>Suspended</Badge>
-                                    ) : null}
-                                </span>
-                                <span className="text-muted-foreground text-xs">
-                                    {row.email}
-                                </span>
-                            </span>
-                        ),
-                    },
-                    {
-                        id: 'role',
-                        header: 'Role',
-                        hideBelow: 'sm',
-                        cell: (row) => row.roleLabel ?? '—',
-                    },
-                    {
-                        id: 'active',
-                        header: 'Last active',
-                        align: 'end',
-                        cell: (row) => <Time value={row.lastActiveAt} />,
-                    },
-                    {
-                        id: 'inactive',
-                        header: 'Inactive for',
-                        align: 'end',
-                        hideBelow: 'md',
-                        cell: (row) => {
-                            const days = inactiveDays(row.lastActiveAt, now)
-                            if (days === null) return '—'
-                            return days === 0
-                                ? 'Active today'
-                                : `${String(days)} days`
-                        },
-                    },
-                    {
-                        id: 'mfa',
-                        header: 'Multi-factor',
-                        hideBelow: 'sm',
-                        cell: (row) =>
-                            row.mfa === null ? (
-                                '—'
-                            ) : row.mfa ? (
-                                <StatusMark tone="live" word="On" />
-                            ) : (
-                                <StatusMark tone="fault" word="Off" />
-                            ),
-                    },
-                    {
-                        id: 'why',
-                        header: 'Why it is listed',
-                        hideBelow: 'lg',
-                        cell: (row) => {
-                            const reasons = reviewReasons(row, now, mfaPolicy)
-                            return reasons.length === 0 ? (
-                                <span className="text-muted-foreground">
-                                    No concern
-                                </span>
-                            ) : (
-                                reasons.join(', ')
-                            )
-                        },
-                    },
-                    {
-                        id: 'decision',
-                        header: 'Decision',
-                        cell: (row) => (
-                            <DecisionButtons
-                                person={row}
-                                decision={review.decisions[row.id]}
-                                onDecide={(decision) => {
-                                    review.decide(row.id, decision)
+
+            {campaigns.length === 0 && !creating ? (
+                <EmptyState
+                    title="No access reviews yet"
+                    hint="A review freezes the organization’s real grants, records a keep, revoke or flag for each, and revokes the ones you choose through the identity service."
+                    action={
+                        canWrite ? (
+                            <Button
+                                variant="primary"
+                                onClick={() => {
+                                    setCreating(true)
                                 }}
+                            >
+                                Start a review
+                            </Button>
+                        ) : undefined
+                    }
+                />
+            ) : (
+                <div className="flex flex-wrap items-end gap-3">
+                    <div className="min-w-64 flex-1">
+                        <Field label="Review">
+                            <Select
+                                aria-label="Access review campaign"
+                                value={selectedId}
+                                onValueChange={(id) => {
+                                    set({ review: id })
+                                }}
+                                options={pickerOptions}
+                                placeholder="Choose a review"
                             />
-                        ),
-                    },
-                ]}
-                toolbar={
-                    <div className="flex flex-wrap items-center gap-3">
-                        <SegmentedControl
-                            aria-label="Who to show"
-                            value={state.view}
-                            onValueChange={(view) => {
-                                set({ view: view === 'all' ? 'all' : 'needs' })
-                            }}
-                            options={[
-                                {
-                                    value: 'needs',
-                                    label: `Needs review (${String(flagged.length)})`,
-                                },
-                                {
-                                    value: 'all',
-                                    label: `Everyone (${String(people.length)})`,
-                                },
-                            ]}
-                        />
-                        <SearchInput
-                            className="max-w-xs"
-                            aria-label="Search people"
-                            placeholder="Search name or email"
-                            value={state.q}
-                            onValueChange={(q) => {
-                                set({ q })
-                            }}
-                            debounceMs={250}
-                        />
-                        <p className="text-muted-foreground text-sm">
-                            {`Needs review: inactive more than ${String(INACTIVE_LIMIT_DAYS)} days, or no multi-factor sign-in.`}
-                        </p>
+                        </Field>
+                    </div>
+                    {canWrite ? (
                         <Button
-                            variant="primary"
-                            className="ml-auto"
-                            disabled={summary.kept + summary.removed === 0}
                             onClick={() => {
-                                setCompleting(true)
+                                setCreating(true)
                             }}
                         >
-                            Complete review
+                            Start a review
                         </Button>
+                    ) : null}
+                </div>
+            )}
+
+            {detailQuery.isError && !detail ? (
+                <ReadError
+                    what="this access review"
+                    onRetry={() => void detailQuery.refetch()}
+                />
+            ) : null}
+
+            {campaign === undefined ? null : (
+                <>
+                    <div className="border-border space-y-3 rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-lg font-medium">
+                                {campaign.name}
+                            </p>
+                            <Badge>{reviewStatusLabel(campaign.status)}</Badge>
+                            {campaign.overdue ? (
+                                <Badge className="border-fault/40 bg-fault-soft text-fault">
+                                    Overdue
+                                </Badge>
+                            ) : null}
+                            <Badge>
+                                {reviewCampaignScope(
+                                    campaign.scope,
+                                    campaign.projectId
+                                )}
+                            </Badge>
+                            <Badge>
+                                {recurrenceLabel(campaign.recurrence)}
+                            </Badge>
+                        </div>
+                        <div className="text-muted-foreground flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                            <span>
+                                Due <Time value={campaign.dueAt} />
+                            </span>
+                            <span>
+                                Started <Time value={campaign.startedAt} />
+                            </span>
+                            <span>
+                                Completed <Time value={campaign.completedAt} />
+                            </span>
+                            {campaign.nextDueAt === null ? null : (
+                                <span>
+                                    Next cycle{' '}
+                                    <Time value={campaign.nextDueAt} />
+                                </span>
+                            )}
+                        </div>
+                        <ProgressBar
+                            value={progress.percent}
+                            label="Grants decided"
+                            showValue
+                        />
+                        <p className="text-sm">
+                            {`${String(progress.decided)} of ${String(progress.total)} decided. Keep ${String(progress.keep)} · Revoke ${String(progress.revoke)} · Flag ${String(progress.flag)} · Applied ${String(progress.applied)} · Failed ${String(progress.failed)}.`}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {campaign.status === 'draft' && canWrite ? (
+                                <Button
+                                    variant="primary"
+                                    loading={start.pending}
+                                    onClick={() => {
+                                        start.mutate({
+                                            params: { id: campaign.id },
+                                        })
+                                    }}
+                                >
+                                    Start review
+                                </Button>
+                            ) : null}
+                            {campaign.status === 'active' && canWrite ? (
+                                <Button
+                                    variant="primary"
+                                    disabled={
+                                        progress.undecided > 0 ||
+                                        complete.pending
+                                    }
+                                    loading={complete.pending}
+                                    onClick={() => {
+                                        setCompleting(true)
+                                    }}
+                                >
+                                    Complete review
+                                </Button>
+                            ) : null}
+                            {failed.length > 0 && canWrite ? (
+                                <Button
+                                    loading={retry.pending}
+                                    onClick={() => {
+                                        retry.mutate({
+                                            params: { id: campaign.id },
+                                        })
+                                    }}
+                                >
+                                    Retry failed revokes
+                                </Button>
+                            ) : null}
+                            {canWrite &&
+                            (campaign.status === 'draft' ||
+                                campaign.status === 'active') ? (
+                                <Button
+                                    variant="quiet"
+                                    onClick={() => {
+                                        setCancelling(true)
+                                    }}
+                                >
+                                    Cancel review
+                                </Button>
+                            ) : null}
+                            {canWrite ? (
+                                <>
+                                    <Button
+                                        variant="quiet"
+                                        loading={exportReview.pending}
+                                        onClick={() => {
+                                            exportReview.mutate({
+                                                params: { id: campaign.id },
+                                                query: { format: 'csv' },
+                                            })
+                                        }}
+                                    >
+                                        Export CSV
+                                    </Button>
+                                    <Button
+                                        variant="quiet"
+                                        loading={exportReview.pending}
+                                        onClick={() => {
+                                            exportReview.mutate({
+                                                params: { id: campaign.id },
+                                                query: { format: 'json' },
+                                            })
+                                        }}
+                                    >
+                                        Export JSON
+                                    </Button>
+                                </>
+                            ) : null}
+                        </div>
+                        {campaign.status === 'active' &&
+                        progress.undecided > 0 ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="Decisions are missing"
+                            >
+                                {`${String(progress.undecided)} ${progress.undecided === 1 ? 'grant has' : 'grants have'} no decision. Completion is refused until every item is decided.`}
+                            </InlineAlert>
+                        ) : null}
+                        {campaign.status === 'draft' ? (
+                            <InlineAlert
+                                tone="info"
+                                title="Draft — no snapshot yet"
+                            >
+                                Starting the review freezes the current grants
+                                into items. Nothing has been reviewed or changed
+                                yet.
+                            </InlineAlert>
+                        ) : null}
                     </div>
-                }
-                loading={query.isPending}
-                error={
-                    query.isError && !data ? (
-                        <ReadError
-                            what="the people list"
-                            onRetry={() => void query.refetch()}
-                        />
-                    ) : undefined
-                }
-                empty={
-                    state.q !== '' ? (
+
+                    {failed.length > 0 ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="Some revokes did not apply"
+                        >
+                            <p className="mb-2">
+                                The campaign stays active so no one claims it
+                                completed. Retry re-attempts only these grants.
+                            </p>
+                            <ul className="list-disc space-y-1 pl-5">
+                                {failed.map((item) => (
+                                    <li key={item.itemId}>
+                                        {`${item.subjectLabel}: ${item.error}`}
+                                    </li>
+                                ))}
+                            </ul>
+                        </InlineAlert>
+                    ) : null}
+
+                    {items.length === 0 ? (
                         <EmptyState
-                            title="No one matches"
-                            hint="Change the search, or switch to everyone."
-                            action={
-                                <Button
-                                    onClick={() => {
-                                        set({ q: '' })
-                                    }}
-                                >
-                                    Clear search
-                                </Button>
-                            }
-                        />
-                    ) : state.view === 'needs' ? (
-                        <EmptyState
-                            title="No one needs review"
-                            hint="Everyone has signed in recently and uses multi-factor sign-in. Switch to everyone to review the full list."
-                            action={
-                                <Button
-                                    onClick={() => {
-                                        set({ view: 'all' })
-                                    }}
-                                >
-                                    Show everyone
-                                </Button>
+                            title="This scope has no grants"
+                            hint={
+                                campaign.scope === 'project'
+                                    ? 'No role grants are scoped to this project. Project collaborators and group grants are a separate model and are not reviewed by this campaign.'
+                                    : campaign.status === 'draft'
+                                      ? 'Start the review to snapshot the organization’s members and platform role grants.'
+                                      : 'No organization members or platform role grants were found.'
                             }
                         />
                     ) : (
-                        <EmptyState
-                            title="No accounts yet"
-                            hint="People appear here once they have accepted an invitation."
+                        <DataTable
+                            caption="Grants in this review"
+                            rows={items}
+                            getRowId={(item) => item.id}
+                            minWidth={960}
+                            maxHeight="none"
+                            columns={[
+                                {
+                                    id: 'person',
+                                    header: 'Person',
+                                    primary: true,
+                                    cell: (item) => (
+                                        <span className="flex flex-col">
+                                            <AppLink
+                                                href={`/access/users/${item.subjectUserId}`}
+                                                className="hover:underline"
+                                            >
+                                                {item.subjectLabel}
+                                            </AppLink>
+                                            <span className="text-muted-foreground text-xs">
+                                                {item.grantSnapshot.email ??
+                                                    item.subjectUserId}
+                                            </span>
+                                        </span>
+                                    ),
+                                },
+                                {
+                                    id: 'grant',
+                                    header: 'Grant',
+                                    hideBelow: 'sm',
+                                    cell: (item) => (
+                                        <span className="flex flex-col">
+                                            <span>
+                                                {item.grantSnapshot.roleLabel ??
+                                                    item.grantSnapshot.role}
+                                            </span>
+                                            <span className="text-muted-foreground text-xs">
+                                                {reviewGrantLabel(item)}
+                                            </span>
+                                        </span>
+                                    ),
+                                },
+                                {
+                                    id: 'decision',
+                                    header: 'Decision',
+                                    cell: (item) => (
+                                        <DecisionButtons
+                                            item={item}
+                                            isYou={
+                                                viewerId !== '' &&
+                                                item.subjectUserId === viewerId
+                                            }
+                                            disabled={
+                                                !canWrite ||
+                                                campaign.status !== 'active' ||
+                                                item.appliedAt !== null
+                                            }
+                                            onDecide={(decision) => {
+                                                decide.mutate({
+                                                    params: {
+                                                        id: campaign.id,
+                                                        itemId: item.id,
+                                                    },
+                                                    body: { decision },
+                                                })
+                                            }}
+                                        />
+                                    ),
+                                },
+                                {
+                                    id: 'result',
+                                    header: 'Result',
+                                    hideBelow: 'md',
+                                    cell: (item) => {
+                                        if (item.appliedAt !== null) {
+                                            return (
+                                                <span className="text-live flex flex-col text-sm">
+                                                    Revoked{' '}
+                                                    <Time
+                                                        value={item.appliedAt}
+                                                    />
+                                                </span>
+                                            )
+                                        }
+                                        if (item.applyError !== null) {
+                                            return (
+                                                <span className="text-fault text-sm">
+                                                    {item.applyError}
+                                                </span>
+                                            )
+                                        }
+                                        return (
+                                            <span className="text-muted-foreground">
+                                                Not applied
+                                            </span>
+                                        )
+                                    },
+                                },
+                            ]}
+                            loading={detailQuery.isPending}
+                            empty={
+                                <EmptyState
+                                    title="No grants in this review"
+                                    hint="The scope was empty when the snapshot was taken."
+                                />
+                            }
+                            link={AppLink}
                         />
-                    )
-                }
-                link={AppLink}
-            />
+                    )}
+                </>
+            )}
+
             <ConfirmDialog
                 open={completing}
                 onOpenChange={setCompleting}
                 title="Complete this access review?"
-                consequence={`You kept ${String(summary.kept)} and marked ${String(summary.removed)} for removal.${
-                    flaggedUndecided > 0
-                        ? ` ${String(flaggedUndecided)} flagged ${flaggedUndecided === 1 ? 'person has' : 'people have'} no decision yet and stay as they are.`
-                        : ''
-                } The decisions are recorded in this preview only; no one’s access changes until you apply it on their page.`}
+                consequence={`${String(progress.revoke)} grants will be revoked through the identity service. ${String(progress.keep)} stay as they are and ${String(progress.flag)} are flagged for follow-up. If any revoke fails, the review stays open and the failure is listed.`}
                 confirmLabel="Complete review"
                 onConfirm={() => {
-                    review.complete(people)
+                    if (campaign !== undefined) {
+                        complete.mutate({ params: { id: campaign.id } })
+                    }
                     setCompleting(false)
                 }}
-            >
-                {toRemove.length === 0 ? null : (
-                    <div className="space-y-1">
-                        <p className="font-medium">To remove</p>
-                        <ul className="text-muted-foreground list-disc pl-5">
-                            {toRemove.map((person) => (
-                                <li
-                                    key={person.id}
-                                >{`${person.name} (${person.email})`}</li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
-            </ConfirmDialog>
+            />
+            <ConfirmDialog
+                open={cancelling}
+                onOpenChange={setCancelling}
+                title="Cancel this access review?"
+                consequence="The campaign stops accepting decisions. Revokes that already applied stay applied; nothing is rolled back."
+                confirmLabel="Cancel review"
+                onConfirm={() => {
+                    if (campaign !== undefined) {
+                        cancel.mutate({ params: { id: campaign.id } })
+                    }
+                    setCancelling(false)
+                }}
+            />
         </>
     )
 }

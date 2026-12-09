@@ -262,6 +262,46 @@ export class UserController {
             })
     }
 
+    /** DSAR admin read: one subject's account, sessions, API keys and devices. */
+    @Implement(userContract.dsarSubject)
+    dsarSubject() {
+        return procedure(userContract.dsarSubject)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    User.can('get').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input }) {
+                const users = yield* UserService
+                return yield* users.dsarSubject(input.params.id)
+            })
+    }
+
+    /**
+     * DSAR anonymisation. The permission is the danger `user:delete` capability; the
+     * service additionally requires platform administration, rank over the target and
+     * refuses the caller's own account. The user row survives as a pseudonym.
+     */
+    @Implement(userContract.anonymize)
+    anonymize() {
+        return procedure(userContract.anonymize)
+            .use(requireAuth())
+            .use(accessRequired(User.can('delete')))
+            .effect(function* ({ input }) {
+                const users = yield* UserService
+                const removed = yield* users.anonymize(
+                    input.params.id,
+                    input.body.reason
+                )
+                return {
+                    anonymized: true as const,
+                    userId: input.params.id,
+                    ...removed,
+                }
+            })
+    }
+
     /** Public by design: the signup form's "is this address taken" probe. */
     @Implement(userContract.checkEmail)
     checkEmail() {

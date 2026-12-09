@@ -689,6 +689,81 @@ const RULES: readonly Rule[] = [
         ids: (g) => ({ resourceId: group(g, 'id') }),
     },
 
+    {
+        method: 'POST',
+        pattern: /^\/access\/keys\/(?<id>[^/]+)\/rotate$/,
+        action: 'access.key.rotate',
+        resourceType: 'api_key',
+        summary: 'Rotated an API key',
+        ids: (g) => ({ resourceId: group(g, 'id') }),
+    },
+    {
+        method: 'PATCH',
+        pattern: /^\/access\/keys\/(?<id>[^/]+)$/,
+        action: 'access.key.update',
+        resourceType: 'api_key',
+        summary: 'Changed an API key',
+        ids: (g) => ({ resourceId: group(g, 'id') }),
+    },
+
+    // ── Identity SSO configuration ──────────────────────────────────────────
+    {
+        method: 'POST',
+        pattern: /^\/identity-sso\/providers$/,
+        action: 'sso.provider.create',
+        resourceType: 'sso_provider',
+        summary: 'Added an SSO provider',
+        ids: (_g, result) => ({ resourceId: idFromResult(result) }),
+    },
+    {
+        method: 'PATCH',
+        pattern: /^\/identity-sso\/providers\/(?<id>[^/]+)$/,
+        action: 'sso.provider.update',
+        resourceType: 'sso_provider',
+        summary: 'Changed an SSO provider',
+        ids: (g) => ({ resourceId: group(g, 'id') }),
+    },
+    {
+        method: 'DELETE',
+        pattern: /^\/identity-sso\/providers\/(?<id>[^/]+)$/,
+        action: 'sso.provider.delete',
+        resourceType: 'sso_provider',
+        summary: 'Removed an SSO provider',
+        ids: (g) => ({ resourceId: group(g, 'id') }),
+    },
+    {
+        method: 'POST',
+        pattern: /^\/identity-sso\/scim-tokens$/,
+        action: 'sso.scim-token.create',
+        resourceType: 'scim_token',
+        summary: 'Created a SCIM token',
+        ids: (_g, result) => ({ resourceId: idFromResult(result) }),
+    },
+    {
+        method: 'DELETE',
+        pattern: /^\/identity-sso\/scim-tokens\/(?<id>[^/]+)$/,
+        action: 'sso.scim-token.revoke',
+        resourceType: 'scim_token',
+        summary: 'Revoked a SCIM token',
+        ids: (g) => ({ resourceId: group(g, 'id') }),
+    },
+    {
+        method: ['PUT', 'PATCH'],
+        pattern: /^\/identity-sso\/security\/mfa-policy$/,
+        action: 'sso.mfa-policy.update',
+        resourceType: 'mfa_policy',
+        summary: 'Changed the MFA policy',
+    },
+
+    // ── Capacity ────────────────────────────────────────────────────────────
+    {
+        method: 'POST',
+        pattern: /^\/metering\/quotas\/update$/,
+        action: 'quota.update',
+        resourceType: 'quota',
+        summary: 'Changed a project quota',
+    },
+
     // ── Settings and admin ──────────────────────────────────────────────────
     {
         method: 'POST',
@@ -988,6 +1063,8 @@ const IGNORED: readonly RegExp[] = [
     /^\/usage\/reports\/file$/,
     /^\/network\/checks\//,
     /^\/integrations\/[^/]+\/test$/,
+    // An SSO provider probe validates configuration; it writes no provider row.
+    /^\/identity-sso\/providers\/probe$/,
     /^\/integrations\/push\/test$/,
     // A restore plan resolves a timestamp without changing anything; a provider
     // key preview and a saved-provider probe are reads disguised as POSTs.
@@ -1018,6 +1095,20 @@ export function isExplicitlyRecorded(method: string, path: string): boolean {
         /^\/services\/[^/]+\/environments\/[^/]+\/variables(?:\/[^/]+)?$/.test(
             normalized
         )
+    ) {
+        return true
+    }
+    // Retention and legal holds write their own named events (with the reason and
+    // the counts the generic interceptor cannot see). One request, one row.
+    if (upper === 'PUT' && normalized === '/audit/retention') return true
+    if (
+        upper === 'POST' &&
+        (normalized === '/audit/retention/enforce' ||
+            normalized === '/audit/holds' ||
+            normalized === '/audit/evidence' ||
+            normalized === '/audit/dsar/export' ||
+            normalized === '/audit/dsar/erasure' ||
+            /^\/audit\/holds\/[^/]+\/release$/.test(normalized))
     ) {
         return true
     }

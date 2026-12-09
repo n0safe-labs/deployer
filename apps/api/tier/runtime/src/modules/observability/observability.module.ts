@@ -15,6 +15,7 @@ import { ObservabilityController } from './controllers/observability.controller'
 import { RuntimeLogsRepositoryPort } from './logs.ports'
 import { RuntimeLogsRepository } from './repositories/runtime-logs.repository'
 import { ObservabilityScrapeService } from './services/observability-scrape.service'
+import { RuntimeLogRetention } from './services/runtime-log-retention.service'
 import { RuntimeLogsCollector } from './services/runtime-logs-collector.service'
 import { RuntimeLogsReadService } from './services/runtime-logs-read.service'
 
@@ -55,6 +56,10 @@ export class ObservabilityModule extends createModuleContext({
         {
             provide: RuntimeLogsCollector,
             useClass: RuntimeLogsCollector.live,
+        },
+        {
+            provide: RuntimeLogRetention,
+            useClass: RuntimeLogRetention.live,
         },
         serviceLifecycle(RuntimeLogsCollector),
         {

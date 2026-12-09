@@ -1,0 +1,133 @@
+import { domainError } from '@n0safe-labs/effect-core'
+
+/**
+ * The campaign id named nothing this caller can review.
+ *
+ * `not_found` (404): a well-formed UUID with no row is a dead link, not a validation
+ * failure, and a page should say so instead of rendering an empty campaign.
+ */
+export class AccessReviewNotFoundError extends domainError(
+    'AccessReviewNotFoundError',
+    'not_found'
+)<{ readonly campaignId: string }>() {
+    override publicMessage(): string {
+        return 'That access review does not exist.'
+    }
+}
+
+/** The item is not part of the campaign named in the path. */
+export class AccessReviewItemNotFoundError extends domainError(
+    'AccessReviewItemNotFoundError',
+    'not_found'
+)<{ readonly itemId: string }>() {
+    override publicMessage(): string {
+        return 'That grant is not part of this access review.'
+    }
+}
+
+/**
+ * The campaign is not in a state that accepts this action.
+ *
+ * A draft must be started before decisions; a completed or cancelled campaign is immutable.
+ * `conflict` (409): the request is valid, the row's state is not.
+ */
+export class AccessReviewStateError extends domainError(
+    'AccessReviewStateError',
+    'conflict'
+)<{ readonly status: string; readonly action: string }>() {
+    override publicMessage(): string {
+        return `This access review is ${this.status}; it cannot ${this.action}.`
+    }
+}
+
+/**
+ * Completion was asked for while items still have no decision.
+ *
+ * The count is in the message because the screen's only useful next step is "decide the rest",
+ * and the campaign detail carries the exact undecided count too. Refusing is deliberate: a
+ * default "keep" would silently recertify access nobody looked at.
+ */
+export class AccessReviewUndecidedError extends domainError(
+    'AccessReviewUndecidedError',
+    'conflict'
+)<{ readonly undecided: number }>() {
+    override publicMessage(): string {
+        return `${String(this.undecided)} ${this.undecided === 1 ? 'grant has' : 'grants have'} no decision yet. Decide every grant before completing the review.`
+    }
+}
+
+/**
+ * A reviewer tried to revoke their own access.
+ *
+ * Self-review is not evidence. The guard applies to the decision actor, not to the campaign
+ * creator, because a campaign may be completed by another administrator later.
+ */
+export class AccessReviewSelfRevokeError extends domainError(
+    'AccessReviewSelfRevokeError',
+    'forbidden'
+)() {
+    override publicMessage(): string {
+        return 'You cannot revoke your own access in a review. Ask another reviewer to decide it.'
+    }
+}
+
+/**
+ * The revoke would remove the organization's last owner.
+ *
+ * Identity guards this too; the BFF checks first so the campaign records a readable
+ * `apply_error` instead of a raw service refusal, and so the decision step can refuse before the
+ * evidence is written. `conflict` because another owner is the way out, not a different input.
+ */
+export class AccessReviewLastOwnerError extends domainError(
+    'AccessReviewLastOwnerError',
+    'conflict'
+)() {
+    override publicMessage(): string {
+        return 'That account is the organization’s last owner. Transfer ownership before revoking it.'
+    }
+}
+
+/**
+ * The row is already applied; a decision may no longer change.
+ *
+ * This is reachable only when a partial completion applied some revokes and left the campaign
+ * active. Re-deciding an applied grant would make the stored decision disagree with reality.
+ */
+export class AccessReviewAppliedError extends domainError(
+    'AccessReviewAppliedError',
+    'conflict'
+)() {
+    override publicMessage(): string {
+        return 'That grant was already revoked by this review; its decision can no longer change.'
+    }
+}
+
+/**
+ * Identity could not be read while the campaign was being snapshotted or applied.
+ *
+ * `bad_gateway` (502): the BFF is healthy, the dependency is not. The caller can retry the same
+ * start/complete; the campaign's persisted state is unchanged by a failed snapshot.
+ */
+export class AccessReviewIdentityUnavailableError extends domainError(
+    'AccessReviewIdentityUnavailableError',
+    'bad_gateway'
+)<{ readonly operation: string }>() {
+    override publicMessage(): string {
+        return `The identity service could not ${this.operation}. Try again.`
+    }
+}
+
+/**
+ * The session has no active organization, so there is no tenant to review.
+ *
+ * `validation` (400): the caller must switch to an organization first. Reads answer an empty
+ * page instead, because a missing tenant is not an error for a list.
+ */
+export class AccessReviewNoOrganizationError extends domainError(
+    'AccessReviewNoOrganizationError',
+    'validation'
+)() {
+    override publicMessage(): string {
+        return 'Choose an organization before starting an access review.'
+    }
+}

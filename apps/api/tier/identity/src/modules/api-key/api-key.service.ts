@@ -66,6 +66,10 @@ export type ApiKeyServiceShape = {
         ApiKeyFailure,
         Ambient | DatabasePort | ApiKeyRepository
     >
+    /** DSAR admin read: one account's keys across every tenant. */
+    readonly dsarListForUser: (
+        userId: string
+    ) => Effect.Effect<ApiKeyRow[], ApiKeyFailure, DatabasePort>
     readonly rename: (
         id: string,
         name: string
@@ -95,11 +99,7 @@ export type ApiKeyServiceShape = {
     ) => Effect.Effect<
         void,
         ApiKeyFailure,
-        | Ambient
-        | DatabasePort
-        | ApiKeyRepository
-        | AuditService
-        | StepUpService
+        Ambient | DatabasePort | ApiKeyRepository | AuditService | StepUpService
     >
 }
 
@@ -295,18 +295,14 @@ export class ApiKeyService extends Context.Service<
                 // Always annotate the row Better Auth just created: this is also
                 // where the ACTIVE organization is stamped, so a platform-scoped
                 // key is not left without a tenant.
-                yield* repository.updateCredentials(
-                    created.id,
-                    actorUserId,
-                    {
-                        scopeType: columns.scopeType,
-                        scopeId: columns.scopeId,
-                        scopeProjectId: columns.scopeProjectId,
-                        ...(input.rotatedFromId === undefined
-                            ? {}
-                            : { rotatedFromId: input.rotatedFromId }),
-                    }
-                )
+                yield* repository.updateCredentials(created.id, actorUserId, {
+                    scopeType: columns.scopeType,
+                    scopeId: columns.scopeId,
+                    scopeProjectId: columns.scopeProjectId,
+                    ...(input.rotatedFromId === undefined
+                        ? {}
+                        : { rotatedFromId: input.rotatedFromId }),
+                })
 
                 const roleForRow = yield* repository.findPlatformRole(
                     input.role
@@ -412,6 +408,15 @@ export class ApiKeyService extends Context.Service<
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
                 return yield* repository.list(actor.userId, filter)
+            })
+        }
+
+        dsarListForUser(
+            userId: string
+        ): ReturnType<ApiKeyServiceShape['dsarListForUser']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                return yield* repository.listAllForOwner(userId)
             })
         }
 

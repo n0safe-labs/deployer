@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import { route } from '@deployer/orpc-utils/builder'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -28,6 +29,8 @@ export const platformAuditMetadataSchema = z
         status: z.number().int().min(100).max(599).optional(),
         /** Changed field NAMES only. */
         changedKeys: z.array(z.string().min(1).max(256)).max(100).optional(),
+        /** The operator's sentence for a legal-hold row; never a secret or a body. */
+        reason: z.string().min(1).max(2000).optional(),
     })
     .strict()
 export type PlatformAuditMetadataView = z.output<
@@ -274,10 +277,173 @@ export type PlatformAuditCheckpoint = z.output<
     typeof platformAuditCheckpointSchema
 >
 
-export const platformAuditRetentionSchema = z.object({
-    /** True when PLATFORM_AUDIT_RETENTION_DAYS is set at all. */
+/** Where the effective platform-audit window came from. */
+export const platformAuditRetentionSourceSchema = z.enum([
+    'policy',
+    'environment',
+    'disabled',
+])
+export type PlatformAuditRetentionSource = z.output<
+    typeof platformAuditRetentionSourceSchema
+>
+
+/** The three trails a retention policy can govern. */
+export const retentionScopeSchema = z.enum([
+    'platform_audit',
+    'auth_audit',
+    'runtime_logs',
+])
+export type RetentionScope = z.output<typeof retentionScopeSchema>
+
+export const retentionEnforcementRunSchema = z.object({
+    id: z.number().int().positive(),
+    scope: retentionScopeSchema,
+    trigger: z.enum(['scheduled', 'manual']),
+    status: z.enum(['succeeded', 'failed', 'partial']),
+    cutoff: z.iso.datetime().nullable(),
+    eligible: z.number().int().nonnegative().nullable(),
+    deleted: z.number().int().nonnegative().nullable(),
+    blockedByHold: z.number().int().nonnegative().nullable(),
+    checkpointId: z.number().int().positive().nullable(),
+    error: z.string().nullable(),
+    startedAt: z.iso.datetime(),
+    finishedAt: z.iso.datetime().nullable(),
+})
+export type RetentionEnforcementRun = z.output<
+    typeof retentionEnforcementRunSchema
+>
+
+export const platformAuditLegalHoldSchema = z.object({
+    id: z.uuid(),
+    scope: z.enum(['platform_audit', 'auth_audit']),
+    actorUserId: z.string().nullable(),
+    resourceType: z.string().nullable(),
+    resourceId: z.string().nullable(),
+    projectId: z.string().nullable(),
+    windowFrom: z.iso.datetime().nullable(),
+    windowTo: z.iso.datetime().nullable(),
+    reason: z.string(),
+    createdBy: z.string(),
+    releasedBy: z.string().nullable(),
+    releasedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    /** Derived from `releasedAt`: active holds are the ones a prune must honour. */
+    active: z.boolean(),
+})
+export type PlatformAuditLegalHold = z.output<
+    typeof platformAuditLegalHoldSchema
+>
+
+export const platformAuditLegalHoldCreateSchema = z
+    .object({
+        scope: z.enum(['platform_audit', 'auth_audit']),
+        actorUserId: z.string().trim().min(1).max(300).optional(),
+        resourceType: z.string().trim().min(1).max(100).optional(),
+        resourceId: z.string().trim().min(1).max(300).optional(),
+        projectId: z.string().trim().min(1).max(300).optional(),
+        windowFrom: z.iso.datetime().optional(),
+        windowTo: z.iso.datetime().optional(),
+        reason: z.string().trim().min(1).max(2000),
+    })
+    .refine(
+        (input) =>
+            input.actorUserId !== undefined ||
+            input.resourceId !== undefined ||
+            input.projectId !== undefined,
+        {
+            message:
+                'A legal hold must name an actor, a resource id or a project; a blanket hold is not implicit.',
+            path: ['actorUserId'],
+        }
+    )
+    .refine(
+        (input) =>
+            input.windowFrom === undefined ||
+            input.windowTo === undefined ||
+            new Date(input.windowTo).getTime() >=
+                new Date(input.windowFrom).getTime(),
+        {
+            message: 'windowTo must be at or after windowFrom.',
+            path: ['windowTo'],
+        }
+    )
+export type PlatformAuditLegalHoldCreate = z.output<
+    typeof platformAuditLegalHoldCreateSchema
+>
+
+export const platformAuditLegalHoldReleaseSchema = z.object({
+    reason: z.string().trim().min(1).max(2000),
+})
+export type PlatformAuditLegalHoldRelease = z.output<
+    typeof platformAuditLegalHoldReleaseSchema
+>
+
+export const platformAuditLegalHoldsQuerySchema = z.object({
+    scope: z.enum(['platform_audit', 'auth_audit']).optional(),
+    /** Query strings are text; only the literal `true` asks for active holds. */
+    active: z
+        .enum(['true', 'false'])
+        .transform((value) => value === 'true')
+        .optional(),
+})
+export type PlatformAuditLegalHoldsQuery = z.output<
+    typeof platformAuditLegalHoldsQuerySchema
+>
+
+export const platformAuditLegalHoldsPageSchema = z.object({
+    items: z.array(platformAuditLegalHoldSchema),
+})
+export type PlatformAuditLegalHoldsPage = z.output<
+    typeof platformAuditLegalHoldsPageSchema
+>
+
+/** The stored policy (one per scope); the retention panel reads the platform-audit row. */
+export const platformAuditRetentionPolicySchema = z.object({
+    id: z.uuid(),
+    scope: retentionScopeSchema,
     enabled: z.boolean(),
-    /** True when the configured value passes the minimum and maximum window. */
+    retentionDays: z.number().int().positive(),
+    maxRows: z.number().int().positive().nullable(),
+    updatedBy: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+})
+export type PlatformAuditRetentionPolicy = z.output<
+    typeof platformAuditRetentionPolicySchema
+>
+
+export const platformAuditRetentionUpdateSchema = z
+    .object({
+        scope: retentionScopeSchema,
+        enabled: z.boolean(),
+        retentionDays: z.number().int().min(7).max(3_650),
+        maxRows: z
+            .number()
+            .int()
+            .min(10_000)
+            .max(5_000_000)
+            .nullable()
+            .optional(),
+    })
+    .refine(
+        (input) => input.scope === 'runtime_logs' || input.maxRows == null,
+        {
+            message:
+                'maxRows bounds the runtime log store; the audit trails have no row cap.',
+            path: ['maxRows'],
+        }
+    )
+export type PlatformAuditRetentionUpdate = z.output<
+    typeof platformAuditRetentionUpdateSchema
+>
+
+export const platformAuditRetentionSchema = z.object({
+    /**
+     * True when the effective policy is enabled. An invalid environment value still
+     * reports true so the panel can show the typo instead of claiming retention is off.
+     */
+    enabled: z.boolean(),
+    /** True when the effective value passes the minimum and maximum window. */
     usable: z.boolean(),
     /** The parsed day count, or null when retention is disabled or the value is invalid. */
     retentionDays: z.number().int().nullable(),
@@ -294,6 +460,16 @@ export const platformAuditRetentionSchema = z.object({
     newest: platformAuditExportBoundarySchema.nullable(),
     checkpointCount: z.number().int().nonnegative(),
     latestCheckpoint: platformAuditCheckpointSchema.nullable(),
+    /** Where the effective window came from: the stored row, the env fallback, or nowhere. */
+    source: platformAuditRetentionSourceSchema,
+    /** The stored runtime-style row cap, when the policy carries one; null for platform audit. */
+    maxRows: z.number().int().positive().nullable(),
+    /** Active legal holds on this trail, so the panel can explain a blocked prune. */
+    holds: z.array(platformAuditLegalHoldSchema),
+    /** The newest enforcement attempt, including a failure. */
+    lastRun: retentionEnforcementRunSchema.nullable(),
+    /** The newest failed enforcement attempt, or null when none has failed. */
+    lastFailure: retentionEnforcementRunSchema.nullable(),
 })
 export type PlatformAuditRetention = z.output<
     typeof platformAuditRetentionSchema
@@ -317,8 +493,21 @@ export const platformAuditPruneResultSchema = z.object({
     deleted: z.number().int().nonnegative(),
     /** Rows older than the cutoff the call considered (may exceed the cap). */
     eligible: z.number().int().nonnegative(),
+    /**
+     * Eligible rows skipped because the contiguous walk stopped at the first held row.
+     *
+     * A prune cannot delete a hole around a held row: every later `prevHash`
+     * would point at a missing event. This count is the evidence that the
+     * remaining rows were kept on purpose.
+     */
+    blockedByHold: z.number().int().nonnegative(),
     /** True when eligible > rowCap; another run can continue. */
     truncated: z.boolean(),
+    /**
+     * True when a scheduled tick found another replica holding the enforcement
+     * lock and did nothing. A manual prune waits instead and never returns true.
+     */
+    skippedByLock: z.boolean(),
     /** The written checkpoint, or the preview computed by a dry run. */
     checkpoint: platformAuditCheckpointSchema.nullable(),
     generatedAt: z.iso.datetime(),
@@ -354,12 +543,430 @@ export const platformAuditPruneContract = pruneOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Configurable retention, enforcement and legal holds ────────────────────
+
+const retentionRunOps = standard.zod(
+    retentionEnforcementRunSchema,
+    'platformAuditRetentionRun'
+)
+const legalHoldOps = standard.zod(
+    platformAuditLegalHoldSchema,
+    'platformAuditLegalHold'
+)
+
+/**
+ * Write one scope's retention policy.
+ *
+ * Admin-only: a shorter window deletes evidence, and a legal hold is the
+ * narrow, reviewable way to protect a subset. The row wins over the environment
+ * from the next read onward; no restart is needed.
+ *
+ * Built with the plain `route` builder (not `standard.zod().update()`) because
+ * this is a body-only PUT: the standard update operation always contributes an
+ * `id` path parameter, and inventing one for a collection-level policy write
+ * would make the contract demand a value the URL does not carry.
+ */
+export const platformAuditRetentionUpdateContract = route({
+    method: 'PUT',
+    path: '/audit/retention',
+    summary: 'Write one scope retention policy',
+})
+    .input(platformAuditRetentionUpdateSchema)
+    .output(platformAuditRetentionPolicySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Run the same enforcement path the scheduler runs, now.
+ *
+ * The answer is the run ledger row, not a bare count: a failed run is returned
+ * as a typed error after the row is written, so the caller can distinguish "the
+ * prune failed" from "the request was refused".
+ */
+export const platformAuditRetentionEnforceContract = retentionRunOps
+    .create()
+    .path('/audit/retention/enforce')
+    .input(z.object({}))
+    .output(retentionEnforcementRunSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Every legal hold, newest first; filter by scope or to the active ones. */
+export const platformAuditHoldsListContract = legalHoldOps
+    .list()
+    .path('/audit/holds')
+    .input((b) => b.query(platformAuditLegalHoldsQuerySchema))
+    .output(platformAuditLegalHoldsPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Create a hold. It starts covering matching events immediately. */
+export const platformAuditHoldCreateContract = legalHoldOps
+    .create()
+    .path('/audit/holds')
+    .input((b) => b.body(platformAuditLegalHoldCreateSchema))
+    .output(platformAuditLegalHoldSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Release a hold. The row is kept: who created it, who released it and why. */
+export const platformAuditHoldReleaseContract = legalHoldOps
+    .create()
+    .path('/audit/holds/{id}/release')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(platformAuditLegalHoldReleaseSchema)
+    )
+    .output(platformAuditLegalHoldSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Compliance evidence bundles (B07) ─────────────────────────────────────
+
+export const complianceAttestationSchema = z.literal(
+    'self-attestation-not-a-certification'
+)
+
+export const complianceSignatureAlgorithmSchema = z.enum([
+    'hmac-sha256',
+    'sha256-unkeyed',
+])
+
+export const complianceBundleSummarySchema = z.object({
+    controlsTotal: z.number().int().nonnegative(),
+    controlsSatisfied: z.number().int().nonnegative(),
+    controlsPartial: z.number().int().nonnegative(),
+    controlsNotEvidenced: z.number().int().nonnegative(),
+    evidenceItems: z.number().int().nonnegative(),
+    evidenceUnavailable: z.number().int().nonnegative(),
+    chainOk: z.boolean(),
+})
+export type ComplianceBundleSummary = z.output<
+    typeof complianceBundleSummarySchema
+>
+
+export const complianceVerificationCheckSchema = z.object({
+    id: z.string(),
+    ok: z.boolean(),
+    detail: z.string(),
+})
+export type ComplianceVerificationCheck = z.output<
+    typeof complianceVerificationCheckSchema
+>
+
+export const complianceVerificationSchema = z.object({
+    ok: z.boolean(),
+    checks: z.array(complianceVerificationCheckSchema),
+})
+export type ComplianceVerification = z.output<
+    typeof complianceVerificationSchema
+>
+
+/**
+ * One stored bundle. `payload` stays an opaque record on purpose: the authoritative
+ * shape is versioned inside it (`compliance-evidence/v1`), and the offline verifier
+ * is what judges whether a payload is valid. The dashboard downloads it verbatim.
+ */
+export const complianceEvidenceBundleSchema = z.object({
+    id: z.uuid(),
+    organizationId: z.string().nullable(),
+    generatedBy: z.string(),
+    generatedAt: z.iso.datetime(),
+    periodFrom: z.iso.datetime(),
+    periodTo: z.iso.datetime(),
+    schemaVersion: z.string(),
+    controlMapVersion: z.string(),
+    /** Always this label: a bundle is evidence, never an audit opinion. */
+    attestation: complianceAttestationSchema,
+    payload: z.record(z.string(), z.unknown()),
+    payloadHash: z.string(),
+    signature: z.string(),
+    signatureAlgorithm: complianceSignatureAlgorithmSchema,
+    signingKeyId: z.string().nullable(),
+    summary: complianceBundleSummarySchema,
+    caveats: z.array(z.string()),
+    createdAt: z.iso.datetime(),
+})
+export type ComplianceEvidenceBundle = z.output<
+    typeof complianceEvidenceBundleSchema
+>
+
+export const complianceEvidenceBundleResultSchema = z.object({
+    bundle: complianceEvidenceBundleSchema,
+    verification: complianceVerificationSchema,
+})
+export type ComplianceEvidenceBundleResult = z.output<
+    typeof complianceEvidenceBundleResultSchema
+>
+
+export const complianceEvidencePageSchema = z.object({
+    items: z.array(complianceEvidenceBundleSchema),
+    hasMore: z.boolean(),
+    /** Pass as `beforeId` for the next, older page; null when there is none. */
+    nextCursor: z.uuid().nullable(),
+})
+export type ComplianceEvidencePage = z.output<
+    typeof complianceEvidencePageSchema
+>
+
+export const complianceEvidenceListQuerySchema = z.object({
+    beforeId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+})
+export type ComplianceEvidenceListQuery = z.output<
+    typeof complianceEvidenceListQuerySchema
+>
+
+export const complianceEvidenceGenerateSchema = z.object({
+    /** Null/omitted means a platform-wide bundle. */
+    organizationId: z.string().trim().min(1).max(300).optional(),
+    from: z.iso.datetime(),
+    to: z.iso.datetime(),
+})
+export type ComplianceEvidenceGenerate = z.output<
+    typeof complianceEvidenceGenerateSchema
+>
+
+// ─── DSAR requests (B07) ───────────────────────────────────────────────────
+
+export const dsarSourceStatusSchema = z.object({
+    source: z.string(),
+    status: z.enum(['collected', 'unavailable']),
+    reason: z.string().optional(),
+})
+export type DsarSourceStatus = z.output<typeof dsarSourceStatusSchema>
+
+export const dsarRequestSchema = z.object({
+    id: z.uuid(),
+    organizationId: z.string().nullable(),
+    subjectUserId: z.string().nullable(),
+    subjectEmail: z.string(),
+    kind: z.enum(['export', 'erasure']),
+    status: z.enum(['completed', 'refused', 'failed']),
+    requestedBy: z.string(),
+    reason: z.string().nullable(),
+    refusalCode: z
+        .enum([
+            'legal-hold',
+            'sole-organization-owner',
+            'self-request',
+            'open-access-review',
+        ])
+        .nullable(),
+    refusalReason: z.string().nullable(),
+    sources: z.array(dsarSourceStatusSchema),
+    /** The export artifact, or the erasure plan/report; null for a refusal/failure. */
+    artifact: z.record(z.string(), z.unknown()).nullable(),
+    artifactHash: z.string().nullable(),
+    completedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+})
+export type DsarRequest = z.output<typeof dsarRequestSchema>
+
+export const dsarExportPlanSchema = z.object({
+    sources: z.array(dsarSourceStatusSchema),
+    complete: z.boolean(),
+    caveats: z.array(z.string()),
+})
+export type DsarExportPlan = z.output<typeof dsarExportPlanSchema>
+
+export const erasureRedactionSchema = z.object({
+    table: z.string(),
+    fields: z.array(z.string()),
+    strategy: z.enum(['anonymise', 'delete']),
+    note: z.string(),
+})
+export type ErasureRedaction = z.output<typeof erasureRedactionSchema>
+
+export const erasureRetentionSchema = z.object({
+    table: z.string(),
+    fields: z.array(z.string()),
+    legalBasis: z.string(),
+    note: z.string(),
+})
+export type ErasureRetention = z.output<typeof erasureRetentionSchema>
+
+export const erasureRedactionPlanSchema = z.object({
+    subjectUserId: z.string(),
+    redactions: z.array(erasureRedactionSchema),
+    retained: z.array(erasureRetentionSchema),
+})
+export type ErasureRedactionPlan = z.output<typeof erasureRedactionPlanSchema>
+
+export const dsarErasureDecisionSchema = z.discriminatedUnion('allowed', [
+    z.object({ allowed: z.literal(true) }),
+    z.object({
+        allowed: z.literal(false),
+        code: z.enum([
+            'legal-hold',
+            'sole-organization-owner',
+            'self-request',
+            'open-access-review',
+        ]),
+        reason: z.string(),
+        holdIds: z.array(z.string()).optional(),
+    }),
+])
+export type DsarErasureDecision = z.output<typeof dsarErasureDecisionSchema>
+
+export const dsarExportResultSchema = z.object({
+    request: dsarRequestSchema,
+    plan: dsarExportPlanSchema,
+})
+export type DsarExportResult = z.output<typeof dsarExportResultSchema>
+
+export const dsarErasureResultSchema = z.object({
+    request: dsarRequestSchema,
+    decision: dsarErasureDecisionSchema.nullable(),
+    redactions: erasureRedactionPlanSchema.nullable(),
+})
+export type DsarErasureResult = z.output<typeof dsarErasureResultSchema>
+
+export const dsarPageSchema = z.object({
+    items: z.array(dsarRequestSchema),
+    hasMore: z.boolean(),
+    nextCursor: z.uuid().nullable(),
+})
+export type DsarPage = z.output<typeof dsarPageSchema>
+
+export const dsarListQuerySchema = z.object({
+    beforeId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    status: z.enum(['completed', 'refused', 'failed']).optional(),
+    kind: z.enum(['export', 'erasure']).optional(),
+})
+export type DsarListQuery = z.output<typeof dsarListQuerySchema>
+
+export const dsarExportBodySchema = z.object({
+    organizationId: z.string().trim().min(1).max(300).optional(),
+    subjectUserId: z.string().trim().min(1).max(300).optional(),
+    subjectEmail: z.email(),
+})
+export type DsarExportBody = z.output<typeof dsarExportBodySchema>
+
+export const dsarErasureBodySchema = z.object({
+    organizationId: z.string().trim().min(1).max(300).optional(),
+    /** Optional in the contract; an erasure without it is recorded `failed`, never completed. */
+    subjectUserId: z.string().trim().min(1).max(300).optional(),
+    subjectEmail: z.email(),
+    reason: z.string().trim().min(1).max(2000),
+})
+export type DsarErasureBody = z.output<typeof dsarErasureBodySchema>
+
+const evidenceOps = standard.zod(
+    complianceEvidenceBundleSchema,
+    'complianceEvidenceBundle'
+)
+const dsarOps = standard.zod(dsarRequestSchema, 'dsarRequest')
+
+/** Generate and sign a self-attestation evidence bundle for a period. */
+export const complianceEvidenceGenerateContract = evidenceOps
+    .create()
+    .path('/audit/evidence')
+    .input((b) => b.body(complianceEvidenceGenerateSchema))
+    .output(complianceEvidenceBundleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const complianceEvidenceListContract = evidenceOps
+    .list()
+    .path('/audit/evidence')
+    .input((b) => b.query(complianceEvidenceListQuerySchema))
+    .output(complianceEvidencePageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const complianceEvidenceGetContract = evidenceOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .path('/audit/evidence/{id}')
+    .input((b) => b.params(z.object({ id: z.uuid() })))
+    .output(complianceEvidenceBundleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Re-run the offline verifier over the STORED payload and signature. */
+export const complianceEvidenceVerifyContract = evidenceOps
+    .create()
+    .path('/audit/evidence/{id}/verify')
+    .input((b) => b.params(z.object({ id: z.uuid() })).body(z.object({})))
+    .output(complianceEvidenceBundleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const dsarExportContract = dsarOps
+    .create()
+    .path('/audit/dsar/export')
+    .input((b) => b.body(dsarExportBodySchema))
+    .output(dsarExportResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const dsarErasureContract = dsarOps
+    .create()
+    .path('/audit/dsar/erasure')
+    .input((b) => b.body(dsarErasureBodySchema))
+    .output(dsarErasureResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const dsarListContract = dsarOps
+    .list()
+    .path('/audit/dsar')
+    .input((b) => b.query(dsarListQuerySchema))
+    .output(dsarPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const dsarGetContract = dsarOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .path('/audit/dsar/{id}')
+    .input((b) => b.params(z.object({ id: z.uuid() })))
+    .output(dsarRequestSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Every stored retention policy, one row per scope (additive read for the panel). */
+export const platformAuditRetentionPoliciesPageSchema = z.object({
+    items: z.array(platformAuditRetentionPolicySchema),
+})
+export type PlatformAuditRetentionPoliciesPage = z.output<
+    typeof platformAuditRetentionPoliciesPageSchema
+>
+
+export const platformAuditRetentionPoliciesContract = retentionOps
+    .list()
+    .path('/audit/retention/policies')
+    .input(z.object({}))
+    .output(platformAuditRetentionPoliciesPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const platformAuditContract = oc.router({
     list: platformAuditListContract,
     verify: platformAuditVerifyContract,
     export: platformAuditExportContract,
     retention: platformAuditRetentionContract,
     prune: platformAuditPruneContract,
+    retentionUpdate: platformAuditRetentionUpdateContract,
+    retentionEnforce: platformAuditRetentionEnforceContract,
+    holds: platformAuditHoldsListContract,
+    holdCreate: platformAuditHoldCreateContract,
+    holdRelease: platformAuditHoldReleaseContract,
+    retentionPolicies: platformAuditRetentionPoliciesContract,
+    evidence: oc.router({
+        generate: complianceEvidenceGenerateContract,
+        list: complianceEvidenceListContract,
+        get: complianceEvidenceGetContract,
+        verify: complianceEvidenceVerifyContract,
+    }),
+    dsar: oc.router({
+        export: dsarExportContract,
+        erasure: dsarErasureContract,
+        list: dsarListContract,
+        get: dsarGetContract,
+    }),
 })
 
 export type PlatformAuditContract = typeof platformAuditContract

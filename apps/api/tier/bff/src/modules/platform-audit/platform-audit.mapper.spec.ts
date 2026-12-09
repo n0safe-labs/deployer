@@ -101,6 +101,29 @@ describe('the request → audit event mapper', () => {
         ).toBe(true)
     })
 
+    it('leaves retention and legal-hold requests to their controllers', () => {
+        expect(isExplicitlyRecorded('PUT', '/audit/retention')).toBe(true)
+        expect(isExplicitlyRecorded('POST', '/audit/retention/enforce')).toBe(
+            true
+        )
+        expect(isExplicitlyRecorded('POST', '/audit/holds')).toBe(true)
+        expect(
+            isExplicitlyRecorded(
+                'POST',
+                '/audit/holds/11111111-1111-4111-8111-111111111111/release'
+            )
+        ).toBe(true)
+        expect(
+            mapAuditRequest({
+                method: 'PUT',
+                path: '/audit/retention',
+                params: {},
+                result: { ok: true },
+                status: 200,
+            })
+        ).toBeNull()
+    })
+
     it('records an unmapped mutation with only the facts it actually knows', () => {
         expect(
             mapAuditRequest({
@@ -293,5 +316,85 @@ describe('the metadata allowlist', () => {
                 changedKeys: ['FOO'],
             }
         )
+    })
+
+    it('leaves compliance evidence and DSAR writes to the compliance service', () => {
+        for (const path of [
+            '/audit/evidence',
+            '/audit/dsar/export',
+            '/audit/dsar/erasure',
+        ]) {
+            expect(isExplicitlyRecorded('POST', path)).toBe(true)
+            expect(
+                mapAuditRequest({
+                    method: 'POST',
+                    path,
+                    params: {},
+                    result: { ok: true },
+                    status: 200,
+                })
+            ).toBeNull()
+        }
+        // Reads are not mutations and never reach the interceptor's recorder.
+        expect(isExplicitlyRecorded('GET', '/audit/evidence')).toBe(false)
+    })
+
+    it('names SSO and API-key mutations semantically', () => {
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/identity-sso/providers',
+                params: {},
+                result: { id: 'sso-1' },
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'sso.provider.create',
+            resourceType: 'sso_provider',
+            resourceId: 'sso-1',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'PATCH',
+                path: '/identity-sso/providers/sso-1',
+                params: { id: 'sso-1' },
+                result: { id: 'sso-1' },
+                status: 200,
+            })?.action
+        ).toBe('sso.provider.update')
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/access/keys/key-1/rotate',
+                params: { id: 'key-1' },
+                result: { apiKey: { id: 'key-2' } },
+                status: 200,
+            })
+        ).toMatchObject({
+            action: 'access.key.rotate',
+            resourceType: 'api_key',
+            resourceId: 'key-1',
+        })
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/metering/quotas/update',
+                params: {},
+                result: { ok: true },
+                status: 200,
+            })?.action
+        ).toBe('quota.update')
+    })
+
+    it('ignores the SSO provider probe (a POST that only validates)', () => {
+        expect(
+            mapAuditRequest({
+                method: 'POST',
+                path: '/identity-sso/providers/probe',
+                params: {},
+                result: { ok: true },
+                status: 200,
+            })
+        ).toBeNull()
     })
 })

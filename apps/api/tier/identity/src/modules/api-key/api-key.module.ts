@@ -29,6 +29,8 @@ export class ApiKeyDomainModule extends createModuleContext(
                 useClass: SecurityPolicyService.live,
             },
         ],
+        // The DSAR admin read is composed by UserService; the repository stays private.
+        exports: [ApiKeyService],
     },
     DatabasePort
 ) {}

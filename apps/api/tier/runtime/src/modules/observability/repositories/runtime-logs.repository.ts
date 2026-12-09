@@ -12,14 +12,16 @@ import {
 } from 'drizzle-orm'
 
 import { runtimeLogs } from '@deployer/nest-schema/global/runtime/logs'
+import { retentionPolicies } from '@deployer/nest-schema/global/platform/retention'
 import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogsQuery } from '@deployer/runtime-contracts/modules/observability/index'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
-    runtimeLogRetentionCutoff,
-    RUNTIME_LOG_MAX_ROWS,
+    runtimeLogRetentionCutoffFor,
     type ParsedRuntimeLog,
+    type RuntimeLogRetentionPolicy,
+    type StoredRuntimeLogPolicy,
 } from '../logs.parse'
 
 import type { RuntimeLogRecord } from '../logs.ports'
@@ -210,16 +212,42 @@ export class RuntimeLogsRepository {
         return inserted.length
     }
 
-    async prune(now: Date): Promise<void> {
+    /**
+     * The stored `runtime_logs` policy, or null when no row exists.
+     *
+     * A read failure throws: the retention service catches it, falls back to the
+     * last known good/default window and logs once. A silent `null` here would
+     * look exactly like "no policy", which is a different fact.
+     */
+    async readRetentionPolicy(): Promise<StoredRuntimeLogPolicy | null> {
+        const rows = await this.databaseService.db
+            .select({
+                enabled: retentionPolicies.enabled,
+                retentionDays: retentionPolicies.retentionDays,
+                maxRows: retentionPolicies.maxRows,
+            })
+            .from(retentionPolicies)
+            .where(eq(retentionPolicies.scope, 'runtime_logs'))
+            .limit(1)
+        return rows[0] ?? null
+    }
+
+    async prune(
+        now: Date,
+        retention: RuntimeLogRetentionPolicy
+    ): Promise<void> {
+        // A disabled policy parks pruning. The store is not silently emptied.
+        if (!retention.enabled) return
+        const cutoff = runtimeLogRetentionCutoffFor(now, retention.days)
         await this.databaseService.db
             .delete(runtimeLogs)
-            .where(lt(runtimeLogs.occurredAt, runtimeLogRetentionCutoff(now)))
+            .where(lt(runtimeLogs.occurredAt, cutoff))
         await this.databaseService.db.delete(runtimeLogs).where(sql`${
             runtimeLogs.id
         } IN (
             SELECT "id" FROM "runtime_logs"
             ORDER BY "occurred_at" DESC, "id" DESC
-            OFFSET ${RUNTIME_LOG_MAX_ROWS}
+            OFFSET ${retention.maxRows}
         )`)
     }
 }

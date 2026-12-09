@@ -1,7 +1,13 @@
 import z from 'zod/v4'
 
 import { userSchema } from '@deployer/contracts-entities'
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    route,
+    standard,
+    standardDomainErrorContracts,
+} from '@deployer/orpc-utils'
+import { apiKeySchema } from '../api-key/schema'
+import { subscriptionSchema } from '../push/getSubscriptions'
 
 const userOps = standard.zod(userSchema, 'user')
 
@@ -101,6 +107,67 @@ export const userSessionRevokeContract = userOps
         )
     )
     .output(z.object({ revoked: z.literal(true) }))
+    .tags('User')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Everything a DSAR export needs from identity, for ONE subject.
+ *
+ * This is an ADMIN read: it exists because the self-scoped API-key and notification
+ * procedures cannot answer for another account. It never returns credential material:
+ * sessions have no token, API keys carry their recognisable prefix only, and push
+ * subscriptions have no encryption keys.
+ */
+export const userDsarSubjectContract = route({
+    method: 'GET',
+    path: '/{id}/dsar',
+    summary: 'Read a subject account for a DSAR export',
+})
+    .input((b) => b.params(z.object({ id: userSchema.shape.id })))
+    .output(
+        z.object({
+            account: userSchema,
+            sessions: z.array(userSessionSchema),
+            apiKeys: z.array(apiKeySchema),
+            pushSubscriptions: z.array(subscriptionSchema),
+        })
+    )
+    .tags('User')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Anonymise an account for a DSAR erasure (`B07`).
+ *
+ * The row id is KEPT: retained audit rows reference it, and deleting the row would
+ * cascade away the referent of evidence the platform is required to keep. Email, name
+ * and image are replaced; sessions, API keys, passkeys, OAuth/credential accounts,
+ * VAPID keys and tenant memberships are removed. The caller (BFF) has already decided
+ * the request is allowed and recorded the DSAR row.
+ */
+export const userAnonymizeContract = route({
+    method: 'POST',
+    path: '/{id}/anonymize',
+    summary: 'Anonymise an account for a DSAR erasure',
+})
+    .input((b) =>
+        b.params(z.object({ id: userSchema.shape.id })).body(
+            z.object({
+                reason: z.string().trim().min(1).max(2000),
+            })
+        )
+    )
+    .output(
+        z.object({
+            anonymized: z.literal(true),
+            userId: z.string(),
+            sessions: z.number().int().nonnegative(),
+            apiKeys: z.number().int().nonnegative(),
+            passkeys: z.number().int().nonnegative(),
+            memberships: z.number().int().nonnegative(),
+        })
+    )
     .tags('User')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

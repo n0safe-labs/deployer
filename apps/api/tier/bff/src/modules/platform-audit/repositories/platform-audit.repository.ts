@@ -8,6 +8,7 @@ import {
     ilike,
     lt,
     lte,
+    not,
     or,
     sql,
 } from 'drizzle-orm'
@@ -85,8 +86,19 @@ export type PlatformAuditPruneOutcome = {
     readonly eligible: number
     /** Rows deleted by this call; always 0 on a dry run. */
     readonly deleted: number
+    /**
+     * Eligible rows the walk skipped because it stopped at the first held row.
+     *
+     * A prune may only delete a CONTIGUOUS prefix: deleting a held row's neighbours while
+     * keeping the held row would leave that row (and every later row) pointing at a hash that
+     * is gone. The walk therefore stops at the held row, and this count is the evidence that
+     * the remaining rows were skipped on purpose rather than missed.
+     */
+    readonly blockedByHold: number
     /** True when eligible > rowCap; another call can continue the prefix. */
     readonly truncated: boolean
+    /** True when another replica held the enforcement lock and this call did nothing. */
+    readonly skippedByLock: boolean
     /** The written checkpoint on a real prune; null otherwise. */
     readonly checkpoint: PlatformAuditCheckpointRow | null
     /** The computed checkpoint on a dry run; null otherwise. */
@@ -97,6 +109,12 @@ export type PruneInput = {
     readonly cutoff: Date
     readonly rowCap: number
     readonly dryRun: boolean
+    /**
+     * Scheduler ticks pass `true`: a replica that does not hold the enforcement lock
+     * skips instead of queueing behind the replica that does. A manual prune leaves
+     * this false and waits for its turn.
+     */
+    readonly skipIfLocked?: boolean
     /**
      * Runs INSIDE the prune transaction with the previous checkpoint hash it must commit to. The
      * service owns the canonical form and SHA-256; the repository owns the serialization.
@@ -201,6 +219,75 @@ const BOUNDARY_COLUMNS = {
 
 /** Postgres `hashtext` gives the advisory lock a stable int key without a magic number in code. */
 const AUDIT_CHAIN_LOCK = sql`SELECT pg_advisory_xact_lock(hashtext('platform_audit_events'))`
+
+/**
+ * The retention worker's own transaction lock, distinct from the chain lock.
+ *
+ * A scheduled tick uses `pg_try_advisory_xact_lock` on this key: the replica that
+ * holds it is the one pruning, and every other replica skips the tick instead of
+ * queueing behind a long delete. The chain lock is still taken after this one, so
+ * a prune never races an append even while two replicas are awake.
+ */
+const RETENTION_ENFORCEMENT_LOCK = sql`SELECT pg_try_advisory_xact_lock(hashtext('platform_audit_retention_enforcement')) AS locked`
+
+/** A manual run waits for the worker instead of skipping its own request. */
+const RETENTION_ENFORCEMENT_LOCK_WAIT = sql`SELECT pg_advisory_xact_lock(hashtext('platform_audit_retention_enforcement'))`
+
+/**
+ * Holds are read and pruned under this transaction lock.
+ *
+ * A hold committed between "which row stops the prefix" and the delete would
+ * make the delete skip a held row while still removing later ones. The hold
+ * repository takes the same key for create/release, so the two statements see
+ * one hold set.
+ */
+const LEGAL_HOLD_LOCK = sql`SELECT pg_advisory_xact_lock(hashtext('audit_legal_holds'))`
+
+/**
+ * The SQL form of `holdCoversEvent` for the platform-audit trail.
+ *
+ * ── WHY THE PREDICATE IS CORRELATED, NOT A LIST OF IDS ──────────────────────
+ * A hold is a rule, not a set of rows: creating one after a prune was planned must
+ * protect the rows on the next run. `NOT EXISTS` re-evaluates the rule against every
+ * candidate row in the same transaction that deletes them, so a hold inserted
+ * concurrently either commits before the delete or is seen by it. Materialising the
+ * matching ids first would leave the race open.
+ *
+ * ── NULL MEANS "ANY", EXACTLY AS THE PURE MATCHER SAYS ──────────────────────
+ * Every selector is guarded by `IS NULL OR =`; `released_at IS NULL` is the active
+ * test. The window ends are inclusive. The first-held query and the delete batch use
+ * this same fragment, so they cannot disagree about which row stops the walk.
+ */
+const ACTIVE_PLATFORM_HOLD = sql`EXISTS (
+    SELECT 1
+    FROM "audit_legal_holds" AS "hold"
+    WHERE "hold"."scope" = 'platform_audit'
+      AND "hold"."released_at" IS NULL
+      AND (
+          "hold"."actor_user_id" IS NULL
+          OR "hold"."actor_user_id" = ${platformAuditEvents.actorUserId}
+      )
+      AND (
+          "hold"."resource_type" IS NULL
+          OR "hold"."resource_type" = ${platformAuditEvents.resourceType}
+      )
+      AND (
+          "hold"."resource_id" IS NULL
+          OR "hold"."resource_id" = ${platformAuditEvents.resourceId}
+      )
+      AND (
+          "hold"."project_id" IS NULL
+          OR "hold"."project_id" = ${platformAuditEvents.projectId}
+      )
+      AND (
+          "hold"."window_from" IS NULL
+          OR ${platformAuditEvents.occurredAt} >= "hold"."window_from"
+      )
+      AND (
+          "hold"."window_to" IS NULL
+          OR ${platformAuditEvents.occurredAt} <= "hold"."window_to"
+      )
+)`
 
 /** `%` and `_` are ILIKE wildcards; a search term containing one should match it literally. */
 function likePattern(text: string): string {
@@ -440,9 +527,38 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
             const database = yield* DatabasePort
             return yield* storage(database, () =>
                 database.db.transaction(async (tx) => {
+                    if (input.skipIfLocked === true) {
+                        const lock = await tx.execute(
+                            RETENTION_ENFORCEMENT_LOCK
+                        )
+                        const acquired =
+                            (
+                                lock as unknown as {
+                                    readonly rows?: readonly {
+                                        readonly locked?: unknown
+                                    }[]
+                                }
+                            ).rows?.[0]?.locked === true
+                        if (!acquired) {
+                            return {
+                                eligible: 0,
+                                deleted: 0,
+                                blockedByHold: 0,
+                                truncated: false,
+                                skippedByLock: true,
+                                checkpoint: null,
+                                preview: null,
+                            }
+                        }
+                    } else {
+                        await tx.execute(RETENTION_ENFORCEMENT_LOCK_WAIT)
+                    }
+
                     // The same lock `append` takes: an event cannot be appended between reading
                     // the batch's last hash and writing the checkpoint that commits to it.
                     await tx.execute(AUDIT_CHAIN_LOCK)
+                    // Holds cannot move while the prefix stop and the delete are decided.
+                    await tx.execute(LEGAL_HOLD_LOCK)
                     const rowCap = Math.max(1, Math.trunc(input.rowCap))
 
                     // The deletable set is a PREFIX of the id-ordered chain. If a row is newer
@@ -457,7 +573,7 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                         .orderBy(asc(platformAuditEvents.id))
                         .limit(1)
                     const prefixBound = firstRetained[0]?.id
-                    const deletable = and(
+                    const prefix = and(
                         lt(platformAuditEvents.occurredAt, input.cutoff),
                         prefixBound === undefined
                             ? undefined
@@ -467,8 +583,49 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                     const eligibleRows = await tx
                         .select({ value: count() })
                         .from(platformAuditEvents)
-                        .where(deletable)
+                        .where(prefix)
                     const eligible = eligibleRows[0]?.value ?? 0
+
+                    // The chain permits deleting a contiguous prefix, never a hole. A held row
+                    // is the end of that prefix: rows after it are not deleted even when they
+                    // are older than the cutoff, because their `prev_hash` may point through the
+                    // held row. This is why the query selects the FIRST held row rather than
+                    // excluding held rows from an otherwise complete delete set.
+                    const firstHeld = await tx
+                        .select({ id: platformAuditEvents.id })
+                        .from(platformAuditEvents)
+                        .where(and(prefix, ACTIVE_PLATFORM_HOLD))
+                        .orderBy(asc(platformAuditEvents.id))
+                        .limit(1)
+                    const firstHeldId = firstHeld[0]?.id
+
+                    const eligibleBeforeHold =
+                        firstHeldId === undefined
+                            ? eligible
+                            : ((
+                                  await tx
+                                      .select({ value: count() })
+                                      .from(platformAuditEvents)
+                                      .where(
+                                          and(
+                                              prefix,
+                                              lt(
+                                                  platformAuditEvents.id,
+                                                  firstHeldId
+                                              )
+                                          )
+                                      )
+                              )[0]?.value ?? 0)
+
+                    const deletable = and(
+                        prefix,
+                        firstHeldId === undefined
+                            ? undefined
+                            : lt(platformAuditEvents.id, firstHeldId),
+                        // Defence in depth: even if the id bound were wrong, a held row is
+                        // never in the delete batch.
+                        not(ACTIVE_PLATFORM_HOLD)
+                    )
                     const truncated = eligible > rowCap
 
                     const batch = await tx
@@ -480,6 +637,15 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                         .where(deletable)
                         .orderBy(asc(platformAuditEvents.id))
                         .limit(rowCap)
+
+                    // The hold is the binding stop only when the cap did not stop us first.
+                    // A run that deleted `rowCap` rows and has not reached the hold yet reports
+                    // `blockedByHold: 0`; the next run will reach it.
+                    const blockedByHold =
+                        firstHeldId !== undefined &&
+                        batch.length >= eligibleBeforeHold
+                            ? eligible - eligibleBeforeHold
+                            : 0
 
                     const previous = await tx
                         .select({
@@ -505,7 +671,9 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                         return {
                             eligible,
                             deleted: 0,
+                            blockedByHold,
                             truncated,
+                            skippedByLock: false,
                             checkpoint: null,
                             preview: draft,
                         }
@@ -517,7 +685,9 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                         return {
                             eligible,
                             deleted: 0,
+                            blockedByHold,
                             truncated,
+                            skippedByLock: false,
                             checkpoint: null,
                             preview: null,
                         }
@@ -541,7 +711,9 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                     return {
                         eligible,
                         deleted: batch.length,
+                        blockedByHold,
                         truncated,
+                        skippedByLock: false,
                         checkpoint: written,
                         preview: null,
                     }

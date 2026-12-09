@@ -55,8 +55,4 @@ export class UserConflict extends domainError('UserConflict', 'conflict')<{
 
 /** Every failure a user use case can raise on purpose. */
 export type UserDomainFailure =
-    | UserNotFound
-    | EmailTaken
-    | UserForbidden
-    | UserInvalid
-    | UserConflict
+    UserNotFound | EmailTaken | UserForbidden | UserInvalid | UserConflict

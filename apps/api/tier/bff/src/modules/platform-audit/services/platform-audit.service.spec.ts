@@ -1,14 +1,25 @@
+import { randomUUID } from 'node:crypto'
+
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
     PlatformAuditEvent,
+    PlatformAuditLegalHoldCreate,
+    PlatformAuditLegalHoldsQuery,
     PlatformAuditListQuery,
+    PlatformAuditRetentionUpdate,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
+import type {
+    AuditLegalHoldRow,
+    RetentionEnforcementRunRow,
+    RetentionPolicyRow,
+} from '@deployer/nest-schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
+import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
     PlatformAuditRepository,
@@ -18,7 +29,15 @@ import {
     type NewPlatformAuditRow,
     type PruneInput,
 } from '../repositories/platform-audit.repository'
+import {
+    PlatformAuditRetentionRepository,
+    type LegalHoldCreate,
+    type PlatformAuditRetentionRepositoryShape,
+    type RetentionPolicyUpsert,
+    type RetentionRunRecord,
+} from '../repositories/platform-audit-retention.repository'
 
+import { holdCoversEvent } from './platform-audit.holds'
 import { hashPlatformAuditCheckpoint } from './platform-audit.hash'
 import {
     PLATFORM_AUDIT_RETENTION_ENV,
@@ -33,6 +52,7 @@ import {
 class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
     readonly rows: PlatformAuditRow[] = []
     readonly checkpointRows: PlatformAuditCheckpointRow[] = []
+    readonly holds: AuditLegalHoldRow[] = []
     lastListQuery: PlatformAuditListQuery | null = null
     private nextCheckpointId = 1
 
@@ -247,12 +267,30 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 (row) => row.occurredAt.getTime() >= cutoff
             )
             const bound = firstRetained?.id ?? Number.POSITIVE_INFINITY
-            const deletable = ordered.filter(
+            const prefix = ordered.filter(
                 (row) => row.occurredAt.getTime() < cutoff && row.id < bound
             )
-            const batch = deletable.slice(0, rowCap)
-            const eligible = deletable.length
+            const isHeld = (row: PlatformAuditRow) =>
+                this.holds.some((hold) =>
+                    holdCoversEvent(hold, {
+                        scope: 'platform_audit',
+                        actorUserId: row.actorUserId,
+                        resourceType: row.resourceType,
+                        resourceId: row.resourceId,
+                        projectId: row.projectId,
+                        occurredAt: row.occurredAt,
+                    })
+                )
+            const firstHeldIndex = prefix.findIndex(isHeld)
+            const beforeHold =
+                firstHeldIndex === -1 ? prefix : prefix.slice(0, firstHeldIndex)
+            const batch = beforeHold.slice(0, rowCap)
+            const eligible = prefix.length
             const truncated = eligible > rowCap
+            const blockedByHold =
+                firstHeldIndex !== -1 && batch.length >= beforeHold.length
+                    ? eligible - beforeHold.length
+                    : 0
             const previousCheckpointHash =
                 this.checkpointRows[this.checkpointRows.length - 1]
                     ?.checkpointHash ?? null
@@ -272,7 +310,9 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 return {
                     eligible,
                     deleted: 0,
+                    blockedByHold,
                     truncated,
+                    skippedByLock: false,
                     checkpoint: null,
                     preview: draft,
                 }
@@ -281,7 +321,9 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 return {
                     eligible,
                     deleted: 0,
+                    blockedByHold,
                     truncated,
+                    skippedByLock: false,
                     checkpoint: null,
                     preview: null,
                 }
@@ -304,10 +346,178 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
             return {
                 eligible,
                 deleted: batch.length,
+                blockedByHold,
                 truncated,
+                skippedByLock: false,
                 checkpoint: written,
                 preview: null,
             }
+        })
+    }
+}
+
+/** The policy/hold/run ledger the service reads; in memory so no database is opened. */
+class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRepositoryShape {
+    policyRow: RetentionPolicyRow | null = null
+    readonly runRows: RetentionEnforcementRunRow[] = []
+    private nextRunId = 1
+
+    constructor(readonly holds: AuditLegalHoldRow[] = []) {}
+
+    policy(): ReturnType<PlatformAuditRetentionRepositoryShape['policy']> {
+        return Effect.sync(() =>
+            this.policyRow?.scope === 'platform_audit' ? this.policyRow : null
+        )
+    }
+
+    listPolicies(): ReturnType<
+        PlatformAuditRetentionRepositoryShape['listPolicies']
+    > {
+        return Effect.sync(() =>
+            this.policyRow === null ? [] : [this.policyRow]
+        )
+    }
+
+    upsertPolicy(
+        input: RetentionPolicyUpsert
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['upsertPolicy']> {
+        return Effect.sync(() => {
+            const now = new Date('2026-12-07T12:00:00.000Z')
+            const row: RetentionPolicyRow = {
+                id: this.policyRow?.id ?? randomUUID(),
+                scope: input.scope,
+                enabled: input.enabled,
+                retentionDays: input.retentionDays,
+                maxRows: input.maxRows,
+                updatedBy: input.updatedBy,
+                createdAt: this.policyRow?.createdAt ?? now,
+                updatedAt: now,
+            }
+            this.policyRow = row
+            return row
+        })
+    }
+
+    listHolds(
+        query: PlatformAuditLegalHoldsQuery
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['listHolds']> {
+        return Effect.sync(() =>
+            this.holds.filter(
+                (hold) =>
+                    (query.scope === undefined || hold.scope === query.scope) &&
+                    (query.active === undefined ||
+                        (hold.releasedAt === null) === query.active)
+            )
+        )
+    }
+
+    activeHolds(
+        scope: 'platform_audit' | 'auth_audit'
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['activeHolds']> {
+        return Effect.sync(() =>
+            this.holds.filter(
+                (hold) => hold.scope === scope && hold.releasedAt === null
+            )
+        )
+    }
+
+    createHold(
+        input: LegalHoldCreate
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['createHold']> {
+        return Effect.sync(() => {
+            const row: AuditLegalHoldRow = {
+                id: randomUUID(),
+                scope: input.scope,
+                actorUserId: input.actorUserId ?? null,
+                resourceType: input.resourceType ?? null,
+                resourceId: input.resourceId ?? null,
+                projectId: input.projectId ?? null,
+                windowFrom:
+                    input.windowFrom === undefined
+                        ? null
+                        : new Date(input.windowFrom),
+                windowTo:
+                    input.windowTo === undefined
+                        ? null
+                        : new Date(input.windowTo),
+                reason: input.reason,
+                createdBy: input.createdBy,
+                releasedBy: null,
+                releasedAt: null,
+                createdAt: new Date('2026-12-07T12:00:00.000Z'),
+            }
+            this.holds.push(row)
+            return row
+        })
+    }
+
+    holdById(
+        id: string
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['holdById']> {
+        return Effect.sync(
+            () => this.holds.find((hold) => hold.id === id) ?? null
+        )
+    }
+
+    releaseHold(input: {
+        readonly id: string
+        readonly releasedBy: string
+        readonly releasedAt: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['releaseHold']> {
+        return Effect.sync(() => {
+            const row = this.holds.find(
+                (hold) => hold.id === input.id && hold.releasedAt === null
+            )
+            if (row === undefined) return null
+            row.releasedBy = input.releasedBy
+            row.releasedAt = input.releasedAt
+            return row
+        })
+    }
+
+    latestRun(
+        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['latestRun']> {
+        return Effect.sync(
+            () =>
+                this.runRows.filter((run) => run.scope === scope).at(-1) ?? null
+        )
+    }
+
+    latestFailedRun(
+        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['latestFailedRun']> {
+        return Effect.sync(
+            () =>
+                this.runRows
+                    .filter(
+                        (run) => run.scope === scope && run.status === 'failed'
+                    )
+                    .at(-1) ?? null
+        )
+    }
+
+    recordRun(
+        input: RetentionRunRecord
+    ): ReturnType<PlatformAuditRetentionRepositoryShape['recordRun']> {
+        return Effect.sync(() => {
+            const row: RetentionEnforcementRunRow = {
+                id: this.nextRunId,
+                scope: input.scope,
+                trigger: input.trigger,
+                status: input.status,
+                cutoff: input.cutoff,
+                eligible: input.eligible,
+                deleted: input.deleted,
+                blockedByHold: input.blockedByHold,
+                checkpointId: input.checkpointId,
+                error: input.error,
+                startedAt: input.startedAt,
+                finishedAt: input.finishedAt,
+            }
+            this.nextRunId += 1
+            this.runRows.push(row)
+            return row
         })
     }
 }
@@ -329,6 +539,9 @@ const event = (
 
 function harness(pruneRowCap?: number) {
     const repository = new MemoryPlatformAuditRepository()
+    const retention = new MemoryPlatformAuditRetentionRepository(
+        repository.holds
+    )
     const service =
         pruneRowCap === undefined
             ? new PlatformAuditService.live()
@@ -336,17 +549,27 @@ function harness(pruneRowCap?: number) {
     const run = <A>(effect: Effect.Effect<A, unknown>) =>
         Effect.runPromise(effect)
     const provide = <A, E>(
-        effect: Effect.Effect<A, E, PlatformAuditRepository | DatabasePort>
+        effect: Effect.Effect<
+            A,
+            E,
+            | PlatformAuditRepository
+            | PlatformAuditRetentionRepository
+            | DatabasePort
+        >
     ) =>
         run(
             effect.pipe(
                 Effect.provideService(PlatformAuditRepository, repository),
+                Effect.provideService(
+                    PlatformAuditRetentionRepository,
+                    retention
+                ),
                 Effect.provideService(DatabasePort, {
                     db: null as never,
                 })
             )
         )
-    return { repository, service, provide }
+    return { repository, retention, service, provide }
 }
 
 const DAY_MS = 86_400_000
@@ -1251,5 +1474,276 @@ describe('the platform audit verify checkpoint anchors', () => {
             reason: 'checkpoint-chain-mismatch',
             checkpointId: newest.id,
         })
+    })
+})
+
+describe('the platform audit legal-hold prune', () => {
+    it('stops at the first held row and reports what the hold blocked', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, retention, service, provide } = harness()
+        const first = await provide(
+            service.append(event({ occurredAt: oldInstant(100) }))
+        )
+        const held = await provide(
+            service.append(
+                event({
+                    occurredAt: oldInstant(90),
+                    resourceId: 'svc-held',
+                })
+            )
+        )
+        const third = await provide(
+            service.append(event({ occurredAt: oldInstant(80) }))
+        )
+        const recent = await provide(
+            service.append(event({ occurredAt: new Date() }))
+        )
+        await provide(
+            retention.createHold({
+                scope: 'platform_audit',
+                resourceType: 'service',
+                resourceId: 'svc-held',
+                reason: 'Litigation hold',
+                createdBy: 'admin-1',
+            })
+        )
+
+        const result = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+
+        expect(result).toMatchObject({
+            deleted: 1,
+            eligible: 3,
+            blockedByHold: 2,
+            truncated: false,
+        })
+        expect(result.checkpoint).toMatchObject({
+            lastPrunedId: first.id,
+            prunedCount: 1,
+        })
+        // The held row and the rows after it remain, even though all three are
+        // older than the cutoff: deleting around the hold would break the chain.
+        expect(repository.rows.map((row) => row.id)).toEqual([
+            held.id,
+            third.id,
+            recent.id,
+        ])
+    })
+
+    it('never deletes a held row, even with confirm: true on a later run', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, retention, service, provide } = harness()
+        await provide(
+            service.append(
+                event({
+                    occurredAt: oldInstant(100),
+                    resourceId: 'svc-held',
+                })
+            )
+        )
+        const later = await provide(
+            service.append(event({ occurredAt: oldInstant(90) }))
+        )
+        await provide(
+            retention.createHold({
+                scope: 'platform_audit',
+                resourceId: 'svc-held',
+                reason: 'Litigation hold',
+                createdBy: 'admin-1',
+            })
+        )
+
+        const first = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        const second = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+
+        expect(first).toMatchObject({ deleted: 0, blockedByHold: 2 })
+        expect(second).toMatchObject({ deleted: 0, blockedByHold: 2 })
+        expect(repository.rows.map((row) => row.id)).toEqual([1, later.id])
+        expect(
+            repository.rows.some((row) => row.resourceId === 'svc-held')
+        ).toBe(true)
+    })
+
+    it('reports an intact chain when a checkpoint ends just before a held row', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { retention, service, provide } = harness()
+        const first = await provide(
+            service.append(event({ occurredAt: oldInstant(100) }))
+        )
+        await provide(
+            service.append(
+                event({
+                    occurredAt: oldInstant(90),
+                    resourceId: 'svc-held',
+                })
+            )
+        )
+        await provide(service.append(event({ occurredAt: new Date() })))
+        await provide(
+            retention.createHold({
+                scope: 'platform_audit',
+                resourceId: 'svc-held',
+                reason: 'Litigation hold',
+                createdBy: 'admin-1',
+            })
+        )
+
+        const pruned = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        expect(pruned.checkpoint?.lastPrunedId).toBe(first.id)
+
+        const verification = await provide(service.verify({ limit: 1000 }))
+
+        expect(verification).toMatchObject({ ok: true, broken: null })
+    })
+})
+
+describe('the platform audit retention policy row', () => {
+    const policyRow = (patch: Partial<RetentionPolicyRow> = {}) => {
+        const now = new Date('2026-12-07T12:00:00.000Z')
+        return {
+            id: randomUUID(),
+            scope: 'platform_audit' as const,
+            enabled: true,
+            retentionDays: 30,
+            maxRows: null,
+            updatedBy: null,
+            createdAt: now,
+            updatedAt: now,
+            ...patch,
+        }
+    }
+
+    it('wins over the environment when a row exists', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '90'
+        const { retention, service, provide } = harness()
+        retention.policyRow = policyRow()
+
+        const status = await provide(service.retention())
+
+        expect(status).toMatchObject({
+            source: 'policy',
+            enabled: true,
+            usable: true,
+            retentionDays: 30,
+            maxRows: null,
+            configurationError: null,
+        })
+    })
+
+    it('surfaces an out-of-bounds stored value as a configuration error', async () => {
+        const { retention, service, provide } = harness()
+        retention.policyRow = policyRow({ retentionDays: 6 })
+
+        const status = await provide(service.retention())
+
+        expect(status).toMatchObject({
+            source: 'policy',
+            usable: false,
+            retentionDays: null,
+            cutoff: null,
+        })
+        expect(status.configurationError).toContain('at least 7 days')
+    })
+
+    it('writes a policy row and records the change', async () => {
+        const { retention, service, provide } = harness()
+
+        const written = await provide(
+            service.updateRetention(
+                {
+                    scope: 'platform_audit',
+                    enabled: true,
+                    retentionDays: 45,
+                },
+                { userId: 'admin-1', label: 'Ada Lovelace' }
+            )
+        )
+
+        expect(written).toMatchObject({
+            scope: 'platform_audit',
+            enabled: true,
+            retentionDays: 45,
+            maxRows: null,
+            updatedBy: 'admin-1',
+        })
+        expect(retention.policyRow?.retentionDays).toBe(45)
+        const status = await provide(service.retention())
+        expect(status).toMatchObject({
+            source: 'policy',
+            retentionDays: 45,
+        })
+    })
+
+    it('creates and releases a hold, recording both decisions', async () => {
+        const { repository, service, provide } = harness()
+        const actor = { userId: 'admin-1', label: 'Ada Lovelace' }
+
+        const created = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    actorUserId: 'user-1',
+                    reason: 'Litigation hold',
+                },
+                actor
+            )
+        )
+        expect(created).toMatchObject({
+            scope: 'platform_audit',
+            actorUserId: 'user-1',
+            active: true,
+        })
+
+        const released = await provide(
+            service.releaseHold(
+                { id: created.id, reason: 'Matter closed' },
+                actor
+            )
+        )
+        expect(released).toMatchObject({
+            active: false,
+            releasedBy: 'admin-1',
+        })
+
+        expect(repository.rows.map((row) => row.action)).toContain(
+            'legal-hold.created'
+        )
+        expect(repository.rows.map((row) => row.action)).toContain(
+            'legal-hold.released'
+        )
+    })
+
+    it('refuses a second release of the same hold', async () => {
+        const { service, provide } = harness()
+        const actor = { userId: 'admin-1', label: 'Ada Lovelace' }
+        const created = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-1',
+                    reason: 'Litigation hold',
+                },
+                actor
+            )
+        )
+        await provide(
+            service.releaseHold(
+                { id: created.id, reason: 'Matter closed' },
+                actor
+            )
+        )
+
+        await expect(
+            provide(
+                service.releaseHold({ id: created.id, reason: 'Again' }, actor)
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldReleasedError)
     })
 })

@@ -2,8 +2,10 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
+import { ApiKeyDomainModule } from '../api-key/api-key.module'
 import { ApprovalDomainModule } from '../approval/approval.module'
 import { AuditDomainModule } from '../audit/audit.module'
+import { PushDomainModule } from '../push/push.module'
 import { RoleDomainModule } from '../role/role.module'
 import { StepUpDomainModule } from '../step-up/step-up.module'
 
@@ -28,6 +30,8 @@ export class UserDomainModule extends createModuleContext(
             RoleDomainModule,
             AuditDomainModule,
             ApprovalDomainModule,
+            ApiKeyDomainModule,
+            PushDomainModule,
         ],
         providers: [
             // Every collaborator is yielded per operation, so the service is a plain class.

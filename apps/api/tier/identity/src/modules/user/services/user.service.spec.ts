@@ -67,6 +67,7 @@ function makeRepository() {
         listSessions: vi.fn(),
         revokeSession: vi.fn(),
         delete: vi.fn(),
+        anonymize: vi.fn(),
         revokeCredentials: vi.fn(),
         exportFor: vi.fn(),
         countByRole: vi.fn(),
@@ -1385,5 +1386,45 @@ describe('UserService', () => {
         repo.findById.mockReturnValue(Effect.succeed(null))
         const missing = await failureOf(service.delete(admin, 'ghost'))
         expect(missing).toMatchObject({ kind: 'not_found', id: 'ghost' })
+    })
+
+    describe('DSAR anonymisation', () => {
+        it('anonymises PII and credentials while keeping the user id', async () => {
+            repo.findById.mockReturnValue(
+                Effect.succeed(userRow({ id: 'user-1', role: 'viewer' }))
+            )
+            repo.anonymize.mockReturnValue(
+                Effect.succeed({
+                    sessions: 2,
+                    apiKeys: 1,
+                    passkeys: 1,
+                    memberships: 1,
+                })
+            )
+
+            const removed = await run(
+                service.anonymize(admin, 'user-1', 'subject asked by email')
+            )
+
+            expect(repo.anonymize).toHaveBeenCalledWith('user-1', {
+                name: 'Deleted user',
+                email: 'deleted-user-1@invalid.example',
+                image: null,
+            })
+            expect(removed).toEqual({
+                sessions: 2,
+                apiKeys: 1,
+                passkeys: 1,
+                memberships: 1,
+            })
+            expect(repo.delete).not.toHaveBeenCalled()
+        })
+
+        it("refuses to anonymise the caller's own account", async () => {
+            await expect(
+                failureOf(service.anonymize(admin, 'admin-1', 'self'))
+            ).resolves.toBeInstanceOf(UserForbidden)
+            expect(repo.anonymize).not.toHaveBeenCalled()
+        })
     })
 })

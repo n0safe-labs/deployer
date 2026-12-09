@@ -7,9 +7,14 @@ import type { UserListInput } from '@deployer/identity-contracts/modules/user/li
 import {
     account,
     apikey,
+    passkey,
+    pushSubscription,
     session,
+    twoFactor,
     user,
+    userVapidKeys,
 } from '@deployer/nest-schema/global/identity/auth'
+import { organizationMember } from '@deployer/nest-schema/global/identity/organization'
 import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
 import { projects } from '@deployer/nest-schema/global/project/deployment'
 import {
@@ -106,6 +111,29 @@ export type UserRepositoryShape = {
     readonly delete: (
         id: string
     ) => Effect.Effect<void, UserRepositoryFailure, DatabasePort>
+
+    /**
+     * DSAR erasure: anonymise the user row and remove every credential in ONE
+     * transaction. The id is kept so retained audit rows still have a referent;
+     * the row is never the evidence, the trail is.
+     */
+    readonly anonymize: (
+        id: string,
+        pii: {
+            readonly name: string
+            readonly email: string
+            readonly image: string | null
+        }
+    ) => Effect.Effect<
+        {
+            readonly sessions: number
+            readonly apiKeys: number
+            readonly passkeys: number
+            readonly memberships: number
+        },
+        UserRepositoryFailure,
+        DatabasePort
+    >
     /**
      * Ends every credential a user holds: their sessions and their API keys.
      *
@@ -522,6 +550,78 @@ export class UserRepository extends Context.Service<
                         if (refusal !== null) throw new Error(refusal)
 
                         await tx.delete(user).where(eq(user.id, id))
+                    })
+                )
+            })
+        }
+
+        anonymize(
+            id: string,
+            pii: {
+                readonly name: string
+                readonly email: string
+                readonly image: string | null
+            }
+        ): ReturnType<UserRepositoryShape['anonymize']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(() =>
+                    db.transaction(async (tx) => {
+                        const updated = await tx
+                            .update(user)
+                            .set({
+                                name: pii.name,
+                                email: pii.email,
+                                image: pii.image,
+                                // A pseudonymous row must not keep authority: no
+                                // credential survives, and a deleted account must
+                                // not count as an active administrator.
+                                role: 'user',
+                                banned: true,
+                                banReason: 'DSAR erasure',
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(user.id, id))
+                            .returning({ id: user.id })
+                        if (updated[0] === undefined) {
+                            throw new Error(`user ${id} no longer exists`)
+                        }
+
+                        const sessions = await tx
+                            .delete(session)
+                            .where(eq(session.userId, id))
+                            .returning({ id: session.id })
+                        const apiKeys = await tx
+                            .delete(apikey)
+                            .where(eq(apikey.referenceId, id))
+                            .returning({ id: apikey.id })
+                        const passkeys = await tx
+                            .delete(passkey)
+                            .where(eq(passkey.userId, id))
+                            .returning({ id: passkey.id })
+                        const memberships = await tx
+                            .delete(organizationMember)
+                            .where(eq(organizationMember.userId, id))
+                            .returning({ id: organizationMember.id })
+                        // Credential material with no evidentiary value: password/OAuth
+                        // accounts, TOTP secrets, delivery keys and device endpoints.
+                        await tx.delete(account).where(eq(account.userId, id))
+                        await tx
+                            .delete(twoFactor)
+                            .where(eq(twoFactor.userId, id))
+                        await tx
+                            .delete(userVapidKeys)
+                            .where(eq(userVapidKeys.userId, id))
+                        await tx
+                            .delete(pushSubscription)
+                            .where(eq(pushSubscription.userId, id))
+
+                        return {
+                            sessions: sessions.length,
+                            apiKeys: apiKeys.length,
+                            passkeys: passkeys.length,
+                            memberships: memberships.length,
+                        }
                     })
                 )
             })

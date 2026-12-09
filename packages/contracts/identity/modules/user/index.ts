@@ -3,6 +3,8 @@ import { openapi } from '@orpc/openapi'
 
 // Import all contract definitions
 import {
+    userAnonymizeContract,
+    userDsarSubjectContract,
     userRevokeSessionsContract,
     userSetBannedContract,
     userSessionRevokeContract,
@@ -39,6 +41,8 @@ export const userContract = oc
         setPassword: userSetPasswordContract,
         listSessions: userSessionsListContract,
         revokeSession: userSessionRevokeContract,
+        dsarSubject: userDsarSubjectContract,
+        anonymize: userAnonymizeContract,
         exportSelf: selfExportContract,
         deleteSelf: selfDeleteContract,
     })

@@ -228,9 +228,173 @@ export const RUNTIME_LOG_COLLECT_INTERVAL_MS = 5_000
 /** The bounded tail per container per tick; a burst is picked up on the next tick. */
 export const RUNTIME_LOG_TAIL = 500
 
-/** Retention cutoff; exported so the read side reports the same window the collector keeps. */
+/**
+ * The hard safety bounds, independent of the stored policy.
+ *
+ * A policy row is operator input; these bounds are the product minimum. A row
+ * outside them is reported as a configuration error and the effective window
+ * falls back to the last known good/default values, so a typo cannot delete the
+ * whole store or disable pruning forever.
+ */
+export const RUNTIME_LOG_RETENTION_MIN_DAYS = 7
+export const RUNTIME_LOG_RETENTION_MAX_DAYS = 3_650
+export const RUNTIME_LOG_MIN_ROWS = 10_000
+export const RUNTIME_LOG_MAX_ROWS_LIMIT = 5_000_000
+
+/** The environment fallbacks used only when a `runtime_logs` policy row is absent. */
+export const RUNTIME_LOG_RETENTION_DAYS_ENV = 'RUNTIME_LOG_RETENTION_DAYS'
+export const RUNTIME_LOG_MAX_ROWS_ENV = 'RUNTIME_LOG_MAX_ROWS'
+
+/** The policy row fields the resolver needs; the repository's row is structurally wider. */
+export type StoredRuntimeLogPolicy = {
+    readonly enabled: boolean
+    readonly retentionDays: number
+    readonly maxRows: number | null
+}
+
+/** Where the effective runtime-log window came from. */
+export type RuntimeLogRetentionSource = 'policy' | 'environment' | 'default'
+
+/** The effective runtime-log retention: parsed values plus why they are what they are. */
+export type RuntimeLogRetentionPolicy = {
+    /** False parks pruning without deleting the configured window. */
+    readonly enabled: boolean
+    /** The effective day window, always inside the hard bounds. */
+    readonly days: number
+    /** The effective hard row bound, always inside the hard bounds. */
+    readonly maxRows: number
+    readonly source: RuntimeLogRetentionSource
+    /** Why a stored/environment value was unusable, or null when it was accepted. */
+    readonly configurationError: string | null
+}
+
+function wholeNumber(raw: unknown): number | null {
+    if (typeof raw === 'number') {
+        return Number.isSafeInteger(raw) ? raw : null
+    }
+    if (typeof raw !== 'string' || !/^-?\d+$/.test(raw.trim())) return null
+    const value = Number(raw.trim())
+    return Number.isSafeInteger(value) ? value : null
+}
+
+function parseDays(raw: unknown): number | null {
+    const value = wholeNumber(raw)
+    if (value === null) return null
+    if (
+        value < RUNTIME_LOG_RETENTION_MIN_DAYS ||
+        value > RUNTIME_LOG_RETENTION_MAX_DAYS
+    ) {
+        return null
+    }
+    return value
+}
+
+function parseRows(raw: unknown): number | null {
+    const value = wholeNumber(raw)
+    if (value === null) return null
+    if (value < RUNTIME_LOG_MIN_ROWS || value > RUNTIME_LOG_MAX_ROWS_LIMIT) {
+        return null
+    }
+    return value
+}
+
+function environmentPolicy(
+    env: Readonly<Record<string, string | undefined>>,
+    configurationError: string | null
+): RuntimeLogRetentionPolicy {
+    const rawDays = env[RUNTIME_LOG_RETENTION_DAYS_ENV]
+    const rawRows = env[RUNTIME_LOG_MAX_ROWS_ENV]
+    const days = rawDays === undefined ? RUNTIME_LOG_RETENTION_DAYS : parseDays(rawDays)
+    const rows = rawRows === undefined ? RUNTIME_LOG_MAX_ROWS : parseRows(rawRows)
+    const problems: string[] = []
+    if (days === null) {
+        problems.push(
+            `${RUNTIME_LOG_RETENTION_DAYS_ENV} must be a whole number between ${String(RUNTIME_LOG_RETENTION_MIN_DAYS)} and ${String(RUNTIME_LOG_RETENTION_MAX_DAYS)}.`
+        )
+    }
+    if (rows === null) {
+        problems.push(
+            `${RUNTIME_LOG_MAX_ROWS_ENV} must be a whole number between ${String(RUNTIME_LOG_MIN_ROWS)} and ${String(RUNTIME_LOG_MAX_ROWS_LIMIT)}.`
+        )
+    }
+    const source: RuntimeLogRetentionSource =
+        rawDays === undefined && rawRows === undefined
+            ? 'default'
+            : 'environment'
+    return {
+        enabled: true,
+        days: days ?? RUNTIME_LOG_RETENTION_DAYS,
+        maxRows: rows ?? RUNTIME_LOG_MAX_ROWS,
+        source,
+        configurationError:
+            configurationError ??
+            (problems.length === 0 ? null : problems.join(' ')),
+    }
+}
+
+/**
+ * Resolve the effective runtime-log retention.
+ *
+ * A stored row wins; the environment is the fallback only when the row is
+ * absent. An invalid stored row does NOT silently become the new window: its
+ * values are replaced with the fallback, and `configurationError` names the
+ * field so the caller can log it once and the next valid read can recover.
+ */
+export function resolveRuntimeLogRetention(
+    policy: StoredRuntimeLogPolicy | null,
+    env: Readonly<Record<string, string | undefined>> = process.env
+): RuntimeLogRetentionPolicy {
+    if (policy === null) return environmentPolicy(env, null)
+
+    const days = parseDays(policy.retentionDays)
+    const rows =
+        policy.maxRows === null
+            ? parseRows(env[RUNTIME_LOG_MAX_ROWS_ENV]) ?? RUNTIME_LOG_MAX_ROWS
+            : parseRows(policy.maxRows)
+    if (days === null || rows === null) {
+        const problems: string[] = []
+        if (days === null) {
+            problems.push(
+                `retention_policies.runtime_logs.retention_days must be a whole number between ${String(RUNTIME_LOG_RETENTION_MIN_DAYS)} and ${String(RUNTIME_LOG_RETENTION_MAX_DAYS)}.`
+            )
+        }
+        if (rows === null) {
+            problems.push(
+                `retention_policies.runtime_logs.max_rows must be a whole number between ${String(RUNTIME_LOG_MIN_ROWS)} and ${String(RUNTIME_LOG_MAX_ROWS_LIMIT)}.`
+            )
+        }
+        const fallback = environmentPolicy(env, problems.join(' '))
+        return {
+            ...fallback,
+            enabled: policy.enabled,
+            source: 'policy',
+        }
+    }
+
+    return {
+        enabled: policy.enabled,
+        days,
+        maxRows: rows,
+        source: 'policy',
+        configurationError: null,
+    }
+}
+
+/** The cutoff for a specific day window, used when the caller already resolved a policy. */
+export function runtimeLogRetentionCutoffFor(now: Date, days: number): Date {
+    return new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
+}
+
+/**
+ * Retention cutoff; exported so the read side reports the same window the collector keeps.
+ *
+ * Kept with its original signature for callers that have no resolved policy (tests,
+ * a boot-time probe). The live collector/read path resolves the stored row first and
+ * calls {@link runtimeLogRetentionCutoffFor}.
+ */
 export function runtimeLogRetentionCutoff(now: Date): Date {
-    return new Date(
-        now.getTime() - RUNTIME_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000
+    return runtimeLogRetentionCutoffFor(
+        now,
+        resolveRuntimeLogRetention(null, process.env).days
     )
 }

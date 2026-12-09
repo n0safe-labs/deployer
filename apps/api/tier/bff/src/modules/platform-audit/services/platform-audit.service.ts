@@ -6,20 +6,36 @@ import type {
     PlatformAuditExport,
     PlatformAuditExportBoundary,
     PlatformAuditExportQuery,
+    PlatformAuditLegalHold,
+    PlatformAuditLegalHoldCreate,
+    PlatformAuditLegalHoldRelease,
+    PlatformAuditLegalHoldsPage,
+    PlatformAuditLegalHoldsQuery,
     PlatformAuditListQuery,
     PlatformAuditPage,
     PlatformAuditPruneBody,
     PlatformAuditPruneResult,
     PlatformAuditRetention,
+    PlatformAuditRetentionPolicy,
+    PlatformAuditRetentionUpdate,
     PlatformAuditVerification,
     PlatformAuditVerifyQuery,
+    RetentionEnforcementRun,
 } from '@deployer/bff-contracts'
 import type { PlatformAuditMetadata } from '@deployer/nest-schema/global/platform/platform-audit'
+import type {
+    AuditLegalHoldRow,
+    RetentionEnforcementRunRow,
+    RetentionPolicyRow,
+} from '@deployer/nest-schema/global/platform/retention'
 import type {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import { PlatformAuditLegalHoldInvalidError } from '../platform-audit.legal-hold-invalid.error'
+import { PlatformAuditLegalHoldNotFoundError } from '../platform-audit.legal-hold-not-found.error'
+import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
@@ -29,7 +45,15 @@ import {
     type PlatformAuditCheckpointRow,
     type PlatformAuditRow,
 } from '../repositories/platform-audit.repository'
+import {
+    PlatformAuditRetentionRepository,
+    type LegalHoldCreate,
+} from '../repositories/platform-audit-retention.repository'
 
+import {
+    hasLegalHoldSubject,
+    legalHoldWindowIsOrdered,
+} from './platform-audit.holds'
 import {
     hashPlatformAuditCheckpoint,
     hashPlatformAuditEvent,
@@ -39,7 +63,8 @@ import {
     PLATFORM_AUDIT_PRUNE_ROW_CAP,
     PLATFORM_AUDIT_RETENTION_MAX_DAYS,
     PLATFORM_AUDIT_RETENTION_MIN_DAYS,
-    readPlatformAuditRetentionConfig,
+    PLATFORM_AUDIT_RETENTION_SCOPE,
+    resolvePlatformAuditRetention,
 } from './platform-audit.retention'
 import { verifyPlatformAuditChain } from './platform-audit.verify'
 
@@ -62,6 +87,12 @@ export type PlatformAuditEventInput = {
     readonly userAgent?: string | null
     /** Tests can pin the instant; production appends use "now". */
     readonly occurredAt?: Date
+}
+
+/** Who asked for an admin action: the session user, or a named system actor. */
+export type PlatformAuditActor = {
+    readonly userId: string | null
+    readonly label: string
 }
 
 export type PlatformAuditServiceShape = {
@@ -110,23 +141,89 @@ export type PlatformAuditServiceShape = {
     readonly retention: () => Effect.Effect<
         PlatformAuditRetention,
         StorageFailure,
-        PlatformAuditRepository | DatabasePort
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
+    >
+
+    /**
+     * Write one scope's policy. The row wins over the environment from the next read.
+     *
+     * The platform-audit scope is this module's; the other two are written here because the
+     * table is platform-wide configuration, but their services read the row they own.
+     */
+    readonly updateRetention: (
+        input: PlatformAuditRetentionUpdate,
+        actor: PlatformAuditActor
+    ) => Effect.Effect<
+        PlatformAuditRetentionPolicy,
+        StorageFailure,
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
+    >
+
+    /** Every stored retention policy, one row per scope (the panel's table). */
+    readonly retentionPolicies: () => Effect.Effect<
+        { readonly items: readonly PlatformAuditRetentionPolicy[] },
+        StorageFailure,
+        PlatformAuditRetentionRepository | DatabasePort
+    >
+
+    /** Legal holds, newest first, optionally narrowed by scope and active state. */
+    readonly holds: (
+        query: PlatformAuditLegalHoldsQuery
+    ) => Effect.Effect<
+        PlatformAuditLegalHoldsPage,
+        StorageFailure,
+        PlatformAuditRetentionRepository | DatabasePort
+    >
+
+    /** Create an active hold and record the decision against the audit trail. */
+    readonly createHold: (
+        input: PlatformAuditLegalHoldCreate,
+        actor: PlatformAuditActor
+    ) => Effect.Effect<
+        PlatformAuditLegalHold,
+        PlatformAuditLegalHoldInvalidError | StorageFailure,
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
+    >
+
+    /** Release an active hold; a released row is kept as evidence of who ended it and why. */
+    readonly releaseHold: (
+        input: { readonly id: string } & PlatformAuditLegalHoldRelease,
+        actor: PlatformAuditActor
+    ) => Effect.Effect<
+        PlatformAuditLegalHold,
+        | PlatformAuditLegalHoldInvalidError
+        | PlatformAuditLegalHoldNotFoundError
+        | PlatformAuditLegalHoldReleasedError
+        | StorageFailure,
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
     >
 
     /**
      * Dry-run or delete the prefix older than the configured cutoff.
      *
      * A dry run is the default and deletes nothing. A real prune requires `confirm: true` and a
-     * usable retention window; both refusals are typed domain errors.
+     * usable retention window; both refusals are typed domain errors. The delete stops at the
+     * first held row, so the chain keeps a contiguous prefix.
      */
     readonly prune: (
-        input: PlatformAuditPruneBody
+        input: PlatformAuditPruneBody,
+        options?: { readonly skipIfLocked?: boolean }
     ) => Effect.Effect<
         PlatformAuditPruneResult,
         | PlatformAuditPruneUnconfirmedError
         | PlatformAuditRetentionUnavailableError
         | StorageFailure,
-        PlatformAuditRepository | DatabasePort
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
     >
 }
 
@@ -224,6 +321,9 @@ function toEvent(row: PlatformAuditRow): PlatformAuditEvent {
             ...(row.metadata.changedKeys === undefined
                 ? {}
                 : { changedKeys: [...row.metadata.changedKeys] }),
+            ...(row.metadata.reason === undefined
+                ? {}
+                : { reason: row.metadata.reason }),
         },
         ip: row.ip,
         userAgent: row.userAgent,
@@ -270,6 +370,82 @@ function toCheckpointPreview(
         checkpointHash: row.checkpointHash,
         previousCheckpointHash: row.previousCheckpointHash,
     }
+}
+
+const isoOrNull = (value: Date | null): string | null =>
+    value === null ? null : value.toISOString()
+
+function toLegalHold(row: AuditLegalHoldRow): PlatformAuditLegalHold {
+    return {
+        id: row.id,
+        scope: row.scope,
+        actorUserId: row.actorUserId,
+        resourceType: row.resourceType,
+        resourceId: row.resourceId,
+        projectId: row.projectId,
+        windowFrom: isoOrNull(row.windowFrom),
+        windowTo: isoOrNull(row.windowTo),
+        reason: row.reason,
+        createdBy: row.createdBy,
+        releasedBy: row.releasedBy,
+        releasedAt: isoOrNull(row.releasedAt),
+        createdAt: row.createdAt.toISOString(),
+        active: row.releasedAt === null,
+    }
+}
+
+function toRetentionPolicy(
+    row: RetentionPolicyRow
+): PlatformAuditRetentionPolicy {
+    return {
+        id: row.id,
+        scope: row.scope,
+        enabled: row.enabled,
+        retentionDays: row.retentionDays,
+        maxRows: row.maxRows,
+        updatedBy: row.updatedBy,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+function toEnforcementRun(
+    row: RetentionEnforcementRunRow
+): RetentionEnforcementRun {
+    return {
+        id: row.id,
+        scope: row.scope,
+        trigger: row.trigger,
+        status: row.status,
+        cutoff: isoOrNull(row.cutoff),
+        eligible: row.eligible,
+        deleted: row.deleted,
+        blockedByHold: row.blockedByHold,
+        checkpointId: row.checkpointId,
+        error: row.error,
+        startedAt: row.startedAt.toISOString(),
+        finishedAt: isoOrNull(row.finishedAt),
+    }
+}
+
+/** The hold's subject as one safe sentence for the list and the audit summary. */
+function holdSubjectSummary(input: {
+    readonly actorUserId: string | null
+    readonly resourceType: string | null
+    readonly resourceId: string | null
+    readonly projectId: string | null
+}): string {
+    const parts: string[] = []
+    if (input.actorUserId !== null) parts.push(`actor ${input.actorUserId}`)
+    if (input.resourceId !== null) {
+        parts.push(
+            input.resourceType === null
+                ? `resource ${input.resourceId}`
+                : `${input.resourceType} ${input.resourceId}`
+        )
+    }
+    if (input.projectId !== null) parts.push(`project ${input.projectId}`)
+    return parts.length === 0 ? 'the scope' : parts.join(', ')
 }
 
 class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
@@ -435,9 +611,24 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
     retention(): ReturnType<PlatformAuditServiceShape['retention']> {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* PlatformAuditRepository
+            const retentionRepository = yield* PlatformAuditRetentionRepository
             const now = new Date()
-            const config = readPlatformAuditRetentionConfig(process.env, now)
-            const stats = yield* repository.stats()
+            const policy = yield* retentionRepository.policy(
+                PLATFORM_AUDIT_RETENTION_SCOPE
+            )
+            const config = resolvePlatformAuditRetention({
+                policy,
+                env: process.env,
+                now,
+            })
+            const [stats, holds, lastRun, lastFailure] = yield* Effect.all([
+                repository.stats(),
+                retentionRepository.activeHolds(PLATFORM_AUDIT_RETENTION_SCOPE),
+                retentionRepository.latestRun(PLATFORM_AUDIT_RETENTION_SCOPE),
+                retentionRepository.latestFailedRun(
+                    PLATFORM_AUDIT_RETENTION_SCOPE
+                ),
+            ])
             return {
                 enabled: config.enabled,
                 usable: config.usable,
@@ -456,17 +647,188 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                     stats.latestCheckpoint === null
                         ? null
                         : toCheckpoint(stats.latestCheckpoint),
+                source: config.source,
+                maxRows: config.maxRows,
+                holds: holds.map(toLegalHold),
+                lastRun: lastRun === null ? null : toEnforcementRun(lastRun),
+                lastFailure:
+                    lastFailure === null ? null : toEnforcementRun(lastFailure),
             }
         })
     }
 
+    updateRetention(
+        input: PlatformAuditRetentionUpdate,
+        actor: PlatformAuditActor
+    ): ReturnType<PlatformAuditServiceShape['updateRetention']> {
+        return Effect.gen({ self: this }, function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const row = yield* retentionRepository.upsertPolicy({
+                scope: input.scope,
+                enabled: input.enabled,
+                retentionDays: input.retentionDays,
+                // The audit trails have no row cap; storing one would imply a
+                // policy the pruner does not honour.
+                maxRows:
+                    input.scope === 'runtime_logs'
+                        ? (input.maxRows ?? null)
+                        : null,
+                updatedBy: actor.userId ?? actor.label,
+            })
+            yield* this.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action: 'retention.policy.updated',
+                resourceType: 'retention_policy',
+                resourceId: row.id,
+                summary: `Set ${input.scope} retention to ${String(input.retentionDays)} days (${input.enabled ? 'enabled' : 'disabled'})`,
+                metadata: {
+                    method: 'PUT',
+                    path: '/audit/retention',
+                    status: 200,
+                    changedKeys: [
+                        'scope',
+                        'enabled',
+                        'retentionDays',
+                        'maxRows',
+                    ],
+                },
+            })
+            return toRetentionPolicy(row)
+        })
+    }
+
+    retentionPolicies(): ReturnType<
+        PlatformAuditServiceShape['retentionPolicies']
+    > {
+        return Effect.gen(function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const rows = yield* retentionRepository.listPolicies()
+            return { items: rows.map(toRetentionPolicy) }
+        })
+    }
+
+    holds(
+        query: PlatformAuditLegalHoldsQuery
+    ): ReturnType<PlatformAuditServiceShape['holds']> {
+        return Effect.gen(function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const rows = yield* retentionRepository.listHolds(query)
+            return { items: rows.map(toLegalHold) }
+        })
+    }
+
+    createHold(
+        input: PlatformAuditLegalHoldCreate,
+        actor: PlatformAuditActor
+    ): ReturnType<PlatformAuditServiceShape['createHold']> {
+        return Effect.gen({ self: this }, function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            if (!hasLegalHoldSubject(input)) {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'A legal hold must name an actor, a resource id or a project.',
+                })
+            }
+            if (!legalHoldWindowIsOrdered(input)) {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'windowTo must be at or after windowFrom.',
+                })
+            }
+            const reason = input.reason.trim()
+            if (reason === '') {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'A legal hold needs a non-empty reason.',
+                })
+            }
+
+            const create: LegalHoldCreate = {
+                ...input,
+                reason,
+                createdBy: actor.userId ?? actor.label,
+            }
+            const row = yield* retentionRepository.createHold(create)
+            yield* this.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action: 'legal-hold.created',
+                resourceType: 'legal_hold',
+                resourceId: row.id,
+                summary: `Created a ${row.scope} legal hold on ${holdSubjectSummary(row)}: ${reason}`,
+                metadata: {
+                    method: 'POST',
+                    path: '/audit/holds',
+                    status: 200,
+                    reason,
+                },
+            })
+            return toLegalHold(row)
+        })
+    }
+
+    releaseHold(
+        input: { readonly id: string } & PlatformAuditLegalHoldRelease,
+        actor: PlatformAuditActor
+    ): ReturnType<PlatformAuditServiceShape['releaseHold']> {
+        return Effect.gen({ self: this }, function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const reason = input.reason.trim()
+            if (reason === '') {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'Releasing a legal hold needs a non-empty reason.',
+                })
+            }
+
+            const existing = yield* retentionRepository.holdById(input.id)
+            if (existing === null) {
+                return yield* new PlatformAuditLegalHoldNotFoundError({})
+            }
+            if (existing.releasedAt !== null) {
+                return yield* new PlatformAuditLegalHoldReleasedError({})
+            }
+
+            const row = yield* retentionRepository.releaseHold({
+                id: input.id,
+                releasedBy: actor.userId ?? actor.label,
+                releasedAt: new Date(),
+            })
+            // Another writer released it between the read and the update.
+            if (row === null) {
+                return yield* new PlatformAuditLegalHoldReleasedError({})
+            }
+            yield* this.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action: 'legal-hold.released',
+                resourceType: 'legal_hold',
+                resourceId: row.id,
+                summary: `Released a ${row.scope} legal hold on ${holdSubjectSummary(row)}: ${reason}`,
+                metadata: {
+                    method: 'POST',
+                    path: `/audit/holds/${row.id}/release`,
+                    status: 200,
+                    reason,
+                },
+            })
+            return toLegalHold(row)
+        })
+    }
+
     prune(
-        input: PlatformAuditPruneBody
+        input: PlatformAuditPruneBody,
+        options?: { readonly skipIfLocked?: boolean }
     ): ReturnType<PlatformAuditServiceShape['prune']> {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* PlatformAuditRepository
+            const retentionRepository = yield* PlatformAuditRetentionRepository
             const now = new Date()
-            const config = readPlatformAuditRetentionConfig(process.env, now)
+            const policy = yield* retentionRepository.policy(
+                PLATFORM_AUDIT_RETENTION_SCOPE
+            )
+            const config = resolvePlatformAuditRetention({
+                policy,
+                env: process.env,
+                now,
+            })
             const cutoff = config.cutoff
             const retentionDays = config.retentionDays
             if (!config.usable || cutoff === null || retentionDays === null) {
@@ -484,6 +846,7 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 cutoff,
                 rowCap: this.pruneRowCap,
                 dryRun,
+                skipIfLocked: options?.skipIfLocked === true,
                 buildCheckpoint: (facts) => ({
                     ...facts,
                     checkpointHash: hashPlatformAuditCheckpoint(facts),
@@ -495,7 +858,9 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 cutoff: cutoff.toISOString(),
                 deleted: outcome.deleted,
                 eligible: outcome.eligible,
+                blockedByHold: outcome.blockedByHold,
                 truncated: outcome.truncated,
+                skippedByLock: outcome.skippedByLock,
                 checkpoint:
                     outcome.checkpoint !== null
                         ? toCheckpoint(outcome.checkpoint)

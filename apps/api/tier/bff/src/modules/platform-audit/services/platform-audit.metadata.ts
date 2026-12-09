@@ -15,11 +15,18 @@ export function sanitizePlatformAuditMetadata(
     metadata: unknown
 ): PlatformAuditMetadata {
     const [method, path, status, changedKeys] = canonicalAuditMetadata(metadata)
+    const input =
+        metadata !== null && typeof metadata === 'object'
+            ? (metadata as Record<string, unknown>)
+            : {}
+    const reason =
+        typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : ''
     return {
         ...(typeof method === 'string' ? { method } : {}),
         ...(typeof path === 'string' ? { path } : {}),
         ...(typeof status === 'number' ? { status } : {}),
         ...(Array.isArray(changedKeys) ? { changedKeys } : {}),
+        ...(reason === '' ? {} : { reason }),
     }
 }
 

@@ -1,3 +1,5 @@
+export * from './compliance'
+export * from './retention'
 export * from './alert-evaluator'
 export * from './app-config'
 export * from './app-instance'

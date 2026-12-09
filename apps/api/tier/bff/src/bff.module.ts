@@ -25,6 +25,7 @@ import { DatabaseModule } from '@/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'
+import { AccessReviewModule } from './modules/access-review/access-review.module'
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
@@ -212,6 +213,7 @@ export class BffModule extends createModuleContext({
         AlertsModule,
         IngressModule,
         AccessModule,
+        AccessReviewModule,
         IdentitySsoModule,
         PlatformAuditModule,
         SettingsModule,

@@ -25,6 +25,16 @@ export type PlatformAuditMetadata = {
     readonly status?: number
     /** Changed field NAMES only (`FOO`, `BAR`), never their values. */
     readonly changedKeys?: readonly string[]
+    /**
+     * The one free-text sentence an operator supplied (a legal-hold reason).
+     *
+     * Kept OUT of `canonicalAuditMetadata`: appending a field to the hashed array would
+     * invalidate every row written before this version. The same sentence is carried in
+     * `summary`, which IS hashed, so altering the stored reason still leaves a mismatch
+     * between the row's summary and its recorded explanation. This field is a UI
+     * convenience, not the evidentiary copy.
+     */
+    readonly reason?: string
 }
 
 /**

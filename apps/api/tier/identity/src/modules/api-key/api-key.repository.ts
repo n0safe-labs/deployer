@@ -62,6 +62,13 @@ export type ApiKeyRepositoryShape = {
         ownerId: string,
         filter?: ApiKeyListFilter
     ) => Effect.Effect<ApiKeyRow[], ApiKeyRepositoryFailure, DatabasePort>
+    /**
+     * Every key of one account, ACROSS organizations. DSAR only: the normal list is
+     * scoped to the active tenant and must stay that way.
+     */
+    readonly listAllForOwner: (
+        ownerId: string
+    ) => Effect.Effect<ApiKeyRow[], ApiKeyRepositoryFailure, DatabasePort>
     /** One of the owner's keys, or null. Another account's id answers null, so a probe learns nothing. */
     readonly findById: (
         id: string,
@@ -181,6 +188,22 @@ export class ApiKeyRepository extends Context.Service<
                                     : [eq(apikey.scopeId, filter.scopeId)])
                             )
                         )
+                        .orderBy(desc(apikey.createdAt))
+                    return rows.map(toRow)
+                })
+            })
+        }
+
+        listAllForOwner(
+            ownerId: string
+        ): ReturnType<ApiKeyRepositoryShape['listAllForOwner']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select()
+                        .from(apikey)
+                        .where(eq(apikey.referenceId, ownerId))
                         .orderBy(desc(apikey.createdAt))
                     return rows.map(toRow)
                 })

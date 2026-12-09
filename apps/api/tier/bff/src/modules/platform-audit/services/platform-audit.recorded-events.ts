@@ -222,3 +222,43 @@ export function recordDeployTrigger(
         })
     })
 }
+
+/**
+ * Record one compliance/DSAR semantic event (`B07`).
+ *
+ * `ComplianceService` owns the decision and passes a narrow, fully formed record
+ * through `AuditRecorderPort`; this helper is the port's implementation, so the
+ * four actions (`evidence-bundle-generated`, `dsar-exported`,
+ * `dsar-erasure-refused`, `dsar-erasure-completed`) share the same quiet writer
+ * and the same `PlatformAuditRepository`/`DatabasePort` binding as every other
+ * explicit recorder.
+ */
+export function recordComplianceAuditEvent(input: {
+    readonly actorUserId?: string | null
+    readonly actorLabel: string
+    readonly action: string
+    readonly resourceType: string
+    readonly resourceId?: string | null
+    readonly summary: string
+    readonly metadata?:
+        | {
+              readonly method?: string
+              readonly path?: string
+              readonly status?: number
+              readonly changedKeys?: readonly string[]
+          }
+        | undefined
+}): Effect.Effect<void, never, AuditRequirements> {
+    return Effect.gen(function* () {
+        const audit = yield* PlatformAuditService
+        yield* audit.recordQuietly({
+            actorUserId: input.actorUserId ?? null,
+            actorLabel: input.actorLabel,
+            action: input.action,
+            resourceType: input.resourceType,
+            resourceId: input.resourceId ?? null,
+            summary: input.summary,
+            metadata: input.metadata,
+        })
+    })
+}

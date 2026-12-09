@@ -287,6 +287,11 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
 
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
+    retention_policies: 'platform',
+    audit_legal_holds: 'platform',
+    retention_enforcement_runs: 'platform',
+    compliance_evidence_bundles: 'platform',
+    dsar_requests: 'platform',
     platform_plans: 'platform',
     app_instances: 'platform',
     platform_audit_events: 'platform',
@@ -313,6 +318,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     alert_rule_escalation_bindings: 'bff',
     alert_rule_condition_states: 'bff',
     alert_evaluator_state: 'bff',
+    // Access recertification campaigns, their snapshot items and decision log.
+    access_review_campaign: 'bff',
+    access_review_item: 'bff',
+    access_review_event: 'bff',
 
     // ── runtime-local bookkeeping (SQLite side of the runtime) ──────────────
     local_runtime_processes: 'runtime',

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import { platformAuditEventFromDomainEvent } from './platform-audit-events'
+import {
+    PLATFORM_AUDIT_ACTIONS,
+    platformAuditEventFromDomainEvent,
+} from './platform-audit-events'
 
 const event = (
     overrides: Partial<CoreDomainEventEnvelope> = {}
@@ -124,5 +127,104 @@ describe('platformAuditEventFromDomainEvent', () => {
                 event({ eventType: 'something.else' })
             )
         ).toBeNull()
+    })
+})
+
+describe('B07 governance vocabulary', () => {
+    const governanceActions = [
+        'retention-policy-changed',
+        'retention-enforced',
+        'retention-enforcement-failed',
+        'legal-hold-created',
+        'legal-hold-released',
+        'access-review-created',
+        'access-review-completed',
+        'access-review-revocations-applied',
+        'evidence-bundle-generated',
+        'dsar-exported',
+        'dsar-erasure-refused',
+        'dsar-erasure-completed',
+        'plan-changed',
+        'quota-exceeded',
+        'sso-sign-in',
+        'api-key-used',
+        'access-denied',
+    ] as const
+
+    it('includes every governance action in the closed union', () => {
+        for (const action of governanceActions) {
+            expect(PLATFORM_AUDIT_ACTIONS).toContain(action)
+        }
+    })
+
+    it('maps plan.changed with the plan id and actor', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    aggregateType: 'plan',
+                    aggregateId: 'plan-pro',
+                    eventType: 'plan.changed',
+                    payload: { planId: 'plan-pro', actorId: 'user-1' },
+                })
+            )
+        ).toEqual({
+            action: 'plan-changed',
+            actorId: 'user-1',
+            targetId: 'plan-pro',
+            detail: { source: 'event', planId: 'plan-pro' },
+        })
+    })
+
+    it('maps plan.updated as the same semantic change', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    aggregateType: 'plan',
+                    aggregateId: 'plan-team',
+                    eventType: 'plan.updated',
+                    payload: { planId: 'plan-team' },
+                })
+            )?.action
+        ).toBe('plan-changed')
+    })
+
+    it('maps quota.exceeded with the quota facts', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    aggregateType: 'project',
+                    aggregateId: 'project-1',
+                    eventType: 'quota.exceeded',
+                    payload: {
+                        projectId: 'project-1',
+                        quota: 'services',
+                        limit: 10,
+                        used: 11,
+                    },
+                })
+            )
+        ).toMatchObject({
+            action: 'quota-exceeded',
+            targetId: 'project-1',
+            detail: {
+                source: 'event',
+                projectId: 'project-1',
+                quota: 'services',
+                limit: 10,
+                used: 11,
+            },
+        })
+    })
+
+    it('leaves ambiguous governance families to their explicit recorders', () => {
+        for (const eventType of [
+            'access.review.completed',
+            'retention.enforced',
+            'evidence.generated',
+        ]) {
+            expect(
+                platformAuditEventFromDomainEvent(event({ eventType }))
+            ).toBeNull()
+        }
     })
 })

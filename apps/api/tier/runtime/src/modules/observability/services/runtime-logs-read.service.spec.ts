@@ -2,11 +2,31 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
+
+import { RuntimeLogRetention } from './runtime-log-retention.service'
 import { RuntimeLogsReadService } from './runtime-logs-read.service'
 
+import type { RuntimeLogRetentionPolicy } from '../logs.parse'
 import type { RuntimeLogsRepositoryShape } from '../logs.ports'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
+
+const retentionPolicy = (
+    patch: Partial<RuntimeLogRetentionPolicy> = {}
+): RuntimeLogRetentionPolicy => ({
+    enabled: true,
+    days: 7,
+    maxRows: 200_000,
+    source: 'default',
+    configurationError: null,
+    ...patch,
+})
+
+function retention(
+    policy: RuntimeLogRetentionPolicy = retentionPolicy()
+): RuntimeLogRetention['Service'] {
+    return { effective: () => Effect.succeed(policy) }
+}
 
 function repository(
     explore: RuntimeLogsRepositoryShape['explore']
@@ -16,6 +36,7 @@ function repository(
         explore,
         latestByContainer: vi.fn(),
         insertLogs: vi.fn(),
+        readRetentionPolicy: vi.fn(),
         prune: vi.fn(),
     }
 }
@@ -53,7 +74,8 @@ describe('the cross-service log read', () => {
                     Effect.provideService(
                         RuntimeLogsRepositoryPort,
                         repository(explore)
-                    )
+                    ),
+                    Effect.provideService(RuntimeLogRetention, retention())
                 )
         )
 
@@ -81,7 +103,8 @@ describe('the cross-service log read', () => {
                                 truncated: false,
                             })
                         )
-                    )
+                    ),
+                    Effect.provideService(RuntimeLogRetention, retention())
                 )
         )
 

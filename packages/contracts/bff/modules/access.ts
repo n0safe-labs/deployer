@@ -1,7 +1,12 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    RouteBuilder,
+    standard,
+    standardDomainErrorContracts,
+    ZodPluginTransformer,
+} from '@deployer/orpc-utils'
 
 /**
  * Access: who can sign in, what each role allows, who was invited, which API keys exist and what
@@ -858,6 +863,399 @@ export const accessAuditExportContract = auditOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Access review (recertification) ─────────────────────────────────────────
+//
+// A review is a persisted campaign over REAL grants, not a browser list. The screen composes the
+// campaign, the frozen snapshot and the decisions; the server owns the snapshot, the apply step
+// and the audit evidence. Every write is a server fact: a decision that was not stored did not
+// happen, and a revoke that identity refused is an `applyError` the completion panel must show.
+//
+// `grantRef` is the only part the apply step reads. `grantSnapshot` is what the reviewer saw and
+// what the export carries; it is allowed to contain the person's name and email (the grant already
+// holds them) and nothing else.
+
+export const accessReviewStatusSchema = z.enum([
+    'draft',
+    'active',
+    'completed',
+    'cancelled',
+])
+export type AccessReviewStatus = z.output<typeof accessReviewStatusSchema>
+
+export const accessReviewScopeSchema = z.enum(['organization', 'project'])
+export type AccessReviewScope = z.output<typeof accessReviewScopeSchema>
+
+export const accessReviewRecurrenceSchema = z.enum([
+    'none',
+    'monthly',
+    'quarterly',
+    'annual',
+])
+export type AccessReviewRecurrence = z.output<
+    typeof accessReviewRecurrenceSchema
+>
+
+export const accessReviewDecisionSchema = z.enum(['keep', 'revoke', 'flag'])
+export type AccessReviewDecision = z.output<typeof accessReviewDecisionSchema>
+
+export const accessReviewGrantKindSchema = z.enum([
+    'organization_member',
+    'role_grant',
+])
+export type AccessReviewGrantKind = z.output<typeof accessReviewGrantKindSchema>
+
+/** The exact identifiers the apply step needs. `grantId` is null for a membership row. */
+export const accessReviewGrantRefSchema = z
+    .object({
+        organizationId: z.string(),
+        role: z.string(),
+        scopeType: z.enum([
+            'organization',
+            'platform',
+            'project',
+            'group',
+            'environment',
+            'service',
+        ]),
+        scopeId: z.string().nullable(),
+        grantId: z.string().nullable(),
+    })
+    .strict()
+export type AccessReviewGrantRef = z.output<typeof accessReviewGrantRefSchema>
+
+/**
+ * What the reviewer saw, frozen at snapshot time.
+ *
+ * One flat shape rather than a discriminated union: the two grant kinds differ only in which
+ * fields are populated, and a single object survives a jsonb round-trip without a second tag to
+ * keep in step. `email` is the only contact detail; nothing else about the account is copied.
+ */
+export const accessReviewGrantSnapshotSchema = z
+    .object({
+        kind: accessReviewGrantKindSchema,
+        role: z.string(),
+        roleLabel: z.string().nullable(),
+        name: z.string(),
+        email: z.string().nullable(),
+        scope: z
+            .enum([
+                'organization',
+                'platform',
+                'project',
+                'group',
+                'environment',
+                'service',
+            ])
+            .nullable(),
+        scopeId: z.string().nullable(),
+        effect: z.enum(['allow', 'deny']).nullable(),
+        source: z.string().nullable(),
+    })
+    .strict()
+export type AccessReviewGrantSnapshot = z.output<
+    typeof accessReviewGrantSnapshotSchema
+>
+
+/** The counters the campaign list and the progress bar share. All counts are real rows. */
+export const accessReviewCountsSchema = z.object({
+    total: z.number().int().nonnegative(),
+    decided: z.number().int().nonnegative(),
+    keep: z.number().int().nonnegative(),
+    revoke: z.number().int().nonnegative(),
+    flag: z.number().int().nonnegative(),
+    undecided: z.number().int().nonnegative(),
+    /** Revokes identity confirmed. */
+    applied: z.number().int().nonnegative(),
+    /** Revokes that were attempted and refused (or are waiting for a retry). */
+    failed: z.number().int().nonnegative(),
+})
+export type AccessReviewCounts = z.output<typeof accessReviewCountsSchema>
+
+export const accessReviewCampaignSchema = z.object({
+    id: z.string(),
+    organizationId: z.string(),
+    name: z.string(),
+    scope: accessReviewScopeSchema,
+    projectId: z.string().nullable(),
+    status: accessReviewStatusSchema,
+    recurrence: accessReviewRecurrenceSchema,
+    dueAt: z.string().nullable(),
+    reviewerUserIds: z.array(z.string()),
+    createdBy: z.string(),
+    startedAt: z.string().nullable(),
+    completedAt: z.string().nullable(),
+    previousCampaignId: z.string().nullable(),
+    nextDueAt: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    /** Derived from `dueAt < now` and a still-open status; never stored. */
+    overdue: z.boolean(),
+    counts: accessReviewCountsSchema,
+})
+export type AccessReviewCampaign = z.output<typeof accessReviewCampaignSchema>
+
+export const accessReviewItemSchema = z.object({
+    id: z.string(),
+    campaignId: z.string(),
+    subjectUserId: z.string(),
+    subjectLabel: z.string(),
+    grantKind: accessReviewGrantKindSchema,
+    grantRef: accessReviewGrantRefSchema,
+    grantSnapshot: accessReviewGrantSnapshotSchema,
+    grantKey: z.string(),
+    decision: accessReviewDecisionSchema.nullable(),
+    decidedBy: z.string().nullable(),
+    decidedAt: z.string().nullable(),
+    note: z.string().nullable(),
+    appliedAt: z.string().nullable(),
+    applyError: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type AccessReviewItem = z.output<typeof accessReviewItemSchema>
+
+export const accessReviewDetailSchema = z.object({
+    campaign: accessReviewCampaignSchema,
+    /** Deterministic: subject label, then grant key. */
+    items: z.array(accessReviewItemSchema),
+})
+export type AccessReviewDetail = z.output<typeof accessReviewDetailSchema>
+
+export const accessReviewPageSchema = z.object({
+    items: z.array(accessReviewCampaignSchema),
+    /** Present when another page exists; send it back as `beforeId`. */
+    nextBeforeId: z.string().nullable(),
+})
+export type AccessReviewPage = z.output<typeof accessReviewPageSchema>
+
+export const accessReviewCreateBodySchema = z
+    .object({
+        name: z.string().trim().min(1).max(120),
+        scope: accessReviewScopeSchema,
+        projectId: z.string().min(1).max(128).nullable().optional(),
+        recurrence: accessReviewRecurrenceSchema.default('none'),
+        /** The deadline for this cycle. A recurring campaign defaults it from `now`. */
+        dueAt: z.iso.datetime().nullable().optional(),
+        reviewerUserIds: z
+            .array(z.string().min(1).max(128))
+            .max(50)
+            .default([]),
+    })
+    .refine((body) => body.scope === 'organization' || body.projectId != null, {
+        message: 'a project review needs projectId',
+        path: ['projectId'],
+    })
+export type AccessReviewCreateBody = z.input<
+    typeof accessReviewCreateBodySchema
+>
+
+export const accessReviewDecisionBodySchema = z.object({
+    decision: accessReviewDecisionSchema,
+    note: z.string().trim().max(500).nullable().optional(),
+})
+export type AccessReviewDecisionBody = z.input<
+    typeof accessReviewDecisionBodySchema
+>
+
+/** One revoke identity refused; the panel shows the subject and the service's words. */
+export const accessReviewFailedRevokeSchema = z.object({
+    itemId: z.string(),
+    subjectLabel: z.string(),
+    error: z.string(),
+})
+export type AccessReviewFailedRevoke = z.output<
+    typeof accessReviewFailedRevokeSchema
+>
+
+/**
+ * The honest completion answer.
+ *
+ * `partial` means at least one revoke did not apply: the campaign stays `active`, the failed
+ * items remain listed, and the caller may retry. `completed` is never returned for a partial run.
+ */
+export const accessReviewApplyResultSchema = z.object({
+    outcome: z.enum(['completed', 'partial']),
+    revoked: z.number().int().nonnegative(),
+    failed: z.array(accessReviewFailedRevokeSchema),
+    campaign: accessReviewCampaignSchema,
+    /** The successor created by a recurrence, when this run created (or found) one. */
+    nextCampaignId: z.string().nullable(),
+})
+export type AccessReviewApplyResult = z.output<
+    typeof accessReviewApplyResultSchema
+>
+
+export const accessReviewExportQuerySchema = z.object({
+    format: z.enum(['json', 'csv']).default('json'),
+})
+export type AccessReviewExportQuery = z.output<
+    typeof accessReviewExportQuerySchema
+>
+
+export const accessReviewExportSchema = z.object({
+    format: z.enum(['json', 'csv']),
+    filename: z.string(),
+    /** The file body. JSON is pretty canonical JSON; CSV is one row per item. */
+    content: z.string(),
+    /** SHA-256 over the canonical JSON of the evidence body (campaign + items). */
+    contentHash: z.string(),
+    generatedAt: z.string(),
+    campaignId: z.string(),
+    itemCount: z.number().int().nonnegative(),
+})
+export type AccessReviewExport = z.output<typeof accessReviewExportSchema>
+
+const reviewCampaignOps = standard.zod(
+    accessReviewCampaignSchema,
+    'accessReviewCampaign'
+)
+const reviewItemOps = standard.zod(accessReviewItemSchema, 'accessReviewItem')
+const reviewIdParams = z.object({ id: z.uuid() })
+const reviewItemParams = z.object({
+    id: z.uuid(),
+    itemId: z.uuid(),
+})
+
+const reviewErrors = (
+    e: Parameters<typeof standardDomainErrorContracts>[0]
+) => [...standardDomainErrorContracts(e)]
+
+/** One organization's campaigns, newest first. `beforeId` is the keyset cursor. */
+export const accessReviewListQuerySchema = z.object({
+    status: accessReviewStatusSchema.optional(),
+    scope: accessReviewScopeSchema.optional(),
+    beforeId: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+})
+export type AccessReviewListQuery = z.output<typeof accessReviewListQuerySchema>
+
+export const accessReviewListContract = reviewCampaignOps
+    .list()
+    .path('/access/review')
+    .input((b) => b.query(accessReviewListQuerySchema))
+    .output(accessReviewPageSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** One campaign with its frozen items and counters. */
+export const accessReviewGetContract = reviewCampaignOps
+    .read({ idFieldName: 'id' })
+    .path('/access/review/{id}')
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewDetailSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** Compose a draft. The snapshot itself is taken by `start`, so a draft never claims stale grants. */
+export const accessReviewCreateContract = reviewCampaignOps
+    .create()
+    .path('/access/review')
+    .input((b) => b.body(accessReviewCreateBodySchema))
+    .output(accessReviewDetailSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/**
+ * Freeze the current grants into items and open the campaign.
+ *
+ * Idempotent while active: a second start returns the same snapshot instead of re-reading
+ * identity and inserting a second item per grant.
+ */
+export const accessReviewStartContract = new RouteBuilder({
+    method: 'POST',
+    path: '/access/review/{id}/start',
+    use: new ZodPluginTransformer(),
+    input: z.undefined(),
+})
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewDetailSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** Keep, revoke or flag one grant. Re-deciding before completion replaces the decision. */
+export const accessReviewDecideContract = reviewItemOps
+    .update({ idFieldName: 'itemId', idSchema: z.uuid() })
+    .method('POST')
+    .path('/access/review/{id}/items/{itemId}/decision')
+    .input((b) =>
+        b.params(reviewItemParams).body(accessReviewDecisionBodySchema)
+    )
+    .output(accessReviewItemSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/**
+ * Apply the revokes and complete the campaign.
+ *
+ * Every item must be decided; the route refuses with `CONFLICT` and the undecided count rather
+ * than inventing a default. A failed identity write leaves the campaign active and returns
+ * `outcome: 'partial'` with the failing items.
+ */
+export const accessReviewCompleteContract = new RouteBuilder({
+    method: 'POST',
+    path: '/access/review/{id}/complete',
+    use: new ZodPluginTransformer(),
+    input: z.undefined(),
+})
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewApplyResultSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** Re-attempt only the revokes that have not applied yet. Never re-applies a kept or flagged item. */
+export const accessReviewRetryContract = new RouteBuilder({
+    method: 'POST',
+    path: '/access/review/{id}/retry',
+    use: new ZodPluginTransformer(),
+    input: z.undefined(),
+})
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewApplyResultSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** Stop an open campaign. Decisions already applied stay applied; nothing is rolled back. */
+export const accessReviewCancelContract = new RouteBuilder({
+    method: 'POST',
+    path: '/access/review/{id}/cancel',
+    use: new ZodPluginTransformer(),
+    input: z.undefined(),
+})
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewCampaignSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/** Deterministic evidence: campaign metadata plus every item, with a SHA-256 content hash. */
+export const accessReviewExportContract = reviewCampaignOps
+    .list()
+    .path('/access/review/{id}/export')
+    .input((b) => b.params(reviewIdParams).query(accessReviewExportQuerySchema))
+    .output(accessReviewExportSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+export const accessReviewContract = oc.router({
+    list: accessReviewListContract,
+    get: accessReviewGetContract,
+    create: accessReviewCreateContract,
+    start: accessReviewStartContract,
+    decide: accessReviewDecideContract,
+    complete: accessReviewCompleteContract,
+    retry: accessReviewRetryContract,
+    cancel: accessReviewCancelContract,
+    export: accessReviewExportContract,
+})
+export type AccessReviewContract = typeof accessReviewContract
+
 export const accessContract = oc.router({
     overview: accessOverviewContract,
     users: oc.router({
@@ -898,4 +1296,5 @@ export const accessContract = oc.router({
         list: accessAuditListContract,
         export: accessAuditExportContract,
     }),
+    review: accessReviewContract,
 })

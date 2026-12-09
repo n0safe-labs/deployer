@@ -9,7 +9,8 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useInfiniteQuery } from '@/lib/query'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * The platform audit screen's data.
@@ -99,5 +100,176 @@ export function useExportPlatformAudit() {
     return useMutation({
         mutationFn: (query: PlatformAuditExportQuery) =>
             orpcClient.audit.export({ query }),
+    })
+}
+
+// ─── Retention and legal holds (B07/W1) ─────────────────────────────────────
+
+export function usePlatformAuditRetention() {
+    return useQuery(
+        orpc.audit.retention.queryOptions({
+            input: {},
+        })
+    )
+}
+
+export function usePlatformAuditRetentionPolicies() {
+    return useQuery(
+        orpc.audit.retentionPolicies.queryOptions({
+            input: {},
+        })
+    )
+}
+
+export function useUpdateRetentionPolicy() {
+    return useMutationToast({
+        label: 'Save retention policy',
+        success: 'Retention policy saved',
+        mutationFn: (
+            input: Parameters<typeof orpcClient.audit.retentionUpdate>[0]
+        ) => orpcClient.audit.retentionUpdate(input),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useEnforceRetention() {
+    return useMutationToast({
+        label: 'Run retention enforcement',
+        success: 'Retention enforcement finished',
+        mutationFn: () => orpcClient.audit.retentionEnforce({}),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useLegalHolds(query: {
+    scope?: 'platform_audit' | 'auth_audit'
+    active?: 'true' | 'false'
+}) {
+    return useQuery(
+        orpc.audit.holds.queryOptions({
+            input: { query },
+        })
+    )
+}
+
+export function useCreateLegalHold() {
+    return useMutationToast({
+        label: 'Create legal hold',
+        success: 'Legal hold created',
+        mutationFn: (
+            input: Parameters<typeof orpcClient.audit.holdCreate>[0]
+        ) => orpcClient.audit.holdCreate(input),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useReleaseLegalHold() {
+    return useMutationToast({
+        label: 'Release legal hold',
+        success: 'Legal hold released',
+        mutationFn: (input: { id: string; reason: string }) =>
+            orpcClient.audit.holdRelease({
+                params: { id: input.id },
+                body: { reason: input.reason },
+            }),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+// ─── Evidence bundles ───────────────────────────────────────────────────────
+
+export function useEvidenceBundles() {
+    return useInfiniteQuery(
+        orpc.audit.evidence.list.infiniteOptions({
+            input: (beforeId: string | undefined) => ({
+                query: {
+                    ...(beforeId === undefined ? {} : { beforeId }),
+                    limit: 20,
+                },
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: (page) => page.nextCursor ?? undefined,
+            placeholderData: keepPreviousData,
+        })
+    )
+}
+
+export function useGenerateEvidence() {
+    return useMutationToast({
+        label: 'Generate evidence bundle',
+        success: 'Evidence bundle generated and signed',
+        mutationFn: (
+            input: Parameters<typeof orpcClient.audit.evidence.generate>[0]
+        ) => orpcClient.audit.evidence.generate(input),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useVerifyEvidence() {
+    return useMutation({
+        mutationFn: (id: string) =>
+            orpcClient.audit.evidence.verify({
+                params: { id },
+            }),
+    })
+}
+
+// ─── DSAR ──────────────────────────────────────────────────────────────────
+
+export interface DsarListFilters {
+    status?: 'completed' | 'refused' | 'failed'
+    kind?: 'export' | 'erasure'
+}
+
+export function useDsarRequests(filters: DsarListFilters) {
+    return useInfiniteQuery(
+        orpc.audit.dsar.list.infiniteOptions({
+            input: (beforeId: string | undefined) => ({
+                query: {
+                    ...(beforeId === undefined ? {} : { beforeId }),
+                    ...(filters.status === undefined
+                        ? {}
+                        : { status: filters.status }),
+                    ...(filters.kind === undefined
+                        ? {}
+                        : { kind: filters.kind }),
+                    limit: 20,
+                },
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: (page) => page.nextCursor ?? undefined,
+            placeholderData: keepPreviousData,
+        })
+    )
+}
+
+export function useDsarExport() {
+    return useMutationToast({
+        label: 'Export subject data',
+        success: 'DSAR export completed',
+        mutationFn: (
+            input: Parameters<typeof orpcClient.audit.dsar.export>[0]
+        ) => orpcClient.audit.dsar.export(input),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useDsarErasure() {
+    return useMutationToast({
+        label: 'Erase subject data',
+        success: 'DSAR erasure recorded',
+        mutationFn: (
+            input: Parameters<typeof orpcClient.audit.dsar.erasure>[0]
+        ) => orpcClient.audit.dsar.erasure(input),
+        invalidate: [orpc.audit.key()],
+    })
+}
+
+export function useGetDsar(id: string | null) {
+    return useQuery({
+        ...orpc.audit.dsar.get.queryOptions({
+            input: { params: { id: id ?? '' } },
+        }),
+        enabled: id !== null,
     })
 }

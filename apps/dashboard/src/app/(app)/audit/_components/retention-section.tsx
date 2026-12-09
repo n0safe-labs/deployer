@@ -1,0 +1,580 @@
+'use client'
+
+import { useState } from 'react'
+
+import type {
+    PlatformAuditLegalHold,
+    PlatformAuditRetentionPolicy,
+    RetentionScope,
+} from '@deployer/bff-contracts'
+import {
+    Badge,
+    Button,
+    DataTable,
+    EmptyState,
+    Field,
+    FormSheet,
+    InlineAlert,
+    Panel,
+    ReadError,
+    Select,
+    StatusMark,
+    Switch,
+    TextInput,
+    Time,
+} from '@deployer/ui/dashboard'
+
+import {
+    useCreateLegalHold,
+    useEnforceRetention,
+    useLegalHolds,
+    usePlatformAuditRetention,
+    usePlatformAuditRetentionPolicies,
+    useReleaseLegalHold,
+    useUpdateRetentionPolicy,
+} from '@/domains/platform-audit/hooks'
+
+const SCOPES: readonly RetentionScope[] = [
+    'platform_audit',
+    'auth_audit',
+    'runtime_logs',
+]
+
+const SCOPE_LABEL: Record<RetentionScope, string> = {
+    platform_audit: 'Platform audit',
+    auth_audit: 'Auth audit',
+    runtime_logs: 'Runtime logs',
+}
+
+/**
+ * Retention policies, the enforcement ledger and legal holds.
+ *
+ * `blockedByHold` is shown next to `deleted` on purpose: a prune that stopped at a
+ * held row deleted less than the eligible prefix, and reporting only the smaller
+ * number would look like a complete run.
+ */
+export function RetentionSection() {
+    const retention = usePlatformAuditRetention()
+    const policies = usePlatformAuditRetentionPolicies()
+    const holds = useLegalHolds({})
+    const enforce = useEnforceRetention()
+    const [creating, setCreating] = useState(false)
+    const [releasing, setReleasing] = useState<PlatformAuditLegalHold | null>(
+        null
+    )
+    const [releaseReason, setReleaseReason] = useState('')
+    const release = useReleaseLegalHold()
+
+    const status = retention.data
+    const holdRows = holds.data?.items ?? []
+
+    return (
+        <div className="space-y-4">
+            <Panel
+                title="Retention"
+                description="One row per trail. The stored policy wins over the environment fallback from the next read onward."
+                padded
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={enforce.pending}
+                        onClick={() => {
+                            enforce.mutate()
+                        }}
+                    >
+                        Run enforcement now
+                    </Button>
+                }
+                footer={
+                    status?.lastFailure ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="The last enforcement run failed"
+                        >
+                            {status.lastFailure.error ??
+                                `Run ${String(status.lastFailure.id)} failed without a message.`}
+                        </InlineAlert>
+                    ) : status?.lastRun ? (
+                        <p className="text-muted-foreground text-sm">
+                            Last run{' '}
+                            <Time
+                                value={
+                                    status.lastRun.finishedAt ??
+                                    status.lastRun.startedAt
+                                }
+                            />{' '}
+                            · status{' '}
+                            <span className="font-mono">
+                                {status.lastRun.status}
+                            </span>{' '}
+                            · deleted {status.lastRun.deleted ?? 'unknown'} ·
+                            blocked by hold {status.lastRun.blockedByHold ?? 0}.
+                        </p>
+                    ) : (
+                        <p className="text-muted-foreground text-sm">
+                            No enforcement run recorded yet.
+                        </p>
+                    )
+                }
+            >
+                {retention.isError ? (
+                    <ReadError
+                        what="the retention status"
+                        onRetry={() => void retention.refetch()}
+                    />
+                ) : status === undefined ? null : (
+                    <div className="space-y-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <StatusMark
+                                tone={status.usable ? 'live' : 'fault'}
+                                word={
+                                    status.usable
+                                        ? 'Usable window'
+                                        : 'Configuration needs attention'
+                                }
+                            />
+                            <Badge>{status.source}</Badge>
+                            <span className="text-muted-foreground text-sm">
+                                Effective {status.retentionDays ?? '—'} days,
+                                cutoff{' '}
+                                {status.cutoff === null ? (
+                                    'none'
+                                ) : (
+                                    <Time value={status.cutoff} />
+                                )}
+                                .
+                            </span>
+                        </div>
+                        {status.configurationError ? (
+                            <InlineAlert
+                                tone="danger"
+                                title="Retention configuration is unusable"
+                            >
+                                {status.configurationError}
+                            </InlineAlert>
+                        ) : null}
+                        {policies.isError ? (
+                            <ReadError
+                                what="the retention policies"
+                                onRetry={() => void policies.refetch()}
+                            />
+                        ) : policies.data === undefined ? null : policies.data
+                              .items.length === 0 ? (
+                            <EmptyState
+                                title="No retention policy stored"
+                                hint="The environment fallback is in use. Save a policy to make the window explicit."
+                            />
+                        ) : (
+                            <div className="space-y-3">
+                                {SCOPES.map((scope) => {
+                                    const policy = policies.data.items.find(
+                                        (item) => item.scope === scope
+                                    )
+                                    return (
+                                        <PolicyEditor
+                                            key={`${scope}-${policy?.updatedAt ?? 'default'}`}
+                                            scope={scope}
+                                            policy={policy ?? null}
+                                        />
+                                    )
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Panel>
+
+            <Panel
+                title="Legal holds"
+                description="A hold freezes matching evidence until it is released. Released rows are kept as history."
+                actions={
+                    <Button
+                        variant="secondary"
+                        onClick={() => {
+                            setCreating(true)
+                        }}
+                    >
+                        Create hold
+                    </Button>
+                }
+            >
+                {holds.isError ? (
+                    <div className="p-4">
+                        <ReadError
+                            what="the legal holds"
+                            onRetry={() => void holds.refetch()}
+                        />
+                    </div>
+                ) : (
+                    <DataTable
+                        caption="Legal holds"
+                        rows={holdRows}
+                        getRowId={(hold) => hold.id}
+                        minWidth={780}
+                        columns={[
+                            {
+                                id: 'scope',
+                                header: 'Trail',
+                                primary: true,
+                                cell: (hold) => <Badge>{hold.scope}</Badge>,
+                            },
+                            {
+                                id: 'subject',
+                                header: 'Holds',
+                                cell: (hold) =>
+                                    hold.actorUserId ??
+                                    hold.resourceId ??
+                                    hold.projectId ??
+                                    '—',
+                            },
+                            {
+                                id: 'window',
+                                header: 'Window',
+                                hideBelow: 'md',
+                                cell: (hold) =>
+                                    hold.windowFrom === null &&
+                                    hold.windowTo === null ? (
+                                        'From the beginning'
+                                    ) : (
+                                        <span className="text-sm">
+                                            {hold.windowFrom === null ? (
+                                                'beginning'
+                                            ) : (
+                                                <Time value={hold.windowFrom} />
+                                            )}{' '}
+                                            →{' '}
+                                            {hold.windowTo === null ? (
+                                                'now'
+                                            ) : (
+                                                <Time value={hold.windowTo} />
+                                            )}
+                                        </span>
+                                    ),
+                            },
+                            {
+                                id: 'reason',
+                                header: 'Reason',
+                                hideBelow: 'sm',
+                                cell: (hold) => (
+                                    <span className="block max-w-72 truncate text-sm">
+                                        {hold.reason}
+                                    </span>
+                                ),
+                            },
+                            {
+                                id: 'status',
+                                header: 'Status',
+                                cell: (hold) => (
+                                    <StatusMark
+                                        tone={hold.active ? 'live' : 'idle'}
+                                        word={
+                                            hold.active ? 'Active' : 'Released'
+                                        }
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'created',
+                                header: 'Created',
+                                align: 'end',
+                                cell: (hold) => <Time value={hold.createdAt} />,
+                            },
+                            {
+                                id: 'actions',
+                                header: 'Actions',
+                                align: 'end',
+                                cell: (hold) =>
+                                    hold.active ? (
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            onClick={() => {
+                                                setReleaseReason('')
+                                                setReleasing(hold)
+                                            }}
+                                        >
+                                            Release
+                                        </Button>
+                                    ) : (
+                                        <span className="text-muted-foreground text-sm">
+                                            {hold.releasedBy ?? '—'}
+                                        </span>
+                                    ),
+                            },
+                        ]}
+                        empty={
+                            <EmptyState
+                                title="No legal hold"
+                                hint="A hold is the narrow, reviewable way to protect evidence from retention."
+                            />
+                        }
+                    />
+                )}
+            </Panel>
+
+            <CreateHoldSheet open={creating} onOpenChange={setCreating} />
+
+            <FormSheet
+                open={releasing !== null}
+                onOpenChange={(open) => {
+                    if (!open) setReleasing(null)
+                }}
+                title="Release this legal hold"
+                description="Matching evidence becomes eligible for retention again. The hold row is kept with who released it and why."
+                submitLabel="Release hold"
+                pending={release.pending}
+                onSubmit={(event) => {
+                    event.preventDefault()
+                    if (releasing === null) return
+                    release.mutate(
+                        {
+                            id: releasing.id,
+                            reason:
+                                releaseReason.trim() === ''
+                                    ? 'Released from the audit panel'
+                                    : releaseReason.trim(),
+                        },
+                        {
+                            onSuccess: () => {
+                                setReleasing(null)
+                            },
+                        }
+                    )
+                }}
+            >
+                <Field label="Reason">
+                    <TextInput
+                        value={releaseReason}
+                        onChange={(event) => {
+                            setReleaseReason(event.target.value)
+                        }}
+                        placeholder="Why the hold can end"
+                    />
+                </Field>
+            </FormSheet>
+        </div>
+    )
+}
+
+function PolicyEditor({
+    scope,
+    policy,
+}: {
+    scope: RetentionScope
+    policy: PlatformAuditRetentionPolicy | null
+}) {
+    const update = useUpdateRetentionPolicy()
+    const [enabled, setEnabled] = useState(policy?.enabled ?? true)
+    const [days, setDays] = useState(
+        String(policy?.retentionDays ?? (scope === 'runtime_logs' ? 7 : 365))
+    )
+    const [maxRows, setMaxRows] = useState(
+        policy?.maxRows === null || policy?.maxRows === undefined
+            ? ''
+            : String(policy.maxRows)
+    )
+
+    const parsedDays = Number(days)
+    const parsedMaxRows = maxRows === '' ? null : Number(maxRows)
+    const invalid =
+        !Number.isInteger(parsedDays) ||
+        parsedDays < 7 ||
+        parsedDays > 3_650 ||
+        (scope === 'runtime_logs' &&
+            parsedMaxRows !== null &&
+            (!Number.isInteger(parsedMaxRows) || parsedMaxRows < 10_000))
+
+    return (
+        <form
+            className="flex flex-wrap items-end gap-3 rounded-md border p-3"
+            onSubmit={(event) => {
+                event.preventDefault()
+                if (invalid) return
+                update.mutate({
+                    scope,
+                    enabled,
+                    retentionDays: parsedDays,
+                    maxRows: scope === 'runtime_logs' ? parsedMaxRows : null,
+                })
+            }}
+        >
+            <div className="min-w-40 flex-1">
+                <p className="text-sm font-medium">{SCOPE_LABEL[scope]}</p>
+                <p className="text-muted-foreground text-sm">
+                    {policy === null ? (
+                        'No stored row; the environment fallback is active.'
+                    ) : (
+                        <>
+                            Last changed <Time value={policy.updatedAt} />
+                            {policy.updatedBy === null
+                                ? '.'
+                                : ` by ${policy.updatedBy}.`}
+                        </>
+                    )}
+                </p>
+            </div>
+            <Field label="Enabled">
+                <Switch
+                    checked={enabled}
+                    onCheckedChange={setEnabled}
+                    aria-label={`${SCOPE_LABEL[scope]} retention enabled`}
+                />
+            </Field>
+            <Field label="Days">
+                <TextInput
+                    type="number"
+                    min={7}
+                    max={3_650}
+                    className="w-28"
+                    value={days}
+                    onChange={(event) => {
+                        setDays(event.target.value)
+                    }}
+                />
+            </Field>
+            {scope === 'runtime_logs' ? (
+                <Field label="Max rows">
+                    <TextInput
+                        type="number"
+                        min={10_000}
+                        className="w-36"
+                        value={maxRows}
+                        onChange={(event) => {
+                            setMaxRows(event.target.value)
+                        }}
+                        placeholder="No cap"
+                    />
+                </Field>
+            ) : null}
+            <Button
+                type="submit"
+                variant="secondary"
+                loading={update.pending}
+                disabled={invalid}
+            >
+                Save
+            </Button>
+        </form>
+    )
+}
+
+function CreateHoldSheet({
+    open,
+    onOpenChange,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const create = useCreateLegalHold()
+    const [scope, setScope] = useState<'platform_audit' | 'auth_audit'>(
+        'platform_audit'
+    )
+    const [actorUserId, setActorUserId] = useState('')
+    const [resourceId, setResourceId] = useState('')
+    const [projectId, setProjectId] = useState('')
+    const [reason, setReason] = useState('')
+    const [error, setError] = useState<string | undefined>(undefined)
+
+    const subjectCount = [actorUserId, resourceId, projectId].filter(
+        (value) => value.trim() !== ''
+    ).length
+    const invalid = reason.trim() === '' || subjectCount === 0
+
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={onOpenChange}
+            title="Create a legal hold"
+            description="Name at least one subject. A hold that names nothing is refused: it would freeze a whole trail."
+            submitLabel="Create hold"
+            pending={create.pending}
+            submitDisabled={invalid}
+            error={error}
+            onSubmit={(event) => {
+                event.preventDefault()
+                if (invalid) return
+                setError(undefined)
+                create.mutate(
+                    {
+                        scope,
+                        reason: reason.trim(),
+                        ...(actorUserId.trim() === ''
+                            ? {}
+                            : { actorUserId: actorUserId.trim() }),
+                        ...(resourceId.trim() === ''
+                            ? {}
+                            : { resourceId: resourceId.trim() }),
+                        ...(projectId.trim() === ''
+                            ? {}
+                            : { projectId: projectId.trim() }),
+                    },
+                    {
+                        onSuccess: () => {
+                            setReason('')
+                            setActorUserId('')
+                            setResourceId('')
+                            setProjectId('')
+                            onOpenChange(false)
+                        },
+                        onError: (cause) => {
+                            setError(
+                                cause instanceof Error
+                                    ? cause.message
+                                    : 'The hold could not be created.'
+                            )
+                        },
+                    }
+                )
+            }}
+        >
+            <Field label="Trail">
+                <Select
+                    value={scope}
+                    onValueChange={(value) => {
+                        setScope(value as 'platform_audit' | 'auth_audit')
+                    }}
+                    options={[
+                        { value: 'platform_audit', label: 'Platform audit' },
+                        { value: 'auth_audit', label: 'Auth audit' },
+                    ]}
+                />
+            </Field>
+            <Field label="Actor user id">
+                <TextInput
+                    value={actorUserId}
+                    onChange={(event) => {
+                        setActorUserId(event.target.value)
+                    }}
+                    placeholder="Everything this account did"
+                />
+            </Field>
+            <Field label="Resource id">
+                <TextInput
+                    value={resourceId}
+                    onChange={(event) => {
+                        setResourceId(event.target.value)
+                    }}
+                    placeholder="Everything about this resource"
+                />
+            </Field>
+            <Field label="Project id">
+                <TextInput
+                    value={projectId}
+                    onChange={(event) => {
+                        setProjectId(event.target.value)
+                    }}
+                    placeholder="Everything in this project"
+                />
+            </Field>
+            <Field label="Reason">
+                <TextInput
+                    value={reason}
+                    onChange={(event) => {
+                        setReason(event.target.value)
+                    }}
+                    placeholder="What evidence must be preserved, and why"
+                />
+            </Field>
+        </FormSheet>
+    )
+}

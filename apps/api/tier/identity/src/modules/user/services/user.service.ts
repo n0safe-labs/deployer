@@ -8,9 +8,13 @@ import type { UserListInput } from '@deployer/identity-contracts/modules/user/li
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actionHash } from '@identity/core/utils/action-hash'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'
+import type { ApiKeyRow } from '@identity/modules/api-key/api-key.repository'
+import { ApiKeyService } from '@identity/modules/api-key/api-key.service'
 import type { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'
+import type { PushSubscription } from '@identity/modules/push/domain/push.types'
+import { PushService } from '@identity/modules/push/services/push.service'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
@@ -40,6 +44,22 @@ import type { UserRepositoryFailure } from '../user.failures'
 
 /** What a user use case can fail with: its own refusals, or the database. */
 export type UserFailure = UserDomainFailure | UserRepositoryFailure
+
+/** Everything a DSAR export needs from identity, safe fields only. */
+export type UserDsarSubject = {
+    readonly account: User
+    readonly sessions: UserSessionRow[]
+    readonly apiKeys: ApiKeyRow[]
+    readonly pushSubscriptions: PushSubscription[]
+}
+
+/** What an anonymisation actually removed, per credential kind. */
+export type UserAnonymizeResult = {
+    readonly sessions: number
+    readonly apiKeys: number
+    readonly passkeys: number
+    readonly memberships: number
+}
 
 /**
  * Every method leaves only the ambient requirements open (`CurrentActor`, `Correlation`) plus the
@@ -79,6 +99,23 @@ export type UserServiceShape = {
         User | null,
         UserFailure,
         Ambient | UserRepository | DatabasePort
+    >
+    /** DSAR admin read: account, sessions, keys and devices for one subject. */
+    readonly dsarSubject: (
+        id: string
+    ) => Effect.Effect<
+        UserDsarSubject,
+        UserFailure,
+        Ambient | UserRepository | DatabasePort | ApiKeyService | PushService
+    >
+    /** DSAR erasure: anonymise PII, remove credentials, keep the user id. */
+    readonly anonymize: (
+        id: string,
+        reason: string
+    ) => Effect.Effect<
+        UserAnonymizeResult,
+        UserFailure,
+        Ambient | UserRepository | DatabasePort | AuditService
     >
     readonly checkEmail: (
         email: string
@@ -317,6 +354,91 @@ export class UserService extends Context.Service<
                 })
                 const users = yield* UserRepository
                 return yield* users.findById(id)
+            })
+        }
+
+        dsarSubject(id: string): ReturnType<UserServiceShape['dsarSubject']> {
+            return Effect.gen(function* () {
+                const actor = yield* actingUser
+                yield* rule(() => {
+                    userRules.assertCanAdminister(actor)
+                })
+
+                const users = yield* UserRepository
+                const account = yield* users.findById(id)
+                if (account === null) return yield* new UserNotFound({ id })
+                yield* rule(() => {
+                    userRules.assertOutranks(actor, account.role)
+                })
+
+                const sessions = yield* users.listSessions(id)
+                const apiKeys = yield* ApiKeyService
+                const push = yield* PushService
+                return {
+                    account,
+                    sessions,
+                    apiKeys: yield* apiKeys.dsarListForUser(id).pipe(
+                        Effect.mapError(
+                            () =>
+                                new UserConflict({
+                                    reason: 'could not read the account API keys',
+                                })
+                        )
+                    ),
+                    pushSubscriptions: yield* push.dsarListForUser(id).pipe(
+                        Effect.mapError(
+                            () =>
+                                new UserConflict({
+                                    reason: 'could not read the account notification devices',
+                                })
+                        )
+                    ),
+                }
+            })
+        }
+
+        anonymize(
+            id: string,
+            reason: string
+        ): ReturnType<UserServiceShape['anonymize']> {
+            return Effect.gen({ self: this }, function* () {
+                const actor = yield* actingUser
+                yield* rule(() => {
+                    userRules.assertCanAdminister(actor)
+                    userRules.assertNotSelfDestruct(actor, id, 'anonymise')
+                })
+
+                const users = yield* UserRepository
+                const current = yield* users.findById(id)
+                if (current === null) return yield* new UserNotFound({ id })
+                yield* rule(() => {
+                    userRules.assertOutranks(actor, current.role)
+                })
+                // Anonymising the last active super admin would lock the platform
+                // out just as surely as deleting it.
+                yield* this.assertOwnerRemains(current)
+
+                const removed = yield* users.anonymize(id, {
+                    name: 'Deleted user',
+                    email: `deleted-${id}@invalid.example`,
+                    image: null,
+                })
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'user-updated',
+                    actorId: actor.userId,
+                    targetId: id,
+                    detail: {
+                        anonymized: true,
+                        reason: reason.slice(0, 2000),
+                        sessions: removed.sessions,
+                        apiKeys: removed.apiKeys,
+                        passkeys: removed.passkeys,
+                        memberships: removed.memberships,
+                    },
+                })
+                return removed
             })
         }
 

@@ -8,10 +8,10 @@ import {
     parseRuntimeLogLines,
     runtimeLogContainerOf,
     RUNTIME_LOG_COLLECT_INTERVAL_MS,
-    RUNTIME_LOG_RETENTION_DAYS,
     RUNTIME_LOG_TAIL,
 } from '../logs.parse'
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
+import { RuntimeLogRetention } from './runtime-log-retention.service'
 
 const INITIAL_LOOKBACK_MS = 10 * 60 * 1000
 /** Docker `since` has second precision; a two-second overlap is deduplicated by fingerprint. */
@@ -27,7 +27,9 @@ export type RuntimeLogCollectionResult = {
 }
 
 export type RuntimeLogCollectorRequirements =
-    RuntimeLogsRepositoryPort | DockerEngine
+    | RuntimeLogsRepositoryPort
+    | RuntimeLogRetention
+    | DockerEngine
 
 export type RuntimeLogCollectorShape =
     ServiceLifecycleShape<RuntimeLogCollectorRequirements> & {
@@ -98,6 +100,8 @@ export class RuntimeLogsCollector extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const repository = yield* RuntimeLogsRepositoryPort
+                const retentionService = yield* RuntimeLogRetention
+                const retention = yield* retentionService.effective()
                 const nowMs = this.options.now?.() ?? Date.now()
                 const now = new Date(nowMs)
 
@@ -112,7 +116,9 @@ export class RuntimeLogsCollector extends Context.Service<
                     )
                 const managed = containers.filter(isManagedRuntimeContainer)
                 if (managed.length === 0) {
-                    yield* Effect.promise(() => repository.prune(now))
+                    yield* Effect.promise(() =>
+                        repository.prune(now, retention)
+                    )
                     return { containers: 0, stored: 0, parsed: 0 }
                 }
 
@@ -141,7 +147,7 @@ export class RuntimeLogsCollector extends Context.Service<
                 const stored: number = yield* Effect.promise(() =>
                     repository.insertLogs(lines)
                 )
-                yield* Effect.promise(() => repository.prune(now))
+                yield* Effect.promise(() => repository.prune(now, retention))
                 for (const container of managed) {
                     this.cursors.set(container.Id, new Date(nowMs - OVERLAP_MS))
                 }
@@ -215,4 +221,4 @@ export class RuntimeLogsCollector extends Context.Service<
 }
 
 /** The window the screen may report; imported here so the collector and read side agree. */
-export { RUNTIME_LOG_RETENTION_DAYS }
+export { RUNTIME_LOG_RETENTION_DAYS } from '../logs.parse'

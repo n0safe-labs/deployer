@@ -11,8 +11,9 @@ import type {
     RuntimeLogsQuery,
 } from '@deployer/runtime-contracts/modules/observability/index'
 
-import { runtimeLogRetentionCutoff } from '../logs.parse'
+import { runtimeLogRetentionCutoffFor } from '../logs.parse'
 import { RuntimeLogsRepositoryPort, type RuntimeLogRecord } from '../logs.ports'
+import { RuntimeLogRetention } from './runtime-log-retention.service'
 
 export type RuntimeLogsReadOptions = {
     readonly now?: () => Date
@@ -21,10 +22,18 @@ export type RuntimeLogsReadOptions = {
 export type RuntimeLogsReadShape = {
     readonly read: (
         query: RuntimeLogsQuery
-    ) => Effect.Effect<RuntimeLogsPage, unknown, RuntimeLogsRepositoryPort>
+    ) => Effect.Effect<
+        RuntimeLogsPage,
+        unknown,
+        RuntimeLogsRepositoryPort | RuntimeLogRetention
+    >
     readonly explore: (
         query: LogsExplorerQuery
-    ) => Effect.Effect<LogsExplorerPage, unknown, RuntimeLogsRepositoryPort>
+    ) => Effect.Effect<
+        LogsExplorerPage,
+        unknown,
+        RuntimeLogsRepositoryPort | RuntimeLogRetention
+    >
 }
 
 /**
@@ -63,7 +72,8 @@ export class RuntimeLogsReadService extends Context.Service<
                 readonly lines: readonly RuntimeLogRecord[]
                 readonly truncated: boolean
             },
-            now: Date
+            now: Date,
+            retention: { readonly enabled: boolean; readonly days: number }
         ) {
             const oldest = page.lines[0]
             return {
@@ -73,7 +83,14 @@ export class RuntimeLogsReadService extends Context.Service<
                         ? oldest.occurredAt.toISOString()
                         : null,
                 truncated: page.truncated,
-                retentionFrom: runtimeLogRetentionCutoff(now).toISOString(),
+                // Epoch means "retention is off": nothing is being pruned, so the
+                // store is not claiming a window it does not enforce.
+                retentionFrom: retention.enabled
+                    ? runtimeLogRetentionCutoffFor(
+                          now,
+                          retention.days
+                      ).toISOString()
+                    : new Date(0).toISOString(),
                 generatedAt: now.toISOString(),
             }
         }
@@ -83,12 +100,14 @@ export class RuntimeLogsReadService extends Context.Service<
         ): ReturnType<RuntimeLogsReadShape['read']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeLogsRepositoryPort
+                const retentionService = yield* RuntimeLogRetention
+                const retention = yield* retentionService.effective()
                 const now = this.options.now?.() ?? new Date()
                 const page = yield* fromAbortable(
                     (signal) => repository.page(query, signal),
                     (cause) => cause
                 )
-                return this.pageOf(page, now) satisfies RuntimeLogsPage
+                return this.pageOf(page, now, retention) satisfies RuntimeLogsPage
             })
         }
 
@@ -97,12 +116,18 @@ export class RuntimeLogsReadService extends Context.Service<
         ): ReturnType<RuntimeLogsReadShape['explore']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeLogsRepositoryPort
+                const retentionService = yield* RuntimeLogRetention
+                const retention = yield* retentionService.effective()
                 const now = this.options.now?.() ?? new Date()
                 const page = yield* fromAbortable(
                     (signal) => repository.explore(query, signal),
                     (cause) => cause
                 )
-                return this.pageOf(page, now) satisfies LogsExplorerPage
+                return this.pageOf(
+                    page,
+                    now,
+                    retention
+                ) satisfies LogsExplorerPage
             })
         }
     }
