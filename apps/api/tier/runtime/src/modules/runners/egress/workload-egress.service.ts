@@ -1,5 +1,7 @@
 import { Context, Duration, Effect, Option } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { DockerodeNetworkSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import {
@@ -394,14 +396,13 @@ const callAgent = (
     input: unknown
 ): Effect.Effect<CallOutcome> =>
     Effect.gen(function* () {
-        const raw = yield* Effect.tryPromise({
-            try: () =>
+        const raw = yield* fromAbortable(
+            () =>
                 Promise.resolve(
                     link.call(path as never, input as never, { context: {} })
                 ),
-            catch: (error) =>
-                error instanceof Error ? error.message : String(error),
-        }).pipe(
+            (error) => (error instanceof Error ? error.message : String(error))
+        ).pipe(
             Effect.timeoutOption(Duration.millis(EGRESS_CALL_TIMEOUT_MS)),
             Effect.map((option) =>
                 Option.match(option, {

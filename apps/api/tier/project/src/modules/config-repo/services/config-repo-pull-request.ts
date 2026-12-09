@@ -43,6 +43,8 @@ export type CreateConfigRepoPullRequestInput = {
     /** Injectable for tests; defaults to the process `fetch`. */
     readonly fetchImpl?: ConfigRepoFetch
     readonly timeoutMs?: number
+    /** The caller's fiber signal, combined with the request timeout. */
+    readonly signal?: AbortSignal
 }
 
 export type CreatedConfigRepoPullRequest = {
@@ -349,7 +351,13 @@ export async function createConfigRepoPullRequest(
             method: 'POST',
             headers: request.headers,
             body: JSON.stringify(request.body),
-            signal: AbortSignal.timeout(input.timeoutMs ?? 15_000),
+            signal:
+                input.signal === undefined
+                    ? AbortSignal.timeout(input.timeoutMs ?? 15_000)
+                    : AbortSignal.any([
+                          input.signal,
+                          AbortSignal.timeout(input.timeoutMs ?? 15_000),
+                      ]),
         })
     } catch (error) {
         throw new ConfigRepoUnavailable({

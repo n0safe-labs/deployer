@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type {
     ConfigApplyResult,
     ConfigCommit,
@@ -1158,8 +1160,8 @@ class ConfigRepoServiceImpl {
                     remote !== null &&
                     credentials !== null
                 ) {
-                    const created = yield* Effect.tryPromise({
-                        try: () =>
+                    const created = yield* fromAbortable(
+                        (signal) =>
                             createConfigRepoPullRequest({
                                 remoteUrl,
                                 head: branch,
@@ -1171,15 +1173,16 @@ class ConfigRepoServiceImpl {
                                     previewHash: preview.previewHash,
                                 }),
                                 credentials,
+                                signal,
                             }),
-                        catch: (error) =>
+                        (error) =>
                             error instanceof ConfigRepoInvalid ||
                             error instanceof ConfigRepoUnavailable
                                 ? error
                                 : new ConfigRepoUnavailable({
                                       reason: `The ${remote.provider} pull request could not be created.`,
-                                  }),
-                    })
+                                  })
+                    )
                     pullRequestUrl = created.url
                     pullRequestCreated = true
                     yield* Effect.logInfo(
