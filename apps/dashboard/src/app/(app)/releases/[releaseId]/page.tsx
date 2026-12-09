@@ -51,8 +51,10 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/use-can'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
+import { releaseAuthority } from '@/domains/releases/authority'
 import { ApprovalVotes } from '@/domains/releases/components/approval-votes'
 import {
     useApproveRelease,
@@ -88,6 +90,10 @@ import { useSession } from '@/lib/auth'
 import { useNow } from '@/lib/use-now'
 
 import { ReplicasPanel } from './_components/replicas-panel'
+
+/** The role read failed, so a project decision must wait rather than guess the answer. */
+const ROLE_UNKNOWN_REASON =
+    'Your role on this project could not be checked. Reload before deciding.'
 
 const PHASE_STATE: Record<
     ReleasePhase['state'],
@@ -177,6 +183,7 @@ export default function ReleasePage() {
 
     return (
         <ReleaseView
+            key={release.id}
             release={release}
             refresh={retryRead}
             refreshing={query.isFetching}
@@ -209,6 +216,7 @@ function ReleaseView({
     const [redeployOpen, setRedeployOpen] = useState(false)
     const [targetId, setTargetId] = useState('')
     const [approveOpen, setApproveOpen] = useState(false)
+    const [approveComment, setApproveComment] = useState('')
     const [rejectOpen, setRejectOpen] = useState(false)
     const [breakGlassOpen, setBreakGlassOpen] = useState(false)
     const [promoteOpen, setPromoteOpen] = useState(false)
@@ -241,6 +249,7 @@ function ReleaseView({
     const approve = useApproveRelease({
         onDone: () => {
             setApproveOpen(false)
+            setApproveComment('')
         },
     })
     const reject = useRejectRelease({
@@ -258,6 +267,12 @@ function ReleaseView({
     const canary = useCanaryRelease()
     // Fail-closed: the service's promotion policy decides whether the action exists at all.
     const promotion = usePromotionEligibility(release.serviceId)
+    // The settings read also names the caller's project role: the authority for approve,
+    // cancel, rollback and break glass. The global capability is only an extra allowance
+    // for platform operators, never the gate on its own (a project owner's platform role
+    // is `user` and would fail that check).
+    const authority = releaseAuthority(promotion.viewerRole)
+    const platformBreakGlass = useCan('deployment:break-glass')
 
     const rejectForm = useFormState({
         initial: { reason: '' },
@@ -444,7 +459,8 @@ function ReleaseView({
                                 Diagnose failure
                             </Button>
                         ) : null}
-                        {release.canRetry ? (
+                        {release.canRetry &&
+                        (authority.canDeploy || !promotion.roleKnown) ? (
                             <Button
                                 variant="primary"
                                 loading={retry.pending}
@@ -455,7 +471,7 @@ function ReleaseView({
                                 Retry deployment
                             </Button>
                         ) : null}
-                        {canRollBack ? (
+                        {canRollBack && authority.canDeploy ? (
                             <Button
                                 variant="secondary"
                                 onClick={() => {
@@ -465,7 +481,8 @@ function ReleaseView({
                                 {`Roll back to ${chosenTarget.name}`}
                             </Button>
                         ) : null}
-                        {releaseRedeployable(release) ? (
+                        {releaseRedeployable(release) &&
+                        (authority.canDeploy || !promotion.roleKnown) ? (
                             <Button
                                 variant="secondary"
                                 onClick={() => {
@@ -487,7 +504,8 @@ function ReleaseView({
                                 Promote to…
                             </Button>
                         ) : null}
-                        {release.canCancel ? (
+                        {release.canCancel &&
+                        (authority.canDeploy || !promotion.roleKnown) ? (
                             <Button
                                 variant="danger"
                                 onClick={() => {
@@ -634,14 +652,21 @@ function ReleaseView({
                     actions={
                         awaitingDecision ? (
                             <>
-                                {!viewerHasVoted ? (
+                                {!viewerHasVoted &&
+                                (authority.canApprove ||
+                                    !promotion.roleKnown) ? (
                                     <Button
                                         variant="primary"
-                                        disabled={approval.requestedByYou}
-                                        title={
+                                        disabled={
+                                            !promotion.roleKnown ||
                                             approval.requestedByYou
-                                                ? 'You asked for this deployment, so a different approver has to decide it.'
-                                                : undefined
+                                        }
+                                        title={
+                                            !promotion.roleKnown
+                                                ? ROLE_UNKNOWN_REASON
+                                                : approval.requestedByYou
+                                                  ? 'You asked for this deployment, so a different approver has to decide it.'
+                                                  : undefined
                                         }
                                         onClick={() => {
                                             setApproveOpen(true)
@@ -650,15 +675,25 @@ function ReleaseView({
                                         Approve deployment
                                     </Button>
                                 ) : null}
-                                <Button
-                                    variant="danger"
-                                    onClick={() => {
-                                        setRejectOpen(true)
-                                    }}
-                                >
-                                    Reject deployment
-                                </Button>
-                                {approval.canBreakGlass ? (
+                                {authority.canApprove ||
+                                !promotion.roleKnown ? (
+                                    <Button
+                                        variant="danger"
+                                        disabled={!promotion.roleKnown}
+                                        title={
+                                            promotion.roleKnown
+                                                ? undefined
+                                                : ROLE_UNKNOWN_REASON
+                                        }
+                                        onClick={() => {
+                                            setRejectOpen(true)
+                                        }}
+                                    >
+                                        Reject deployment
+                                    </Button>
+                                ) : null}
+                                {approval.canBreakGlass ||
+                                platformBreakGlass ? (
                                     <Button
                                         variant="quiet"
                                         onClick={() => {
@@ -759,6 +794,11 @@ function ReleaseView({
                             <p className="text-muted-foreground text-sm">
                                 {approvalProgressLabel(approval)} recorded; the
                                 deployment starts when the last one approves.
+                            </p>
+                        ) : null}
+                        {awaitingDecision && !promotion.roleKnown ? (
+                            <p className="text-muted-foreground text-sm">
+                                {ROLE_UNKNOWN_REASON}
                             </p>
                         ) : null}
                         {awaitingDecision && approval.requestedByYou ? (
@@ -1227,14 +1267,46 @@ function ReleaseView({
 
             <ConfirmDialog
                 open={approveOpen}
-                onOpenChange={setApproveOpen}
+                onOpenChange={(next) => {
+                    setApproveOpen(next)
+                    if (!next) setApproveComment('')
+                }}
                 title={`Approve the deployment of ${releaseTitle(release)}?`}
-                consequence="The deployment leaves the approval queue and starts building."
+                consequence={
+                    approval !== null && approval.requiredApprovals > 1
+                        ? `This records your approval (${approvalProgressLabel({
+                              approvals: approval.approvals + 1,
+                              requiredApprovals: approval.requiredApprovals,
+                          })}). The deployment starts when the remaining distinct approvers approve; until then it stays in the approval queue.`
+                        : 'The deployment leaves the approval queue and starts building.'
+                }
                 confirmLabel="Approve deployment"
                 destructive={false}
-                onConfirm={() => approve.mutateAsync({ id: release.id })}
+                onConfirm={() =>
+                    approve.mutateAsync({
+                        id: release.id,
+                        ...(approveComment.trim() === ''
+                            ? {}
+                            : { comment: approveComment.trim() }),
+                    })
+                }
                 pending={approve.pending}
-            />
+            >
+                <Field
+                    label="Comment"
+                    optional
+                    hint="Stored with your approval, so the record says why."
+                >
+                    <Textarea
+                        rows={3}
+                        maxLength={2000}
+                        value={approveComment}
+                        onChange={(event) => {
+                            setApproveComment(event.target.value)
+                        }}
+                    />
+                </Field>
+            </ConfirmDialog>
 
             {promotion.state === 'allowed' ? (
                 <PromoteRelease

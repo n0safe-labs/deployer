@@ -1065,11 +1065,11 @@ export const releaseInsightsContract = releaseInsightsOps
  * policies that govern a retry.
  *
  * ── WHAT THE RUNTIME ACTUALLY SERVES ───────────────────────────────────────
- * `svc-runtime` serves the queue (list, get), the dead-letter list (list, get, replay) and the
- * retry-policy catalogue. It serves NO concurrency-limit read or write and no queue-level
- * cancel/retry/promote/evict: cancelling, retrying or promoting a release is a RELEASE action
- * (`releases.cancel`, `releases.retry`, `releases.promote`). Those stay on their own procedures;
- * this screen does not duplicate them.
+ * `svc-runtime` serves the queue (list, get), the dead-letter list (list, get, replay), the
+ * retry-policy catalogue and a read-only concurrency report (`/queue/concurrency`). It offers
+ * no concurrency write and no queue-level cancel/retry/promote/evict: cancelling, retrying or
+ * promoting a release is a RELEASE action (`releases.cancel`, `releases.retry`,
+ * `releases.promote`). Those stay on their own procedures; this screen does not duplicate them.
  *
  * ── WHY `waiting` AND `blocked` ARE BOTH SAID ─────────────────────────────
  * `waiting`, `running` and `blocked` partition the in-flight jobs. A queued job is `waiting`
@@ -1080,7 +1080,12 @@ export const releaseInsightsContract = releaseInsightsOps
  * a count from a page window is not a platform fact.
  *
  * ── WHY LIMITS ARE NULL ───────────────────────────────────────────────────
- * No procedure reads or writes them. `null` means "not reported", never 0 and never a default.
+ * `null` means the concurrency read did not answer: "not reported", never 0 and never a
+ * default. The runtime reports the limits it enforces; there is no write here to fake one.
+ *
+ * ── WHY RUNNING IS NULLABLE ───────────────────────────────────────────────
+ * `counts.running` and `slots.running` are `null` when the claimed or running page could not
+ * be read. An unread queue is not an empty one: `0` would say every worker is idle.
  */
 
 export const releaseQueueSourceSchema = z.enum([
@@ -1161,12 +1166,14 @@ export const releaseQueuePolicySchema = z.object({
 export type ReleaseQueuePolicy = z.output<typeof releaseQueuePolicySchema>
 
 export const releaseQueueSlotsSchema = z.object({
-    /** `null`: the runtime serves no concurrency-limit procedure. Never 0. */
+    /** `null` when the concurrency read did not answer. Never 0. */
     globalMax: z.number().int().nullable(),
-    /** `null`: the runtime serves no concurrency-limit procedure. Never 0. */
+    /** `null` when the concurrency read did not answer. Never 0. */
     perProject: z.number().int().nullable(),
-    running: z.number().int(),
-    waiting: z.number().int(),
+    /** Claimed and running jobs. `null` when either status page was not read; never 0. */
+    running: z.number().int().nullable(),
+    /** Queued jobs. `null` when the queued page was not read; never 0. */
+    waiting: z.number().int().nullable(),
 })
 export type ReleaseQueueSlots = z.output<typeof releaseQueueSlotsSchema>
 
@@ -1178,8 +1185,11 @@ export const releaseQueueSnapshotSchema = z.object({
          * short: availability has no server-side count, so it is never estimated from a window.
          */
         waiting: z.number().int().nullable(),
-        /** Every claimed or running job (the server's total, not this page). */
-        running: z.number().int(),
+        /**
+         * Every claimed or running job (the server's total, not this page). `null` when the
+         * queue pages were not read: an unread queue is not an empty one.
+         */
+        running: z.number().int().nullable(),
         /**
          * Queued jobs whose `availableAt` is still in the future (a retry backoff). `null` when
          * the queued page was cut short, for the same reason as `waiting`.
@@ -1286,6 +1296,11 @@ export const releaseQueueDeadLettersContract = releaseQueueDeadLettersOps
     .input((b) =>
         b.query(
             z.object({
+                /** Narrow to one dead-letter reason, or omit for every reason. */
+                reason: releaseQueueDeadLetterReasonSchema.optional(),
+                /** Narrow to one job type, or omit for every type. */
+                type: releaseQueueJobTypeSchema.optional(),
+                offset: z.coerce.number().int().min(0).default(0),
                 limit: z.coerce.number().int().min(1).max(200).default(100),
             })
         )

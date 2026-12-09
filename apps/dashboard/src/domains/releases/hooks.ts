@@ -279,7 +279,14 @@ export function useRollbackRelease(
 export function useApproveRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
         label: 'Approve deployment',
-        success: 'Deployment approved',
+        // A quorum gate can stay parked after this vote: only the server's answer says
+        // whether the deployment actually starts.
+        success: (result) =>
+            result.approvalStatus === 'approved'
+                ? 'Deployment approved'
+                : result.approvalStatus === 'pending'
+                  ? 'Approval recorded — waiting for the remaining approvers'
+                  : 'Deployment approval updated',
         mutationFn: (input: { id: string; comment?: string }) =>
             orpcClient.releases.approve({
                 params: { id: input.id },
@@ -296,7 +303,10 @@ export function useApproveRelease(options: { onDone?: () => void } = {}) {
 export function useRejectRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
         label: 'Reject deployment',
-        success: 'Deployment rejected',
+        success: (result) =>
+            result.approvalStatus === 'rejected'
+                ? 'Deployment rejected'
+                : 'Deployment approval updated',
         mutationFn: (input: { id: string; reason: string }) =>
             orpcClient.releases.reject({
                 params: { id: input.id },
@@ -309,12 +319,18 @@ export function useRejectRelease(options: { onDone?: () => void } = {}) {
 
 /**
  * Release a deployment without the approvals the gate still needs. The runtime
- * decides who may: `canBreakGlass` on the approval is the only gate this screen honours.
+ * decides who may: `canBreakGlass` on the approval (or a platform operator) is the
+ * only gate this screen honours.
  */
 export function useBreakGlassRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
         label: 'Break glass',
-        success: 'Deployment released with break glass',
+        // The gate can refuse to release the deployment: say what the server recorded,
+        // not that the deployment started.
+        success: (result) =>
+            result.approvalStatus === 'approved'
+                ? 'Deployment released with break glass'
+                : 'Break glass recorded — the deployment stays stopped',
         mutationFn: (input: { id: string; reason: string }) =>
             orpcClient.releases.breakGlass({
                 params: { id: input.id },

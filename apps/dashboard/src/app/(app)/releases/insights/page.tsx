@@ -150,12 +150,6 @@ export default function InsightsPage() {
             hideBelow: 'sm',
             cell: (row) => <Num value={row.rollbacks} />,
         },
-        {
-            id: 'success',
-            header: 'Succeeded',
-            align: 'end',
-            cell: (row) => percentLabel(row.successRate) ?? '—',
-        },
     ]
 
     const serviceColumns: DataTableColumn<Service>[] = [
@@ -211,14 +205,14 @@ export default function InsightsPage() {
                     )}
                 />
                 <Stat
-                    label="Succeeded"
-                    value={rate ?? '—'}
+                    label="Success rate"
+                    value={totals.releases === 0 ? '—' : (rate ?? '—')}
                     note={
-                        rate === null
-                            ? 'Nothing finished in this window'
-                            : previousRate === null
-                              ? 'No earlier data to compare with'
-                              : `${previousRate} in the previous ${rangeWords(data.range)}`
+                        totals.releases === 0
+                            ? 'No deployment was created in this window.'
+                            : rate === null
+                              ? 'The analytics source did not report a success rate for this window.'
+                              : `Share of all ${String(totals.releases)} deployments created in the window that succeeded, including runs still in flight.${previousRate === null ? '' : ` ${previousRate} in the previous ${rangeWords(data.range)}.`}`
                     }
                 />
                 <Stat
@@ -253,6 +247,10 @@ export default function InsightsPage() {
                                 average.
                             </>
                         )}
+                    </p>
+                    <p className="text-muted-foreground text-sm">
+                        Per-day success is not shown: the analytics source
+                        reports one window-wide rate, not per-day counts.
                     </p>
                 </div>
             </Panel>

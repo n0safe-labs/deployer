@@ -7,6 +7,7 @@ import {
     approvalVoteLabel,
     approvalVoteName,
     changeSentence,
+    deadLetterReasonWords,
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
@@ -15,6 +16,7 @@ import {
     percentLabel,
     projectLimit,
     projectSlotText,
+    queueCountsWords,
     rangeWords,
     releaseFailure,
     releaseQueueJob,
@@ -146,6 +148,7 @@ describe('insights wording', () => {
     it('rounds a rate and leaves a missing one empty', () => {
         expect(percentLabel(92.6)).toBe('93%')
         expect(percentLabel(null)).toBeNull()
+        expect(rangeWords('3d')).toBe('3 days')
         expect(rangeWords('90d')).toBe('90 days')
     })
 })
@@ -289,6 +292,29 @@ describe('queue visibility', () => {
     it('words the project slots with or without a limit', () => {
         expect(projectSlotText(2, 1, 3)).toBe('2 of 3 running · 1 waiting')
         expect(projectSlotText(2, 1, null)).toBe('2 running · 1 waiting')
+    })
+
+    it('words queue counts with a dash when a count was not read', () => {
+        expect(queueCountsWords({ waiting: 2, running: 3, blocked: 0 })).toBe(
+            '2 waiting, 3 running, 0 blocked.'
+        )
+        expect(
+            queueCountsWords({ waiting: null, running: null, blocked: null })
+        ).toBe('— waiting, — running, — blocked.')
+    })
+
+    it('words every dead-letter reason', () => {
+        expect(deadLetterReasonWords('max_attempts_exceeded')).toBe(
+            'Retries exhausted'
+        )
+        expect(deadLetterReasonWords('non_retryable_error')).toBe(
+            'Not retryable'
+        )
+        expect(deadLetterReasonWords('manual_dead_letter')).toBe(
+            'Moved by hand'
+        )
+        expect(deadLetterReasonWords('expired')).toBe('Expired')
+        expect(deadLetterReasonWords('poison_payload')).toBe('Poison payload')
     })
 
     it('offers redeploy only for a settled success', () => {

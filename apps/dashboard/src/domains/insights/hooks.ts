@@ -39,15 +39,21 @@ export function useReleaseActivity(days = 14) {
  */
 export function usePromotionEligibility(serviceId: string) {
     const settings = useServiceSettings(serviceId, null)
+    const promotion = settings.data?.promotion
     return {
-        ...promotionGateOf(
-            settings.data?.promotion,
-            settings.isPending,
-            settings.isError
-        ),
+        ...promotionGateOf(promotion, settings.isPending, settings.isError),
         pending: settings.isPending,
         failed: settings.isError,
         refetch: settings.refetch,
+        /**
+         * The caller's role on this project, from the settings read's `promotion` block.
+         * `null` when the read has not answered or the block is absent (an older server).
+         * Release actions use it as their project-scoped authority source; it is not a
+         * promotion decision.
+         */
+        viewerRole: promotion?.viewerRole ?? null,
+        /** False until the server has returned the role; a failed read is never "known". */
+        roleKnown: promotion !== undefined && !settings.isError,
     }
 }
 

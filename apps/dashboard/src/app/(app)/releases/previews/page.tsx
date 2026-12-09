@@ -11,7 +11,6 @@ import {
     DataTable,
     DeploymentStatusMark,
     EmptyState,
-    MonoId,
     NotChecked,
     PageFrame,
     PageHeader,
@@ -42,11 +41,34 @@ const LIST = {
     sort: param.sort({ id: 'host', direction: 'asc' }),
 }
 
+function previewState(
+    preview: ReleasePreview,
+    now: number
+): 'destroyed' | 'expired' | 'failed' | 'provisioning' | 'ready' {
+    // Destroyed is a lifecycle end, not an expiry: the fleet keeps the row.
+    if (!preview.isActive) return 'destroyed'
+    if (preview.expiresAt !== null && Date.parse(preview.expiresAt) < now) {
+        return 'expired'
+    }
+    if (preview.provisioning === 'failed') return 'failed'
+    if (preview.provisioning === 'provisioning') return 'provisioning'
+    return 'ready'
+}
+
+const STATE_RANK: Record<ReturnType<typeof previewState>, number> = {
+    destroyed: 0,
+    expired: 1,
+    failed: 2,
+    provisioning: 3,
+    ready: 4,
+}
+
 function stateRank(preview: ReleasePreview, now: number): number {
-    if (isExpired(preview, now)) return 0
-    if (preview.provisioning === 'failed') return 1
-    if (preview.provisioning === 'provisioning') return 2
-    return 3
+    return STATE_RANK[previewState(preview, now)]
+}
+
+function previewHref(host: string): string {
+    return /^https?:\/\//i.test(host) ? host : `https://${host}`
 }
 
 function sortRows(
@@ -87,11 +109,6 @@ function matches(preview: ReleasePreview, text: string): boolean {
         .includes(needle)
 }
 
-function isExpired(preview: ReleasePreview, now: number): boolean {
-    if (!preview.isActive) return true
-    return preview.expiresAt !== null && Date.parse(preview.expiresAt) < now
-}
-
 export default function PreviewsPage() {
     const { state, set, reset } = useUrlState(LIST)
     const query = useReleasePreviews(
@@ -127,7 +144,15 @@ export default function PreviewsPage() {
             sortable: true,
             cell: (row) => (
                 <div className="min-w-0">
-                    <MonoId value={row.host} />
+                    <a
+                        href={previewHref(row.host)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={row.host}
+                        className="block truncate font-mono text-sm hover:underline"
+                    >
+                        {row.host}
+                    </a>
                     <p className="text-muted-foreground truncate text-xs">
                         {`Preview of the ${row.serviceName} service`}
                     </p>
@@ -156,16 +181,33 @@ export default function PreviewsPage() {
             id: 'state',
             header: 'State',
             sortable: true,
-            cell: (row) =>
-                isExpired(row, now) ? (
-                    <StatusMark tone="idle" word="Expired" />
-                ) : row.provisioning === 'failed' ? (
-                    <StatusMark tone="fault" word="Setup failed" />
-                ) : row.provisioning === 'provisioning' ? (
-                    <StatusMark tone="motion" word="Setting up" />
-                ) : (
-                    <StatusMark tone="live" word="Ready" />
-                ),
+            cell: (row) => {
+                const lifecycle = previewState(row, now)
+                return (
+                    <div className="min-w-0">
+                        {lifecycle === 'destroyed' ? (
+                            <StatusMark tone="idle" word="Destroyed" />
+                        ) : lifecycle === 'expired' ? (
+                            <StatusMark tone="idle" word="Expired" />
+                        ) : lifecycle === 'failed' ? (
+                            <StatusMark tone="fault" word="Setup failed" />
+                        ) : lifecycle === 'provisioning' ? (
+                            <StatusMark tone="motion" word="Setting up" />
+                        ) : (
+                            <StatusMark tone="live" word="Ready" />
+                        )}
+                        {lifecycle === 'failed' &&
+                        row.provisioningError !== null ? (
+                            <p
+                                className="text-muted-foreground mt-1 line-clamp-2 max-w-64 text-xs"
+                                title={row.provisioningError}
+                            >
+                                {row.provisioningError}
+                            </p>
+                        ) : null}
+                    </div>
+                )
+            },
         },
         {
             id: 'release',
@@ -214,29 +256,38 @@ export default function PreviewsPage() {
         },
     ]
 
-    const rowActions = (row: ReleasePreview): ActionMenuItem[] => [
-        { label: 'Open deployment', href: `/releases/${row.releaseId}` },
-        {
-            label: 'Extend by 24 hours',
-            onSelect: () => {
-                extend.mutate({ id: row.id, hours: DAY_HOURS })
+    const rowActions = (row: ReleasePreview): ActionMenuItem[] => {
+        const open = {
+            label: 'Open deployment',
+            href: `/releases/${row.releaseId}`,
+        }
+        // A destroyed preview has no lifecycle left: extending or destroying it again
+        // would report success for something that no longer exists.
+        if (!row.isActive) return [open]
+        return [
+            open,
+            {
+                label: 'Extend by 24 hours',
+                onSelect: () => {
+                    extend.mutate({ id: row.id, hours: DAY_HOURS })
+                },
             },
-        },
-        {
-            label: 'Extend by 7 days',
-            onSelect: () => {
-                extend.mutate({ id: row.id, hours: WEEK_HOURS })
+            {
+                label: 'Extend by 7 days',
+                onSelect: () => {
+                    extend.mutate({ id: row.id, hours: WEEK_HOURS })
+                },
             },
-        },
-        {
-            label: 'Destroy preview',
-            tone: 'danger',
-            separatorBefore: true,
-            onSelect: () => {
-                setTarget(row)
+            {
+                label: 'Destroy preview',
+                tone: 'danger',
+                separatorBefore: true,
+                onSelect: () => {
+                    setTarget(row)
+                },
             },
-        },
-    ]
+        ]
+    }
 
     const filtered = state.q !== '' || state.project !== ''
     const previewsUnread = data?.notChecked.includes('previews')

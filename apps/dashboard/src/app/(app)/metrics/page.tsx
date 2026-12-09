@@ -292,7 +292,7 @@ export default function MetricsPage() {
                             description="What is waiting, what a worker holds, and what will not retry without an operator."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/releases/queue">
+                                    <AppLink href="/releases/queue#dead-letters">
                                         Open
                                     </AppLink>
                                 </Button>

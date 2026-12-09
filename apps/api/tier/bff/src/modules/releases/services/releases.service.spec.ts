@@ -7,6 +7,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     ReleaseDecisionResult,
     ReleaseDiagnosis,
+    ReleaseQueueDeadLetters,
     ReleaseQueueSnapshot,
     ReleaseTriggerInput,
     ReleaseTriggerResult,
@@ -588,10 +589,22 @@ describe('queue snapshot slots', () => {
     function makeQueueService(
         options: {
             concurrency?: () => Effect.Effect<QueueConcurrency, Error>
+            listJobs?: (input: {
+                query: { status: string; limit: number }
+            }) => Effect.Effect<
+                { items: never[]; total: number; hasMore: boolean },
+                Error
+            >
         } = {}
     ) {
-        const queueListJobs = vi.fn(() =>
-            Effect.succeed({ items: [], total: 0, hasMore: false })
+        const queueListJobs = vi.fn(
+            options.listJobs ??
+                (() =>
+                    Effect.succeed({
+                        items: [],
+                        total: 0,
+                        hasMore: false,
+                    }))
         )
         const listRetryPolicies = vi.fn(() => Effect.succeed({ policies: [] }))
         const queueConcurrency = vi.fn(
@@ -672,13 +685,129 @@ describe('queue snapshot slots', () => {
         expect(snapshot.slots.perProject).toBeNull()
         expect(snapshot.notChecked).toContain('queue')
     })
+
+    it('reports running and waiting as null when the queue pages were not read', async () => {
+        const { service } = makeQueueService({
+            listJobs: () => Effect.fail(new Error('queue unavailable')),
+        })
+
+        const snapshot = await Effect.runPromise(
+            service.queueSnapshot({ limit: 50 })
+        )
+
+        // An unread queue is not an idle one: no page answered, so no count exists.
+        expect(snapshot.counts.running).toBeNull()
+        expect(snapshot.slots.running).toBeNull()
+        expect(snapshot.slots.waiting).toBeNull()
+        expect(snapshot.notChecked).toContain('queue')
+    })
+
+    it('reports running as null when only one of the two status pages answered', async () => {
+        const { service } = makeQueueService({
+            listJobs: ({ query }) =>
+                query.status === 'claimed'
+                    ? Effect.fail(new Error('claimed page unavailable'))
+                    : Effect.succeed({
+                          items: [],
+                          total: query.status === 'queued' ? 2 : 3,
+                          hasMore: false,
+                      }),
+        })
+
+        const snapshot = await Effect.runPromise(
+            service.queueSnapshot({ limit: 50 })
+        )
+
+        // The running total needs BOTH status pages; the queued total still stands.
+        expect(snapshot.counts.running).toBeNull()
+        expect(snapshot.slots.running).toBeNull()
+        expect(snapshot.slots.waiting).toBe(2)
+        expect(snapshot.notChecked).toContain('queue')
+    })
+
+    it('fills running and waiting counts when the queue pages answered', async () => {
+        const { service } = makeQueueService({
+            listJobs: ({ query }) =>
+                Effect.succeed({
+                    items: [],
+                    total:
+                        query.status === 'queued'
+                            ? 2
+                            : query.status === 'claimed'
+                              ? 1
+                              : 3,
+                    hasMore: false,
+                }),
+        })
+
+        const snapshot = await Effect.runPromise(
+            service.queueSnapshot({ limit: 50 })
+        )
+
+        expect(snapshot.counts).toEqual({
+            waiting: 2,
+            running: 4,
+            blocked: 0,
+        })
+        expect(snapshot.slots.running).toBe(4)
+        expect(snapshot.slots.waiting).toBe(2)
+        expect(snapshot.notChecked).toEqual([])
+    })
+})
+
+/**
+ * The dead-letter list forwards every filter the contract accepts; the BFF does not filter
+ * or re-page in memory.
+ */
+describe('queue dead letters', () => {
+    it('forwards reason, type, offset and limit to the runtime', async () => {
+        const queueListDeadLetterJobs = vi.fn(() =>
+            Effect.succeed({ items: [], total: 0, hasMore: false })
+        )
+        const effectFor = vi.fn(() => ({ queueListDeadLetterJobs }))
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ScreenReadService, {
+                    findService: vi.fn(),
+                    findProject: vi.fn(),
+                } as unknown as ScreenReadService['Service']),
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor,
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        ) as unknown as {
+            queueDeadLetters: (query: {
+                limit: number
+                offset: number
+                reason?: 'expired'
+                type?: 'deploy'
+            }) => Effect.Effect<ReleaseQueueDeadLetters, unknown>
+        }
+
+        await Effect.runPromise(
+            service.queueDeadLetters({
+                limit: 50,
+                offset: 100,
+                reason: 'expired',
+                type: 'deploy',
+            })
+        )
+
+        expect(queueListDeadLetterJobs).toHaveBeenCalledWith({
+            query: {
+                limit: 50,
+                offset: 100,
+                reason: 'expired',
+                type: 'deploy',
+            },
+        })
+    })
 })
 
 /**
  * Break glass: the BFF forwards the reason and reshapes the runtime's decision exactly
  * like approve/reject. Whether this caller may bypass the gate is the runtime's rule.
- */
-describe('breakGlass', () => {
+ */ describe('breakGlass', () => {
     function makeBreakGlassService(
         decide: () => Effect.Effect<unknown, Error> = () =>
             Effect.succeed({

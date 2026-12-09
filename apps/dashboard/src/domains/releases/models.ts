@@ -3,6 +3,7 @@ import type {
     ReleaseDiagnosisSeverity,
     ReleaseListInput,
     ReleaseLogs,
+    ReleaseQueueDeadLetterReason,
 } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
 
@@ -226,6 +227,63 @@ export function projectSlotText(
 }
 
 /**
+ * The queue's counts in one sentence. A count the runtime did not report is a dash, never 0:
+ * an unread queue is not an idle one.
+ */
+export function queueCountsWords(counts: {
+    waiting: number | null
+    running: number | null
+    blocked: number | null
+}): string {
+    const value = (count: number | null) =>
+        count === null ? '—' : String(count)
+    return `${value(counts.waiting)} waiting, ${value(counts.running)} running, ${value(counts.blocked)} blocked.`
+}
+
+/** How a dead-letter reason reads to an operator, not the runtime's enum. */
+const DEAD_LETTER_REASON_WORDS: Record<ReleaseQueueDeadLetterReason, string> = {
+    max_attempts_exceeded: 'Retries exhausted',
+    non_retryable_error: 'Not retryable',
+    manual_dead_letter: 'Moved by hand',
+    expired: 'Expired',
+    poison_payload: 'Poison payload',
+}
+
+export function deadLetterReasonWords(
+    reason: ReleaseQueueDeadLetterReason
+): string {
+    return DEAD_LETTER_REASON_WORDS[reason]
+}
+
+/** The dead-letter reason filter: every enum value, plus "any". */
+export const DEAD_LETTER_REASON_OPTIONS = [
+    { value: 'any', label: 'Any reason' },
+    { value: 'max_attempts_exceeded', label: 'Retries exhausted' },
+    { value: 'non_retryable_error', label: 'Not retryable' },
+    { value: 'manual_dead_letter', label: 'Moved by hand' },
+    { value: 'expired', label: 'Expired' },
+    { value: 'poison_payload', label: 'Poison payload' },
+] as const
+
+export const DEAD_LETTER_REASON_VALUES = DEAD_LETTER_REASON_OPTIONS.map(
+    (option) => option.value
+)
+
+/** The dead-letter job-type filter: every type the queue runs, plus "any". */
+export const DEAD_LETTER_TYPE_OPTIONS = [
+    { value: 'any', label: 'Any type' },
+    { value: 'deploy', label: 'Deploy' },
+    { value: 'rollback', label: 'Rollback' },
+    { value: 'retry', label: 'Retry' },
+    { value: 'reconcile', label: 'Reconcile' },
+    { value: 'cleanup', label: 'Cleanup' },
+] as const
+
+export const DEAD_LETTER_TYPE_VALUES = DEAD_LETTER_TYPE_OPTIONS.map(
+    (option) => option.value
+)
+
+/**
  * Whether this release's build can be deployed again without rebuilding.
  *
  * Only a settled success has a sealed image the runtime recorded; a release that is
@@ -333,6 +391,7 @@ export function approvalVoteName(
 
 export const RANGE_OPTIONS = [
     { value: '1d', label: '24 hours' },
+    { value: '3d', label: '3 days' },
     { value: '7d', label: '7 days' },
     { value: '30d', label: '30 days' },
     { value: '90d', label: '90 days' },
