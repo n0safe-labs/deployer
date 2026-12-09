@@ -166,7 +166,7 @@ export default function FleetEventsPage() {
         <PageFrame>
             <PageHeader
                 title="Events"
-                description="What this node's Docker engine reports as it happens: containers starting and dying, images pulled, networks and services changing."
+                description="What this node's Docker engine reported: containers starting and dying, images pulled, networks and services changing. This is a snapshot; Refresh to read it again."
                 actions={
                     <>
                         <Button

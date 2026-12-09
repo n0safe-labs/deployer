@@ -551,14 +551,132 @@ describe('FleetService', () => {
                 })
             )
 
+            // No explicit node: the request's own `requestedServerNodeId` is the allocation.
             expect(repo.decideAdmissionRequestIfPending).toHaveBeenCalledWith(
                 'req-1',
                 'approved',
                 null,
-                null,
+                'node-1',
                 'admin-1'
             )
             expect(result.reviewedByUserId).toBe('admin-1')
+        })
+
+        it('approval with no chosen node allocates the requested node', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({
+                    requesterUserId: 'user-1',
+                    requestedServerNodeId: 'node-1',
+                })
+            )
+            repo.decideAdmissionRequestIfPending.mockResolvedValue(
+                mkAdmissionRow({
+                    status: 'approved',
+                    decisionServerNodeId: 'node-1',
+                    reviewedByUserId: 'admin-1',
+                })
+            )
+
+            const result = await run(
+                service.resolveAdmissionRequest({
+                    requestId: 'req-1',
+                    decision: 'approved',
+                    reviewerUserId: 'admin-1',
+                })
+            )
+
+            expect(repo.decideAdmissionRequestIfPending).toHaveBeenCalledWith(
+                'req-1',
+                'approved',
+                null,
+                'node-1',
+                'admin-1'
+            )
+            expect(result.decisionServerNodeId).toBe('node-1')
+        })
+
+        it('an explicit reviewer choice wins over the requested node', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({
+                    requesterUserId: 'user-1',
+                    requestedServerNodeId: 'node-1',
+                })
+            )
+            repo.decideAdmissionRequestIfPending.mockResolvedValue(
+                mkAdmissionRow({
+                    status: 'approved',
+                    decisionServerNodeId: 'node-2',
+                    reviewedByUserId: 'admin-1',
+                })
+            )
+
+            await run(
+                service.resolveAdmissionRequest({
+                    requestId: 'req-1',
+                    decision: 'approved',
+                    decisionServerNodeId: 'node-2',
+                    reviewerUserId: 'admin-1',
+                })
+            )
+
+            expect(repo.decideAdmissionRequestIfPending).toHaveBeenCalledWith(
+                'req-1',
+                'approved',
+                null,
+                'node-2',
+                'admin-1'
+            )
+        })
+
+        it('approval with neither a requested nor a chosen node is refused and writes nothing', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({
+                    requesterUserId: 'user-1',
+                    requestedServerNodeId: null,
+                })
+            )
+
+            await expect(
+                run(
+                    service.resolveAdmissionRequest({
+                        requestId: 'req-1',
+                        decision: 'approved',
+                        reviewerUserId: 'admin-1',
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(repo.decideAdmissionRequestIfPending).not.toHaveBeenCalled()
+        })
+
+        it('rejection with neither node still writes a null allocation', async () => {
+            repo.findAdmissionRequest.mockResolvedValue(
+                mkAdmissionRow({
+                    requesterUserId: 'user-1',
+                    requestedServerNodeId: null,
+                })
+            )
+            repo.decideAdmissionRequestIfPending.mockResolvedValue(
+                mkAdmissionRow({
+                    status: 'rejected',
+                    reviewedByUserId: 'admin-1',
+                })
+            )
+
+            await run(
+                service.resolveAdmissionRequest({
+                    requestId: 'req-1',
+                    decision: 'rejected',
+                    reviewerUserId: 'admin-1',
+                })
+            )
+
+            expect(repo.decideAdmissionRequestIfPending).toHaveBeenCalledWith(
+                'req-1',
+                'rejected',
+                null,
+                null,
+                'admin-1'
+            )
         })
 
         it("scopes 'my admission requests' to the caller", async () => {

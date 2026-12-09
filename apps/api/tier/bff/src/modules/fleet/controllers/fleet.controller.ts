@@ -509,7 +509,11 @@ export class FleetController {
             )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.removeVolume(input.nodeId, input.name)
+                return yield* fleet.removeVolume(
+                    input.nodeId,
+                    input.name,
+                    input.createdAt
+                )
             })
     }
 

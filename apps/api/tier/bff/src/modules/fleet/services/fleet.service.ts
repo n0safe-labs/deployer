@@ -33,6 +33,7 @@ import {
     nodesContract,
 } from '@deployer/fleet-contracts'
 import { orchestratorContract } from '@deployer/orchestrator-contracts'
+import { standardErrorActions } from '@deployer/orpc-utils'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
 
@@ -146,17 +147,20 @@ function readCore(clients: Clients) {
         }
         const members = meshAnswered ? snapshot.nodes : null
 
-        const rows = buildFleetNodes({
-            servers: servers?.items ?? null,
-            engine: inventory,
-            members,
-            masterNodeId: master?.nodeId ?? null,
-            now: Date.now(),
-        })
+        // The summary is computed once and shared with the rows, so the list and the
+        // node detail derive their action gates from the same quorum facts.
         const summary =
             inventory === null
                 ? null
                 : summarizeCluster(inventory, master?.nodeId ?? null)
+        const rows = buildFleetNodes({
+            servers: servers?.items ?? null,
+            engine: inventory,
+            members,
+            cluster: summary,
+            masterNodeId: master?.nodeId ?? null,
+            now: Date.now(),
+        })
 
         return {
             rows,
@@ -325,7 +329,7 @@ class FleetServiceImpl {
                         ...found,
                         actions: nodeActions(
                             { role: found.role, scheduling: found.scheduling },
-                            core.summary.managers,
+                            core.summary,
                             movingTasks
                         ),
                     }
@@ -813,9 +817,12 @@ class FleetServiceImpl {
         limit?: number | undefined
         offset?: number | undefined
     }) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* FleetClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
+            // The list is mesh-merged; a remove acts on the console node's engine. Resolve
+            // the action target once and describe it on every row instead of dropping rows.
+            const localNodeId = yield* this.localNodeId()
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -836,15 +843,27 @@ class FleetServiceImpl {
                 })
             )
             const result: FleetVolumes = {
-                items: (page?.data ?? []).map((volume) => ({
-                    id: volume.id,
-                    name: volume.name,
-                    driver: volume.driver,
-                    mountpoint: volume.mountpoint,
-                    sizeBytes: volume.sizeBytes,
-                    usedBy: volume.usedByContainerIds.length,
-                    createdAt: volume.createdAt,
-                })),
+                items: (page?.data ?? []).map((volume) => {
+                    const usedBy = volume.usedByContainerIds.length
+                    const blockedReason =
+                        localNodeId === null
+                            ? 'This console cannot resolve the node its Docker engine belongs to.'
+                            : usedBy > 0
+                              ? `This volume is in use by ${String(usedBy)} container(s).`
+                              : null
+                    return {
+                        id: volume.id,
+                        name: volume.name,
+                        driver: volume.driver,
+                        mountpoint: volume.mountpoint,
+                        sizeBytes: volume.sizeBytes,
+                        usedBy,
+                        createdAt: volume.createdAt,
+                        nodeId: localNodeId,
+                        removable: blockedReason === null,
+                        removeBlockedReason: blockedReason,
+                    }
+                }),
                 total: page?.meta.total ?? null,
                 notChecked:
                     unread<FleetVolumes['notChecked'][number]>(sections),
@@ -1396,15 +1415,28 @@ class FleetServiceImpl {
     }
 
     issueGuest(input: {
-        ttlHours?: number | undefined
+        ttlMinutes?: number | undefined
         nodeId?: string | undefined
         scope?: string[] | undefined
     }) {
         return Effect.gen(function* () {
+            // The contract already bounds this; the guard keeps a direct caller (or a
+            // future contract drift) from silently clamping or overrunning the node-agent's
+            // 60-minute roster/token cap before the mesh is asked.
+            if (
+                input.ttlMinutes !== undefined &&
+                (input.ttlMinutes < 1 || input.ttlMinutes > 60)
+            ) {
+                return yield* Effect.fail(
+                    standardErrorActions.BAD_REQUEST(
+                        'A guest admission lasts between 1 and 60 minutes.'
+                    )
+                )
+            }
             const clients = yield* FleetClientsPort
             const mesh = clients.effectFor('fleet', meshContract)
             const issued = yield* mesh.issueAdmission({
-                ttlMs: (input.ttlHours ?? 4) * 60 * 60 * 1000,
+                ttlMs: (input.ttlMinutes ?? 60) * 60_000,
                 scope: input.scope ?? [],
                 ...(input.nodeId === undefined ? {} : { nodeId: input.nodeId }),
             })
@@ -1445,12 +1477,12 @@ class FleetServiceImpl {
         })
     }
 
-    removeVolume(nodeId: string, name: string) {
+    removeVolume(nodeId: string, name: string, createdAt: string) {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
-            yield* cluster.removeVolume({ name })
+            yield* cluster.removeVolume({ name, createdAt })
             return { nodeId, name, removed: true as const }
         })
     }

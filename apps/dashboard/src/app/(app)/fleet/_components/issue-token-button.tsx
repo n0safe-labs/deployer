@@ -38,9 +38,10 @@ const COPY = {
         description:
             'A guest is a time-boxed member, such as a contractor’s laptop. The token is spent the first time it is redeemed.',
         submit: 'Issue guest admission',
-        ttlLabel: 'Valid for (hours)',
-        ttlHint: 'From 1 to 24. The default is 4.',
-        max: 24,
+        ttlLabel: 'Valid for (minutes)',
+        ttlHint:
+            'From 1 to 60. The node-agent caps an admission token at one hour.',
+        max: 60,
         revealTitle: 'Guest token',
     },
 } as const
@@ -64,7 +65,7 @@ export function IssueTokenButton({
     const active = kind === 'node' ? joinToken : guest
 
     const form = useFormState({
-        initial: { ttl: kind === 'node' ? '15' : '4', nodeId: '' },
+        initial: { ttl: kind === 'node' ? '15' : '60', nodeId: '' },
         rules: {
             ttl: [
                 (value: string) => {
@@ -107,7 +108,7 @@ export function IssueTokenButton({
             )
         } else {
             guest.mutate(
-                { ttlHours: ttl, ...(nodeId === '' ? {} : { nodeId }) },
+                { ttlMinutes: ttl, ...(nodeId === '' ? {} : { nodeId }) },
                 { onSuccess }
             )
         }

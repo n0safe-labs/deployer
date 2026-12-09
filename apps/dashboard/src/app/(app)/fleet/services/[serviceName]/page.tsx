@@ -316,8 +316,8 @@ function LogsTab({
     )
     return (
         <Panel
-            title="Output of every running task"
-            description="The last lines of each running task's container, merged by time. The API keeps no log history, so this is the read taken when the panel opened or was last refreshed."
+            title="Logs from this node's tasks"
+            description="The last lines of up to five running task containers on this node, merged by time. Tasks on other nodes are not read, and the API keeps no log history."
             meta={
                 pending ? (
                     <StatusMark tone="motion" word="Reading" />
@@ -345,11 +345,19 @@ function LogsTab({
                     debounceMs={200}
                 />
             </div>
-            {unread && lines.length === 0 ? (
-                <NotChecked sources={['the output of the running tasks']} />
-            ) : isError && lines.length === 0 ? (
+            {unread ? (
+                <NotChecked
+                    sources={[
+                        lines.length === 0
+                            ? 'the output of the running tasks'
+                            : 'the output of some running tasks (at most five; this node only)',
+                    ]}
+                    onRetry={onRetry}
+                />
+            ) : null}
+            {isError && lines.length === 0 ? (
                 <ReadError what="the logs" onRetry={onRetry} />
-            ) : (
+            ) : lines.length === 0 && unread ? null : (
                 <LogViewer
                     label={`Logs of ${serviceName}`}
                     lines={lines}

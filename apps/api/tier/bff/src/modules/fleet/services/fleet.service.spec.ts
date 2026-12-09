@@ -332,6 +332,8 @@ describe('the fleet activity stream', () => {
 })
 
 describe('the fleet destructive engine actions', () => {
+    const CREATED_AT = '2026-01-01T00:00:00.000Z'
+
     function engineCluster() {
         return {
             removeVolume: vi.fn(() =>
@@ -357,7 +359,9 @@ describe('the fleet destructive engine actions', () => {
         const { service, fleet } = makeService(cluster)
 
         await expect(
-            Effect.runPromise(service.removeVolume('node-a', 'data'))
+            Effect.runPromise(
+                service.removeVolume('node-a', 'data', CREATED_AT)
+            )
         ).resolves.toEqual({
             nodeId: 'node-a',
             name: 'data',
@@ -382,7 +386,10 @@ describe('the fleet destructive engine actions', () => {
         })
 
         expect(fleet.getLocalNode).toHaveBeenCalledWith({})
-        expect(cluster.removeVolume).toHaveBeenCalledWith({ name: 'data' })
+        expect(cluster.removeVolume).toHaveBeenCalledWith({
+            name: 'data',
+            createdAt: CREATED_AT,
+        })
         expect(cluster.pullImage).toHaveBeenCalledWith({
             reference: 'nginx:latest',
         })
@@ -394,7 +401,9 @@ describe('the fleet destructive engine actions', () => {
         const { service } = makeService(cluster)
 
         await expect(
-            Effect.runPromise(service.removeVolume('node-b', 'data'))
+            Effect.runPromise(
+                service.removeVolume('node-b', 'data', CREATED_AT)
+            )
         ).rejects.toMatchObject({
             code: 'NODE_SCOPE_UNSUPPORTED',
             data: { requestedNodeId: 'node-b', targetNodeId: 'node-a' },
@@ -416,7 +425,9 @@ describe('the fleet destructive engine actions', () => {
         const { service } = makeService(cluster, null)
 
         await expect(
-            Effect.runPromise(service.removeVolume('node-a', 'data'))
+            Effect.runPromise(
+                service.removeVolume('node-a', 'data', CREATED_AT)
+            )
         ).rejects.toMatchObject({
             code: 'NODE_SCOPE_UNSUPPORTED',
             data: {
@@ -437,5 +448,141 @@ describe('the fleet destructive engine actions', () => {
         await Effect.runPromise(service.pruneImages('node-a', true))
 
         expect(fleet.getLocalNode).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the fleet volumes read', () => {
+    const CREATED_AT = '2026-01-01T00:00:00.000Z'
+
+    function volume(over: Record<string, unknown> = {}) {
+        return {
+            id: 'v-1',
+            name: 'data',
+            driver: 'local',
+            mountpoint: '/var/lib/docker/volumes/data/_data',
+            sizeBytes: 1024,
+            usedByContainerIds: [] as string[],
+            labels: {},
+            createdAt: CREATED_AT,
+            updatedAt: CREATED_AT,
+            ...over,
+        }
+    }
+
+    function makeVolumesService(
+        volumes: readonly ReturnType<typeof volume>[],
+        targetNodeId: string | null = 'node-a'
+    ) {
+        const list = vi.fn(() =>
+            Effect.succeed({
+                data: [...volumes],
+                meta: { total: volumes.length },
+            })
+        )
+        const removeVolume = vi.fn(() =>
+            Effect.succeed({ name: 'data', removed: true })
+        )
+        return {
+            ...makeService({ volumes: { list }, removeVolume }, targetNodeId),
+            list,
+            removeVolume,
+        }
+    }
+
+    it('describes the remove target on every merged row and keeps blocked rows', async () => {
+        const { service } = makeVolumesService([
+            volume(),
+            volume({
+                id: 'v-2',
+                name: 'busy',
+                usedByContainerIds: ['c1', 'c2'],
+            }),
+        ])
+
+        const result = await Effect.runPromise(service.volumes({}))
+
+        expect(result.items).toHaveLength(2)
+        expect(result.items[0]).toMatchObject({
+            name: 'data',
+            usedBy: 0,
+            createdAt: CREATED_AT,
+            nodeId: 'node-a',
+            removable: true,
+            removeBlockedReason: null,
+        })
+        expect(result.items[1]).toMatchObject({
+            name: 'busy',
+            usedBy: 2,
+            nodeId: 'node-a',
+            removable: false,
+            removeBlockedReason: 'This volume is in use by 2 container(s).',
+        })
+    })
+
+    it('marks every row non-removable when the console node cannot be resolved', async () => {
+        const { service, removeVolume } = makeVolumesService([volume()], null)
+
+        const result = await Effect.runPromise(service.volumes({}))
+
+        expect(result.items).toHaveLength(1)
+        expect(result.items[0]).toMatchObject({
+            nodeId: null,
+            removable: false,
+            removeBlockedReason:
+                'This console cannot resolve the node its Docker engine belongs to.',
+        })
+        await expect(
+            Effect.runPromise(
+                service.removeVolume('node-a', 'data', CREATED_AT)
+            )
+        ).rejects.toMatchObject({ code: 'NODE_SCOPE_UNSUPPORTED' })
+        expect(removeVolume).not.toHaveBeenCalled()
+    })
+})
+
+describe('the fleet guest admissions', () => {
+    function makeGuestService() {
+        const issueAdmission = vi.fn(() =>
+            Effect.succeed({
+                token: 'tok',
+                expiresAt: Date.parse('2026-01-01T13:00:00.000Z'),
+            })
+        )
+        return {
+            ...makeService({ issueAdmission }),
+            issueAdmission,
+        }
+    }
+
+    it('forwards 60 minutes as the node-agent cap in milliseconds', async () => {
+        const { service, issueAdmission } = makeGuestService()
+
+        await Effect.runPromise(service.issueGuest({ ttlMinutes: 60 }))
+
+        expect(issueAdmission).toHaveBeenCalledWith({
+            ttlMs: 3_600_000,
+            scope: [],
+        })
+    })
+
+    it('defaults to 60 minutes', async () => {
+        const { service, issueAdmission } = makeGuestService()
+
+        await Effect.runPromise(service.issueGuest({}))
+
+        expect(issueAdmission).toHaveBeenCalledWith({
+            ttlMs: 3_600_000,
+            scope: [],
+        })
+    })
+
+    it('rejects a TTL above the cap before asking the mesh', async () => {
+        const { service, issueAdmission } = makeGuestService()
+
+        await expect(
+            Effect.runPromise(service.issueGuest({ ttlMinutes: 61 }))
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+        expect(issueAdmission).not.toHaveBeenCalled()
     })
 })

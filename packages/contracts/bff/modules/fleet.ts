@@ -502,6 +502,16 @@ export const fleetVolumeSchema = z.object({
     sizeBytes: z.number().nullable(),
     usedBy: z.number(),
     createdAt: z.string(),
+    /**
+     * The node this screen's remove action targets (the console node); null when it
+     * cannot be resolved. The list is a merged read, so this describes where a remove
+     * would act, not which node reported the row.
+     */
+    nodeId: z.string().nullable(),
+    /** False when removal must not be offered (unknown target, or still in use). */
+    removable: z.boolean(),
+    /** Operator-facing reason removal is blocked; null when `removable` is true. */
+    removeBlockedReason: z.string().nullable(),
 })
 
 export const fleetVolumesSchema = z.object({
@@ -795,8 +805,11 @@ export const fleetIssuedTokenSchema = z.object({
 export type FleetIssuedToken = z.output<typeof fleetIssuedTokenSchema>
 
 export const fleetIssueGuestInputSchema = z.object({
-    /** Hours the guest is a member, 1 to 24. */
-    ttlHours: z.number().int().min(1).max(24).optional(),
+    /**
+     * Minutes the guest admission lasts, 1 to 60. The node-agent `roster/token`
+     * caps every admission at 60 minutes.
+     */
+    ttlMinutes: z.number().int().min(1).max(60).optional(),
     nodeId: z.string().min(1).max(128).optional(),
     /**
      * What the guest may reach (`mesh`, `console`, `lane:private`, …). Omitted means
@@ -1248,6 +1261,12 @@ export const fleetRemoveVolumeContract = standard
             z.object({
                 nodeId: z.string().min(1),
                 name: z.string().min(1).max(255),
+                /**
+                 * The row's identity fingerprint. The list the operator saw is
+                 * mesh-merged while removal acts on this console node's engine, so
+                 * a same-named volume from another node must not match.
+                 */
+                createdAt: z.string().min(1),
             })
         )
     )

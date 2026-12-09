@@ -158,20 +158,33 @@ const ALL_ACTIONS: readonly FleetNodeAction[] = [
     'remove',
 ]
 
+/** The quorum facts a node action depends on, taken from the one computed summary. */
+export type NodeActionCluster = Pick<
+    FleetClusterSummary,
+    'managers' | 'reachableManagers' | 'state'
+>
+
+const READ_ONLY_REASON =
+    'The cluster cannot accept changes: no manager quorum is reachable.'
+
 /**
  * Which lifecycle actions make sense for one node, and why not when they do not.
  * `movingTasks` is null when the tasks were not read: then no claim is made about them
  * and the fleet service's own guard decides.
+ *
+ * `cluster` is the summary `readCore` already computed. Quorum is never re-derived here,
+ * so the rows and the detail page agree on when the last reachable manager would be lost.
  */
 export function nodeActions(
     node: {
         role: 'manager' | 'worker' | 'none'
         scheduling: FleetScheduling
     },
-    managers: number,
+    cluster: NodeActionCluster,
     movingTasks: number | null
 ): FleetNode['actions'] {
-    const lastManager = node.role === 'manager' && managers <= 1
+    const lastReachableManager =
+        node.role === 'manager' && cluster.reachableManagers <= 1
     return ALL_ACTIONS.map((action) => {
         const refuse = (reason: string) => ({
             action,
@@ -201,17 +214,21 @@ export function nodeActions(
                               : 'This node is not part of the swarm.'
                       )
             case 'demote':
+                if (cluster.state === 'read-only')
+                    return refuse(READ_ONLY_REASON)
                 if (node.role !== 'manager')
                     return refuse('Only a manager can be demoted.')
-                return lastManager
+                return lastReachableManager
                     ? refuse(
-                          'This is the last manager. Demoting it would leave the cluster unable to accept changes.'
+                          'This is the last reachable manager. Demoting it would leave the cluster unable to accept changes.'
                       )
                     : allow
             case 'remove':
-                if (lastManager)
+                if (cluster.state === 'read-only')
+                    return refuse(READ_ONLY_REASON)
+                if (lastReachableManager)
                     return refuse(
-                        'This is the last manager. Deleting it would leave the cluster unable to accept changes.'
+                        'This is the last reachable manager. Deleting it would leave the cluster unable to accept changes.'
                     )
                 if (movingTasks !== null && movingTasks > 0)
                     return refuse(
@@ -272,6 +289,8 @@ export type BuildNodesInput = {
     engine: readonly EngineNode[] | null
     /** Null when the mesh could not be read. */
     members: readonly MeshMember[] | null
+    /** The summary `readCore` computed; passed through, never re-derived here. */
+    cluster: FleetClusterSummary | null
     masterNodeId: string | null
     now: number
     /** Running tasks per engine node id, when the tasks were read. */
@@ -295,9 +314,7 @@ export function buildFleetNodes(input: BuildNodesInput): FleetNode[] {
     const memberById = new Map(
         (input.members ?? []).map((member) => [member.nodeId, member])
     )
-    const managers = engine.filter(
-        (node) => node.swarmRole === 'manager'
-    ).length
+    const cluster = input.cluster
 
     const make = (
         server: RegistryServer | null,
@@ -360,9 +377,12 @@ export function buildFleetNodes(input: BuildNodesInput): FleetNode[] {
             committedMemoryMb: summary?.memoryMb ?? null,
             committedServices: summary?.services ?? null,
             actions:
-                node === null || scheduling === null || role === null
+                node === null ||
+                scheduling === null ||
+                role === null ||
+                cluster === null
                     ? []
-                    : nodeActions({ role, scheduling }, managers, moving),
+                    : nodeActions({ role, scheduling }, cluster, moving),
         }
     }
 

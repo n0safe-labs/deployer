@@ -51,6 +51,7 @@ import {
 } from '@deployer/swarm'
 
 import { attempt, attemptSync, describeFailure } from '../../../core/effects'
+import { FleetInvalid } from '../../../core/fleet.errors'
 import {
     IngressDnsPort,
     MeshMemberRevokePort,
@@ -88,6 +89,28 @@ const applyLabelPatch = (
         else next[key] = value
     }
     return next
+}
+
+/**
+ * Does the engine's creation time identify the volume row the operator saw?
+ *
+ * Docker reports the same instant in several RFC 3339 spellings (`…00Z` vs
+ * `…00.000Z`, or with an offset), so exact string equality is backed by an
+ * epoch comparison when both values parse.
+ */
+const sameCreatedAt = (
+    engineCreatedAt: string | undefined,
+    expectedCreatedAt: string
+): boolean => {
+    if (engineCreatedAt === undefined) return false
+    if (engineCreatedAt === expectedCreatedAt) return true
+    const engineEpoch = Date.parse(engineCreatedAt)
+    const expectedEpoch = Date.parse(expectedCreatedAt)
+    return (
+        !Number.isNaN(engineEpoch) &&
+        !Number.isNaN(expectedEpoch) &&
+        engineEpoch === expectedEpoch
+    )
 }
 
 /**
@@ -249,10 +272,11 @@ export type ClusterServiceShape = {
     readonly pruneImages: (
         all: boolean
     ) => Effect.Effect<ClusterImagePruneResult, unknown, DockerEngine>
-    /** Remove one volume from this engine; one already gone counts as removed. */
-    readonly removeVolume: (
+    /** Remove one volume from this engine after verifying it is the row the caller saw. */
+    readonly removeVolume: (input: {
         name: string
-    ) => Effect.Effect<void, unknown, DockerEngine>
+        createdAt: string
+    }) => Effect.Effect<void, unknown, DockerEngine>
     /** Pull an image onto this engine and report the id it landed as. */
     readonly pullImage: (
         reference: string
@@ -852,12 +876,34 @@ export class ClusterService extends Context.Service<
             })
         }
 
-        removeVolume(
+        removeVolume(input: {
             name: string
-        ): ReturnType<ClusterServiceShape['removeVolume']> {
+            createdAt: string
+        }): ReturnType<ClusterServiceShape['removeVolume']> {
             return Effect.gen(function* () {
                 const engine = yield* DockerEngine
-                yield* engine.volumes.remove(name)
+                const volumes = yield* engine.volumes.list()
+                const local = volumes.find(
+                    (volume) => volume.Name === input.name
+                )
+                // The list the operator's row came from is mesh-merged. A row from another
+                // node must never remove this node's same-named volume, so both the name and
+                // the creation time have to identify the local volume.
+                if (local === undefined) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `Volume '${input.name}' is not on this node's engine.`,
+                        })
+                    )
+                }
+                if (!sameCreatedAt(local.CreatedAt, input.createdAt)) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `A different volume named '${input.name}' exists on this node; refusing to remove it.`,
+                        })
+                    )
+                }
+                yield* engine.volumes.remove(input.name)
             })
         }
 

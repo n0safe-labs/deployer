@@ -456,7 +456,7 @@ export default function FleetMembershipPage() {
                         empty={
                             <EmptyState
                                 title="No guest is admitted"
-                                hint="Let a contractor’s laptop in for a few hours with a time-boxed admission."
+                                hint="Let a contractor’s laptop in for up to an hour with a time-boxed admission."
                             />
                         }
                         rowActions={(row) => [

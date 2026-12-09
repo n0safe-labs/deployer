@@ -382,7 +382,10 @@ export class ClusterController {
             .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const cluster = yield* ClusterService
-                yield* cluster.removeVolume(input.name)
+                yield* cluster.removeVolume({
+                    name: input.name,
+                    createdAt: input.createdAt,
+                })
                 return { name: input.name, removed: true as const }
             })
     }

@@ -37,28 +37,31 @@ export default function FleetVolumesPage() {
     const retry = () => void query.refetch()
     const remove = useRemoveVolume()
     const [removing, setRemoving] = useState<{
+        nodeId: string | null
         name: string
-        usedBy: number
+        createdAt: string
     } | null>(null)
 
     return (
         <PageFrame>
             <PageHeader
                 title="Volumes"
-                description="The storage volumes on this node’s Docker engine, and how many containers use each."
+                description="Volumes reported by the fleet's Docker engines, and how many containers use each. Removal runs on this console node's engine and is refused when a same-named volume there has a different identity."
             />
             <FleetTabs />
             <DataTable
-                caption="Volumes on this node"
+                caption="Volumes"
                 rows={data?.items ?? []}
                 getRowId={(volume) => volume.id}
                 rowActions={(volume) => [
                     {
                         label: 'Remove volume',
+                        disabled: !volume.removable,
                         onSelect: () => {
                             setRemoving({
+                                nodeId: volume.nodeId,
                                 name: volume.name,
-                                usedBy: volume.usedBy,
+                                createdAt: volume.createdAt,
                             })
                         },
                         tone: 'danger' as const,
@@ -91,6 +94,19 @@ export default function FleetVolumesPage() {
                                 }
                             />
                         ),
+                    },
+                    {
+                        id: 'removal',
+                        header: 'Removal',
+                        hideBelow: 'md',
+                        cell: (volume) =>
+                            volume.removable ? (
+                                <span className="text-muted-foreground">
+                                    Available
+                                </span>
+                            ) : (
+                                (volume.removeBlockedReason ?? 'Not available')
+                            ),
                     },
                     {
                         id: 'size',
@@ -175,20 +191,37 @@ export default function FleetVolumesPage() {
                 onOpenChange={(open) => {
                     if (!open) setRemoving(null)
                 }}
-                title={`Remove ${removing?.name ?? 'this volume'}?`}
+                title={
+                    removing === null
+                        ? 'Remove volume'
+                        : `Remove volume ${removing.name}?`
+                }
                 consequence={
-                    removing !== null && removing.usedBy > 0
-                        ? 'A container still uses this volume, so the engine will refuse. Stop the container first, then remove it. The data cannot be recovered.'
-                        : 'The volume and everything stored in it are deleted from this node. This cannot be undone.'
+                    removing === null || removing.nodeId === null ? (
+                        'The volume and everything stored in it are deleted. This cannot be undone.'
+                    ) : (
+                        <>
+                            Removal runs on the engine of node{' '}
+                            <span className="text-foreground font-mono text-xs">
+                                {removing.nodeId}
+                            </span>
+                            . The volume and everything stored in it are deleted
+                            there, and this cannot be undone.
+                        </>
+                    )
                 }
                 confirmLabel="Remove volume"
+                confirmPhrase={removing?.name}
                 destructive
                 pending={remove.pending}
-                onConfirm={() => {
-                    if (removing === null) return
-                    // Let a refusal reach the dialog: it stays open, and the mutation toast
-                    // carries the engine's reason instead of the dialog closing silently.
-                    return remove.mutateAsync(removing.name)
+                onConfirm={async () => {
+                    if (removing === null || removing.nodeId === null) return
+                    await remove.mutateAsync({
+                        nodeId: removing.nodeId,
+                        name: removing.name,
+                        createdAt: removing.createdAt,
+                    })
+                    setRemoving(null)
                 }}
             />
         </PageFrame>

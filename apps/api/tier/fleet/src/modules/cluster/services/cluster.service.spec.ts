@@ -16,6 +16,7 @@ import {
     SwarmParticipationDefaultsService,
 } from '@deployer/swarm'
 
+import { FleetInvalid } from '../../../core/fleet.errors'
 import {
     IngressDnsPort,
     MeshMemberRevokePort,
@@ -806,6 +807,104 @@ describe('ClusterService', () => {
         await expect(run(service.pruneImages(false))).resolves.toEqual({
             reclaimedBytes: 10,
             deleted: ['old:1'],
+        })
+    })
+
+    describe('removeVolume — local identity check', () => {
+        it('refuses a same-named volume from another node and does not remove', async () => {
+            // The mesh merges volume lists from every node, so the operator's `data`
+            // row can belong to another node while THIS engine also has a `data`.
+            const remove = vi.fn(() => Effect.succeed(undefined))
+            engineStub.volumes = {
+                list: vi.fn(() =>
+                    Effect.succeed([
+                        {
+                            Name: 'data',
+                            CreatedAt: '2026-01-01T00:00:00Z',
+                        },
+                    ])
+                ),
+                remove,
+            }
+
+            await expect(
+                run(
+                    service.removeVolume({
+                        name: 'data',
+                        createdAt: '2026-02-02T00:00:00Z',
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(remove).not.toHaveBeenCalled()
+        })
+
+        it('removes the volume exactly once when the created time matches', async () => {
+            const remove = vi.fn(() => Effect.succeed(undefined))
+            engineStub.volumes = {
+                list: vi.fn(() =>
+                    Effect.succeed([
+                        {
+                            Name: 'data',
+                            CreatedAt: '2026-01-01T00:00:00Z',
+                        },
+                    ])
+                ),
+                remove,
+            }
+
+            await expect(
+                run(
+                    service.removeVolume({
+                        name: 'data',
+                        createdAt: '2026-01-01T00:00:00Z',
+                    })
+                )
+            ).resolves.toBeUndefined()
+            expect(remove).toHaveBeenCalledTimes(1)
+            expect(remove).toHaveBeenCalledWith('data')
+        })
+
+        it('refuses an unknown volume name and does not remove', async () => {
+            const remove = vi.fn(() => Effect.succeed(undefined))
+            engineStub.volumes = {
+                list: vi.fn(() => Effect.succeed([])),
+                remove,
+            }
+
+            await expect(
+                run(
+                    service.removeVolume({
+                        name: 'ghost',
+                        createdAt: '2026-01-01T00:00:00Z',
+                    })
+                )
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(remove).not.toHaveBeenCalled()
+        })
+
+        it('matches a created time that differs only in the fractional seconds', async () => {
+            const remove = vi.fn(() => Effect.succeed(undefined))
+            engineStub.volumes = {
+                list: vi.fn(() =>
+                    Effect.succeed([
+                        {
+                            Name: 'data',
+                            CreatedAt: '2026-01-01T00:00:00Z',
+                        },
+                    ])
+                ),
+                remove,
+            }
+
+            await expect(
+                run(
+                    service.removeVolume({
+                        name: 'data',
+                        createdAt: '2026-01-01T00:00:00.000Z',
+                    })
+                )
+            ).resolves.toBeUndefined()
+            expect(remove).toHaveBeenCalledWith('data')
         })
     })
 })

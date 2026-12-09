@@ -407,6 +407,13 @@ export const clusterPullImageContract = standard
 
 export const clusterRemoveVolumeInputSchema = z.object({
     name: z.string().min(1).max(255),
+    /**
+     * The `CreatedAt` of the volume row the operator saw. The list this row came from
+     * is mesh-merged, while the engine deletes by bare name on THIS node, so the
+     * creation time is the row's identity fingerprint: it is what tells a local volume
+     * apart from a same-named one on another node.
+     */
+    createdAt: z.string().min(1),
     /** The target node for the node-scoped action (not a routing hint). */
     nodeId: z.string().min(1).optional(),
 })

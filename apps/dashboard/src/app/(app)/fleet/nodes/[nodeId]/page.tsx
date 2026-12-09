@@ -169,8 +169,33 @@ export default function FleetNodePage() {
         )
     }
 
-    const node = data?.node ?? null
-    if (data === undefined || node === null) {
+    if (data === undefined) {
+        return (
+            <PageFrame>
+                <PageHeader title="Node" breadcrumbs={crumbs} />
+                <ReadError what="this node" onRetry={retry} />
+            </PageFrame>
+        )
+    }
+
+    const node = data.node
+    if (node === null) {
+        if (data.notChecked.includes('nodes')) {
+            return (
+                <PageFrame>
+                    <PageHeader title="Node" breadcrumbs={crumbs} />
+                    <NotChecked
+                        sources={['the node registry']}
+                        onRetry={retry}
+                    />
+                    <div>
+                        <Button asChild variant="secondary">
+                            <AppLink href="/fleet">Back to the fleet</AppLink>
+                        </Button>
+                    </div>
+                </PageFrame>
+            )
+        }
         return (
             <PageFrame>
                 <PageHeader title="Node" breadcrumbs={crumbs} />

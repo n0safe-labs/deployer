@@ -410,6 +410,21 @@ export class FleetServiceImpl {
                     reason: `Admission request ${input.requestId} was already ${request.status}`,
                 })
             }
+            // The UI's default is "keep requested", which sends no explicit node: the
+            // request's own choice is the allocation. An approval that resolves to no node
+            // would mark the request approved while allocating nothing.
+            const decisionServerNodeId =
+                input.decisionServerNodeId ??
+                request.requestedServerNodeId ??
+                null
+            if (
+                input.decision === 'approved' &&
+                decisionServerNodeId === null
+            ) {
+                return yield* new FleetInvalid({
+                    reason: 'Approval needs a node: this request named none and the reviewer did not choose one.',
+                })
+            }
             // `pending` is part of the write's condition, not just of this read: the check above
             // can be stale by the time it matters, and a decision is final (an approved request
             // is what allocates a node). The conditional UPDATE picks ONE winner; the loser is
@@ -418,7 +433,7 @@ export class FleetServiceImpl {
                 input.requestId,
                 input.decision,
                 input.reviewerNote ?? null,
-                input.decisionServerNodeId ?? null,
+                decisionServerNodeId,
                 input.reviewerUserId
             )
             if (!row) {

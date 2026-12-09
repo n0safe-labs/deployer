@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { FleetClusterSummary } from '@deployer/bff-contracts'
+
 import {
     buildFleetNodes,
     buildFleetSwarmServices,
@@ -56,6 +58,20 @@ function engine(over: Partial<EngineNode> = {}): EngineNode {
     }
 }
 
+/** The quorum summary `readCore` computes; the action gates take it, never re-derive it. */
+function cluster(over: Partial<FleetClusterSummary> = {}): FleetClusterSummary {
+    return {
+        managers: 3,
+        reachableManagers: 3,
+        majority: 2,
+        tolerated: 1,
+        state: 'writable',
+        sentence: '',
+        masterNodeId: null,
+        ...over,
+    }
+}
+
 describe('quorumMajority', () => {
     it('is a strict majority', () => {
         expect(quorumMajority(0)).toBe(0)
@@ -98,44 +114,131 @@ describe('nodeActions', () => {
     const byAction = (actions: ReturnType<typeof nodeActions>) =>
         Object.fromEntries(actions.map((a) => [a.action, a]))
 
-    it('refuses demoting and deleting the last manager, with a reason', () => {
+    it('refuses demoting and deleting the last reachable manager, with a reason', () => {
         const actions = byAction(
-            nodeActions({ role: 'manager', scheduling: 'schedulable' }, 1, 0)
+            nodeActions(
+                { role: 'manager', scheduling: 'schedulable' },
+                cluster({
+                    managers: 1,
+                    reachableManagers: 1,
+                    majority: 1,
+                    tolerated: 0,
+                    state: 'at-risk',
+                }),
+                0
+            )
         )
         expect(actions.demote?.allowed).toBe(false)
-        expect(actions.demote?.reason).toContain('last manager')
+        expect(actions.demote?.reason).toContain('last reachable manager')
         expect(actions.remove?.allowed).toBe(false)
+        expect(actions.remove?.reason).toContain('last reachable manager')
+    })
+
+    it('refuses demote and remove when two managers exist but only one is reachable', () => {
+        const actions = byAction(
+            nodeActions(
+                { role: 'manager', scheduling: 'schedulable' },
+                cluster({
+                    managers: 2,
+                    reachableManagers: 1,
+                    majority: 2,
+                    tolerated: 0,
+                    state: 'read-only',
+                }),
+                0
+            )
+        )
+        const quorumReason =
+            'The cluster cannot accept changes: no manager quorum is reachable.'
+        expect(actions.demote?.allowed).toBe(false)
+        expect(actions.demote?.reason).toBe(quorumReason)
+        expect(actions.remove?.allowed).toBe(false)
+        expect(actions.remove?.reason).toBe(quorumReason)
+    })
+
+    it('refuses removal of any node while the cluster is read-only', () => {
+        const actions = byAction(
+            nodeActions(
+                { role: 'worker', scheduling: 'drained' },
+                cluster({
+                    managers: 2,
+                    reachableManagers: 1,
+                    majority: 2,
+                    tolerated: 0,
+                    state: 'read-only',
+                }),
+                0
+            )
+        )
+        expect(actions.remove?.allowed).toBe(false)
+        expect(actions.remove?.reason).toContain('no manager quorum')
+    })
+
+    it('allows demote and remove with three reachable managers', () => {
+        const actions = byAction(
+            nodeActions(
+                { role: 'manager', scheduling: 'schedulable' },
+                cluster(),
+                0
+            )
+        )
+        expect(actions.demote).toEqual({
+            action: 'demote',
+            allowed: true,
+            reason: null,
+        })
+        expect(actions.remove).toEqual({
+            action: 'remove',
+            allowed: true,
+            reason: null,
+        })
     })
 
     it('refuses deleting a node that still runs tasks, but not when tasks are unknown', () => {
         const busy = byAction(
-            nodeActions({ role: 'worker', scheduling: 'drained' }, 3, 2)
+            nodeActions({ role: 'worker', scheduling: 'drained' }, cluster(), 2)
         )
         expect(busy.remove?.allowed).toBe(false)
         const unknown = byAction(
-            nodeActions({ role: 'worker', scheduling: 'drained' }, 3, null)
+            nodeActions(
+                { role: 'worker', scheduling: 'drained' },
+                cluster(),
+                null
+            )
         )
         expect(unknown.remove?.allowed).toBe(true)
     })
 
     it('offers activate only to a node that does not accept tasks', () => {
         const paused = byAction(
-            nodeActions({ role: 'worker', scheduling: 'paused' }, 3, 0)
+            nodeActions({ role: 'worker', scheduling: 'paused' }, cluster(), 0)
         )
         expect(paused.activate?.allowed).toBe(true)
         expect(paused.pause?.allowed).toBe(false)
         const active = byAction(
-            nodeActions({ role: 'worker', scheduling: 'schedulable' }, 3, 0)
+            nodeActions(
+                { role: 'worker', scheduling: 'schedulable' },
+                cluster(),
+                0
+            )
         )
         expect(active.activate?.allowed).toBe(false)
     })
 
     it('promotes only workers', () => {
         const worker = byAction(
-            nodeActions({ role: 'worker', scheduling: 'schedulable' }, 3, 0)
+            nodeActions(
+                { role: 'worker', scheduling: 'schedulable' },
+                cluster(),
+                0
+            )
         )
         const manager = byAction(
-            nodeActions({ role: 'manager', scheduling: 'schedulable' }, 3, 0)
+            nodeActions(
+                { role: 'manager', scheduling: 'schedulable' },
+                cluster(),
+                0
+            )
         )
         expect(worker.promote?.allowed).toBe(true)
         expect(manager.promote?.allowed).toBe(false)
@@ -161,6 +264,7 @@ describe('buildFleetNodes', () => {
             servers: [server()],
             engine: [engine()],
             members: [{ nodeId: 'reg-1', address: '10.0.0.1', local: false }],
+            cluster: cluster(),
             masterNodeId: 'sw-1',
             now: NOW,
         })
@@ -177,6 +281,7 @@ describe('buildFleetNodes', () => {
             servers: [server()],
             engine: [engine()],
             members: [{ nodeId: 'reg-1', address: '', local: true }],
+            cluster: cluster(),
             masterNodeId: null,
             now: NOW,
         })
@@ -188,6 +293,7 @@ describe('buildFleetNodes', () => {
             servers: [server()],
             engine: null,
             members: null,
+            cluster: null,
             masterNodeId: null,
             now: NOW,
         })
@@ -200,6 +306,7 @@ describe('buildFleetNodes', () => {
             servers: [],
             engine: [engine({ nodeId: 'orphan', hostname: 'ghost' })],
             members: [],
+            cluster: cluster(),
             masterNodeId: null,
             now: NOW,
         })
@@ -226,6 +333,7 @@ describe('buildFleetNodes', () => {
                 { nodeId: 'ok', address: '', local: false },
                 { nodeId: 'gone', address: '', local: false },
             ],
+            cluster: cluster(),
             masterNodeId: null,
             now: NOW,
         })
@@ -238,6 +346,7 @@ describe('buildFleetNodes', () => {
             servers: [server({ lastSeenAt: '2026-01-01T11:50:00.000Z' })],
             engine: [engine()],
             members: [],
+            cluster: cluster(),
             masterNodeId: null,
             now: NOW,
         })
@@ -246,6 +355,7 @@ describe('buildFleetNodes', () => {
             servers: [server({ lastSeenAt: '2025-12-30T11:50:00.000Z' })],
             engine: [engine()],
             members: [],
+            cluster: cluster(),
             masterNodeId: null,
             now: NOW,
         })

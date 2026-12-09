@@ -326,8 +326,10 @@ export function useDeleteAllocation() {
 export function useResolveAdmission(decision: 'approved' | 'rejected') {
     return useMutationToast({
         label: decision === 'approved' ? 'Approve request' : 'Reject request',
-        success:
-            decision === 'approved' ? 'Request approved' : 'Request rejected',
+        success: (_data, variables) =>
+            decision === 'approved'
+                ? `Request approved for ${variables.nodeId ?? 'the chosen node'}`
+                : 'Request rejected',
         mutationFn: (input: {
             requestId: string
             reviewerNote?: string | null
@@ -361,7 +363,7 @@ export function useIssueGuest() {
     return useMutationToast({
         label: 'Issue guest admission',
         success: 'Guest admission issued',
-        mutationFn: (body: { ttlHours?: number; nodeId?: string }) =>
+        mutationFn: (body: { ttlMinutes?: number; nodeId?: string }) =>
             orpcClient.fleet.issueGuest(body),
         invalidate: FLEET,
     })
@@ -402,16 +404,14 @@ export function useContainerAction(action: FleetContainerAction) {
 }
 
 export function useRemoveVolume() {
-    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Remove volume',
         success: (data) => `Removed ${data.name}`,
-        // The engine is the console node's; the BFF checks the named node (409 NODE_SCOPE_UNSUPPORTED).
-        mutationFn: (name: string) =>
-            orpcClient.fleet.removeVolume({
-                name,
-                nodeId: requireConsoleNodeId(consoleNode.resolution),
-            }),
+        mutationFn: (input: {
+            nodeId: string
+            name: string
+            createdAt: string
+        }) => orpcClient.fleet.removeVolume(input),
         invalidate: FLEET,
     })
 }

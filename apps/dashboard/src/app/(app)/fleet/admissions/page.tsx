@@ -21,6 +21,7 @@ import {
     StatusMark,
     Textarea,
     Time,
+    shortId,
     useFormState,
 } from '@deployer/ui/dashboard'
 
@@ -50,6 +51,18 @@ const LIST = { status: param.oneOf(STATUSES, 'pending') }
 
 const KEEP = '__keep__'
 
+const CHOOSE_NODE = 'Choose the node this approval allocates.'
+
+/** The node's name from the options; the short id when the list did not include it. */
+function nodeLabel(
+    nodeOptions: readonly { id: string; name: string }[],
+    nodeId: string
+): string {
+    return (
+        nodeOptions.find((node) => node.id === nodeId)?.name ?? shortId(nodeId)
+    )
+}
+
 function DecisionSheet({
     request,
     decision,
@@ -62,17 +75,47 @@ function DecisionSheet({
     onClose: () => void
 }) {
     const resolve = useResolveAdmission(decision)
-    const form = useFormState({ initial: { note: '', node: KEEP } })
     const approve = decision === 'approved'
+    const requestedNodeName =
+        request.requestedNodeId === null
+            ? null
+            : (nodeOptions.find((node) => node.id === request.requestedNodeId)
+                  ?.name ?? request.requestedNodeName)
+    const form = useFormState({
+        initial: {
+            note: '',
+            node: approve && request.requestedNodeId === null ? '' : KEEP,
+        },
+        rules: {
+            node: [
+                (value: string) =>
+                    approve && value === '' ? CHOOSE_NODE : undefined,
+            ],
+        },
+    })
     const submit = form.submit((values) => {
         const note = values.note.trim()
+        if (!approve) {
+            resolve.mutate(
+                {
+                    requestId: request.id,
+                    ...(note === '' ? {} : { reviewerNote: note }),
+                },
+                { onSuccess: onClose }
+            )
+            return
+        }
+        const nodeId =
+            values.node === KEEP ? request.requestedNodeId : values.node
+        if (nodeId === null || nodeId === '') {
+            form.setServerErrors({ node: CHOOSE_NODE })
+            return
+        }
         resolve.mutate(
             {
                 requestId: request.id,
+                nodeId,
                 ...(note === '' ? {} : { reviewerNote: note }),
-                ...(approve && values.node !== KEEP
-                    ? { nodeId: values.node }
-                    : {}),
             },
             { onSuccess: onClose }
         )
@@ -96,12 +139,14 @@ function DecisionSheet({
         >
             {approve ? (
                 <Field
-                    label="Place it on"
+                    label="Decision node"
                     hint={
-                        request.requestedNodeName === null
-                            ? 'The request names no node. Keep it open or choose one.'
-                            : `The request asked for ${request.requestedNodeName}.`
+                        requestedNodeName === null
+                            ? 'Approval creates the allocation on this node. The request named no node, so choose one.'
+                            : `Approval creates the allocation on this node. The request asked for ${requestedNodeName}.`
                     }
+                    error={form.error('node')}
+                    required
                 >
                     <Select
                         value={form.values.node}
@@ -109,10 +154,17 @@ function DecisionSheet({
                             form.set('node', node)
                         }}
                         options={[
-                            {
-                                value: KEEP,
-                                label: 'The node the request asked for',
-                            },
+                            ...(request.requestedNodeId === null
+                                ? []
+                                : [
+                                      {
+                                          value: KEEP,
+                                          label:
+                                              requestedNodeName === null
+                                                  ? 'The node the request asked for'
+                                                  : `The node the request asked for (${requestedNodeName})`,
+                                      },
+                                  ]),
                             ...nodeOptions.map((node) => ({
                                 value: node.id,
                                 label: node.name,
@@ -144,6 +196,7 @@ export default function FleetAdmissionsPage() {
     const partial = (data?.notChecked ?? []).filter(
         (source) => source !== 'admissions'
     )
+    const nodeOptions = data?.nodeOptions ?? []
 
     return (
         <PageFrame>
@@ -226,6 +279,26 @@ export default function FleetAdmissionsPage() {
                                 >
                                     {request.requestedNodeName}
                                 </AppLink>
+                            ),
+                    },
+                    {
+                        id: 'decision',
+                        header: 'Decision',
+                        cell: (request) =>
+                            request.decisionNodeId !== null ? (
+                                <AppLink
+                                    href={`/fleet/nodes/${request.decisionNodeId}`}
+                                    className="hover:underline"
+                                >
+                                    {nodeLabel(
+                                        nodeOptions,
+                                        request.decisionNodeId
+                                    )}
+                                </AppLink>
+                            ) : request.status === 'approved' ? (
+                                <StatusMark tone="fault" word="No allocation" />
+                            ) : (
+                                <span className="text-muted-foreground">—</span>
                             ),
                     },
                     {
@@ -327,7 +400,7 @@ export default function FleetAdmissionsPage() {
                     key={`${target.request.id}:${target.decision}`}
                     request={target.request}
                     decision={target.decision}
-                    nodeOptions={data?.nodeOptions ?? []}
+                    nodeOptions={nodeOptions}
                     onClose={() => {
                         setTarget(null)
                     }}
