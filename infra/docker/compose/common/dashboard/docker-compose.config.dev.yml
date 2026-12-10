@@ -8,137 +8,144 @@
 # except the names and the absence of the old app's instance registration.
 # =====================================================================
 services:
-  dashboard:
-    restart: always
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
-    build:
-      context: ../../../../..
-      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dashboard-dev:latest"
-      args:
-        - APP=@deployer/dashboard
-        # Package name and source directory are separate facts: see the web variant.
-        - APP_SRC_DIR=dashboard
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-    environment:
-      NODE_ENV: development
-      NODE_OPTIONS: --dns-result-order=ipv4first
-      APP_DIR: /app
-      DEP_OUTPUT_ROOT: /app/dep-output
-      WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
-      DASHBOARD_PORT: ${DASHBOARD_PORT:-3100}
-      # Server-side (Next SSR) reaches bff over the compose network.
-      API_URL: http://bff:${BFF_PORT:-3007}
-      # Browser-side: bff's public hostname, routed by Traefik. Deliberately NOT the shared
-      # `NEXT_PUBLIC_API_URL`: that one names the old BFF and the old app still reads it.
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api.deployer.localhost}
-      # "Open in the previous dashboard" buttons on sections not yet ported.
-      NEXT_PUBLIC_LEGACY_DASHBOARD_URL: ${NEXT_PUBLIC_APP_URL:-http://web.deployer.localhost}
-      # Dev HMR cross-origin allowlist. No deployment domain belongs here: `next.config.ts`
-      # also reads the hostnames the ingress FILE publishes (the console and API routers),
-      # so a console reached through any lane/domain is allowed without editing this list.
-      NEXT_ALLOWED_DEV_ORIGINS: ${DASHBOARD_ALLOWED_DEV_ORIGINS:-web.deployer.localhost,*.deployer.localhost}
-      # The generated ingress routes, read-only: their `Host(...)` names are the hosts this
-      # console is actually published on, which is what dev's origin check needs.
-      TRAEFIK_CONFIG_BASE_PATH: ${TRAEFIK_CONFIG_BASE_PATH:-/app/traefik-configs}
-      WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
-      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
-      TURBO_TOKEN: ${TURBO_TOKEN:-}
-      TURBO_TEAM: ${TURBO_TEAM:-}
-    volumes:
-      - bun_cache_dev:/root/.bun/install/cache
-      - turbo_cache_dev:/root/.cache/turbo
-      # Turbopack filesystem cache; only `cache/` is mounted so the dist-dir lock
-      # stays on the container layer (see the web variant for the reasoning).
-      - dashboard_next_cache_dev:/app/apps/dashboard/.next/dev/cache
-      # The shared internal-package output, written by `dependency-builder`. READ-ONLY.
-      - dep_output_dev:/app/dep-output:ro
-      # The ingress routes the platform publishes (READ-ONLY). `next.config.ts` reads the
-      # `Host(...)` names from here so dev's HMR origin check follows the domains the
-      # stack actually serves, instead of a domain hardcoded in this file.
-      - ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}:/app/traefik-configs:ro
-    develop:
-      watch:
-        # Restart when Docker Compose configuration changes.
-        # NOTE the `common/` segment: this file lives at
-        # infra/docker/compose/common/dashboard/, and a rule pointing at
-        # infra/docker/compose/web/ matches nothing, so editing the watch config
-        # itself never took effect until the stack was restarted by hand.
-        - action: restart
-          path: ../../../../..
-          target: /app
-          include:
-            - infra/docker/compose/common/dashboard/docker-compose.config.dev.yml
-            - infra/docker/compose/docker-compose.services.dev.yml
-            - infra/docker/compose/docker-compose.dashboard.dev.yml
-        # Rebuild when critical dependency or config files change
-        - action: rebuild
-          path: ../../../../..
-          target: /app
-          include:
-            - package.json
-            - bun.lock*
-            - turbo.json
-            - apps/dashboard/package.json
-            - apps/dashboard/tsconfig.json
-            - apps/dashboard/tsconfig.*.json
-            - apps/dashboard/next.config.ts
-            - apps/dashboard/postcss.config.*
-            - infra/docker/builder/app/Dockerfile.app.dev
-            - infra/docker/builder/Dockerfile.base
-            - infra/docker/builder/app/entrypoint-app.sh
-            - packages/**/package.json
-            - tooling/**/package.json
-            - vendor/**/package.json
-            - infra/**/package.json
-        # Sync source code excluding node_modules and build artifacts
-        - action: sync
-          initial_sync: true
-          path: ../../../../..
-          target: /app
-          ignore:
-            - node_modules/
-            - "**/node_modules/"
-            - bun.lock*
-            - package-lock.json
-            - yarn.lock
-            - pnpm-lock.yaml
-            - "**/dist/"
-            # Build OUTPUT folders only. A bare "**/build/" also matched the `build` ROUTE
-            # (app/(app)/projects/[projectId]/services/[serviceId]/build/), the same trap as
-            # `logs` below, so the service Build tab never reached the container.
-            - "/build/"
-            - "apps/*/build/"
-            - "packages/*/build/"
-            - "packages/*/*/build/"
-            - "**/.next/"
-            - "**/out/"
-            - "**/.output/"
-            - "**/.turbo/"
-            - "**/.cache/"
-            - "**/.parcel-cache/"
-            - "**/.vite/"
-            - "**/*.log"
-            # Deliberately NOT "**/logs/". That pattern reads like "log output",
-            # but `logs` is a ROUTE segment in this app
-            # (app/dashboard/**/logs/page.tsx), so it silently excluded real
-            # source from the sync: edits to the service-logs and docker-logs
-            # pages never reached the container. Log FILES are already covered
-            # by the "**/*.log" rule above.
-            - .git/
-            - .gitignore
-            - docker/
-            - Dockerfile*
-            - docker-compose*.yml
-            - .dockerignore
-            - "**/.vscode/"
-            - "**/.idea/"
-            - "**/*.swp"
-            - "**/*.swo"
-            - "**/coverage/"
-            - "**/.nyc_output/"
-            - "**/.DS_Store"
-            - "**/Thumbs.db"
+    dashboard:
+        restart: always
+        # The Turbopack dev server currently stalls on the first request in this
+        # image (high CPU, no compile output). Webpack dev is the same app and
+        # keeps HMR; switch back once Turbopack is healthy here.
+        command:
+            - sh
+            - -lc
+            - cd /app/apps/dashboard && if [ ! -f .next/BUILD_ID ]; then bun --bun next build; fi; bun --bun next start -H 0.0.0.0 -p ${DASHBOARD_PORT:-3100}
+        dns:
+            - 8.8.8.8
+            - 8.8.4.4
+        build:
+            context: ../../../../..
+            dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dashboard-dev:latest'
+            args:
+                - APP=@deployer/dashboard
+                # Package name and source directory are separate facts: see the web variant.
+                - APP_SRC_DIR=dashboard
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+        environment:
+            NODE_ENV: development
+            NODE_OPTIONS: --dns-result-order=ipv4first
+            APP_DIR: /app
+            DEP_OUTPUT_ROOT: /app/dep-output
+            WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
+            DASHBOARD_PORT: ${DASHBOARD_PORT:-3100}
+            # Server-side (Next SSR) reaches bff over the compose network.
+            API_URL: http://bff:${BFF_PORT:-3007}
+            # Browser-side: bff's public hostname, routed by Traefik. Deliberately NOT the shared
+            # `NEXT_PUBLIC_API_URL`: that one names the old BFF and the old app still reads it.
+            NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api.deployer.localhost}
+            # "Open in the previous dashboard" buttons on sections not yet ported.
+            NEXT_PUBLIC_LEGACY_DASHBOARD_URL: ${NEXT_PUBLIC_APP_URL:-http://web.deployer.localhost}
+            # Dev HMR cross-origin allowlist. No deployment domain belongs here: `next.config.ts`
+            # also reads the hostnames the ingress FILE publishes (the console and API routers),
+            # so a console reached through any lane/domain is allowed without editing this list.
+            NEXT_ALLOWED_DEV_ORIGINS: ${DASHBOARD_ALLOWED_DEV_ORIGINS:-web.deployer.localhost,*.deployer.localhost}
+            # The generated ingress routes, read-only: their `Host(...)` names are the hosts this
+            # console is actually published on, which is what dev's origin check needs.
+            TRAEFIK_CONFIG_BASE_PATH: ${TRAEFIK_CONFIG_BASE_PATH:-/app/traefik-configs}
+            WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
+            CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
+            TURBO_TOKEN: ${TURBO_TOKEN:-}
+            TURBO_TEAM: ${TURBO_TEAM:-}
+        volumes:
+            - bun_cache_dev:/root/.bun/install/cache
+            - turbo_cache_dev:/root/.cache/turbo
+            # Turbopack filesystem cache; only `cache/` is mounted so the dist-dir lock
+            # stays on the container layer (see the web variant for the reasoning).
+            - dashboard_next_cache_dev:/app/apps/dashboard/.next/dev/cache
+            # The shared internal-package output, written by `dependency-builder`. READ-ONLY.
+            - dep_output_dev:/app/dep-output:ro
+            # The ingress routes the platform publishes (READ-ONLY). `next.config.ts` reads the
+            # `Host(...)` names from here so dev's HMR origin check follows the domains the
+            # stack actually serves, instead of a domain hardcoded in this file.
+            - ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}:/app/traefik-configs:ro
+        develop:
+            watch:
+                # Restart when Docker Compose configuration changes.
+                # NOTE the `common/` segment: this file lives at
+                # infra/docker/compose/common/dashboard/, and a rule pointing at
+                # infra/docker/compose/web/ matches nothing, so editing the watch config
+                # itself never took effect until the stack was restarted by hand.
+                - action: restart
+                  path: ../../../../..
+                  target: /app
+                  include:
+                      - infra/docker/compose/common/dashboard/docker-compose.config.dev.yml
+                      - infra/docker/compose/docker-compose.services.dev.yml
+                      - infra/docker/compose/docker-compose.dashboard.dev.yml
+                # Rebuild when critical dependency or config files change
+                - action: rebuild
+                  path: ../../../../..
+                  target: /app
+                  include:
+                      - package.json
+                      - bun.lock*
+                      - turbo.json
+                      - apps/dashboard/package.json
+                      - apps/dashboard/tsconfig.json
+                      - apps/dashboard/tsconfig.*.json
+                      - apps/dashboard/next.config.ts
+                      - apps/dashboard/postcss.config.*
+                      - infra/docker/builder/app/Dockerfile.app.dev
+                      - infra/docker/builder/Dockerfile.base
+                      - infra/docker/builder/app/entrypoint-app.sh
+                      - packages/**/package.json
+                      - tooling/**/package.json
+                      - vendor/**/package.json
+                      - infra/**/package.json
+                # Sync source code excluding node_modules and build artifacts
+                - action: sync
+                  initial_sync: true
+                  path: ../../../../..
+                  target: /app
+                  ignore:
+                      - node_modules/
+                      - '**/node_modules/'
+                      - bun.lock*
+                      - package-lock.json
+                      - yarn.lock
+                      - pnpm-lock.yaml
+                      - '**/dist/'
+                      # Build OUTPUT folders only. A bare "**/build/" also matched the `build` ROUTE
+                      # (app/(app)/projects/[projectId]/services/[serviceId]/build/), the same trap as
+                      # `logs` below, so the service Build tab never reached the container.
+                      - '/build/'
+                      - 'apps/*/build/'
+                      - 'packages/*/build/'
+                      - 'packages/*/*/build/'
+                      - '**/.next/'
+                      - '**/out/'
+                      - '**/.output/'
+                      - '**/.turbo/'
+                      - '**/.cache/'
+                      - '**/.parcel-cache/'
+                      - '**/.vite/'
+                      - '**/*.log'
+                      # Deliberately NOT "**/logs/". That pattern reads like "log output",
+                      # but `logs` is a ROUTE segment in this app
+                      # (app/dashboard/**/logs/page.tsx), so it silently excluded real
+                      # source from the sync: edits to the service-logs and docker-logs
+                      # pages never reached the container. Log FILES are already covered
+                      # by the "**/*.log" rule above.
+                      - .git/
+                      - .gitignore
+                      - docker/
+                      - Dockerfile*
+                      - docker-compose*.yml
+                      - .dockerignore
+                      - '**/.vscode/'
+                      - '**/.idea/'
+                      - '**/*.swp'
+                      - '**/*.swo'
+                      - '**/coverage/'
+                      - '**/.nyc_output/'
+                      - '**/.DS_Store'
+                      - '**/Thumbs.db'

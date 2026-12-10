@@ -94,20 +94,23 @@ export default async function config(): Promise<NextConfig> {
         compress: false,
         // Same compiler setup as apps/web: the RUST compiler does the work, so Next never needs
         // `babel-plugin-react-compiler` (enabling `reactCompiler` alone makes Next look for it).
-        reactCompiler: true,
+        reactCompiler: process.env.NEXT_WEBPACK !== '1',
         allowedDevOrigins: allowedDevOrigins(),
         // Workspace packages ship TypeScript sources through their `exports`.
         transpilePackages: ['@deployer/bff-contracts', '@deployer/ui'],
-        experimental: {
-            turbopackRustReactCompiler: true,
-            turbopackFileSystemCacheForDev: true,
-            // Never reuse a build cache from a failed run: Turbopack can panic on
-            // a partially written CSS graph. CI builds each app from clean output.
-            turbopackFileSystemCacheForBuild: false,
-            ...(bunStoreRoots === undefined
+        experimental:
+            process.env.NEXT_WEBPACK === '1'
                 ? {}
-                : { turbopackAdditionalRoots: bunStoreRoots }),
-        },
+                : {
+                      turbopackRustReactCompiler: true,
+                      turbopackFileSystemCacheForDev: true,
+                      // Never reuse a build cache from a failed run: Turbopack can panic on
+                      // a partially written CSS graph. CI builds each app from clean output.
+                      turbopackFileSystemCacheForBuild: false,
+                      ...(bunStoreRoots === undefined
+                          ? {}
+                          : { turbopackAdditionalRoots: bunStoreRoots }),
+                  },
         turbopack: {
             root: path.join(__dirname, '../..'),
         },
