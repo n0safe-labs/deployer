@@ -24,6 +24,8 @@ paths = [
     '''apps/api/tier/project/src/modules/service/services/service\.service\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain\.rules\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/requests/requests\.parser\.spec\.ts''',
+    '''apps/api/tier/bff/src/modules/webhooks/services/webhooks\.service\.spec\.ts''',
+    '''apps/api/tier/runtime/src/modules/requests/requests\.capture\.spec\.ts''',
     '''packages/docker/src/engine/images/build\.spec\.ts''',
     '''packages/nest/schema/src/codecs/__tests__/codec-registry\.spec\.ts''',
     # The build-server form only contains the literal placeholder shown to the user
