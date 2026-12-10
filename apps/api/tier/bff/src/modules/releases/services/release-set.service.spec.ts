@@ -257,7 +257,7 @@ describe('list', () => {
                 id: SET_ID,
                 projectId: PROJECT_ID,
                 environment: 'production',
-                status: 'succeeded',
+                status: 'succeeded' as const,
                 serviceCount: 1,
                 createdAt: '2026-12-01T10:00:00.000Z',
                 finishedAt: '2026-12-01T10:05:00.000Z',
@@ -437,14 +437,14 @@ describe('rollback', () => {
                 deploymentId: DEPLOYMENT_B,
                 targetId: TARGET_B,
                 releaseId: ROLLBACK_B,
-                status: 'succeeded',
+                status: 'succeeded' as const,
             },
             {
                 serviceId: SERVICE_A,
                 deploymentId: DEPLOYMENT_A,
                 targetId: TARGET_A,
                 releaseId: ROLLBACK_A,
-                status: 'succeeded',
+                status: 'succeeded' as const,
             },
         ])
     })
