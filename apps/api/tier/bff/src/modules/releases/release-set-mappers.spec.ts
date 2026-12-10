@@ -208,6 +208,7 @@ describe('toReleaseSetRollback', () => {
         deploymentId: DEPLOYMENT_A,
         targetId: DEPLOYMENT_B,
         releaseId: '88888888-8888-4888-8888-888888888888',
+        status: 'succeeded',
     }
     const refused = {
         serviceId: SERVICE_B,

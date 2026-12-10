@@ -333,7 +333,20 @@ function recordingRuntime(
         getReleaseSet: vi.fn(() => Effect.succeed(rollbackSet())),
         findById: vi.fn(({ params }: { params: { id: string } }) => {
             calls.push(`find:${params.id}`)
-            return Effect.succeed(deployments[params.id] ?? null)
+            const all = {
+                ...deployments,
+                [ROLLBACK_A]: {
+                    id: ROLLBACK_A,
+                    createdAt: '2026-12-01T10:20:00.000Z',
+                    status: 'success',
+                },
+                [ROLLBACK_B]: {
+                    id: ROLLBACK_B,
+                    createdAt: '2026-12-01T10:30:00.000Z',
+                    status: 'success',
+                },
+            }
+            return Effect.succeed(all[params.id] ?? null)
         }),
         list: vi.fn(
             ({
@@ -407,9 +420,11 @@ describe('rollback', () => {
             `find:${DEPLOYMENT_B}`,
             `list:${SERVICE_B}`,
             `rollback:${DEPLOYMENT_B}`,
+            `find:${ROLLBACK_B}`,
             `find:${DEPLOYMENT_A}`,
             `list:${SERVICE_A}`,
             `rollback:${DEPLOYMENT_A}`,
+            `find:${ROLLBACK_A}`,
         ])
         expect(runtime.rollback).toHaveBeenNthCalledWith(1, {
             params: { id: DEPLOYMENT_B },
@@ -422,12 +437,14 @@ describe('rollback', () => {
                 deploymentId: DEPLOYMENT_B,
                 targetId: TARGET_B,
                 releaseId: ROLLBACK_B,
+                status: 'succeeded',
             },
             {
                 serviceId: SERVICE_A,
                 deploymentId: DEPLOYMENT_A,
                 targetId: TARGET_A,
                 releaseId: ROLLBACK_A,
+                status: 'succeeded',
             },
         ])
     })
@@ -477,6 +494,7 @@ describe('rollback', () => {
             `find:${DEPLOYMENT_A}`,
             `list:${SERVICE_A}`,
             `rollback:${DEPLOYMENT_A}`,
+            `find:${ROLLBACK_A}`,
         ])
         expect(result.status).toBe('partial')
         expect(result.failed).toEqual([

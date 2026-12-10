@@ -91,7 +91,7 @@ function makeWorld(role: string | null) {
 const controller = new SecretsProvidersController()
 
 describe('secrets-provider controller access', () => {
-    it('lets any authenticated role read providers, status and key names', async () => {
+    it('lets any authenticated role read the provider list and one provider', async () => {
         const { providers, context } = makeWorld('viewer')
 
         await expect(call(controller.list(), {}, { context })).resolves.toEqual(
@@ -104,6 +104,13 @@ describe('secrets-provider controller access', () => {
                 { context }
             )
         ).resolves.toEqual(VIEW)
+
+        expect(providers.get).toHaveBeenCalledWith('vault')
+    })
+
+    it('lets an operator read status and key names', async () => {
+        const { providers, context } = makeWorld('operator')
+
         await expect(
             call(
                 controller.status(),
@@ -119,7 +126,6 @@ describe('secrets-provider controller access', () => {
             )
         ).resolves.toMatchObject({ keys: ['A'] })
 
-        expect(providers.get).toHaveBeenCalledWith('vault')
         expect(providers.status).toHaveBeenCalledWith('vault')
         expect(providers.keys).toHaveBeenCalledWith('vault', { path: '/prod' })
     })

@@ -221,6 +221,7 @@ describe('write tools: plan and execute', () => {
         const plan = structured(
             await callTool(server, 'deployments.trigger', {
                 serviceId: 's1',
+                environmentId: 'env-prod',
                 branch: 'main',
             })
         )
@@ -246,7 +247,11 @@ describe('write tools: plan and execute', () => {
             procedure: 'releases.trigger',
             method: 'POST',
             path: '/releases',
-            body: { serviceId: 's1', branch: 'main' },
+            body: {
+                serviceId: 's1',
+                environmentId: 'env-prod',
+                branch: 'main',
+            },
         })
         expect(postCalls(calls)).toHaveLength(0)
         expect(calls.every((call) => call.init.method === 'GET')).toBe(true)
@@ -257,6 +262,7 @@ describe('write tools: plan and execute', () => {
         const executed = structured(
             await callTool(server, 'deployments.trigger', {
                 serviceId: 's1',
+                environmentId: 'env-prod',
                 branch: 'main',
                 approve: true,
                 planHash,
@@ -275,12 +281,14 @@ describe('write tools: plan and execute', () => {
         expect(posts[0]?.url.pathname).toBe('/releases')
         expect(bodyOf(posts[0]?.init ?? {})).toEqual({
             serviceId: 's1',
+            environmentId: 'env-prod',
             branch: 'main',
         })
 
         // A plan is single-use: replaying the consumed hash starts nothing.
         const replay = await callTool(server, 'deployments.trigger', {
             serviceId: 's1',
+            environmentId: 'env-prod',
             branch: 'main',
             approve: true,
             planHash,
@@ -298,6 +306,7 @@ describe('write tools: plan and execute', () => {
         const first = structured(
             await callTool(server, 'deployments.trigger', {
                 serviceId: 's1',
+                environmentId: 'env-prod',
                 tag: 'v1.2.3',
             })
         )
@@ -305,6 +314,7 @@ describe('write tools: plan and execute', () => {
             await callTool(server, 'deployments.trigger', {
                 tag: 'v1.2.3',
                 serviceId: 's1',
+                environmentId: 'env-prod',
             })
         )
         expect(first.planHash).toBe(second.planHash)
@@ -312,6 +322,7 @@ describe('write tools: plan and execute', () => {
             structured(
                 await callTool(server, 'deployments.trigger', {
                     serviceId: 's1',
+                    environmentId: 'env-prod',
                     tag: 'v1.2.4',
                 })
             ).planHash
@@ -321,6 +332,7 @@ describe('write tools: plan and execute', () => {
         await initialize(anotherServer)
         const refused = await callTool(anotherServer, 'deployments.trigger', {
             serviceId: 's1',
+            environmentId: 'env-prod',
             tag: 'v1.2.3',
             approve: true,
             planHash: first.planHash,
@@ -338,11 +350,13 @@ describe('write tools: plan and execute', () => {
         const plan = structured(
             await callTool(server, 'deployments.trigger', {
                 serviceId: 's1',
+                environmentId: 'env-prod',
                 branch: 'main',
             })
         )
         const changed = await callTool(server, 'deployments.trigger', {
             serviceId: 's1',
+            environmentId: 'env-prod',
             branch: 'release',
             approve: true,
             planHash: plan.planHash,
@@ -637,6 +651,7 @@ describe('write tools: BFF failures and redaction', () => {
 
         const result = await callTool(server, 'deployments.trigger', {
             serviceId: 's1',
+            environmentId: 'env-prod',
             branch: 'release token=super-secret-value',
         })
         expect(result.isError).toBe(true)
@@ -664,6 +679,7 @@ describe('write tools: BFF failures and redaction', () => {
 
         const plan = await callTool(server, 'deployments.trigger', {
             serviceId: 's1',
+            environmentId: 'env-prod',
         })
         expect(plan.isError).toBe(false)
         const text = JSON.stringify(plan)
@@ -712,7 +728,10 @@ describe('write tools: advertised schemas', () => {
             (tool) => tool.name === 'deployments.scale'
         )
 
-        expect(trigger?.inputSchema.required).toEqual(['serviceId'])
+        expect(trigger?.inputSchema.required).toEqual([
+            'serviceId',
+            'environmentId',
+        ])
         expect(trigger?.inputSchema.properties?.approve?.type).toBe('boolean')
         expect(trigger?.inputSchema.properties?.planHash?.type).toBe('string')
         expect(trigger?.annotations.readOnlyHint).toBe(false)

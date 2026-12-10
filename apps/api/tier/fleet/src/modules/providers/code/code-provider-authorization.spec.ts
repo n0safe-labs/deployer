@@ -85,7 +85,7 @@ const credentialCalls: [string, () => unknown, unknown][] = [
     [
         'github.installCallback',
         () => github.installCallback(),
-        { appName: 'app', installationId: '1' },
+        { appName: 'app', installationId: '1', state: 's' },
     ],
     ['gitlab.list', () => gitlab.list(), {}],
     [

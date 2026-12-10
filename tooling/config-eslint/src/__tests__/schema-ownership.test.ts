@@ -14,7 +14,7 @@ describe('schema ownership registry', () => {
         expect(Object.keys(ownership.tableOwnership).length).toBeGreaterThan(80)
         for (const [table, owner] of Object.entries(ownership.tableOwnership)) {
             expect(owner, `table ${table}`).toMatch(
-                /^(identity|project|runtime|fleet|health|platform|monolith)$/
+                /^(identity|project|runtime|fleet|health|platform|bff|monolith)$/
             )
         }
     })
