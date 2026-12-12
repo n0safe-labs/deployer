@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
@@ -477,11 +477,24 @@ class SetupGateServiceImpl {
                       [MANAGED_WEB_FLAG]: managedWeb,
                   }
 
+        const needsSecret =
+            existing === null ||
+            existing.platformSecret === null ||
+            existing.platformSecret === ''
         runSyncUnwrapped(
             this.nodeConfig.upsert({
                 nodeId: existing?.nodeId ?? crypto.randomUUID(),
                 strategy: choices.strategy ?? existing?.strategy ?? 'local',
                 setupState,
+                // The first setup write creates the node's platform secret. The
+                // repository stores the first database URL plaintext because the
+                // column root cannot exist until this row does.
+                ...(needsSecret
+                    ? {
+                          platformSecret: randomBytes(32).toString('hex'),
+                          platformSecretUpdatedAt: new Date().toISOString(),
+                      }
+                    : {}),
                 // Cosmetic version stamp: it records which build wrote the row. Left
                 // undefined rather than invented — this app does not ship the version
                 // resolver (that lives with the API's build metadata), and a made-up

@@ -236,9 +236,19 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
     ): Effect.Effect<NodeConfigRow, LocalDatabaseError | NodeStateConflict> {
         return Effect.gen({ self: this }, function* () {
             const now = new Date().toISOString()
+            // The first setup write CREATES the platform secret in this same
+            // row, so the bound column root cannot exist yet. Store that first
+            // URL plaintext (the SQLite file already holds the root beside it)
+            // and seal every later write, where the root is available.
+            const createsSecret =
+                data.platformSecret !== undefined &&
+                data.platformSecret !== null &&
+                data.platformSecret !== ''
             const stored = {
                 ...data,
-                databaseUrl: sealDatabaseUrl(data.databaseUrl),
+                databaseUrl: createsSecret
+                    ? data.databaseUrl
+                    : sealDatabaseUrl(data.databaseUrl),
             }
             yield* this.database.use('write node_config', (db) => {
                 db.insert(nodeConfig)
