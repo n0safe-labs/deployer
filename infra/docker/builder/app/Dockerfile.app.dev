@@ -237,6 +237,17 @@ FROM workspace AS builder
 
 WORKDIR /app/tooling/dependency-builder
 
+# The dependency-builder is the one image that runs `tooling/dependency-builder`
+# itself; link the vendored @n0safe-labs packages here only, so the application
+# images do not traverse the vendor trees at boot.
+RUN for dir in /app/vendor/packages/* /app/vendor/tooling/*; do \
+        [ -f "$dir/package.json" ] || continue; \
+        name=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$dir/package.json" | head -1); \
+        [ -z "$name" ] && continue; \
+        mkdir -p "/app/node_modules/$(dirname "$name")"; \
+        ln -sfn "$dir" "/app/node_modules/$name"; \
+    done
+
 CMD ["bun", "--bun", "src/main.ts", "build", "--root", "/app"]
 
 # ===================================
@@ -287,6 +298,12 @@ ENV APP_DEPS_MODE=${APP_DEPS_MODE}
 # original apps and silently fail for a service.
 ARG APP
 ARG APP_SRC_DIR
+
+# The generic dev image is shared by every app. The node agent is the one app
+# that needs the host dataplane tools; install them only for its image.
+RUN if [ "$APP" = "@deployer/svc-node-agent" ]; then \
+        apk add --no-cache wireguard-tools iproute2 iptables libc6-compat ca-certificates; \
+    fi
 
 # ── DROP THE BUILD TOOLCHAIN ONLY FOR DEPLOYMENT TARGETS ────────────────────
 # The workspace image is a full build environment (watch / test / lint / build
