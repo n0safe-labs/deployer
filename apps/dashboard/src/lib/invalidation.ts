@@ -61,10 +61,11 @@
  * plus TanStack's `QueryClient`, with no new dependencies.
  *
  * Exports: `defineInvalidations`, `wrapWithInvalidations`,
- * `dedupeQueryKeys`, and the types `LeafLike`, `QueryClientLike`,
- * `DualKey`, `KeysOf`, `InvalidationContext`, `InvalidationFn`,
- * `InvalidationConfig`, `MutationOnSuccess`,
- * `InvalidationOnSuccessHandler`, `MutationOptionsLike`, `EnhancedLeaf`,
+ * `dedupeQueryKeys`, `withInvalidationOnSuccess`, and the types
+ * `LeafLike`, `QueryClientLike`, `DualKey`, `KeysOf`,
+ * `InvalidationContext`, `InvalidationFn`, `InvalidationConfig`,
+ * `MutationOnSuccess`, `InvalidationOnSuccessHandler`,
+ * `LeafMutationData`, `MutationOptionsLike`, `EnhancedLeaf`,
  * `EnhancedEndpoints`.
  */
 
@@ -102,18 +103,35 @@ export type KeysOf<Endpoints extends Record<string, LeafLike>> = {
 }
 
 /** Argument to a configured mutation's `onSuccess`: TanStack's `(data, variables, context?)`. */
-export type MutationOnSuccess = (
-    data: unknown,
-    variables: unknown,
+export type MutationOnSuccess<TData = unknown, TVariables = unknown> = (
+    data: TData,
+    variables: TVariables,
     ...rest: unknown[]
 ) => unknown
 
 /** The chained handler: invalidates first, then forwards every argument to the user's. */
-export type InvalidationOnSuccessHandler = (
-    data: unknown,
-    variables: unknown,
-    ...rest: unknown[]
-) => void
+export type InvalidationOnSuccessHandler<
+    TData = unknown,
+    TVariables = unknown,
+> = (data: TData, variables: TVariables, ...rest: unknown[]) => void
+
+/**
+ * The mutation `data` type of a leaf, derived from the `onSuccess` of its
+ * `mutationOptions` result (the first parameter). Falls back to `unknown`
+ * when the leaf has no `mutationOptions`, its result has no callable
+ * `onSuccess`, or that handler takes no parameters.
+ */
+export type LeafMutationData<Leaf> = Leaf extends {
+    mutationOptions: (...args: infer _Args) => infer Result
+}
+    ? Result extends { onSuccess?: infer OnSuccess }
+        ? NonNullable<OnSuccess> extends (...args: infer Params) => unknown
+            ? Params extends [infer TData, ...unknown[]]
+                ? TData
+                : unknown
+            : unknown
+        : unknown
+    : unknown
 
 /** Fallback mutation-options shape, used only when a leaf lacks `mutationOptions`. */
 export interface MutationOptionsLike {
@@ -155,9 +173,13 @@ export type EnhancedLeaf<Leaf extends LeafLike> = Omit<
     Leaf,
     'mutationOptions' | 'withInvalidationOnSuccess'
 > & {
-    withInvalidationOnSuccess: (
-        userOnSuccess?: MutationOnSuccess
-    ) => InvalidationOnSuccessHandler
+    // Generic over the data the handler will actually receive: composite
+    // mutations reuse a leaf's invalidation handler but transform its
+    // result, so their `data` differs from `LeafMutationData<Leaf>`; the
+    // default keeps the leaf-typed inference for direct leaf use.
+    withInvalidationOnSuccess<TData = LeafMutationData<Leaf>>(
+        userOnSuccess?: MutationOnSuccess<TData>
+    ): InvalidationOnSuccessHandler<TData>
     mutationOptions: Leaf extends {
         mutationOptions: (...args: infer Args) => infer Result
     }
@@ -345,4 +367,65 @@ export function wrapWithInvalidations<
         }
     }
     return enhanced as unknown as EnhancedEndpoints<Endpoints>
+}
+
+/**
+ * Standalone invalidation chaining for mutations that are not oRPC leaves
+ * (e.g. BetterAuth or other raw mutations): the trio
+ * (`wrapWithInvalidations` / `EnhancedLeaf.withInvalidationOnSuccess`) is
+ * preferred whenever a leaf exists, since it derives keys from the leaf
+ * utils and types `data` from the leaf.
+ *
+ * `keys` may be a readonly array of query keys or a function returning one
+ * (resolved at success time; a query key is itself an array, so the two
+ * forms are discriminated by `typeof === 'function'`). `null` /
+ * `undefined` / a non-array result is tolerated as `[]`. Keys are deduped
+ * (first-seen order) and invalidated fire-and-forget, in order, before
+ * `userOnSuccess` runs with every argument forwarded. Key resolution,
+ * dedupe and each `invalidateQueries` call are guarded: a throw (or a
+ * rejecting returned promise) is swallowed and never blocks the remaining
+ * keys or the user handler. A throw from `userOnSuccess` itself
+ * propagates naturally, after the invalidations have fired.
+ */
+export function withInvalidationOnSuccess(
+    queryClient: QueryClientLike,
+    keys:
+        | readonly QueryKey[]
+        | null
+        | undefined
+        | (() => readonly QueryKey[] | null | undefined),
+    userOnSuccess?: MutationOnSuccess
+): InvalidationOnSuccessHandler {
+    return (data: unknown, variables: unknown, ...rest: unknown[]) => {
+        try {
+            let resolved: unknown
+            try {
+                resolved = typeof keys === 'function' ? keys() : keys
+            } catch {
+                resolved = undefined
+            }
+            const queryKeys = dedupeQueryKeys(
+                Array.isArray(resolved)
+                    ? (resolved as readonly QueryKey[])
+                    : undefined
+            )
+            for (const queryKey of queryKeys) {
+                try {
+                    const result = queryClient.invalidateQueries({ queryKey })
+                    if (isPromiseLike(result)) {
+                        void Promise.resolve(result).catch(() => undefined)
+                    }
+                } catch {
+                    // Swallowed per call: remaining keys and the user
+                    // handler still run.
+                }
+            }
+        } catch {
+            // Swallowed: key resolution / dedupe must never block the
+            // user handler.
+        }
+        if (typeof userOnSuccess === 'function') {
+            userOnSuccess(data, variables, ...rest)
+        }
+    }
 }

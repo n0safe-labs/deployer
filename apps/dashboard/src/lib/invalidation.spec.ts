@@ -5,9 +5,12 @@ import type { QueryKey } from '@tanstack/react-query'
 import {
     defineInvalidations,
     dedupeQueryKeys,
+    withInvalidationOnSuccess,
     wrapWithInvalidations,
     type EnhancedLeaf,
+    type InvalidationOnSuccessHandler,
     type KeysOf,
+    type LeafMutationData,
     type MutationOnSuccess,
     type QueryClientLike,
 } from './invalidation'
@@ -58,6 +61,49 @@ const enhancedLeafGuardCheck = () => {
     return [withInvalidation, mutationOptions]
 }
 void enhancedLeafGuardCheck
+
+// Type-level regression guard (never executed): a leaf whose
+// `mutationOptions` result carries a typed `onSuccess` must thread its
+// `data` type into `withInvalidationOnSuccess` — the callback's `data`
+// is inferred (not `unknown`), and the returned handler is assignable
+// to `MutationOnSuccess<{ id: string }>`. If `LeafMutationData`
+// regresses to `unknown`, `data.id` / the assignment below fail.
+type TypedOnSuccess = (
+    data: { id: string },
+    variables: { flag: string }
+) => unknown
+
+interface TypedLeaf {
+    queryKey(): QueryKey
+    key(): QueryKey
+    mutationOptions(opts?: { onSuccess?: TypedOnSuccess }): {
+        onSuccess?: TypedOnSuccess
+    }
+    call(): Promise<{ id: string }>
+}
+
+declare const typedEnhancedLeaf: EnhancedLeaf<TypedLeaf>
+declare const derivedLeafData: LeafMutationData<TypedLeaf>
+const _typedLeafGuardCheck = () => {
+    const handler = typedEnhancedLeaf.withInvalidationOnSuccess(
+        (data) => data.id
+    )
+    const handlerAsMutation: MutationOnSuccess<{ id: string }> = handler
+    const typedCallback: MutationOnSuccess<{ id: string }> = (data) => data.id
+    const handlerFromTyped =
+        typedEnhancedLeaf.withInvalidationOnSuccess(typedCallback)
+    const handlerResult: InvalidationOnSuccessHandler<{ id: string }> =
+        handlerFromTyped
+    const derivedAsData: { id: string } = derivedLeafData
+    return [
+        handler,
+        handlerAsMutation,
+        typedCallback,
+        handlerFromTyped,
+        handlerResult,
+        derivedAsData,
+    ]
+}
 
 function fakeEndpoints() {
     return {
@@ -126,7 +172,9 @@ describe('defineInvalidations', () => {
         const endpoints = {
             only: {
                 key: () => ['only'] as QueryKey,
-                mutationOptions: (opts: FakeMutationOptions = {}) => ({ ...opts }),
+                mutationOptions: (opts: FakeMutationOptions = {}) => ({
+                    ...opts,
+                }),
             },
         }
         const { client, calls } = fakeQueryClient()
@@ -302,10 +350,7 @@ describe('wrapWithInvalidations', () => {
         expect(chained).not.toBe(user)
         chained?.({ id: 'b1' }, { name: 'Nightly' })
         expect(calls).toEqual([listKey])
-        expect(order).toEqual([
-            `invalidate:${JSON.stringify(listKey)}`,
-            'user',
-        ])
+        expect(order).toEqual([`invalidate:${JSON.stringify(listKey)}`, 'user'])
         expect(user).toHaveBeenCalledWith({ id: 'b1' }, { name: 'Nightly' })
         // The wrapper replaces the original entry points; originals stay put.
         expect(enhanced.create.mutationOptions).not.toBe(
@@ -364,7 +409,9 @@ describe('wrapWithInvalidations', () => {
         expect(typeof enhanced.list.mutationOptions).toBe('function')
         expect(enhanced.list).not.toBe(endpoints.list)
         // Exact reference passthrough when the leaf has mutationOptions.
-        expect(enhanced.list.mutationOptions).toBe(endpoints.list.mutationOptions)
+        expect(enhanced.list.mutationOptions).toBe(
+            endpoints.list.mutationOptions
+        )
         expect(enhanced.list.queryKey?.()).toEqual(['list', null])
 
         // The leaf's own mutationOptions runs unwrapped: same result
@@ -450,5 +497,143 @@ describe('wrapWithInvalidations', () => {
             enhanced.plain.withInvalidationOnSuccess()(null, null)
         ).not.toThrow()
         expect(calls).toEqual([])
+    })
+})
+
+describe('withInvalidationOnSuccess (standalone)', () => {
+    it('dedupes in order, invalidates before the user, and forwards every argument', () => {
+        const { client, calls, order } = fakeQueryClient()
+        const user = vi.fn(
+            (data: unknown, variables: unknown, ...rest: unknown[]) => {
+                order.push('user')
+                return { data, variables, rest }
+            }
+        )
+        const handler = withInvalidationOnSuccess(
+            client,
+            [['a'], ['b'], ['a'], ['a', 1], ['b']] as QueryKey[],
+            user
+        )
+        const data = { id: 'b1' }
+        const variables = { flag: 'x' }
+        const context = { mutationKey: ['auth'] }
+        handler(data, variables, context, 'extra')
+
+        expect(calls).toEqual([['a'], ['b'], ['a', 1]])
+        expect(order).toEqual([
+            `invalidate:${JSON.stringify(['a'])}`,
+            `invalidate:${JSON.stringify(['b'])}`,
+            `invalidate:${JSON.stringify(['a', 1])}`,
+            'user',
+        ])
+        expect(user).toHaveBeenCalledTimes(1)
+        expect(user).toHaveBeenCalledWith(data, variables, context, 'extra')
+    })
+
+    it('resolves function-form keys at success time, not at creation', () => {
+        const { client, calls, order } = fakeQueryClient()
+        const user = vi.fn(() => {
+            order.push('user')
+        })
+        const keysFn = vi.fn(() => [['fn'], ['list', null]] as QueryKey[])
+        const handler = withInvalidationOnSuccess(client, keysFn, user)
+        expect(keysFn).not.toHaveBeenCalled()
+        expect(calls).toEqual([])
+
+        handler(null, null)
+
+        expect(keysFn).toHaveBeenCalledTimes(1)
+        expect(calls).toEqual([['fn'], ['list', null]])
+        expect(order).toEqual([
+            `invalidate:${JSON.stringify(['fn'])}`,
+            `invalidate:${JSON.stringify(['list', null])}`,
+            'user',
+        ])
+        expect(user).toHaveBeenCalledTimes(1)
+    })
+
+    it('tolerates null/undefined keys (value and function forms) and a missing user handler', () => {
+        const { client, calls } = fakeQueryClient()
+        const user = vi.fn()
+        withInvalidationOnSuccess(client, null, user)(null, null)
+        withInvalidationOnSuccess(client, undefined, user)(null, null)
+        withInvalidationOnSuccess(client, () => undefined, user)(null, null)
+        withInvalidationOnSuccess(client, () => null, user)(null, null)
+        expect(calls).toEqual([])
+        expect(user).toHaveBeenCalledTimes(4)
+
+        const noUser = withInvalidationOnSuccess(client, [['a']] as QueryKey[])
+        expect(() => {
+            noUser(null, null)
+        }).not.toThrow()
+        expect(calls).toEqual([['a']])
+    })
+
+    it('swallows a throwing invalidateQueries per call and still calls the user', () => {
+        const attempts: QueryKey[] = []
+        const order: string[] = []
+        const client: QueryClientLike = {
+            invalidateQueries(filters: { queryKey: QueryKey }) {
+                attempts.push(filters.queryKey)
+                order.push(`invalidate:${JSON.stringify(filters.queryKey)}`)
+                if (attempts.length === 1) {
+                    throw new Error('sync boom')
+                }
+                return Promise.resolve()
+            },
+        }
+        const user = vi.fn(() => {
+            order.push('user')
+        })
+        const handler = withInvalidationOnSuccess(
+            client,
+            [['first'], ['second']] as QueryKey[],
+            user
+        )
+        expect(() => {
+            handler(null, null)
+        }).not.toThrow()
+        expect(attempts).toEqual([['first'], ['second']])
+        expect(order).toEqual([
+            `invalidate:${JSON.stringify(['first'])}`,
+            `invalidate:${JSON.stringify(['second'])}`,
+            'user',
+        ])
+        expect(user).toHaveBeenCalledTimes(1)
+    })
+
+    it('swallows a throwing keys function and still calls the user', () => {
+        const { client, calls } = fakeQueryClient()
+        const user = vi.fn()
+        const handler = withInvalidationOnSuccess(
+            client,
+            () => {
+                throw new Error('keys boom')
+            },
+            user
+        )
+        expect(() => {
+            handler({ id: 'b1' }, null, 'ctx')
+        }).not.toThrow()
+        expect(calls).toEqual([])
+        expect(user).toHaveBeenCalledTimes(1)
+        expect(user).toHaveBeenCalledWith({ id: 'b1' }, null, 'ctx')
+    })
+
+    it('propagates a throwing user handler after invalidating', () => {
+        const { client, calls } = fakeQueryClient()
+        const user = vi.fn(() => {
+            throw new Error('user boom')
+        })
+        const handler = withInvalidationOnSuccess(
+            client,
+            [['a']] as QueryKey[],
+            user
+        )
+        expect(() => {
+            handler(null, null)
+        }).toThrow('user boom')
+        expect(calls).toEqual([['a']])
+        expect(user).toHaveBeenCalledTimes(1)
     })
 })
