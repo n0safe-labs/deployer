@@ -1,4 +1,7 @@
 import type {
+    InboxAttentionKind,
+    InboxAttentionSource,
+    InboxBell,
     InboxIncident,
     InboxItem,
     InboxSource,
@@ -12,6 +15,10 @@ const SOURCE_WORDS: Record<InboxSource, string> = {
     deployments: 'deployments',
     nodes: 'nodes',
     ingress: 'the public edge and mesh',
+    incidents: 'incidents',
+    access_reviews: 'access reviews',
+    deliveries: 'notification deliveries',
+    attention: 'the attention store',
 }
 
 export function sourceWords(sources: readonly InboxSource[]): string[] {
@@ -41,24 +48,113 @@ export const KINDS = [
     'node',
     'edge',
     'mesh',
+    'incident',
+    'access_review',
+    'delivery_failure',
+    'service',
 ] as const
 export type KindFilter = (typeof KINDS)[number]
 
-const KIND_WORDS: Record<InboxItem['kind'], string> = {
+const KIND_WORDS: Record<InboxAttentionKind, string> = {
     approval: 'Approval',
     admission: 'Capacity request',
     deployment: 'Deployment',
     node: 'Node',
     edge: 'Public edge',
     mesh: 'Mesh',
+    incident: 'Incident',
+    access_review: 'Access review',
+    delivery_failure: 'Notification delivery',
+    service: 'Service',
 }
 
-export function kindWord(kind: InboxItem['kind']): string {
+export function kindWord(kind: InboxAttentionKind): string {
     return KIND_WORDS[kind]
 }
 
 export function kindFilterLabel(kind: KindFilter): string {
     return kind === 'all' ? 'All kinds' : kindWord(kind)
+}
+
+export const SOURCE_FILTERS = [
+    'all',
+    'approvals',
+    'admissions',
+    'deployments',
+    'nodes',
+    'ingress',
+    'incidents',
+    'access_reviews',
+    'deliveries',
+    'events',
+] as const
+export type SourceFilter = (typeof SOURCE_FILTERS)[number]
+
+const SOURCE_FILTER_WORDS: Record<SourceFilter, string> = {
+    all: 'All sources',
+    approvals: 'Approvals',
+    admissions: 'Capacity requests',
+    deployments: 'Deployments',
+    nodes: 'Nodes',
+    ingress: 'Edge and mesh',
+    incidents: 'Incidents',
+    access_reviews: 'Access reviews',
+    deliveries: 'Notification deliveries',
+    events: 'Service events',
+}
+
+export function sourceFilterLabel(source: SourceFilter): string {
+    return SOURCE_FILTER_WORDS[source]
+}
+
+/** The contract's source value for a filter, or undefined for `all`. */
+export function sourceFilterValue(
+    source: SourceFilter
+): InboxAttentionSource | undefined {
+    return source === 'all' ? undefined : source
+}
+
+export const SEVERITY_FILTERS = ['all', 'blocking', 'action'] as const
+export type SeverityFilter = (typeof SEVERITY_FILTERS)[number]
+
+export function severityFilterLabel(severity: SeverityFilter): string {
+    return severity === 'all'
+        ? 'All severities'
+        : severity === 'blocking'
+          ? 'Blocking'
+          : 'Needs action'
+}
+
+/** The contract's severity value for a filter, or undefined for `all`. */
+export function severityFilterValue(
+    severity: SeverityFilter
+): 'blocking' | 'action' | undefined {
+    return severity === 'all' ? undefined : severity
+}
+
+/**
+ * The bell in one sentence.
+ *
+ * ── WHY THIS IS A PURE FUNCTION ─────────────────────────────────────────────
+ * The screen must not render a number it computed differently from the server.
+ * The sentence is built from the server's counts only, and a source that did not
+ * answer adds "not checked" instead of pretending the queue is empty.
+ */
+export function bellSummary(bell: InboxBell): string {
+    const work = [
+        bell.blocking === 0 ? null : `${String(bell.blocking)} blocking`,
+        bell.action === 0 ? null : `${String(bell.action)} need action`,
+    ].filter((part): part is string => part !== null)
+    const unseen =
+        bell.unseen === 0 ? 'Nothing new' : `${String(bell.unseen)} new`
+    const firstMissing = bell.notChecked[0]
+    const missing =
+        firstMissing === undefined
+            ? ''
+            : ` · not checked: ${SOURCE_WORDS[firstMissing]}`
+    return work.length === 0
+        ? `${unseen}${missing}`
+        : `${unseen} · ${work.join(' · ')}${missing}`
 }
 
 /** Blocking stops work; action is something a person should do. Word and tone, never colour alone. */

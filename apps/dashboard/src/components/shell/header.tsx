@@ -4,7 +4,7 @@ import { Bell, Menu, Search, X } from 'lucide-react'
 
 import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
 
-import { useInbox } from '@/domains/inbox/hooks'
+import { useBell } from '@/domains/inbox/hooks'
 import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
 import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/app-link'
@@ -25,9 +25,11 @@ function InboxLink() {
     const { data: session } = useSession()
     // No confirmed session, nobody to ask for an inbox: firing the list during the auth
     // gate's check returns 401 and would bounce a valid session to sign-in.
-    const query = useInbox('open', { enabled: session != null })
+    const query = useBell({ enabled: session != null })
     // Unknown is not zero: with no answer the bell shows no number at all.
-    const count = query.data?.items.length
+    // `unseen` is the open queue this person has not marked seen; it is a
+    // count procedure, not the list, so the shell does not fetch every row.
+    const count = query.data?.unseen
     const label =
         count === undefined || count === 0
             ? t('shell.inbox')

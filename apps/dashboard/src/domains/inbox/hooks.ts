@@ -2,7 +2,11 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import type { InboxFilter } from '@deployer/bff-contracts'
+import type {
+    InboxAttentionKind,
+    InboxAttentionSource,
+    InboxFilter,
+} from '@deployer/bff-contracts'
 
 import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
@@ -26,6 +30,63 @@ export function useInbox(
         ...orpc.inbox.list.queryOptions({ input: { query: { state } } }),
         enabled: options.enabled ?? true,
         placeholderData: keepPreviousData,
+    })
+}
+
+export interface AttentionParams {
+    state: InboxFilter
+    kind?: InboxAttentionKind
+    source?: InboxAttentionSource
+    severity?: 'blocking' | 'action'
+    limit?: number
+    offset?: number
+}
+
+/**
+ * The v2 attention page: the persisted queue with server-side filters.
+ *
+ * ── WHY THERE IS NO INTERVAL ────────────────────────────────────────────────
+ * The cadence is the query's own: it reads when the page opens, when the window
+ * regains focus and after a write. A timer would re-run a fan-out plus a store
+ * write on every tab; realtime changes belong in an oRPC stream, not a poll.
+ */
+export function useAttention(params: AttentionParams) {
+    return useQuery({
+        ...orpc.inbox.attentionList.queryOptions({
+            input: {
+                query: {
+                    state: params.state,
+                    ...(params.kind === undefined ? {} : { kind: params.kind }),
+                    ...(params.source === undefined
+                        ? {}
+                        : { source: params.source }),
+                    ...(params.severity === undefined
+                        ? {}
+                        : { severity: params.severity }),
+                    ...(params.limit === undefined
+                        ? {}
+                        : { limit: params.limit }),
+                    ...(params.offset === undefined
+                        ? {}
+                        : { offset: params.offset }),
+                },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The bell: unseen/blocking/action counts for the caller.
+ *
+ * It runs the same sync as the queue, so the count on the first visit after a
+ * restart is real. `notChecked` keeps an unreachable source from rendering as
+ * "nothing needs you".
+ */
+export function useBell(options: { enabled?: boolean } = {}) {
+    return useQuery({
+        ...orpc.inbox.bell.queryOptions({ input: { query: {} } }),
+        enabled: options.enabled ?? true,
     })
 }
 

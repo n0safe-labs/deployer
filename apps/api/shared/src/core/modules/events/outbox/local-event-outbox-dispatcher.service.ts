@@ -20,6 +20,7 @@ import type {
     LocalEventOutboxRepositoryShape,
     OutboxRow,
 } from './local-event-outbox.repository'
+import type { OutboxCatchUpSummary } from '../consumers/outbox-consumer-catch-up.service'
 import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 
 const POLL_INTERVAL_MS = 3_000
@@ -135,6 +136,19 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 readonly notify: (
                     eventId: string
                 ) => Effect.Effect<void, StorageFailure>
+            },
+            /**
+             * Optional durable consumer catch-up, run at the END of every tick.
+             *
+             * It is a collaborator rather than a second `run()` so there is exactly one timer: the rows this process
+             * claims are delivered by `dispatchClaimed`, and the catch-up fills in what another process dispatched (or
+             * what this one missed while it was down). Optional so a spec can construct the dispatcher alone.
+             */
+            private readonly catchUp?: {
+                readonly catchUpAll: () => Effect.Effect<
+                    OutboxCatchUpSummary,
+                    StorageFailure
+                >
             },
             /** Injected by specs so the jitter range is deterministic. */
             private readonly random: () => number = Math.random
@@ -347,6 +361,21 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                                     Effect.logWarning(
                                         `dispatchPending error (will retry): ${describeError(err.cause ?? err)}`
                                     )
+                                ),
+                                // The durable catch-up runs AFTER the claim: it is what reaches
+                                // events another process dispatched, and a failure there must never
+                                // undo the rows this tick already committed.
+                                Effect.andThen(
+                                    this.catchUp === undefined
+                                        ? Effect.void
+                                        : this.catchUp.catchUpAll().pipe(
+                                              Effect.asVoid,
+                                              Effect.catch((err) =>
+                                                  Effect.logWarning(
+                                                      `consumer catch-up error (will retry): ${describeError(err.cause ?? err)}`
+                                                  )
+                                              )
+                                          )
                                 )
                             )
                         })

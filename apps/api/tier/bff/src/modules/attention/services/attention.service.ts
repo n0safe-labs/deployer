@@ -17,6 +17,10 @@ import {
 import { AttentionRowBlockingError } from '../attention.errors'
 import { AttentionClientsPort } from '../attention.ports'
 import { deriveAttentionItems } from '../derive-attention-items'
+import {
+    AttentionItemRepository,
+    type AttentionItemRepositoryShape,
+} from '../repositories/attention-item.repository'
 
 import {
     AttentionStateService,
@@ -72,11 +76,21 @@ class AttentionServiceImpl {
     /**
      * First-seen stamps for rows whose source carries no timestamp (edge, mesh).
      *
-     * In memory on purpose: persisting them needs the table this change may not
-     * add. The ceiling is "age resets on restart"; the upgrade path is the
-     * `attention_user_state` table named in the state service.
+     * In memory on purpose: persisting them needs `attention_items`, which the
+     * inbox owns. The v2 sync writes the durable row; the Board's read keeps this
+     * map so it does not need the store to render an age. The ceiling is "age
+     * resets on Board restart"; the inbox is authoritative once it has synced.
      */
-    constructor(private readonly observed = new Map<string, string>()) {}
+    constructor(
+        private readonly observed = new Map<string, string>(),
+        /**
+         * Reads a persisted row when the six derived families do not contain the
+         * fingerprint. The v2 families (incident, access review, failed delivery,
+         * service event) are only in the table, and the blocking-refusal rule must
+         * apply to them too. A stateless default keeps `BoardModule` unchanged.
+         */
+        private readonly repository: AttentionItemRepositoryShape = new AttentionItemRepository.live()
+    ) {}
 
     private firstSeenAt(baseFingerprint: string): string {
         const known = this.observed.get(baseFingerprint)
@@ -193,6 +207,22 @@ class AttentionServiceImpl {
         return items
     }
 
+    /**
+     * Every currently-open condition before any user's state is applied.
+     *
+     * ── WHY THIS IS PUBLIC ─────────────────────────────────────────────────────
+     * The v2 inbox persists these six families as shared rows, and it must derive
+     * them exactly as the Board does. Exposing the one projection keeps the two
+     * screens from growing a second fan-out that can disagree about what a row is.
+     */
+    conditions(): Effect.Effect<
+        { items: AttentionItem[]; sections: Section[] },
+        never,
+        AttentionClientsPort
+    > {
+        return this.derive()
+    }
+
     /** The queue for one user, filtered by the view they asked for. */
     list(
         userId: string,
@@ -296,19 +326,30 @@ class AttentionServiceImpl {
     /**
      * Refuse to hide a blocking row.
      *
-     * Checked against the CURRENT derivation, not the caller's payload: a stale
-     * fingerprint that no longer matches a blocking row is inert (the stored entry
-     * keys on evidence), and a fresh one is refused.
+     * Checked against the CURRENT derivation first, then against the persisted
+     * shared row for the families the Board does not derive (incidents, access
+     * reviews, failed deliveries, service events). A stale fingerprint that matches
+     * neither is inert: the stored entry keys on evidence, so it can never hide a
+     * different row.
      */
     private assertQuietable(
         fingerprint: string
-    ): Effect.Effect<void, AttentionRowBlockingError, AttentionClientsPort> {
+    ): Effect.Effect<
+        void,
+        AttentionRowBlockingError | StorageFailure,
+        AttentionClientsPort | DatabasePort
+    > {
         return Effect.gen({ self: this }, function* () {
             const derived = yield* this.derive()
             const target = derived.items.find(
                 (item) => item.fingerprint === fingerprint
             )
-            if (target?.severity === 'blocking') {
+            const persisted =
+                target === undefined
+                    ? yield* this.repository.findShared(fingerprint)
+                    : null
+            const severity = target?.severity ?? persisted?.severity
+            if (severity === 'blocking') {
                 return yield* Effect.fail(
                     new AttentionRowBlockingError({ fingerprint })
                 )

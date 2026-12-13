@@ -44,6 +44,10 @@ import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
+import { AcknowledgementsPanel } from './_components/acks-panel'
+import { DigestsPanel } from './_components/digests-panel'
+import { RoutingRulesPanel } from './_components/routing-panel'
+
 /** Tests run concurrently, but bounded: a slow target must not fan out to every row. */
 const TEST_ALL_CONCURRENCY = 4
 
@@ -67,6 +71,8 @@ const SCHEMA = {
         ''
     ),
     edit: param.string(),
+    route: param.string(),
+    newRoute: param.bool(false),
 }
 
 function EnabledSwitch({ channel }: { channel: IntegrationChannel }) {
@@ -400,6 +406,24 @@ export default function NotificationsPage() {
                     />
                 )}
             </Panel>
+
+            <RoutingRulesPanel
+                editingId={state.route}
+                creating={state.newRoute}
+                onEdit={(id) => {
+                    set({ route: id, newRoute: false })
+                }}
+                onCreate={() => {
+                    set({ route: '', newRoute: true })
+                }}
+                onClose={() => {
+                    set({ route: '', newRoute: false })
+                }}
+            />
+
+            <AcknowledgementsPanel />
+
+            <DigestsPanel />
 
             <PushPanel />
 

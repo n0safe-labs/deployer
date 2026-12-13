@@ -5,12 +5,15 @@ import type {
     InboxApprovalList,
     InboxFilter,
     InboxList,
-    InboxNotCheckedDetail,
-    InboxSource,
 } from '@deployer/bff-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 
+import { ATTENTION_SOURCES } from '../../attention/attention-sources'
 import { AttentionClientsPort } from '../../attention/attention.ports'
+import {
+    AttentionInboxService,
+    type AttentionInboxFilter,
+} from '../../attention/services/attention-inbox.service'
 import { AttentionService } from '../../attention/services/attention.service'
 import {
     optional,
@@ -21,16 +24,7 @@ import { failedSources, toInboxItem } from '../inbox-items'
 /** Every pending request an approver could act on; one page is wider than a queue should be. */
 const APPROVAL_PAGE = 100
 
-const INBOX_SOURCES = [
-    'approvals',
-    'admissions',
-    'services',
-    'deployments',
-    'nodes',
-    'ingress',
-] as const satisfies readonly InboxSource[]
-
-const KNOWN_SOURCES: ReadonlySet<string> = new Set(INBOX_SOURCES)
+const INBOX_SOURCES = ATTENTION_SOURCES
 
 /**
  * The whole fan-out may take this long before the inbox answers with an empty queue.
@@ -44,30 +38,6 @@ const KNOWN_SOURCES: ReadonlySet<string> = new Set(INBOX_SOURCES)
 export const DEFAULT_INBOX_TIMEOUT_MS = 3_500
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
-
-/** True for the source names the inbox contract can name. */
-function isInboxSource(name: string): name is InboxSource {
-    return KNOWN_SOURCES.has(name)
-}
-
-/** The failed sections the contract can name, with the reason they did not answer. */
-function failedSourceDetails(
-    sections: readonly Section[]
-): InboxNotCheckedDetail[] {
-    return sections.flatMap((section) => {
-        if (section.ok || !isInboxSource(section.name)) return []
-        return [
-            {
-                source: section.name,
-                reason: section.reason ?? 'source did not answer',
-                ...(section.latencyMs === undefined
-                    ? {}
-                    : { latencyMs: section.latencyMs }),
-                ...(section.timedOut === true ? { timedOut: true } : {}),
-            },
-        ]
-    })
-}
 
 /**
  * The Inbox screen's reads and writes.
@@ -101,13 +71,17 @@ class InboxServiceImpl {
     ) {
         const timeoutMs = options.timeoutMs ?? DEFAULT_INBOX_TIMEOUT_MS
         return Effect.gen(function* () {
-            const attention = yield* AttentionService
-            const view = yield* attention.list(userId, filter).pipe(
-                Effect.timeoutOrElse({
-                    duration: timeoutMs,
-                    orElse: () => Effect.succeed(null),
-                })
-            )
+            const attention = yield* AttentionInboxService
+            // One wide page: this screen searches locally and paginates its own
+            // slice, and the queue is a page of open conditions, not a ledger.
+            const view = yield* attention
+                .list(userId, { state: filter, limit: 100, offset: 0 })
+                .pipe(
+                    Effect.timeoutOrElse({
+                        duration: timeoutMs,
+                        orElse: () => Effect.succeed(null),
+                    })
+                )
             if (view === null) {
                 const reason = `inbox aggregation timed out after ${String(timeoutMs)}ms`
                 const timedOut: InboxList = {
@@ -124,11 +98,31 @@ class InboxServiceImpl {
             }
             const list: InboxList = {
                 items: view.items.map(toInboxItem),
-                notChecked: failedSources(view.sections, INBOX_SOURCES),
-                notCheckedDetails: failedSourceDetails(view.sections),
+                notChecked: view.notChecked,
                 generatedAt: view.generatedAt,
             }
             return list
+        })
+    }
+
+    /**
+     * The v2 attention page: the queue with its filters and its own pagination.
+     *
+     * `list` above stays the Board-compatible shape (one wide page mapped to
+     * `InboxItem`); this answers the contract the inbox screen's filters use.
+     */
+    attention(userId: string, query: AttentionInboxFilter) {
+        return Effect.gen(function* () {
+            const attention = yield* AttentionInboxService
+            return yield* attention.list(userId, query)
+        })
+    }
+
+    /** The bell's unseen/blocking/action counts. */
+    bell(userId: string) {
+        return Effect.gen(function* () {
+            const attention = yield* AttentionInboxService
+            return yield* attention.bell(userId)
         })
     }
 

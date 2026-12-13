@@ -81,6 +81,14 @@ export const INFRASTRUCTURE_TABLES: readonly {
         table: 'event_consumer_deliveries',
         reason: 'per-consumer delivery bookkeeping for the same transactional outbox: the dispatcher records which consumer has seen an event, whoever emitted it.',
     },
+    {
+        table: 'event_consumer_cursors',
+        reason: 'per-consumer outbox positions are advanced by whichever process runs the dispatcher, for every service that registers a consumer; a single domain owner would put the cursor behind a network hop from the consumer it belongs to.',
+    },
+    {
+        table: 'event_consumer_dead_letters',
+        reason: 'the replay evidence for those cursors: written by the process that gave up and read by the operator replay path, independent of which service emitted the event.',
+    },
 ]
 
 /**
@@ -213,6 +221,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     docker_image_sboms: 'runtime',
     docker_runtime_activities: 'runtime',
     deployment_queue_jobs: 'runtime',
+    deployment_manifests: 'runtime',
+    deployment_jobs: 'runtime',
     deployment_dead_letter_jobs: 'runtime',
     deployment_approvals: 'runtime',
     deployment_approval_votes: 'runtime',
@@ -353,6 +363,17 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // B10: persisted feature flags and their append-only audit trail.
     feature_flags: 'bff',
     feature_flag_events: 'bff',
+    // C04: the control-plane backup schedule + attempt ledger, and the durable
+    // upgrade mirror. The BFF is the writer; the runtime/orchestrator remain the
+    // actors that produce archives and execute upgrades.
+    platform_backup_schedules: 'bff',
+    platform_backup_runs: 'bff',
+    upgrade_runs: 'bff',
+    attention_items: 'bff',
+    notification_route_acks: 'bff',
+    notification_route_alert_rules: 'bff',
+    notification_route_digests: 'bff',
+    notification_routes: 'bff',
     // B10: per-user console locale.
     user_locale_preferences: 'bff',
     // B08: the tenant's FinOps rows. The BFF writes price sheets, cost centres,

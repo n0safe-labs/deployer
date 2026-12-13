@@ -4,52 +4,74 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import type {
+    InboxAttentionList,
     InboxFilter,
     InboxList,
     InboxSource,
 } from '@deployer/bff-contracts'
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
+import { ATTENTION_SOURCES } from '../../attention/attention-sources'
+import { AttentionInboxService } from '../../attention/services/attention-inbox.service'
 import { AttentionService } from '../../attention/services/attention.service'
 
 import { DEFAULT_INBOX_TIMEOUT_MS, InboxService } from './inbox.service'
 
-import type {
-    AttentionListView,
-    AttentionFilter,
-} from '../../attention/services/attention.service'
-import type { Section } from '../../shared/services/screen-read.service'
-
-const SOURCES: readonly InboxSource[] = [
-    'approvals',
-    'admissions',
-    'services',
-    'deployments',
-    'nodes',
-    'ingress',
-]
-
 type FakeList = (
     userId: string,
-    filter: AttentionFilter
-) => Effect.Effect<AttentionListView>
+    filter: InboxFilter
+) => Effect.Effect<InboxAttentionList>
 
-function makeService(list: FakeList) {
+type FakeSnooze = (
+    userId: string,
+    fingerprint: string,
+    until: string
+) => Effect.Effect<void, unknown>
+
+function makeService(
+    options: {
+        list?: FakeList
+        snooze?: FakeSnooze
+    } = {}
+) {
+    const attentionInbox = {
+        list:
+            options.list ??
+            (() =>
+                Effect.succeed({
+                    items: [],
+                    meta: { total: 0, limit: 100, offset: 0, hasMore: false },
+                    notChecked: [],
+                    generatedAt: '2026-12-08T12:00:00.000Z',
+                })),
+        bell: () => Effect.never,
+    } as unknown as AttentionInboxService['Service']
+
     const attention = {
-        list,
+        conditions: () => Effect.never,
+        list: () => Effect.never,
         markSeen: () => Effect.never,
-        snooze: () => Effect.never,
+        snooze: options.snooze ?? (() => Effect.never),
         dismiss: () => Effect.never,
+        restore: () => Effect.never,
     } as unknown as AttentionService['Service']
 
     return provideTo(new InboxService.live(), (effect) =>
-        effect.pipe(Effect.provideService(AttentionService, attention))
+        effect.pipe(
+            Effect.provideService(AttentionInboxService, attentionInbox),
+            Effect.provideService(AttentionService, attention)
+        )
     ) as unknown as {
         list: (
             userId: string,
             filter: InboxFilter,
             options?: { timeoutMs?: number }
-        ) => Effect.Effect<InboxList>
+        ) => Effect.Effect<InboxList | InboxAttentionList>
+        snooze: (
+            userId: string,
+            fingerprint: string,
+            until: string
+        ) => Effect.Effect<{ ok: boolean }, unknown>
     }
 }
 
@@ -58,21 +80,26 @@ describe('InboxService.list', () => {
         expect(DEFAULT_INBOX_TIMEOUT_MS).toBe(3_500)
     })
 
-    it('answers with an empty queue and names every source when the fan-out hangs', async () => {
+    it('answers with an empty queue and names every source when the read hangs', async () => {
         const list = vi.fn(
             (_userId: string, _filter: InboxFilter) => Effect.never
         )
-        const service = makeService(list)
+        const service = makeService({ list })
 
         const result = await Effect.runPromise(
             service.list('user-1', 'open', { timeoutMs: 10 })
         )
 
-        expect(list).toHaveBeenCalledWith('user-1', 'open')
-        expect(result.items).toEqual([])
-        expect(result.notChecked).toEqual([...SOURCES])
-        expect(result.notCheckedDetails).toEqual(
-            SOURCES.map((source) => ({
+        const timedOut = result as InboxList
+        expect(list).toHaveBeenCalledWith('user-1', {
+            state: 'open',
+            limit: 100,
+            offset: 0,
+        })
+        expect(timedOut.items).toEqual([])
+        expect(timedOut.notChecked).toEqual([...ATTENTION_SOURCES])
+        expect(timedOut.notCheckedDetails).toEqual(
+            ATTENTION_SOURCES.map((source) => ({
                 source,
                 reason: 'inbox aggregation timed out after 10ms',
                 timedOut: true,
@@ -80,74 +107,33 @@ describe('InboxService.list', () => {
         )
     })
 
-    it('maps only the failed, contract-known sections into notCheckedDetails', async () => {
-        const sections: Section[] = [
-            {
-                name: 'approvals',
-                ok: false,
-                reason: 'identity did not answer',
-                latencyMs: 21,
-            },
-            {
-                name: 'nodes',
-                ok: false,
-                reason: 'fleet timed out',
-                latencyMs: 2_000,
-                timedOut: true,
-            },
-            { name: 'services', ok: true, latencyMs: 3 },
-            { name: 'mystery', ok: false, reason: 'not an inbox source' },
-        ]
+    it('passes the persisted not-checked sources through', async () => {
         const list = vi.fn((_userId: string, _filter: InboxFilter) =>
             Effect.succeed({
                 items: [],
-                sections,
+                meta: { total: 0, limit: 100, offset: 0, hasMore: false },
+                notChecked: ['approvals', 'incidents'] as InboxSource[],
                 generatedAt: '2026-12-08T12:00:00.000Z',
             })
         )
-        const service = makeService(list)
+        const service = makeService({ list })
 
         const result = await Effect.runPromise(service.list('user-1', 'open'))
 
-        expect(result.notChecked).toEqual(['approvals', 'nodes'])
-        expect(result.notCheckedDetails).toEqual([
-            {
-                source: 'approvals',
-                reason: 'identity did not answer',
-                latencyMs: 21,
-            },
-            {
-                source: 'nodes',
-                reason: 'fleet timed out',
-                latencyMs: 2_000,
-                timedOut: true,
-            },
-        ])
-        expect(result.generatedAt).toBe('2026-12-08T12:00:00.000Z')
+        const page = result as InboxAttentionList
+        expect(page.notChecked).toEqual(['approvals', 'incidents'])
+        expect(page.generatedAt).toBe('2026-12-08T12:00:00.000Z')
     })
 })
 
 describe('InboxService quiet writes', () => {
     it('does not report ok when the attention store refused the write', async () => {
-        const attention = {
-            list: () => Effect.never,
-            markSeen: () => Effect.never,
+        const service = makeService({
             snooze: () =>
                 Effect.fail(
                     new StorageFailure({ cause: new Error('database is down') })
                 ),
-            dismiss: () => Effect.never,
-            restore: () => Effect.never,
-        } as unknown as AttentionService['Service']
-        const service = provideTo(new InboxService.live(), (effect) =>
-            effect.pipe(Effect.provideService(AttentionService, attention))
-        ) as unknown as {
-            snooze: (
-                userId: string,
-                fingerprint: string,
-                until: string
-            ) => Effect.Effect<{ ok: boolean }, unknown>
-        }
+        })
 
         await expect(
             Effect.runPromise(

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -105,6 +105,29 @@ export type LocalEventOutboxRepositoryShape = {
             limit: number
         }
     ) => Effect.Effect<OutboxRow[], StorageFailure>
+    /**
+     * Read the rows AFTER a consumer's position, oldest first, in EVERY state.
+     *
+     * `claimDue` is a delivery claim for one process; this is the durable read a consumer cursor
+     * uses, so it deliberately includes `sent` rows: an event another process dispatched before
+     * this one started is exactly what a new consumer must catch up on. `(created_at, id)` is the
+     * keyset order and the cursor is that pair, so a page boundary cannot skip or repeat a row.
+     *
+     * A row under a LIVE claim is included too. Filtering it out would be worse than a duplicate:
+     * the claim owner only delivers to the consumers registered in ITS process, so skipping the row
+     * here would advance the cursor past an event this consumer never saw. At-least-once is what
+     * the delivery markers and the idempotency contract are for.
+     *
+     * `afterCreatedAt`/`afterId` are both null for "from the beginning", which is what a consumer
+     * with no cursor row does. `topic` narrows the read when the cursor belongs to a topic-scoped
+     * stream (`stream <> '*'`); the all-topics stream leaves it undefined.
+     */
+    readonly listAfter: (input: {
+        readonly afterCreatedAt: Date | null
+        readonly afterId: string | null
+        readonly limit: number
+        readonly topic?: string
+    }) => Effect.Effect<OutboxRow[], StorageFailure>
     /**
      * Whether an envelope's event was already dispatched. Compares the `event_id` COLUMN, which the unique index covers,
      * rather than scanning `payload ->> 'eventId'` per row.
@@ -323,6 +346,44 @@ export class LocalEventOutboxRepository extends Context.Service<
                         asc(localEventOutbox.id)
                     )
                     .limit(options.limit)
+            })
+        }
+
+        listAfter(
+            input: Parameters<LocalEventOutboxRepositoryShape['listAfter']>[0]
+        ): ReturnType<LocalEventOutboxRepositoryShape['listAfter']> {
+            return storage(this.database, (db) => {
+                const topic =
+                    input.topic === undefined
+                        ? undefined
+                        : eq(localEventOutbox.topic, input.topic)
+                // The keyset is the cursor itself: strictly after the position, ties broken by id.
+                // Without both halves there is no position, so a null pair reads from the beginning.
+                const after =
+                    input.afterCreatedAt !== null && input.afterId !== null
+                        ? or(
+                              gt(
+                                  localEventOutbox.createdAt,
+                                  input.afterCreatedAt
+                              ),
+                              and(
+                                  eq(
+                                      localEventOutbox.createdAt,
+                                      input.afterCreatedAt
+                                  ),
+                                  gt(localEventOutbox.id, input.afterId)
+                              )
+                          )
+                        : undefined
+                return db
+                    .select()
+                    .from(localEventOutbox)
+                    .where(and(topic, after))
+                    .orderBy(
+                        asc(localEventOutbox.createdAt),
+                        asc(localEventOutbox.id)
+                    )
+                    .limit(input.limit)
             })
         }
 

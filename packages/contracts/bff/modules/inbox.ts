@@ -3,7 +3,7 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-import { attentionItemSchema } from './attention'
+import { attentionItemSchema, attentionSeveritySchema } from './attention'
 
 /**
  * Inbox — the operations inbox, the incident ledger and approval decisions.
@@ -40,10 +40,61 @@ export const inboxSourceSchema = z.enum([
     'deployments',
     'nodes',
     'ingress',
+    'incidents',
+    'access_reviews',
+    'deliveries',
+    'attention',
 ])
 export type InboxSource = z.output<typeof inboxSourceSchema>
 
+/**
+ * The attention row's kinds.
+ *
+ * ── WHY THE UNION IS EXTENDED HERE, NOT IN `attention.ts` ───────────────────
+ * `attentionKindSchema` is the Board's six-source vocabulary: it is what a
+ * `needs you` panel can render. The inbox additionally persists incidents,
+ * access reviews, failed deliveries and service-down events, and the Board has
+ * no business parsing those. Keeping the wider set beside the inbox procedures
+ * means the Board's type stays exactly as wide as what it receives, while the
+ * inbox can add a family without editing a schema the Board owns.
+ */
+export const inboxAttentionKindSchema = z.enum([
+    'approval',
+    'admission',
+    'deployment',
+    'node',
+    'edge',
+    'mesh',
+    'incident',
+    'access_review',
+    'delivery_failure',
+    'service',
+])
+export type InboxAttentionKind = z.output<typeof inboxAttentionKindSchema>
+
+/**
+ * Which read produced a row. A filter uses this, not `kind`, because the edge
+ * and mesh faults both belong to the `ingress` read and a service-down row comes
+ * from the event outbox rather than any fan-out leg.
+ */
+export const inboxAttentionSourceSchema = z.enum([
+    'approvals',
+    'admissions',
+    'services',
+    'deployments',
+    'nodes',
+    'ingress',
+    'incidents',
+    'access_reviews',
+    'deliveries',
+    'events',
+    'attention',
+])
+export type InboxAttentionSource = z.output<typeof inboxAttentionSourceSchema>
+
 export const inboxItemSchema = attentionItemSchema.extend({
+    /** The wider inbox vocabulary; see `inboxAttentionKindSchema`. */
+    kind: inboxAttentionKindSchema,
     /** A dashboard route where the operator acts on it (`/fleet`, `/inbox?approval=<id>`). */
     to: z.string(),
     /** The approval request behind an `approval` row, so the row can open its decision sheet. */
@@ -52,6 +103,32 @@ export const inboxItemSchema = attentionItemSchema.extend({
     quietable: z.boolean(),
 })
 export type InboxItem = z.output<typeof inboxItemSchema>
+
+/**
+ * One v2 attention row.
+ *
+ * ── WHY `href` AND `to` BOTH EXIST ──────────────────────────────────────────
+ * `href` is the source's own link, stored with the condition so a resolved source
+ * still has a target. `to` is the dashboard route the row actually opens; the BFF
+ * translates the old app's paths once, so a page that moves is one edit here.
+ *
+ * ── WHY `lastSeenAt` AND `resolvedAt` ARE ADDITIVE ──────────────────────────
+ * `createdAt`/`firstSeenAt` answer "how old", `lastSeenAt` answers "when did a
+ * source last confirm it" — a condition that has not been observed for hours is a
+ * different fact from one confirmed a second ago. A closed source still resolves
+ * the shared row, and the dismissed view keeps the target it was dismissed with.
+ */
+export const inboxAttentionItemSchema = inboxItemSchema.extend({
+    /** Which read produced it: the filterable family, not the presentation kind. */
+    source: inboxAttentionSourceSchema,
+    /** The same instant as `createdAt`, named for the table's column. */
+    firstSeenAt: z.string(),
+    /** Last time a reader or the outbox consumer still saw the condition. */
+    lastSeenAt: z.string(),
+    /** Set when the source stopped reporting it; null while it is open. */
+    resolvedAt: z.string().nullable(),
+})
+export type InboxAttentionItem = z.output<typeof inboxAttentionItemSchema>
 
 /**
  * Why one source is missing from a read. `reason` is the server's own sentence, so the screen
@@ -86,6 +163,87 @@ export const inboxListContract = inboxOps
         b.query(z.object({ state: inboxFilterSchema.default('open') }))
     )
     .output(inboxListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * One page of the persisted queue.
+ *
+ * State, kind, source and severity are all optional filters; the server applies
+ * them before paginating, so the counts in `meta` describe the filtered set. The
+ * dashboard's queue fetches one wide page because its search is local; another
+ * client can page.
+ */
+export const inboxAttentionListSchema = z.object({
+    items: z.array(inboxAttentionItemSchema),
+    meta: z.object({
+        total: z.number().int(),
+        limit: z.number().int(),
+        offset: z.number().int(),
+        hasMore: z.boolean(),
+    }),
+    /** Sources that did not answer: rows from them may be missing, which is not none. */
+    notChecked: z.array(inboxSourceSchema),
+    generatedAt: z.string(),
+})
+export type InboxAttentionList = z.output<typeof inboxAttentionListSchema>
+
+const inboxAttentionOps = standard.zod(
+    inboxAttentionListSchema,
+    'inboxAttention'
+)
+
+export const inboxAttentionListContract = inboxAttentionOps
+    .list()
+    .path('/inbox/attention')
+    .input((b) =>
+        b.query(
+            z.object({
+                state: inboxFilterSchema.default('open'),
+                kind: inboxAttentionKindSchema.optional(),
+                source: inboxAttentionSourceSchema.optional(),
+                severity: attentionSeveritySchema.optional(),
+                limit: z.coerce.number().int().positive().max(100).default(50),
+                offset: z.coerce.number().int().nonnegative().default(0),
+            })
+        )
+    )
+    .output(inboxAttentionListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * The header bell.
+ *
+ * ── WHY THE COUNT IS A PROCEDURE, NOT DERIVED FROM THE LIST ─────────────────
+ * The shell asks this on every screen, and a list-shaped answer would make it
+ * fetch every row the bell only needs to count. The counts carry the same
+ * "open" definition as the queue (dismissed and actively snoozed rows are not
+ * work waiting for anyone) and `notChecked` names a source that did not answer,
+ * so an unreachable source never renders as zero work.
+ */
+export const inboxBellSchema = z.object({
+    /** Open rows whose evidence this person has not marked seen. */
+    unseen: z.number().int().nonnegative(),
+    blocking: z.number().int().nonnegative(),
+    action: z.number().int().nonnegative(),
+    /** Visibility counts per kind, so a screen can order the bell's summary. */
+    byKind: z.record(z.string(), z.number().int().nonnegative()),
+    generatedAt: z.string(),
+    notChecked: z.array(inboxSourceSchema),
+})
+export type InboxBell = z.output<typeof inboxBellSchema>
+
+const inboxBellOps = standard.zod(inboxBellSchema, 'inboxBell')
+
+export const inboxBellContract = inboxBellOps
+    .list()
+    .path('/inbox/bell')
+    // A required (empty) query keeps the procedure's initial context an object,
+    // not `undefined`: `accessSelf` is typed against the input object, and an
+    // optional input makes the dependency middleware's type unassignable.
+    .input((b) => b.query(z.object({})))
+    .output(inboxBellSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -833,6 +991,8 @@ export const inboxPostmortemActionDeleteContract =
 
 export const inboxContract = oc.router({
     list: inboxListContract,
+    attentionList: inboxAttentionListContract,
+    bell: inboxBellContract,
     markSeen: inboxMarkSeenContract,
     snooze: inboxSnoozeContract,
     dismiss: inboxDismissContract,

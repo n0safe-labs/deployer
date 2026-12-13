@@ -1,6 +1,6 @@
 'use client'
 
-import { RefreshCw } from 'lucide-react'
+import { Bell, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import type { InboxItem } from '@deployer/bff-contracts'
@@ -26,8 +26,9 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useAttention,
+    useBell,
     useDismiss,
-    useInbox,
     useMarkSeen,
     useRestore,
     useSnooze,
@@ -39,12 +40,19 @@ import { useUrlState } from '@/lib/use-url-state'
 
 import { ApprovalSheet } from './_components/approval-sheet'
 import {
+    bellSummary,
     KINDS,
     kindFilterLabel,
     kindWord,
+    SEVERITY_FILTERS,
+    severityFilterLabel,
+    severityFilterValue,
     severityMark,
     SNOOZE_CHOICES,
     snoozeUntil,
+    sourceFilterLabel,
+    sourceFilterValue,
+    SOURCE_FILTERS,
     sourceWords,
 } from './_components/inbox-model'
 import { InboxTabs } from './_components/inbox-tabs'
@@ -55,6 +63,8 @@ const LIST = {
     q: param.string(),
     state: param.oneOf(STATES, 'open'),
     kind: param.oneOf(KINDS, 'all'),
+    source: param.oneOf(SOURCE_FILTERS, 'all'),
+    severity: param.oneOf(SEVERITY_FILTERS, 'all'),
     approval: param.string(),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
@@ -63,7 +73,7 @@ const LIST = {
 const STATE_COPY = {
     open: {
         title: 'Nothing needs you right now',
-        hint: 'Access approvals, capacity requests, failed releases, silent nodes and edge or mesh faults appear here. The list refreshes when you open or focus this page, and with Refresh.',
+        hint: 'Access approvals, capacity requests, failed releases, silent nodes, incidents, access reviews, failed notification deliveries and edge or mesh faults appear here. The list refreshes when you open or focus this page, and with Refresh.',
     },
     snoozed: {
         title: 'No snoozed rows',
@@ -77,7 +87,18 @@ const STATE_COPY = {
 
 export default function InboxPage() {
     const { state, set } = useUrlState(LIST, { resetKeys: ['offset'] })
-    const query = useInbox(state.state)
+    const kind = state.kind === 'all' ? undefined : state.kind
+    const source = sourceFilterValue(state.source)
+    const severity = severityFilterValue(state.severity)
+    const query = useAttention({
+        state: state.state,
+        ...(kind === undefined ? {} : { kind }),
+        ...(source === undefined ? {} : { source }),
+        ...(severity === undefined ? {} : { severity }),
+        limit: 100,
+        offset: 0,
+    })
+    const bell = useBell()
     const markSeen = useMarkSeen()
     const snooze = useSnooze()
     const dismiss = useDismiss()
@@ -85,21 +106,25 @@ export default function InboxPage() {
     const [dismissing, setDismissing] = useState<InboxItem | null>(null)
 
     const data = query.data
-    const retry = () => void query.refetch()
+    const retry = () => {
+        void query.refetch()
+        void bell.refetch()
+    }
     const all = data?.items ?? []
     const needle = state.q.trim().toLowerCase()
     const rows = all.filter(
         (row) =>
-            (state.kind === 'all' || row.kind === state.kind) &&
-            (needle === '' ||
-                row.title.toLowerCase().includes(needle) ||
-                row.detail.toLowerCase().includes(needle) ||
-                humanizeStamps(row.detail).toLowerCase().includes(needle))
+            needle === '' ||
+            row.title.toLowerCase().includes(needle) ||
+            row.detail.toLowerCase().includes(needle) ||
+            humanizeStamps(row.detail).toLowerCase().includes(needle)
     )
     const offset = clampOffset(state.offset, state.limit, rows.length)
     const page = rows.slice(offset, offset + state.limit)
-    const unseen = all.filter((row) => row.seenAt === null).length
+    const unseen =
+        bell.data?.unseen ?? all.filter((row) => row.seenAt === null).length
     const unread = data ? sourceWords(data.notChecked) : []
+    const bellLine = bell.data === undefined ? null : bellSummary(bell.data)
 
     const rowActions = (row: InboxItem): ActionMenuItem[] => {
         const open: ActionMenuItem = { label: 'Open', href: row.to }
@@ -155,7 +180,7 @@ export default function InboxPage() {
         <PageFrame>
             <PageHeader
                 title="Inbox"
-                description="Access approvals, capacity requests and platform faults that need a person. Release approvals parked before production are in Releases."
+                description="Access approvals, capacity requests, incidents, access reviews and platform faults that need a person. Release approvals parked before production are in Releases."
                 actions={
                     <>
                         <Button asChild variant="secondary">
@@ -192,6 +217,16 @@ export default function InboxPage() {
                 }
             />
             <InboxTabs />
+
+            {bellLine !== null ? (
+                <div
+                    className="text-muted-foreground flex items-center gap-2 text-sm"
+                    aria-live="polite"
+                >
+                    <Bell aria-hidden className="size-4" />
+                    <span>{bellLine}</span>
+                </div>
+            ) : null}
 
             {data && unread.length > 0 && rows.length > 0 ? (
                 <NotChecked sources={unread} onRetry={retry}>
@@ -294,9 +329,36 @@ export default function InboxPage() {
                             onValueChange={(next) => {
                                 set({ kind: next as (typeof KINDS)[number] })
                             }}
-                            options={KINDS.map((kind) => ({
-                                value: kind,
-                                label: kindFilterLabel(kind),
+                            options={KINDS.map((kindOption) => ({
+                                value: kindOption,
+                                label: kindFilterLabel(kindOption),
+                            }))}
+                        />
+                        <Select
+                            aria-label="Source"
+                            value={state.source}
+                            onValueChange={(next) => {
+                                set({
+                                    source: next as (typeof SOURCE_FILTERS)[number],
+                                })
+                            }}
+                            options={SOURCE_FILTERS.map((sourceOption) => ({
+                                value: sourceOption,
+                                label: sourceFilterLabel(sourceOption),
+                            }))}
+                        />
+                        <Select
+                            aria-label="Severity"
+                            value={state.severity}
+                            onValueChange={(next) => {
+                                set({
+                                    severity:
+                                        next as (typeof SEVERITY_FILTERS)[number],
+                                })
+                            }}
+                            options={SEVERITY_FILTERS.map((severityOption) => ({
+                                value: severityOption,
+                                label: severityFilterLabel(severityOption),
                             }))}
                         />
                     </div>
@@ -318,6 +380,8 @@ export default function InboxPage() {
                 }
                 empty={
                     state.kind === 'all' &&
+                    state.source === 'all' &&
+                    state.severity === 'all' &&
                     (needle === '' || all.length === 0) ? (
                         <EmptyState {...STATE_COPY[state.state]} />
                     ) : (
@@ -329,13 +393,18 @@ export default function InboxPage() {
                             }
                             hint={
                                 needle === ''
-                                    ? 'Change the kind to see the rest of the queue.'
+                                    ? 'Change the kind, source or severity to see the rest of the queue.'
                                     : 'Search titles and details, or clear the search to see the rest of the queue.'
                             }
                             action={
                                 <Button
                                     onClick={() => {
-                                        set({ q: '', kind: 'all' })
+                                        set({
+                                            q: '',
+                                            kind: 'all',
+                                            source: 'all',
+                                            severity: 'all',
+                                        })
                                     }}
                                 >
                                     Clear filters

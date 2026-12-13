@@ -20,7 +20,9 @@ import { BackgroundDatabasePort, DatabasePort } from '../database/storage'
 import { BaseEventService, CoreEventStreamPoolService } from './base/index'
 import { OutboxEventBridge } from './bus/outbox-event-bridge.service'
 import { PostgresEventBus } from './bus/postgres-event-bus.service'
+import { EventConsumerCursorRepository } from './consumers/event-consumer-cursor.repository'
 import { EventConsumerRegistry } from './consumers/event-consumer-registry'
+import { OutboxConsumerCatchUp } from './consumers/outbox-consumer-catch-up.service'
 import { LocalEventOutboxDispatcherService } from './outbox/local-event-outbox-dispatcher.service'
 import {
     LocalEventOutboxRepository,
@@ -35,7 +37,9 @@ import { CoreEventSyncService } from './services/core-event-sync.service'
 
 import type { CoreEventStreamPoolServiceShape } from './base/index'
 import type { PostgresEventBusShape } from './bus/postgres-event-bus.service'
+import type { EventConsumerCursorRepositoryShape } from './consumers/event-consumer-cursor.repository'
 import type { EventConsumerRegistryShape } from './consumers/event-consumer-registry'
+import type { OutboxConsumerCatchUpShape } from './consumers/outbox-consumer-catch-up.service'
 import type { CoreEventStreamRepositoryShape } from './repositories/core-event-stream.repository'
 import type { Context } from 'effect'
 import type { Pool } from 'pg'
@@ -103,6 +107,15 @@ export const EventsModule = createGlobalModule({
             inject: [BackgroundDatabasePort],
         },
         {
+            // Same pool as the outbox it reads and the dispatcher that calls it: consumer
+            // catch-up is background work, never a request path.
+            provide: EventConsumerCursorRepository,
+            useFactory: (
+                database: Context.Service.Shape<typeof BackgroundDatabasePort>
+            ) => new EventConsumerCursorRepository.live(database),
+            inject: [BackgroundDatabasePort],
+        },
+        {
             provide: CoreEventStreamPoolService,
             useClass: CoreEventStreamPoolService.live,
         },
@@ -148,25 +161,43 @@ export const EventsModule = createGlobalModule({
         },
         serviceLifecycle(OutboxEventBridge),
         {
+            // No `serviceLifecycle` and no `run`: it is a method the dispatcher calls at the end of
+            // its existing tick, so the platform keeps ONE outbox timer (`OBS-002`).
+            provide: OutboxConsumerCatchUp,
+            useFactory: (
+                consumers: EventConsumerRegistryShape,
+                outbox: LocalEventOutboxRepositoryShape,
+                cursors: EventConsumerCursorRepositoryShape
+            ) => new OutboxConsumerCatchUp.live(consumers, outbox, cursors),
+            inject: [
+                EventConsumerRegistry,
+                LocalEventOutboxRepository,
+                EventConsumerCursorRepository,
+            ],
+        },
+        {
             provide: LocalEventOutboxDispatcherService,
             useFactory: (
                 outbox: LocalEventOutboxRepositoryShape,
                 lifecycle: AppLifecycleShape,
                 consumers: EventConsumerRegistry['Service'],
-                bus: PostgresEventBusShape
+                bus: PostgresEventBusShape,
+                catchUp: OutboxConsumerCatchUpShape
             ) =>
                 new LocalEventOutboxDispatcherService.live(
                     outbox,
                     lifecycle,
                     undefined,
                     consumers,
-                    bus
+                    bus,
+                    catchUp
                 ),
             inject: [
                 LocalEventOutboxRepository,
                 AppLifecycle,
                 EventConsumerRegistry,
                 PostgresEventBus,
+                OutboxConsumerCatchUp,
             ],
         },
         serviceLifecycle(LocalEventOutboxDispatcherService),
@@ -199,6 +230,8 @@ export const EventsModule = createGlobalModule({
         CoreEventLogRepository,
         CoreEventStreamRepository,
         LocalEventOutboxRepository,
+        EventConsumerCursorRepository,
+        OutboxConsumerCatchUp,
         CoreEventStreamPoolService,
         CoreEventSyncService,
         LocalEventOutboxDispatcherService,

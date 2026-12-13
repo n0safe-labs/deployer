@@ -1,10 +1,12 @@
-import { Effect } from 'effect'
+import { Deferred, Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
     AppLifecyclePhase,
     type AppLifecycleShape,
 } from '@n0safe-labs/lifecycle'
+
+import { StorageFailure } from '../../database/storage'
 
 import {
     EventConsumerFailed,
@@ -291,6 +293,8 @@ describe('LocalEventOutboxDispatcherService', () => {
             {
                 register: () => Effect.void,
                 names: ['audit'],
+                has: () => false,
+                handleOne: () => Effect.void,
                 publish: (event) =>
                     Effect.sync(() => delivered.push(event.eventType)),
             }
@@ -385,6 +389,8 @@ describe('LocalEventOutboxDispatcherService', () => {
             {
                 register: () => Effect.void,
                 names: ['notify'],
+                has: () => false,
+                handleOne: () => Effect.void,
                 publish: () =>
                     Effect.fail(
                         new EventConsumerFailed({
@@ -432,6 +438,8 @@ describe('LocalEventOutboxDispatcherService', () => {
             {
                 register: () => Effect.void,
                 names: ['notify'],
+                has: () => false,
+                handleOne: () => Effect.void,
                 // The FIRST delivery dies (a throw, not a typed failure); the second succeeds. A throw must
                 // spend an attempt on its own row and leave the rest of the claimed batch alone.
                 publish: () => {
@@ -481,6 +489,88 @@ describe('LocalEventOutboxDispatcherService', () => {
         expect(jitteredPollDelayMs(3_000, () => 0)).toBe(3_000)
         expect(jitteredPollDelayMs(3_000, () => 0.5)).toBe(3_500)
         expect(jitteredPollDelayMs(3_000, () => 1)).toBe(4_000)
+    })
+
+    it('runs the durable consumer catch-up at the end of every dispatcher tick', async () => {
+        const mock = createOutboxRepositoryMock()
+        const ticked = Effect.runSync(Deferred.make<undefined>())
+        const catchUp = {
+            catchUpAll: vi.fn(() =>
+                Effect.sync(() => {
+                    Effect.runSync(Deferred.succeed(ticked, undefined))
+                    return {
+                        delivered: 0,
+                        failed: 0,
+                        deadLettered: 0,
+                        lag: 0,
+                    }
+                })
+            ),
+        }
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            1,
+            undefined,
+            undefined,
+            catchUp,
+            () => 0
+        )
+
+        // `run` is the one lifecycle tick; there is no second timer to observe.
+        const fiber = Effect.runFork(service.run())
+        await Effect.runPromise(Deferred.await(ticked))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        expect(catchUp.catchUpAll).toHaveBeenCalled()
+    })
+
+    it('keeps the dispatched batch when the consumer catch-up fails', async () => {
+        const mock = createOutboxRepositoryMock()
+        const failed = Effect.runSync(Deferred.make<undefined>())
+        const catchUp = {
+            catchUpAll: () =>
+                Effect.suspend(() => {
+                    Effect.runSync(Deferred.succeed(failed, undefined))
+                    return Effect.fail(
+                        new StorageFailure({
+                            cause: new Error('cursor store down'),
+                        })
+                    )
+                }),
+        }
+        mock.rows.push({
+            id: 'outbox-tick-catch-up',
+            state: 'pending',
+            retryCount: 0,
+            payload: {
+                eventId: '12121212-1212-4212-8212-121212121212',
+                aggregateType: 'deployment',
+                aggregateId: 'dep-4',
+                eventType: 'deployment.failed',
+                version: '1',
+                occurredAt: new Date().toISOString(),
+                payload: {},
+            },
+            createdAt: new Date(),
+        })
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            1,
+            undefined,
+            undefined,
+            catchUp,
+            () => 0
+        )
+
+        const fiber = Effect.runFork(service.run())
+        await Effect.runPromise(Deferred.await(failed))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        // The claim and its commit ran BEFORE the catch-up; a catch-up failure must not undo them,
+        // and the loop (interrupted by the test, not by the failure) would have retried next tick.
+        expect(mock.dispatched).toEqual(['outbox-tick-catch-up'])
     })
 
     it('does not re-dispatch a row that is already claimed by another dispatcher', async () => {

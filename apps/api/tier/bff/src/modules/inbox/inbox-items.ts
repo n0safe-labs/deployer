@@ -1,31 +1,25 @@
-import type { AttentionItem, InboxItem } from '@deployer/bff-contracts'
+import type { InboxItem } from '@deployer/bff-contracts'
 
 import { approvalIdOf } from '../attention/approval-id'
-import { toDashboardRoute } from '../dashboard-routes'
+import { attentionTargetOf } from '../attention/attention-target'
 
 // Kept as a re-export so existing importers of this module keep working.
 export { approvalIdOf }
 
-const NODE_PREFIX = 'node:'
-
 /**
  * Where a non-approval row lands.
  *
- * The legacy sentence the derivation still carries for the Board (`/dashboard/nodes/…`)
- * loses the node id when translated generically, and points admissions at the fleet
- * root. The inbox knows the real v3 routes, so it names them here instead of accepting
- * the generic translation.
+ * The v2 families store a dashboard route already; the six derived families still
+ * carry the previous app's hrefs, and the generic translation loses a node id and
+ * points admissions at the fleet root. The one function in `attention/` owns both
+ * branches so the Board-facing service and the inbox cannot drift.
  */
-export function inboxTargetOf(item: AttentionItem): string {
-    if (item.kind === 'node' && item.id.startsWith(NODE_PREFIX)) {
-        const nodeId = item.id.slice(NODE_PREFIX.length)
-        if (nodeId !== '') {
-            return `/fleet/nodes/${encodeURIComponent(nodeId)}`
-        }
-    }
-    if (item.kind === 'admission') return '/fleet/admissions'
-    if (item.kind === 'edge' || item.kind === 'mesh') return '/network'
-    return toDashboardRoute(item.href)
+export function inboxTargetOf(item: {
+    readonly kind: string
+    readonly id: string
+    readonly href: string
+}): string {
+    return attentionTargetOf(item)
 }
 
 /**
@@ -35,7 +29,19 @@ export function inboxTargetOf(item: AttentionItem): string {
  * dashboard screen that owns the condition. A blocking row is not quietable: the attention
  * service refuses to hide it, so the row says so up front.
  */
-export function toInboxItem(item: AttentionItem): InboxItem {
+export function toInboxItem(item: {
+    readonly id: string
+    readonly fingerprint: string
+    readonly kind: InboxItem['kind']
+    readonly severity: InboxItem['severity']
+    readonly title: string
+    readonly detail: string
+    readonly href: string
+    readonly owner: InboxItem['owner']
+    readonly createdAt: string
+    readonly seenAt: string | null
+    readonly snoozedUntil: string | null
+}): InboxItem {
     const approvalId = approvalIdOf(item)
     return {
         ...item,

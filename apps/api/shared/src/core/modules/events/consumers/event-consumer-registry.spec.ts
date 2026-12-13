@@ -78,4 +78,40 @@ describe('EventConsumerRegistry', () => {
         expect(error).toBeInstanceOf(EventConsumerFailed)
         expect(error.consumer).toBe('notify')
     })
+
+    it('delivers to one named consumer, with the failure reason attached', async () => {
+        const registry = new EventConsumerRegistry.live()
+        const seen: string[] = []
+        await Effect.runPromise(
+            registry.register({
+                name: 'audit',
+                handle: () => Effect.sync(() => seen.push('audit')),
+            })
+        )
+        await Effect.runPromise(
+            registry.register({
+                name: 'notify',
+                handle: () => Effect.fail(new Error('smtp down')),
+            })
+        )
+
+        expect(registry.has('audit')).toBe(true)
+        expect(registry.has('missing')).toBe(false)
+
+        await Effect.runPromise(registry.handleOne('audit', event))
+        expect(seen).toEqual(['audit'])
+
+        const failure = await Effect.runPromise(
+            registry.handleOne('notify', event).pipe(Effect.flip)
+        )
+        expect(failure).toBeInstanceOf(EventConsumerFailed)
+        // The catch-up writes this into a dead letter, so the cause must survive the typed error.
+        expect(failure.reason).toContain('smtp down')
+
+        const unknown = await Effect.runPromise(
+            registry.handleOne('missing', event).pipe(Effect.flip)
+        )
+        expect(unknown).toBeInstanceOf(EventConsumerFailed)
+        expect(unknown.reason).toBe('consumer_not_registered')
+    })
 })

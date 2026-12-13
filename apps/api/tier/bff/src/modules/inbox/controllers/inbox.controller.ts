@@ -37,6 +37,31 @@ export class InboxController {
             })
     }
 
+    @Implement(bffContract.inbox.attentionList)
+    attentionList() {
+        return procedure(bffContract.inbox.attentionList)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context, input }) {
+                const inbox = yield* InboxService
+                return yield* inbox.attention(
+                    context.auth.requireAuth().user.id,
+                    input.query
+                )
+            })
+    }
+
+    @Implement(bffContract.inbox.bell)
+    bell() {
+        return procedure(bffContract.inbox.bell)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context }) {
+                const inbox = yield* InboxService
+                return yield* inbox.bell(context.auth.requireAuth().user.id)
+            })
+    }
+
     @Implement(bffContract.inbox.markSeen)
     markSeen() {
         return procedure(bffContract.inbox.markSeen)

@@ -34,6 +34,26 @@ export {
     type EventConsumerRegistryShape,
 } from './consumers/event-consumer-registry'
 export {
+    EventConsumerCursorRepository,
+    DEFAULT_CONSUMER_STREAM,
+    type AdvanceCursorInput,
+    type CursorPosition,
+    type CursorState,
+    type DeadLetterInput,
+    type EventConsumerCursor,
+    type EventConsumerCursorRepositoryShape,
+    type EventConsumerDeadLetter,
+    type EventConsumerLag,
+    type RecordFailureInput,
+} from './consumers/event-consumer-cursor.repository'
+export {
+    OutboxConsumerCatchUp,
+    MAX_DELIVERY_ATTEMPTS,
+    type OutboxCatchUpSummary,
+    type OutboxConsumerCatchUpShape,
+    type ReplayConsumerInput,
+} from './consumers/outbox-consumer-catch-up.service'
+export {
     PostgresEventBus,
     DOMAIN_EVENT_CHANNEL,
     type PostgresEventBusShape,
