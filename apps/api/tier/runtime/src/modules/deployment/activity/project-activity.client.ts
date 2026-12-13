@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import { route } from '@deployer/orpc-utils/builder'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 
 import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
@@ -157,18 +158,17 @@ export class ProjectActivityClient extends Context.Service<
                 )
                 if (token === null) return
 
-                yield* Effect.tryPromise({
-                    try: async () => {
-                        await services
+                yield* fromAbortable(
+                    (signal) =>
+                        services
                             .systemActorClientFor(
                                 'project',
                                 projectActivityContract,
                                 token
                             )
-                            .record(input)
-                    },
-                    catch: (cause) => cause,
-                }).pipe(
+                            .record(input, { signal }),
+                    (cause) => cause
+                ).pipe(
                     Effect.catch((cause) =>
                         Effect.logWarning(
                             `project activity "${input.kind}" for project ${input.projectId} was not recorded: ${
