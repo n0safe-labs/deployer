@@ -101,11 +101,15 @@ export type PasskeyPlugin = ReturnType<typeof usePasskey>
 // Two-Factor Plugin
 // ============================================================================
 
+export const TRUST_DEVICE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
+
 export interface UseTwoFactorOptions {
     /** Shown by authenticator apps as the account issuer. */
     issuer?: string
     /** Number of single-use recovery codes to generate. */
     backupCodeCount?: number
+    /** How long a trusted device bypasses the second factor, in seconds (default 30 days). */
+    readonly trustDeviceMaxAge?: number
 }
 
 /**
@@ -127,6 +131,8 @@ export interface UseTwoFactorOptions {
 export function useTwoFactor(options: UseTwoFactorOptions = {}) {
     return twoFactor({
         issuer: options.issuer ?? 'Deployer',
+        trustDeviceMaxAge:
+            options.trustDeviceMaxAge ?? TRUST_DEVICE_MAX_AGE_SECONDS,
         backupCodeOptions: {
             amount: options.backupCodeCount ?? 10,
             length: 10,

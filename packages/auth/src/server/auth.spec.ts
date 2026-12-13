@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { betterAuthFactory } from './auth'
-import { usePasskey } from './plugins'
+import { usePasskey, useTwoFactor } from './plugins'
 import { loginAsPlugin, masterTokenPlugin } from './plugins'
 
 // Mock better-auth
@@ -340,6 +340,22 @@ describe('betterAuthFactory', () => {
 
             expect(result.auth.config.emailAndPassword.disableSignUp).toBe(true)
             expect(result.auth.config.emailAndPassword.enabled).toBe(true)
+        })
+
+        it('pins the password policy and the 30-day trust-device window the sign-in copy names', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+
+            expect(result.auth.config.emailAndPassword.minPasswordLength).toBe(
+                8
+            )
+            expect(result.auth.config.emailAndPassword.maxPasswordLength).toBe(
+                128
+            )
+            expect(vi.mocked(useTwoFactor)).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    trustDeviceMaxAge: 60 * 60 * 24 * 30,
+                })
+            )
         })
 
         it('does not accept `role` from a sign-up payload', () => {

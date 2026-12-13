@@ -10,7 +10,8 @@ import { ImpersonationBanner } from './_components/impersonation-banner'
 import { PasskeysPanel } from './_components/panels/passkeys-panel'
 import { ProfilePanel } from './_components/panels/profile-panel'
 import { SecurityPanel } from './_components/panels/security-panel'
-import { SessionsPanel } from './_components/panels/sessions-panel'
+import { DevicesPanel } from '@/domains/identity-security/components/devices-panel'
+import { PasswordPanel } from '@/domains/identity-security/components/password-panel'
 
 /**
  * Settings → Account: who you are, how you prove it, where you are signed in, and your data.
@@ -37,8 +38,9 @@ export default function AccountPage() {
             />
             <ProfilePanel readOnly={state.readOnly} />
             <SecurityPanel readOnly={state.readOnly} />
+            <PasswordPanel />
             <PasskeysPanel readOnly={state.readOnly} />
-            <SessionsPanel readOnly={state.readOnly} />
+            <DevicesPanel />
             <DataPanel readOnly={state.readOnly} />
         </PageFrame>
     )

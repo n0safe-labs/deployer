@@ -1,5 +1,6 @@
 import { Logo } from '@deployer/ui/dashboard'
 
+import { authFailureFromRedirect } from '@/domains/identity-security/auth-errors'
 import { getRequestLocale } from '@/i18n/server'
 import { createTranslator } from '@/i18n/translate'
 
@@ -16,10 +17,14 @@ import { SignInForm } from './_components/signin-form'
 export default async function SignInPage({
     searchParams,
 }: {
-    searchParams: Promise<{ next?: string | string[] }>
+    searchParams: Promise<{
+        next?: string | string[]
+        error?: string | string[]
+    }>
 }) {
     const params = await searchParams
     const next = safeDestination(params.next)
+    const initialFailure = authFailureFromRedirect(params.error)
     const t = createTranslator(await getRequestLocale())
 
     return (
@@ -40,7 +45,7 @@ export default async function SignInPage({
                             {t('signin.subheading')}
                         </p>
                     </div>
-                    <SignInForm next={next} />
+                    <SignInForm next={next} initialFailure={initialFailure} />
                 </div>
             </div>
         </div>

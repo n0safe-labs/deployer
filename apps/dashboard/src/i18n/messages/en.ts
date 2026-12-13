@@ -229,7 +229,6 @@ export const en = {
         'Use the account an administrator created for you, or the invitation you accepted.',
     'signin.emailLabel': 'Email',
     'signin.passwordLabel': 'Password',
-    'signin.couldntTitle': 'Couldn’t sign in',
     'signin.signIn': 'Sign in',
     'signin.signingIn': 'Signing in…',
     'signin.signInWithPasskey': 'Sign in with a passkey',
@@ -251,30 +250,9 @@ export const en = {
     'signin.useBackupCode': 'Use a backup code',
     'signin.useAuthenticatorApp': 'Use the authenticator app',
     'signin.useDifferentAccount': 'Use a different account',
-    'signin.errorTooManyAttempts':
-        'Too many sign-in attempts. Wait a minute and try again.',
-    'signin.errorRefused':
-        'Sign-in was refused for this account. Ask an administrator if you expect access.',
-    'signin.errorMismatch':
-        'That email and password don’t match an account here.',
-    'signin.errorUnreachable':
-        'Could not reach the server. Check your connection and try again.',
-    'signin.errorFallback': 'Sign-in failed. Try again.',
-    'signin.errorSocialUnreachable':
-        'Could not reach the server to start the sign-in. Check your connection and try again.',
-    'signin.errorSocialStart':
-        'The identity provider could not start the sign-in. Try again or use a password.',
     'signin.errorEnterCredentials': 'Enter your email and password.',
-    'signin.errorPasskeyRejected':
-        'The passkey was not accepted. Try again, or sign in with your password.',
-    'signin.errorPasskeyUnfinished':
-        'The passkey check did not finish. Try again, or sign in with your password.',
     'signin.errorEnterBackupCode': 'Enter one of your backup codes.',
     'signin.errorEnterCode': 'Enter the 6 digits from your authenticator app.',
-    'signin.errorBackupRejected':
-        'That backup code was not accepted. Each code works once: try another.',
-    'signin.errorCodeRejected':
-        'That code was not accepted. Enter the code the app shows now, or use a backup code.',
 
     // ── Route error boundary ────────────────────────────────────────────────
     'routeError.heading': 'The {area} could not be shown',
@@ -331,6 +309,146 @@ export const en = {
     'locale.submit': 'Apply',
     'locale.en': 'English',
     'locale.de': 'German',
+
+    // ── Identity security: auth failures ────────────────────────────────────
+    'signin.failure.rate-limited.title': 'Too many attempts',
+    'signin.failure.rate-limited.explanation':
+        'The server is refusing rapid sign-in attempts from this address.',
+    'signin.failure.rate-limited.next':
+        'Wait {seconds} seconds, then try again.',
+    'signin.failure.banned.title': 'Account suspended',
+    'signin.failure.banned.explanation':
+        'This account is banned and cannot sign in.',
+    'signin.failure.banned.next':
+        'Contact an administrator if you believe this is a mistake.',
+    'signin.failure.unverified.title': 'Email not verified',
+    'signin.failure.unverified.explanation':
+        'The address on this account has not been confirmed yet.',
+    'signin.failure.unverified.next':
+        'Open the verification email and follow its link, then sign in again.',
+    'signin.failure.two-factor-required.title':
+        'Two-factor confirmation needed',
+    'signin.failure.two-factor-required.explanation':
+        'The password was accepted, but this account requires a second factor.',
+    'signin.failure.two-factor-required.next':
+        'Enter the 6-digit code from your authenticator app, or use a backup code.',
+    'signin.failure.invalid-credentials.title': 'Email or password is wrong',
+    'signin.failure.invalid-credentials.explanation':
+        'No account matches that email address and password.',
+    'signin.failure.invalid-credentials.next':
+        'Check both fields and try again. An administrator can confirm that the account exists.',
+    'signin.failure.session-expired.title': 'Session expired',
+    'signin.failure.session-expired.explanation':
+        'This session is no longer valid for that action.',
+    'signin.failure.session-expired.next':
+        'Sign in again, then repeat the action.',
+    'signin.failure.provider-unavailable.title': 'Sign-in service unavailable',
+    'signin.failure.provider-unavailable.explanation':
+        'The authentication service could not be reached, or answered with an error.',
+    'signin.failure.provider-unavailable.next':
+        'Retry in a moment. If it keeps failing, contact an administrator.',
+    'signin.failure.passkey-rejected.title': 'Passkey not accepted',
+    'signin.failure.passkey-rejected.explanation':
+        'The browser cancelled the passkey check, or the credential no longer matches this account.',
+    'signin.failure.passkey-rejected.next':
+        'Try the passkey again, or sign in with your password.',
+    'signin.failure.passkey-unsupported.title':
+        'Passkeys are not available here',
+    'signin.failure.passkey-unsupported.explanation':
+        'This browser has no WebAuthn support, so it cannot perform a passkey check.',
+    'signin.failure.passkey-unsupported.next':
+        'Sign in with your password, or open this page in a browser that supports passkeys.',
+    'signin.failure.invalid-code.title': 'Code not accepted',
+    'signin.failure.invalid-code.explanation':
+        'The authenticator code was wrong or has expired.',
+    'signin.failure.invalid-code.next':
+        'Enter the code the app shows now, then try again.',
+    'signin.failure.invalid-backup-code.title': 'Backup code not accepted',
+    'signin.failure.invalid-backup-code.explanation':
+        'That backup code is wrong or has already been used.',
+    'signin.failure.invalid-backup-code.next':
+        'Try another unused backup code.',
+    'signin.failure.origin-refused.title': 'This console is not trusted',
+    'signin.failure.origin-refused.explanation':
+        'The auth server refused the request because the page origin is not on its trusted list.',
+    'signin.failure.origin-refused.next':
+        'Reload the page. If it persists, contact an administrator about the console URL.',
+    'signin.failure.sso-cancelled.title': 'Sign-in cancelled',
+    'signin.failure.sso-cancelled.explanation':
+        'The identity provider reported that the sign-in was cancelled.',
+    'signin.failure.sso-cancelled.next':
+        'Try again and approve the request, or sign in with a password.',
+    'signin.failure.password-policy.title': 'Password rejected',
+    'signin.failure.password-policy.explanation':
+        'The new password does not meet the policy: {min} to {max} characters.',
+    'signin.failure.password-policy.next':
+        'Use a longer password within the limit, then try again.',
+    'signin.failure.unknown.title': 'Sign-in failed',
+    'signin.failure.unknown.explanation':
+        'The authentication service refused the request for a reason this screen does not recognise.',
+    'signin.failure.unknown.next':
+        'Retry. If it keeps failing, contact an administrator.',
+
+    // ── Identity security: sign-in screen ───────────────────────────────────
+    'signin.passwordFallback': 'Or sign in with a password',
+    'signin.passkeyDescription':
+        'Use the passkey saved on this device. It keeps this browser signed in for 30 days without use.',
+    'signin.rememberDevice': 'Remember this browser for 30 days without use',
+    'signin.rememberDeviceDescription':
+        'You stay signed in until you sign out, or for 30 days without use. Do not choose this on a shared computer.',
+
+    // ── Identity security: settings, password ───────────────────────────────
+    'settings.auth.password.title': 'Your password',
+    'settings.auth.password.description':
+        'Change the password you use to sign in. Other devices are signed out unless you clear that option.',
+    'settings.auth.password.action': 'Change password',
+    'settings.auth.password.current': 'Current password',
+    'settings.auth.password.new': 'New password',
+    'settings.auth.password.confirm': 'Confirm new password',
+    'settings.auth.password.hint':
+        '{min} to {max} characters. A few unrelated words make a strong one.',
+    'settings.auth.password.revokeOthers': 'Also sign out other devices',
+    'settings.auth.password.revokeOthersDescription':
+        'On by default. You stay signed in here.',
+    'settings.auth.password.success':
+        'Password changed. Use the new one the next time you sign in.',
+    'settings.auth.password.enterCurrent': 'Enter your current password.',
+    'settings.auth.password.tooShort': 'Use at least {min} characters.',
+    'settings.auth.password.mismatch': 'Type the same new password again.',
+    'settings.auth.password.sameAsCurrent':
+        'Choose a password different from the current one.',
+    'settings.auth.password.wrongCurrent':
+        'That current password is not right.',
+
+    // ── Identity security: settings, devices ────────────────────────────────
+    'settings.auth.devices.title': 'Signed-in devices',
+    'settings.auth.devices.description':
+        'Every browser and device that can reach this account, read from the auth store. Revoking one stops it immediately.',
+    'settings.auth.devices.device': 'Device',
+    'settings.auth.devices.address': 'Address',
+    'settings.auth.devices.signedIn': 'Signed in',
+    'settings.auth.devices.lastUsed': 'Last used',
+    'settings.auth.devices.expires': 'Expires',
+    'settings.auth.devices.thisDevice': 'This device',
+    'settings.auth.devices.unknownDevice': 'Unknown device',
+    'settings.auth.devices.notReported': 'Not reported',
+    'settings.auth.devices.signOut': 'Sign out device',
+    'settings.auth.devices.signOutOthers': 'Sign out other devices',
+    'settings.auth.devices.confirmOne': 'Sign out {device}?',
+    'settings.auth.devices.confirmOneConsequence':
+        'That device is signed out at once and has to sign in again.',
+    'settings.auth.devices.confirmOthers': 'Sign out every other device?',
+    'settings.auth.devices.confirmOthersConsequence':
+        '{count} other devices are signed out at once. This device stays signed in.',
+    'settings.auth.devices.refusedTitle': 'The auth server refused',
+    'settings.auth.devices.refusedOne':
+        'That session was not ended. It may already be gone: refresh the list and try again.',
+    'settings.auth.devices.refusedOthers':
+        'The other sessions were not ended. Refresh the list and try again.',
+    'settings.auth.devices.emptyTitle': 'No sessions found',
+    'settings.auth.devices.emptyHint':
+        'Your own session should be listed here. Refresh the page; if it stays empty, sign in again.',
+    'settings.auth.devices.actionsFor': 'Actions for {device}',
 } as const
 
 export type MessageKey = keyof typeof en

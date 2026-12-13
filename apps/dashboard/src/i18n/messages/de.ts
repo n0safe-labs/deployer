@@ -228,7 +228,6 @@ export const de: Record<MessageKey, string> = {
         'Melde dich mit dem Konto an, das ein Admin für dich erstellt hat, oder mit der Einladung, die du angenommen hast.',
     'signin.emailLabel': 'E-Mail',
     'signin.passwordLabel': 'Passwort',
-    'signin.couldntTitle': 'Anmeldung fehlgeschlagen',
     'signin.signIn': 'Anmelden',
     'signin.signingIn': 'Anmeldung läuft…',
     'signin.signInWithPasskey': 'Mit Passkey anmelden',
@@ -250,31 +249,10 @@ export const de: Record<MessageKey, string> = {
     'signin.useBackupCode': 'Backup-Code verwenden',
     'signin.useAuthenticatorApp': 'Authenticator-App verwenden',
     'signin.useDifferentAccount': 'Anderes Konto verwenden',
-    'signin.errorTooManyAttempts':
-        'Zu viele Anmeldeversuche. Warte eine Minute und versuche es erneut.',
-    'signin.errorRefused':
-        'Die Anmeldung für dieses Konto wurde abgelehnt. Frage einen Admin, wenn du Zugriff erwartest.',
-    'signin.errorMismatch':
-        'Diese E-Mail und dieses Passwort gehören zu keinem Konto hier.',
-    'signin.errorUnreachable':
-        'Server nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.',
-    'signin.errorFallback': 'Anmeldung fehlgeschlagen. Versuche es erneut.',
-    'signin.errorSocialUnreachable':
-        'Server nicht erreichbar, um die Anmeldung zu starten. Prüfe deine Verbindung und versuche es erneut.',
-    'signin.errorSocialStart':
-        'Der Identitätsanbieter konnte die Anmeldung nicht starten. Versuche es erneut oder nutze ein Passwort.',
     'signin.errorEnterCredentials': 'Gib deine E-Mail und dein Passwort ein.',
-    'signin.errorPasskeyRejected':
-        'Der Passkey wurde nicht akzeptiert. Versuche es erneut oder melde dich mit deinem Passwort an.',
-    'signin.errorPasskeyUnfinished':
-        'Die Passkey-Prüfung wurde nicht abgeschlossen. Versuche es erneut oder melde dich mit deinem Passwort an.',
     'signin.errorEnterBackupCode': 'Gib einen deiner Backup-Codes ein.',
     'signin.errorEnterCode':
         'Gib die 6 Ziffern aus deiner Authenticator-App ein.',
-    'signin.errorBackupRejected':
-        'Dieser Backup-Code wurde nicht akzeptiert. Jeder Code gilt nur einmal: versuche einen anderen.',
-    'signin.errorCodeRejected':
-        'Dieser Code wurde nicht akzeptiert. Gib den Code ein, den die App gerade zeigt, oder nutze einen Backup-Code.',
 
     // ── Route error boundary ────────────────────────────────────────────────
     'routeError.heading': 'Der Bereich {area} konnte nicht angezeigt werden',
@@ -335,4 +313,145 @@ export const de: Record<MessageKey, string> = {
     'locale.submit': 'Übernehmen',
     'locale.en': 'Englisch',
     'locale.de': 'Deutsch',
+
+    // ── Identity security: auth failures ────────────────────────────────────
+    'signin.failure.rate-limited.title': 'Zu viele Versuche',
+    'signin.failure.rate-limited.explanation':
+        'Der Server lehnt schnelle Anmeldeversuche von dieser Adresse ab.',
+    'signin.failure.rate-limited.next':
+        'Warte {seconds} Sekunden und versuche es dann erneut.',
+    'signin.failure.banned.title': 'Konto gesperrt',
+    'signin.failure.banned.explanation':
+        'Dieses Konto ist gesperrt und kann sich nicht anmelden.',
+    'signin.failure.banned.next':
+        'Wende dich an einen Admin, wenn du glaubst, dass das ein Fehler ist.',
+    'signin.failure.unverified.title': 'E-Mail nicht bestätigt',
+    'signin.failure.unverified.explanation':
+        'Die Adresse auf diesem Konto wurde noch nicht bestätigt.',
+    'signin.failure.unverified.next':
+        'Öffne die Bestätigungs-E-Mail und folge ihrem Link, dann melde dich erneut an.',
+    'signin.failure.two-factor-required.title': 'Zwei-Faktor-Bestätigung nötig',
+    'signin.failure.two-factor-required.explanation':
+        'Das Passwort wurde akzeptiert, aber dieses Konto erfordert einen zweiten Faktor.',
+    'signin.failure.two-factor-required.next':
+        'Gib den 6-stelligen Code aus deiner Authenticator-App ein oder nutze einen Backup-Code.',
+    'signin.failure.invalid-credentials.title':
+        'E-Mail oder Passwort ist falsch',
+    'signin.failure.invalid-credentials.explanation':
+        'Kein Konto passt zu dieser E-Mail-Adresse und diesem Passwort.',
+    'signin.failure.invalid-credentials.next':
+        'Prüfe beide Felder und versuche es erneut. Ein Admin kann bestätigen, dass das Konto existiert.',
+    'signin.failure.session-expired.title': 'Sitzung abgelaufen',
+    'signin.failure.session-expired.explanation':
+        'Diese Sitzung gilt für diese Aktion nicht mehr.',
+    'signin.failure.session-expired.next':
+        'Melde dich erneut an und wiederhole die Aktion dann.',
+    'signin.failure.provider-unavailable.title':
+        'Anmeldedienst nicht verfügbar',
+    'signin.failure.provider-unavailable.explanation':
+        'Der Authentifizierungsdienst konnte nicht erreicht werden oder hat mit einem Fehler geantwortet.',
+    'signin.failure.provider-unavailable.next':
+        'Versuche es in einem Moment erneut. Wenn es weiter fehlschlägt, wende dich an einen Admin.',
+    'signin.failure.passkey-rejected.title': 'Passkey nicht akzeptiert',
+    'signin.failure.passkey-rejected.explanation':
+        'Der Browser hat die Passkey-Prüfung abgebrochen, oder die Zugangsdaten passen nicht mehr zu diesem Konto.',
+    'signin.failure.passkey-rejected.next':
+        'Versuche den Passkey erneut oder melde dich mit deinem Passwort an.',
+    'signin.failure.passkey-unsupported.title':
+        'Passkeys sind hier nicht verfügbar',
+    'signin.failure.passkey-unsupported.explanation':
+        'Dieser Browser unterstützt kein WebAuthn und kann daher keine Passkey-Prüfung durchführen.',
+    'signin.failure.passkey-unsupported.next':
+        'Melde dich mit deinem Passwort an oder öffne diese Seite in einem Browser, der Passkeys unterstützt.',
+    'signin.failure.invalid-code.title': 'Code nicht akzeptiert',
+    'signin.failure.invalid-code.explanation':
+        'Der Authenticator-Code war falsch oder ist abgelaufen.',
+    'signin.failure.invalid-code.next':
+        'Gib den Code ein, den die App gerade zeigt, und versuche es erneut.',
+    'signin.failure.invalid-backup-code.title': 'Backup-Code nicht akzeptiert',
+    'signin.failure.invalid-backup-code.explanation':
+        'Dieser Backup-Code ist falsch oder wurde bereits verwendet.',
+    'signin.failure.invalid-backup-code.next':
+        'Versuche einen anderen, noch nicht verwendeten Backup-Code.',
+    'signin.failure.origin-refused.title': 'Diese Konsole ist nicht zugelassen',
+    'signin.failure.origin-refused.explanation':
+        'Der Auth-Server hat die Anfrage abgelehnt, weil der Seitenursprung nicht auf seiner Vertrauensliste steht.',
+    'signin.failure.origin-refused.next':
+        'Lade die Seite neu. Wenn es bestehen bleibt, wende dich wegen der Konsolen-URL an einen Admin.',
+    'signin.failure.sso-cancelled.title': 'Anmeldung abgebrochen',
+    'signin.failure.sso-cancelled.explanation':
+        'Der Identitätsanbieter hat gemeldet, dass die Anmeldung abgebrochen wurde.',
+    'signin.failure.sso-cancelled.next':
+        'Versuche es erneut und bestätige die Anfrage, oder melde dich mit einem Passwort an.',
+    'signin.failure.password-policy.title': 'Passwort abgelehnt',
+    'signin.failure.password-policy.explanation':
+        'Das neue Passwort erfüllt die Richtlinie nicht: {min} bis {max} Zeichen.',
+    'signin.failure.password-policy.next':
+        'Verwende ein längeres Passwort innerhalb des Limits und versuche es erneut.',
+    'signin.failure.unknown.title': 'Anmeldung fehlgeschlagen',
+    'signin.failure.unknown.explanation':
+        'Der Authentifizierungsdienst hat die Anfrage aus einem Grund abgelehnt, den dieser Bildschirm nicht erkennt.',
+    'signin.failure.unknown.next':
+        'Versuche es erneut. Wenn es weiter fehlschlägt, wende dich an einen Admin.',
+
+    // ── Identity security: sign-in screen ───────────────────────────────────
+    'signin.passwordFallback': 'Oder melde dich mit einem Passwort an',
+    'signin.passkeyDescription':
+        'Nutze den Passkey, der auf diesem Gerät gespeichert ist. Damit bleibst du in diesem Browser 30 Tage ohne Nutzung angemeldet.',
+    'signin.rememberDevice': 'Diesen Browser für 30 Tage ohne Nutzung merken',
+    'signin.rememberDeviceDescription':
+        'Du bleibst angemeldet, bis du dich abmeldest oder 30 Tage lang nicht nutzt. Wähle das nicht auf einem gemeinsam genutzten Computer.',
+
+    // ── Identity security: settings, password ───────────────────────────────
+    'settings.auth.password.title': 'Dein Passwort',
+    'settings.auth.password.description':
+        'Ändere das Passwort, mit dem du dich anmeldest. Andere Geräte werden abgemeldet, außer du deaktivierst diese Option.',
+    'settings.auth.password.action': 'Passwort ändern',
+    'settings.auth.password.current': 'Aktuelles Passwort',
+    'settings.auth.password.new': 'Neues Passwort',
+    'settings.auth.password.confirm': 'Neues Passwort bestätigen',
+    'settings.auth.password.hint':
+        '{min} bis {max} Zeichen. Ein paar zusammenhanglose Wörter ergeben ein starkes Passwort.',
+    'settings.auth.password.revokeOthers': 'Auch andere Geräte abmelden',
+    'settings.auth.password.revokeOthersDescription':
+        'Standardmäßig aktiviert. Du bleibst hier angemeldet.',
+    'settings.auth.password.success':
+        'Passwort geändert. Verwende das neue beim nächsten Anmelden.',
+    'settings.auth.password.enterCurrent': 'Gib dein aktuelles Passwort ein.',
+    'settings.auth.password.tooShort': 'Verwende mindestens {min} Zeichen.',
+    'settings.auth.password.mismatch': 'Gib dasselbe neue Passwort erneut ein.',
+    'settings.auth.password.sameAsCurrent':
+        'Wähle ein Passwort, das sich vom aktuellen unterscheidet.',
+    'settings.auth.password.wrongCurrent':
+        'Dieses aktuelle Passwort stimmt nicht.',
+
+    // ── Identity security: settings, devices ────────────────────────────────
+    'settings.auth.devices.title': 'Angemeldete Geräte',
+    'settings.auth.devices.description':
+        'Jeder Browser und jedes Gerät, das auf dieses Konto zugreifen kann, gelesen aus dem Auth-Speicher. Das Widerrufen eines Geräts stoppt es sofort.',
+    'settings.auth.devices.device': 'Gerät',
+    'settings.auth.devices.address': 'Adresse',
+    'settings.auth.devices.signedIn': 'Angemeldet',
+    'settings.auth.devices.lastUsed': 'Zuletzt verwendet',
+    'settings.auth.devices.expires': 'Läuft ab',
+    'settings.auth.devices.thisDevice': 'Dieses Gerät',
+    'settings.auth.devices.unknownDevice': 'Unbekanntes Gerät',
+    'settings.auth.devices.notReported': 'Nicht angegeben',
+    'settings.auth.devices.signOut': 'Gerät abmelden',
+    'settings.auth.devices.signOutOthers': 'Andere Geräte abmelden',
+    'settings.auth.devices.confirmOne': '{device} abmelden?',
+    'settings.auth.devices.confirmOneConsequence':
+        'Dieses Gerät wird sofort abgemeldet und muss sich erneut anmelden.',
+    'settings.auth.devices.confirmOthers': 'Alle anderen Geräte abmelden?',
+    'settings.auth.devices.confirmOthersConsequence':
+        '{count} andere Geräte werden sofort abgemeldet. Dieses Gerät bleibt angemeldet.',
+    'settings.auth.devices.refusedTitle': 'Der Auth-Server hat abgelehnt',
+    'settings.auth.devices.refusedOne':
+        'Diese Sitzung wurde nicht beendet. Sie kann bereits weg sein: Aktualisiere die Liste und versuche es erneut.',
+    'settings.auth.devices.refusedOthers':
+        'Die anderen Sitzungen wurden nicht beendet. Aktualisiere die Liste und versuche es erneut.',
+    'settings.auth.devices.emptyTitle': 'Keine Sitzungen gefunden',
+    'settings.auth.devices.emptyHint':
+        'Deine eigene Sitzung sollte hier stehen. Aktualisiere die Seite; wenn sie leer bleibt, melde dich erneut an.',
+    'settings.auth.devices.actionsFor': 'Aktionen für {device}',
 }
