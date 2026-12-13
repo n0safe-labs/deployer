@@ -12,9 +12,7 @@ import { serviceConfigEndpoints } from './endpoints'
  * router keys (`orpc.<module>.key()`) verbatim, so the breadth of the old
  * inline `invalidate:` arrays is preserved exactly. `runtimeDownloadBackup`
  * deliberately has NO entry: downloading a backup never invalidated
- * anything. The non-oRPC `['service-runtime', serviceId]` key the runtime
- * hooks also invalidate on success is kept in `runtime-hooks.ts`
- * (`runtimeKey`); it matches no oRPC query key.
+ * anything.
  */
 export const serviceConfigInvalidations = defineInvalidations(
     serviceConfigEndpoints,

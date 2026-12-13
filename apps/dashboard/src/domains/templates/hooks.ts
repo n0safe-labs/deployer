@@ -158,7 +158,7 @@ export function useApplyTemplateMigration(
             templatesEndpoints.applyVersionMigration.call(input),
         onSuccess: enhanced.applyVersionMigration.withInvalidationOnSuccess(
             (result) => {
-                onApplied?.(result as TemplateVersionMigrationApplyResult)
+                onApplied?.(result)
             }
         ),
     })
@@ -179,7 +179,7 @@ export function useInstallTemplate(
         mutationFn: (input) => templatesEndpoints.install.call(input),
         onSuccess: enhanced.install.withInvalidationOnSuccess(
             (installation) => {
-                onInstalled?.(installation as TemplateInstallation)
+                onInstalled?.(installation)
             }
         ),
     })

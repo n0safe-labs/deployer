@@ -51,7 +51,7 @@ export function useCreateServiceInGroup(
         mutationFn: (body: Body) =>
             servicesEndpoints.create.call({ ...body, groupId }),
         onSuccess: enhanced.create.withInvalidationOnSuccess((data) =>
-            done?.onSuccess?.(data as { id: string; name: string })
+            done?.onSuccess?.(data)
         ),
     })
 }

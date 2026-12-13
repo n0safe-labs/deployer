@@ -36,9 +36,6 @@ import { serviceConfigEndpoints } from './endpoints'
 import { serviceConfigInvalidations } from './invalidations'
 import { toYaml, validateLimits, type YamlValue } from './model'
 
-const runtimeKey = (serviceId: string) =>
-    [['service-runtime', serviceId]] as const
-
 export function useRuntimeOverview(
     serviceId: string,
     options: { enabled?: boolean } = {}
@@ -83,11 +80,9 @@ export function useSaveRuntime(serviceId: string) {
                 params: { serviceId },
                 body,
             }),
-        onSuccess: enhanced.runtimeSave.withInvalidationOnSuccess(() => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        }),
+        onSuccess: enhanced.runtimeSave.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -129,11 +124,7 @@ export function useCreateVolumeBackup(serviceId: string) {
                 body: { volumeName },
             }),
         onSuccess: enhanced.runtimeCreateBackup.withInvalidationOnSuccess(
-            () => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-            }
+            () => undefined
         ),
     })
 }
@@ -152,11 +143,9 @@ export function useCopyVolumeBackup(serviceId: string) {
             serviceConfigEndpoints.runtimeCopyBackup.call({
                 params: { serviceId, backupId },
             }),
-        onSuccess: enhanced.runtimeCopyBackup.withInvalidationOnSuccess(() => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        }),
+        onSuccess: enhanced.runtimeCopyBackup.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -176,11 +165,7 @@ export function useRestoreVolumeBackup(serviceId: string) {
                 body: { confirm: input.confirm },
             }),
         onSuccess: enhanced.runtimeRestoreBackup.withInvalidationOnSuccess(
-            () => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-            }
+            () => undefined
         ),
     })
 }
@@ -200,11 +185,7 @@ export function useDeleteVolumeBackup(serviceId: string) {
                 params: { serviceId, backupId },
             }),
         onSuccess: enhanced.runtimeDeleteBackup.withInvalidationOnSuccess(
-            () => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-            }
+            () => undefined
         ),
     })
 }
@@ -227,11 +208,9 @@ export function useDrillVolumeBackup(serviceId: string) {
             serviceConfigEndpoints.runtimeDrillBackup.call({
                 params: { serviceId, backupId },
             }),
-        onSuccess: enhanced.runtimeDrillBackup.withInvalidationOnSuccess(() => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        }),
+        onSuccess: enhanced.runtimeDrillBackup.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -292,11 +271,9 @@ export function useScaleRuntime(serviceId: string) {
                 params: { serviceId },
                 body: { replicas },
             }),
-        onSuccess: enhanced.runtimeScale.withInvalidationOnSuccess(() => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        }),
+        onSuccess: enhanced.runtimeScale.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -321,12 +298,9 @@ export function useRestartService(
             serviceConfigEndpoints.runtimeRestart.call({
                 params: { serviceId },
             }),
-        onSuccess: enhanced.runtimeRestart.withInvalidationOnSuccess((data) => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-            options.onStarted?.((data as { releaseId: string }).releaseId)
-        }),
+        onSuccess: enhanced.runtimeRestart.withInvalidationOnSuccess((data) =>
+            options.onStarted?.(data.releaseId)
+        ),
     })
 }
 
@@ -349,11 +323,7 @@ export function useCheckImageUpdate(serviceId: string) {
                 params: { serviceId },
             }),
         onSuccess: enhanced.runtimeCheckImageUpdate.withInvalidationOnSuccess(
-            () => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-            }
+            () => undefined
         ),
     })
 }
@@ -505,11 +475,7 @@ export function useSleepPreview(serviceId: string) {
                 ),
             }),
         onSuccess: enhanced.runtimeSleepPreview.withInvalidationOnSuccess(
-            () => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-            }
+            () => undefined
         ),
     })
 }
@@ -533,14 +499,7 @@ export function useWakePreview(
                 body: {},
             }),
         onSuccess: enhanced.runtimeWakePreview.withInvalidationOnSuccess(
-            (data) => {
-                void queryClient.invalidateQueries({
-                    queryKey: runtimeKey(serviceId),
-                })
-                options.onStarted?.(
-                    (data as { deploymentId: string }).deploymentId
-                )
-            }
+            (data) => options.onStarted?.(data.deploymentId)
         ),
     })
 }
