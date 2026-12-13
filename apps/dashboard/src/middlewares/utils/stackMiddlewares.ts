@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { logger } from '@/lib/logger'
+
 import { matcherHandler, type Matcher } from './matcher'
 
 /**
@@ -15,9 +17,9 @@ import { matcherHandler, type Matcher } from './matcher'
  * short-circuits by returning a response without calling `next`; the
  * terminal handler is `NextResponse.next()`. A matcher miss skips the layer
  * straight to `next`. A throw in any layer becomes a plain 500 (archived
- * semantics) — the error is never logged with request headers/cookies, and
- * this layer deliberately imports no logger (the dashboard logger is owned
- * elsewhere; see the proxy report).
+ * semantics) — the error is logged with the layer index and the error
+ * name/message only, never request data (headers, cookies, URL/query,
+ * pathname or body), and never the raw error object or stack.
  */
 export type NextHandler = (
     req: NextRequest,
@@ -71,7 +73,16 @@ export function stackMiddlewares(modules: StackModule[]): NextHandler {
                 }
                 layer ??= factory(inner)
                 return await layer(req, ctx)
-            } catch {
+            } catch (err) {
+                const errorName =
+                    err instanceof Error ? err.name : typeof err
+                const errorMessage =
+                    err instanceof Error ? err.message : String(err)
+                logger.error('middleware layer failed', {
+                    layer: i,
+                    errorName,
+                    errorMessage,
+                })
                 return new NextResponse('Internal Server Error', {
                     status: 500,
                 })

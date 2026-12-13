@@ -1,5 +1,12 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const calls = vi.hoisted(() => ({ error: [] as unknown[][] }))
+
+vi.mock('@/lib/logger', () => ({
+    logger: { error: (...a: unknown[]) => calls.error.push(a) },
+}))
+
 import { NextRequest, NextResponse } from 'next/server'
-import { describe, expect, it } from 'vitest'
 
 import type { MiddlewareFactory, NextHandler } from './stackMiddlewares'
 import { stackMiddlewares } from './stackMiddlewares'
@@ -27,6 +34,10 @@ function tracer(
 }
 
 describe('stackMiddlewares', () => {
+    beforeEach(() => {
+        calls.error.length = 0
+    })
+
     it('runs outer→inner in registration order and unwinds back out', async () => {
         const trace: string[] = []
         const handler = stackMiddlewares([
@@ -119,6 +130,37 @@ describe('stackMiddlewares', () => {
         const handler = stackMiddlewares([tracer('outer', trace), boom])
         const res = await handler(req('http://localhost/settings'))
         expect(res.status).toBe(500)
+    })
+
+    it('logs a throwing layer with layer index only, never request secrets', async () => {
+        const cookieSecret = 'cookie-secret-should-not-leak'
+        const authSecret = 'auth-secret-should-not-leak'
+        const querySecret = 'query-secret-should-not-leak'
+        const boom: MiddlewareFactory = () => async () => {
+            throw new Error('boom-layer')
+        }
+        const handler = stackMiddlewares([boom])
+        const request = new NextRequest(
+            `http://localhost/settings?token=${querySecret}`,
+            {
+                headers: {
+                    cookie: `session=${cookieSecret}`,
+                    authorization: `Bearer ${authSecret}`,
+                },
+            }
+        )
+
+        const res = await handler(request)
+
+        expect(res.status).toBe(500)
+        expect(calls.error).toHaveLength(1)
+        expect(JSON.stringify(calls.error).includes(cookieSecret)).toBe(false)
+        expect(JSON.stringify(calls.error).includes(authSecret)).toBe(false)
+        expect(JSON.stringify(calls.error).includes(querySecret)).toBe(false)
+        expect(calls.error[0]).toEqual([
+            'middleware layer failed',
+            { layer: 0, errorName: 'Error', errorMessage: 'boom-layer' },
+        ])
     })
 
     it('empty stack resolves to NextResponse.next()', async () => {
