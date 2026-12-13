@@ -1,6 +1,7 @@
 /*
 Derived from: https://www.flightcontrol.dev/blog/fix-nextjs-routing-to-have-full-type-safety
 */
+import type { Route } from 'next'
 import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import Link from 'next/link'
 import NProgress from 'nprogress'
@@ -374,7 +375,7 @@ export type PageRouteBuilder<
     Params extends z.ZodType,
     Search extends z.ZodType,
 > = CoreRouteElements<Params, Search> & {
-    (p?: z.input<Params>, search?: z.input<Search>, anchor?: string): string
+    (p?: z.input<Params>, search?: z.input<Search>, anchor?: string): Route
 
     immediate: (
         router: AppRouterInstance,
@@ -636,11 +637,12 @@ function createRouteBuilder<Params extends z.ZodType, Search extends z.ZodType>(
         const baseUrl = fn(params ?? {})
         const searchString = search ? queryString.stringify(search) : ''
         const anchorString = anchor ? `#${anchor}` : ''
+        // Runtime validates params/search/anchor against the route schema before building, so the constructed href is a valid Route for this builder's path.
         return [
             baseUrl,
             searchString ? `?${searchString}` : '',
             anchorString,
-        ].join('')
+        ].join('') as Route
     }
 }
 

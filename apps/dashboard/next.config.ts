@@ -83,6 +83,7 @@ export default async function config(): Promise<NextConfig> {
     const bunStoreRoots = await getBunStoreRoots()
 
     return {
+        typedRoutes: true,
         reactStrictMode: true,
         /**
          * SSE must arrive per event. Next's compressor buffers `text/event-stream`
