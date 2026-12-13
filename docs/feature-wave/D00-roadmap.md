@@ -31,7 +31,10 @@ is the primary's call once that refactor lands.
 ## Rules
 
 - Migration slots **0179–0208**, three per bundle, strictly increasing. No other
-  slot is touched.
+  slot is touched. Each bundle picks its own timestamps; the primary renumbers
+  every D migration into one monotonic sequence (slot order == directory-name
+  order) before the final migration pass, because the migrator sorts directory
+  names and two bundles chose the same instant.
 - No manager edits shared files: schema/contract barrels, `table-ownership.ts`,
   app modules, root package/bun.lock/turbo, `infra/**`, dashboard shell/nav.
   Write exact snippets in `docs/feature-wave/Dxx-integration.md`.
