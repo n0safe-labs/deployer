@@ -8,7 +8,7 @@
  * silently drops half of a file. A real YAML library can replace this behind the same function.
  */
 
-import { textValue } from '@/lib/text'
+import { textValue } from '@/lib/format/text-humanize/text'
 
 export type YamlValue =
     | string

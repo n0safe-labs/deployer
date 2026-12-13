@@ -14,7 +14,7 @@ import {
 
 import { useReleaseApprovals } from '@/domains/releases/hooks'
 import { approvalProgressLabel } from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { AccessInvitations, ReleasesReleaseId } from '@/routes'
 
 /**

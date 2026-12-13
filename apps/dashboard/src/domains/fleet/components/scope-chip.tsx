@@ -7,7 +7,7 @@ import {
     scopeDescription,
     scopeLabel,
     type NodeScope,
-} from '@/domains/fleet/scope-model'
+} from '@/domains/fleet/models/scope-model'
 
 /**
  * The scope a page is showing, named. Read-only on purpose: the interactive selector waits for

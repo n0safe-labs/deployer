@@ -5,8 +5,8 @@ import {
     SettingsRegistries,
 } from '@/routes'
 
-import { ancestorChain, groupById } from '../../path'
-import { allowedSet } from '../../policy'
+import { ancestorChain, groupById } from '../../core/path'
+import { allowedSet } from '../../routing-policy/policy'
 import {
     availabilityOf,
     optionsOf,
@@ -22,9 +22,13 @@ import {
     type SettingSpec,
     type SettingsSchema,
 } from '../../schema/types'
-import { resolveSetting, validateWrite, type Resolved } from '../../settings'
+import {
+    resolveSetting,
+    validateWrite,
+    type Resolved,
+} from '../../settings-previews/settings'
 
-import type { SettingEntry, SettingValue, TreeState } from '../../types'
+import type { SettingEntry, SettingValue, TreeState } from '../../core/types'
 
 /**
  * What a group uses: the providers it declares (git host, container registry, DNS, secret

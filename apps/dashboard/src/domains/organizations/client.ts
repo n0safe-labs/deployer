@@ -7,7 +7,7 @@ import {
     type OrganizationsContract,
 } from '@deployer/bff-contracts/modules/organizations'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 import type { RouterContractClient } from '@orpc/contract'
 

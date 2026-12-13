@@ -13,15 +13,15 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
-import { NewGroupSheet } from '@/domains/tree/components/new-group-sheet'
-import { NewProjectSheet } from '@/domains/tree/components/new-project-sheet'
+import { NewGroupSheet } from '@/domains/tree/components/groups-projects/new-group-sheet'
+import { NewProjectSheet } from '@/domains/tree/components/groups-projects/new-project-sheet'
 import { AttentionList } from '@/domains/tree/components/overview/attention-list'
 import { StartingPoints } from '@/domains/tree/components/overview/starting-points'
 import { groupHref } from '@/domains/tree/components/path-crumbs'
 import { TreeBrowser } from '@/domains/tree/components/tree-browser'
-import { attentionOf } from '@/domains/tree/overview'
+import { attentionOf } from '@/domains/tree/overview/overview'
 import { useSchemaContext } from '@/domains/tree/schema/use-schema-context'
-import { useTree } from '@/domains/tree/store'
+import { useTree } from '@/domains/tree/core/store'
 import { Groups } from '@/routes'
 
 /** The home of the product: the company as a tree, what needs a look, and where to start. */

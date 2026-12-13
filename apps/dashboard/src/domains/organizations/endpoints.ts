@@ -1,6 +1,6 @@
 'use client'
 
-import { organizations } from '@/lib/orpc/organizations'
+import { organizations } from '@/domains/organizations/client'
 
 /**
  * The organizations domain's oRPC endpoints, flat-aliased. This domain reads

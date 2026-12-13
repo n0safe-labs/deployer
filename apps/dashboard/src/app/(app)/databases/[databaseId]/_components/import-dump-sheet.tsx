@@ -29,7 +29,7 @@ import {
     importModeLabel,
     importStatus,
     validateDatabaseImportFile,
-} from '@/domains/databases/import-model'
+} from '@/domains/databases/models/import-model'
 
 /**
  * Import a SQL dump (or a mongodump archive) into a running managed database.

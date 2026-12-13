@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
+import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav/nav'
 
-import { de } from './messages/de'
-import { en } from './messages/en'
+import { de } from './de'
+import { en } from './en'
 
 const NAV_ITEMS = [...WORK, ...ADMIN, INBOX]
 

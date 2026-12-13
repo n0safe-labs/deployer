@@ -12,7 +12,7 @@ import {
     Stack,
 } from '@deployer/ui/dashboard'
 
-import { ScopeChip } from '@/components/scope-chip'
+import { ScopeChip } from '@/domains/fleet/components/scope-chip'
 import { useNetworkOverview } from '@/domains/network/hooks'
 import {
     ExposurePanel,
@@ -21,8 +21,8 @@ import {
     HostnameCheckPanel,
     JoinPathsPanel,
     MeshPanel,
-} from '@/domains/network/lane-panels'
-import { LaneRegister } from '@/domains/network/lane-register'
+} from '@/domains/network/lanes/lane-panels'
+import { LaneRegister } from '@/domains/network/lanes/lane-register'
 
 /**
  * Network, the lanes: every way into the stack. One always-on loopback lane, one opt-in mesh lane

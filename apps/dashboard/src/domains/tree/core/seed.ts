@@ -1,4 +1,4 @@
-import { ensureProduction } from './environments-defaults'
+import { ensureProduction } from '../environments/environments-defaults'
 import { rootGroup } from './path'
 import { EMPTY_TREE, ROOT_ID, type TreeState } from './types'
 

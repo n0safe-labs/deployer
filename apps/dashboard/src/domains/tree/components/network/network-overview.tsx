@@ -6,8 +6,8 @@ import {
     stanceClauses,
     type NetworkSummary,
     type StanceClauseKey,
-} from '../../network-summary'
-import { serviceIntent } from '../../readiness'
+} from '../../network/network-summary'
+import { serviceIntent } from '../../overview/readiness'
 import { useReadiness } from '../setup/use-readiness'
 
 import type { NetworkPage } from './network-nav'

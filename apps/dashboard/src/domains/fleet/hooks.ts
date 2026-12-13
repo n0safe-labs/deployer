@@ -11,16 +11,19 @@ import type {
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { liveOrpc } from '@/lib/live-orpc'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { liveOrpc } from '@/lib/query/live-orpc'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { mergeActivityItems } from './activity-model'
+import { mergeActivityItems } from './models/activity-model'
 import { fleetEndpoints } from './endpoints'
-import { evacuationReason, evacuationSummarySentence } from './evacuation-model'
+import {
+    evacuationReason,
+    evacuationSummarySentence,
+} from './models/evacuation-model'
 import { fleetInvalidations } from './invalidations'
-import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './labels'
+import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './models/labels'
 
 /**
  * Data hooks for the Fleet section. Every list keeps its rows on screen while it refetches

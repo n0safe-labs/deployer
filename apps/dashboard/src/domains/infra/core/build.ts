@@ -8,7 +8,7 @@ import {
     SettingsIntegrations,
 } from '@/routes'
 
-import { INTERNAL_PROJECT_ID, ORG_ID, nodeIds } from './types'
+import { INTERNAL_PROJECT_ID, ORG_ID, nodeIds } from '../types'
 
 import type {
     EnvKind,
@@ -24,7 +24,7 @@ import type {
     SnapshotProject,
     SnapshotService,
     EdgeKind,
-} from './types'
+} from '../types'
 
 /**
  * Turns a snapshot of what exists into the graph. Pure: same snapshot, same graph.

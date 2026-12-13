@@ -15,7 +15,7 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { useRuntimeOverview } from '@/domains/service-config/runtime-hooks'
+import { useRuntimeOverview } from '@/domains/service-config/hooks/runtime-hooks'
 import {
     useUpdateServiceById,
     useRemoveServiceById,
@@ -26,7 +26,7 @@ import {
     portMappingRows,
     processRows,
     type SelectedTreeTarget,
-} from '../selection'
+} from '../core/selection'
 
 type ServiceRow = ProjectServiceView['service']
 

@@ -19,8 +19,8 @@ import {
 } from '@/domains/integrations/components/integration-overview'
 import { useGitProvider } from '@/domains/integrations/hooks'
 import { isAccessDenied } from '@/domains/integrations/model'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
+import { AppLink } from '@/lib/nav/app-link'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { SettingsIntegrations } from '@/routes'
 
 const SOURCE_LABEL = {

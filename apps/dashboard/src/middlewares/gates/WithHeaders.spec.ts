@@ -7,8 +7,8 @@ import {
     PAGE_ONLY_MATCHER,
     withHeaders,
 } from './WithHeaders'
-import { matcherHandler } from './utils/matcher'
-import type { NextHandler } from './utils/stackMiddlewares'
+import { matcherHandler } from '../utils/matcher'
+import type { NextHandler } from '../utils/stackMiddlewares'
 
 function req(url: string, headers: Record<string, string> = {}): NextRequest {
     return new NextRequest(url, { headers })

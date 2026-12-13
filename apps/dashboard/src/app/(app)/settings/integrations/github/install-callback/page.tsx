@@ -12,7 +12,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useFinishGithubInstall } from '@/domains/integrations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { SettingsIntegrations } from '@/routes'
 
 /**

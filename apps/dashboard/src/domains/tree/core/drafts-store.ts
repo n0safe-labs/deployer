@@ -2,7 +2,7 @@
 
 import { createBrowserStore, useBrowserStore } from './browser-store'
 
-import type { Intent } from './readiness'
+import type { Intent } from '../overview/readiness'
 
 /**
  * Draft services. A draft is a real service that was saved while something it needs was missing: it

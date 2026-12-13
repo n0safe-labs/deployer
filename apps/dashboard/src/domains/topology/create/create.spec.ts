@@ -5,7 +5,7 @@ import {
     serviceFromSpec,
     type CreatedServiceSpec,
 } from './create'
-import { placementFor, seedService, seedTopology } from './seed'
+import { placementFor, seedService, seedTopology } from '../core/seed'
 
 const ENVIRONMENTS = [
     { id: 'prod', name: 'Production', slug: 'production', kind: 'stable' },

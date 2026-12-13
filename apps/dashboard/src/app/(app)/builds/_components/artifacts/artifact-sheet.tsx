@@ -22,10 +22,10 @@ import {
     sbomView,
     signatureView,
 } from '@/domains/builds/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId } from '@/routes'
 
-import { EvidenceStatus } from './evidence-status'
+import { EvidenceStatus } from '../builds/evidence-status'
 
 /**
  * One artifact: its digest, then the evidence the runtime stored beside it.

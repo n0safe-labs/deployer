@@ -19,10 +19,11 @@ import type {
     IngressUpsertValue,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { isNotFound, orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { ingressEndpoints } from './endpoints'
 import { ingressInvalidations } from './invalidations'

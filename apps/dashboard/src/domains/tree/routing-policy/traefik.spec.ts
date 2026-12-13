@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { generatedRoutes, traefikConfig } from './traefik'
-import { ROOT_ID, type TreeState } from './types'
+import { ROOT_ID, type TreeState } from '../core/types'
 
 function fixture(): TreeState {
     return {

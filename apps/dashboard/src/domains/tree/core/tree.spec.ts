@@ -6,9 +6,9 @@ import {
     showsEnvironmentUi,
     environmentProblem,
     servicesInEnvironment,
-} from './environments'
-import { boundaryOf, canReach } from './exposure'
-import { previewMove } from './move'
+} from '../environments/environments'
+import { boundaryOf, canReach } from '../network/exposure'
+import { previewMove } from '../mutations/move'
 import { internalName, nodeAtPath, pathOfNode, nameProblem } from './path'
 import {
     baselineChoices,
@@ -19,8 +19,8 @@ import {
     previewSafeMode,
     resolveBaseline,
     resolvePreviewDefaults,
-} from './previews'
-import { resolveSetting, validateWrite } from './settings'
+} from '../settings-previews/previews'
+import { resolveSetting, validateWrite } from '../settings-previews/settings'
 import {
     createGroup,
     deleteGroup,

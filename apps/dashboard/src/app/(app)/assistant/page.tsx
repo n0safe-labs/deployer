@@ -14,7 +14,7 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { useCan } from '@/domains/access/use-can'
+import { useCan } from '@/domains/access/hooks/use-can'
 import { AI_KINDS, AI_KIND_VALUES, isAiKind } from '@/domains/ai/models'
 import {
     hasAiReference,
@@ -31,10 +31,10 @@ import { RecentSuggestions } from '@/domains/ai/components/recent-suggestions'
 import { SuggestionPanel } from '@/domains/ai/components/suggestion-panel'
 import { useIncidents } from '@/domains/inbox/hooks'
 import { useReleases } from '@/domains/releases/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { useOnline } from '@/lib/offline/use-online'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { InboxIncidentsIncidentId, ReleasesReleaseId } from '@/routes'
 
 const QUESTION_MAX = 500

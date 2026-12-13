@@ -4,28 +4,33 @@ import { ArrowUpLeft, ChevronRight, CircleDot, Lock, Tag } from 'lucide-react'
 
 import { CopyButton, Panel, cn } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { GroupsPath } from '@/routes'
 
-import { keyDef } from '../catalog'
+import { keyDef } from '../core/catalog'
 import {
     instancesOf,
     showsEnvironmentUi,
     visibleEnvironments,
-} from '../environments'
-import { internalName, pathOfGroup, pathOfNode, serviceById } from '../path'
+} from '../environments/environments'
+import {
+    internalName,
+    pathOfGroup,
+    pathOfNode,
+    serviceById,
+} from '../core/path'
 import {
     previewInstanceId,
     resolveBaseline,
     resolvePreviewDefaults,
-} from '../previews'
-import { resolveSetting } from '../settings'
-import { setServiceEnvironments } from '../state'
-import { useTree } from '../store'
+} from '../settings-previews/previews'
+import { resolveSetting } from '../settings-previews/settings'
+import { setServiceEnvironments } from '../core/state'
+import { useTree } from '../core/store'
 
 import { TIER_GLYPH, TIER_LABEL } from './environments/kind'
 
-import type { SettingValue, TreeState } from '../types'
+import type { SettingValue, TreeState } from '../core/types'
 
 const SHOWN = [
     'ownership.owner',

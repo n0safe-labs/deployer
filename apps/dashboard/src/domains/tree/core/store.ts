@@ -8,9 +8,9 @@ import type { GroupApplyView, GroupTreeView } from '@deployer/bff-contracts'
 import { notify, toast } from '@deployer/ui/dashboard'
 
 import { useQuery } from '@/lib/query'
-import { createStore, useStore, type Store } from '@/lib/store'
+import { createStore, useStore, type Store } from '@/lib/state/store'
 
-import { treeEndpoints } from './endpoints'
+import { treeEndpoints } from '../endpoints'
 import { popHistory, pushHistory } from './history'
 import { treeId } from './state'
 import { EMPTY_TREE, ROOT_ID, type TreeState } from './types'

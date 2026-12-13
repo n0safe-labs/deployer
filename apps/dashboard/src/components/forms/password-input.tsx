@@ -5,7 +5,7 @@ import { useState, type ComponentProps } from 'react'
 
 import { IconButton, TextInput } from '@deployer/ui/dashboard'
 
-import { passwordStrength, PASSWORD_MAX } from '@/lib/password'
+import { passwordStrength, PASSWORD_MAX } from '@/lib/auth/password'
 
 const METER_TONE = ['bg-fault', 'bg-fault', 'bg-motion', 'bg-live'] as const
 

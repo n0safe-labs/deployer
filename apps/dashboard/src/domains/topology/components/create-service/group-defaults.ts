@@ -10,13 +10,13 @@ import {
     runnerSupports,
     type RestartPolicy,
     type RunnerEngine,
-} from '@/domains/source/runner'
-import { resolveSetting } from '@/domains/tree/settings'
-import type { SettingValue, TreeState } from '@/domains/tree/types'
+} from '@/domains/source/models/runner'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import type { SettingValue, TreeState } from '@/domains/tree/core/types'
 
-import { primitiveInfo, type RolloutStrategy } from '../../types'
+import { primitiveInfo, type RolloutStrategy } from '../../core/types'
 
-import type { ComponentDraft } from '../../create-draft'
+import type { ComponentDraft } from '../../create/create-draft'
 
 /**
  * What a new service starts with: the settings of the group it is created in, resolved down the

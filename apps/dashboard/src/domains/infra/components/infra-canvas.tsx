@@ -15,8 +15,8 @@ import {
 
 import { Button, CountBadge, IconButton, cn } from '@deployer/ui/dashboard'
 
-import { reveal, toggle, visibleGraph, type VisibleNode } from '../expand'
-import { anchors, curve, layoutCompound, type Rect } from '../layout'
+import { reveal, toggle, visibleGraph, type VisibleNode } from '../core/expand'
+import { anchors, curve, layoutCompound, type Rect } from '../core/layout'
 import { DEFAULT_FILTERS } from '../types'
 
 import { ENV_BOX, KindIcon, StatusLine } from './infra-visuals'

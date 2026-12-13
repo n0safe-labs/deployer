@@ -16,9 +16,9 @@ import {
 
 import { orpc, orpcClient } from '@/lib/orpc'
 
-import { RECORD_TYPES } from '../records'
+import { RECORD_TYPES } from '../../core/records'
 
-import { supportsProxy } from './zone-model'
+import { supportsProxy } from '../models/zone-model'
 
 type RowState = 'queued' | 'working' | 'done' | 'failed'
 

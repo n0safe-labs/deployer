@@ -21,7 +21,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { RANGE_PRESETS } from '@/domains/platform-metrics/observability.model'
+import { RANGE_PRESETS } from '@/domains/platform-metrics/models/observability.model'
 
 interface PanelDraft {
     key: string

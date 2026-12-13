@@ -7,9 +7,9 @@ import type {
     WorkloadIdentityPatchInput,
 } from '@deployer/bff-contracts/modules/workload-identity'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { workloadIdentityEndpoints } from './endpoints'
 import { workloadIdentityInvalidations } from './invalidations'

@@ -4,15 +4,15 @@ import { Plus } from 'lucide-react'
 
 import { Button, EmptyState, Panel } from '@deployer/ui/dashboard'
 
-import { describePolicy, stanceSentence } from '../../network'
-import { ancestorChain, groupById } from '../../path'
-import { removePolicy } from '../../state'
-import { useTree } from '../../store'
+import { describePolicy, stanceSentence } from '../../network/network'
+import { ancestorChain, groupById } from '../../core/path'
+import { removePolicy } from '../../core/state'
+import { useTree } from '../../core/store'
 
 import { PolicyBuilder } from './policy-builder'
 import { DecisionLegend, PolicyCard } from './policy-card'
 
-import type { NetworkPolicy } from '../../types'
+import type { NetworkPolicy } from '../../core/types'
 
 const SECTIONS = [
     {

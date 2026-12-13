@@ -1,11 +1,11 @@
-import { visibleEnvironments } from '../../environments'
+import { visibleEnvironments } from '../../environments/environments'
 import {
     ENV_KINDS,
     tierOf,
     type EnvKind,
     type EnvTier,
     type TreeState,
-} from '../../types'
+} from '../../core/types'
 
 import { differingKinds } from './spec-model'
 

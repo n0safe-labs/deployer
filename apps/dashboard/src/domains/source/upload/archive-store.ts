@@ -2,7 +2,7 @@
 
 import { formatBytes } from '@deployer/ui/dashboard'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 /** Mirrors `UPLOAD_ARCHIVE_MAX_BYTES` in `packages/contracts/bff/modules/uploads.ts`. */
 export const UPLOAD_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024

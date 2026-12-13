@@ -2,10 +2,10 @@
 
 import { Badge, Button, Skeleton, toast } from '@deployer/ui/dashboard'
 
-import { clearDraft, useServiceDraft } from '../../drafts-store'
-import { serviceById } from '../../path'
-import { ANY_SERVICE, blockers } from '../../readiness'
-import { useTree } from '../../store'
+import { clearDraft, useServiceDraft } from '../../core/drafts-store'
+import { serviceById } from '../../core/path'
+import { ANY_SERVICE, blockers } from '../../overview/readiness'
+import { useTree } from '../../core/store'
 
 import { RequirementRow } from './requirement-row'
 import { useReadiness } from './use-readiness'

@@ -14,7 +14,7 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { exposureLabel } from '../../exposure'
+import { exposureLabel } from '../../network/exposure'
 import {
     describeChange,
     describeImpact,
@@ -24,10 +24,10 @@ import {
     policyImpact,
     policyProblem,
     redundantPolicy,
-} from '../../network'
-import { pathOfNode, servicesBelow } from '../../path'
-import { addPolicy } from '../../state'
-import { useTree } from '../../store'
+} from '../../network/network'
+import { pathOfNode, servicesBelow } from '../../core/path'
+import { addPolicy } from '../../core/state'
+import { useTree } from '../../core/store'
 
 export interface PickOption {
     /** Must not be empty: the empty value is reserved for the "any" choice. */

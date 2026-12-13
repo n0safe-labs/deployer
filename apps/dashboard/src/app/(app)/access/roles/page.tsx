@@ -28,10 +28,10 @@ import {
     describeScope,
     matrixRows,
     roleScopeLabel,
-} from '@/domains/access/role-model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+} from '@/domains/access/models/role-model'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { AccessUsers } from '@/routes'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'

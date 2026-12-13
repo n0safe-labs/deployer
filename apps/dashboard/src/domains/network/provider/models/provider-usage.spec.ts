@@ -5,7 +5,7 @@ import {
     type GroupNode,
     type SettingEntry,
     type TreeState,
-} from '../../tree/types'
+} from '../../../tree/core/types'
 
 import {
     carriesPublicEdge,

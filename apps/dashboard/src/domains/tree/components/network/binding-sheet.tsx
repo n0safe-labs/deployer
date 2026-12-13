@@ -11,16 +11,16 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { visibleEnvironments } from '../../environments'
-import { pathOfNode } from '../../path'
+import { visibleEnvironments } from '../../environments/environments'
+import { pathOfNode } from '../../core/path'
 import {
     bindingPreview,
     bindingProblems,
     suggestAlias,
     suggestVariable,
-} from '../../routing'
-import { addBinding } from '../../state'
-import { useTree } from '../../store'
+} from '../../routing-policy/routing'
+import { addBinding } from '../../core/state'
+import { useTree } from '../../core/store'
 
 const ALL_ENVIRONMENTS = 'all'
 

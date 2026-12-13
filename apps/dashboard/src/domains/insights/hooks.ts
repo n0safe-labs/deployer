@@ -5,8 +5,8 @@ import { useMemo } from 'react'
 
 import { useReleaseInsights } from '@/domains/releases/hooks'
 import { useServiceSettings } from '@/domains/service-settings/hooks'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { insightsEndpoints } from './endpoints'
 import { insightsInvalidations } from './invalidations'

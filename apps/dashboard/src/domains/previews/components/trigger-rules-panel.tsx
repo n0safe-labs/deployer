@@ -4,16 +4,16 @@ import { useState } from 'react'
 
 import { Badge, Button, InlineAlert } from '@deployer/ui/dashboard'
 
-import { resolveSetting } from '../../tree/settings'
-import { defaultTriggers } from '../defaults'
-import { parseTriggerRules, serializeTriggerRules } from '../settings'
+import { resolveSetting } from '../../tree/settings-previews/settings'
+import { defaultTriggers } from '../core/defaults'
+import { parseTriggerRules, serializeTriggerRules } from '../core/settings'
 
 import { SourceLine } from './source-line'
 import { TriggerEditor, triggerRuleProblems } from './trigger-editor'
 
-import type { TreeState } from '../../tree/types'
-import type { TriggerRule } from '../types'
-import type { PreviewWriter } from '../use-preview-writer'
+import type { TreeState } from '../../tree/core/types'
+import type { TriggerRule } from '../core/types'
+import type { PreviewWriter } from '../hooks/use-preview-writer'
 
 function ruleKey(rules: readonly TriggerRule[]): string {
     return JSON.stringify(rules)

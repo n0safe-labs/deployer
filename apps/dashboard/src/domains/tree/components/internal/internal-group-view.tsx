@@ -14,7 +14,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { usePlatformServices } from '@/domains/topology/internal-hooks'
+import { usePlatformServices } from '@/domains/topology/detect-match/internal-hooks'
 
 import { PlatformList } from './platform-list'
 import { PlatformMap } from './platform-map'
@@ -22,7 +22,7 @@ import { summary } from './platform-model'
 import { sampleServices, SAMPLE_LINKS } from './platform-sample'
 import { PlatformServiceSheet } from './platform-service-sheet'
 
-import type { GroupNode } from '../../types'
+import type { GroupNode } from '../../core/types'
 
 type View = 'map' | 'list'
 

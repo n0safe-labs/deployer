@@ -17,9 +17,9 @@ import {
 import {
     useServiceLogStream,
     type ServiceLogWindow,
-} from '@/domains/service-config/observability-hooks'
-import { logStreamStatus } from '@/domains/service-config/observability-logs.model'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/service-config/hooks/observability-hooks'
+import { logStreamStatus } from '@/domains/service-config/models/observability-logs.model'
+import { AppLink } from '@/lib/nav/app-link'
 import { Logs } from '@/routes'
 
 import { useServiceRoute } from '../_components/params'

@@ -2,7 +2,7 @@
 
 import { Button } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Infrastructure } from '@/routes'
 
 /**

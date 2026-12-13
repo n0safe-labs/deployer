@@ -9,10 +9,10 @@ import type {
     EdgeFunctionUpdateBody,
 } from '@deployer/bff-contracts/modules/edge'
 
-import { useTree } from '@/domains/tree/store'
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { useTree } from '@/domains/tree/core/store'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { edgeEndpoints } from './endpoints'
 import { edgeInvalidations } from './invalidations'

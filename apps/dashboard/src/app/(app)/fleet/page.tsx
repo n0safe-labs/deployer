@@ -23,7 +23,7 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import { ScopeChip } from '@/components/scope-chip'
+import { ScopeChip } from '@/domains/fleet/components/scope-chip'
 import { useFleetOverview } from '@/domains/fleet/hooks'
 import {
     formatCpu,
@@ -33,7 +33,7 @@ import {
     presenceMark,
     schedulingMark,
     toPercent,
-} from '@/domains/fleet/labels'
+} from '@/domains/fleet/models/labels'
 import {
     committedShare,
     PRESENCE_FILTER_LABEL,
@@ -41,13 +41,13 @@ import {
     presenceCounts,
     viewNodes,
     type PresenceFilter,
-} from '@/domains/fleet/nodes-model'
-import { regionCoverage } from '@/domains/fleet/regions-model'
+} from '@/domains/fleet/models/nodes-model'
+import { regionCoverage } from '@/domains/fleet/models/regions-model'
 import { RegionCoveragePanel } from '@/domains/infra/components/region-coverage-panel'
 import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { FleetAdmissions, FleetCleanup, FleetNodesNodeId } from '@/routes'
 
 import { FleetTabs } from './_components/fleet-tabs'

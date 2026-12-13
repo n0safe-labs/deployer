@@ -13,7 +13,7 @@ import {
     serviceLabel,
     type PolicyDraft,
 } from './network'
-import { ROOT_ID, type ServicePort, type TreeState } from './types'
+import { ROOT_ID, type ServicePort, type TreeState } from '../core/types'
 
 function fixture(): TreeState {
     const g = (id: string, parentId: string | null, slug: string) => ({

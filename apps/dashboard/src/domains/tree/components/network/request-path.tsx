@@ -3,7 +3,7 @@
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
-import { settingsHref, type PathStep } from '../../routing'
+import { settingsHref, type PathStep } from '../../routing-policy/routing'
 
 /**
  * The ten steps a request takes, left to right. Each step shows its value and where it comes

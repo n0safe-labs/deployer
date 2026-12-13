@@ -20,7 +20,7 @@ import {
 
 import { orpc, orpcClient } from '@/lib/orpc'
 
-import { readFileText } from './download'
+import { readFileText } from '../models/download'
 import { parseImport, type ImportFormat } from './import-parse'
 import {
     chosenCounts,
@@ -29,7 +29,7 @@ import {
     type ConflictChoice,
     type PlanRow,
 } from './import-plan'
-import { useAllZoneRecords } from './use-zones'
+import { useAllZoneRecords } from '../hooks/use-zones'
 
 type FormatChoice = 'auto' | ImportFormat
 

@@ -2,8 +2,8 @@
 
 import { useParams } from 'next/navigation'
 
-import { pathOfGroup, serviceById } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
+import { pathOfGroup, serviceById } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
 
 /**
  * A service is addressed by its id; the group it sits in and the group's path come from the tree.

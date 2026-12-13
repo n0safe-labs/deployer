@@ -6,25 +6,29 @@
  * intentionally keeps the viewer's local form it has always had.
  */
 
-export { formatBytes, type FormatBytesOptions } from './bytes'
+export { formatBytes, type FormatBytesOptions } from './bytes-number/bytes'
 export {
     formatDate,
     formatDateTime,
     formatClock,
     formatTime,
     type DateTimeInput,
-} from './date'
-export { formatDurationMs, formatDurationSeconds } from './duration'
+} from './time/date'
+export { formatDurationMs, formatDurationSeconds } from './time/duration'
 export {
     humanizeDateTime,
     humanizeStamps,
     humanizeTimestamps,
-} from './humanize'
-export { formatInteger, formatNumber, type FormatNumberOptions } from './number'
+} from './text-humanize/humanize'
+export {
+    formatInteger,
+    formatNumber,
+    type FormatNumberOptions,
+} from './bytes-number/number'
 export {
     formatPercent,
     type FormatPercentOptions,
     type PercentScale,
-} from './percent'
-export { textValue } from './text'
-export { formatAbsoluteTime, formatRelativeTime } from './time'
+} from './bytes-number/percent'
+export { textValue } from './text-humanize/text'
+export { formatAbsoluteTime, formatRelativeTime } from './time/time'

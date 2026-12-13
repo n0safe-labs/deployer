@@ -13,7 +13,7 @@ import {
     type SelectOption,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import {
     AccessRoles,
     AccessUsers,
@@ -33,7 +33,7 @@ import type {
     SchemaContext,
     SettingSpec,
 } from '../../schema/types'
-import type { SettingValue } from '../../types'
+import type { SettingValue } from '../../core/types'
 
 /**
  * The control of one setting, chosen by what the schema says the setting IS. Nothing here is a raw

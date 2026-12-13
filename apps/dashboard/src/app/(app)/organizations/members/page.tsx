@@ -22,7 +22,7 @@ import {
     useActiveOrganization,
     useOrganizationMembers,
 } from '@/domains/organizations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Organizations } from '@/routes'
 
 import { InviteMemberSheet } from './../_components/invite-member-sheet'

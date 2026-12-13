@@ -10,12 +10,12 @@ import {
     Select,
 } from '@deployer/ui/dashboard'
 
-import { useStartReleaseSet } from '@/domains/releases/release-set-hooks'
+import { useStartReleaseSet } from '@/domains/releases/hooks/release-set-hooks'
 import {
     useProjectContext,
     useProjectEnvironments,
     useProjectGroups,
-} from '@/domains/tree/use-project-groups'
+} from '@/domains/tree/hooks/use-project-groups'
 import { ReleasesSetsReleaseSetId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

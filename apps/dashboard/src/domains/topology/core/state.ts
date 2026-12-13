@@ -6,16 +6,16 @@ import {
     sourceFromImage,
     type BuildDecl,
     type SourceDecl,
-} from '../source/model'
-import { defaultRunner } from '../source/runner'
+} from '../../source/model'
+import { defaultRunner } from '../../source/models/runner'
 
-import { healthFromCompose, volumesFromCompose } from './compose'
+import { healthFromCompose, volumesFromCompose } from '../compose/compose'
 import {
     acceptComposeCheck,
     recordComposeCheck,
     type ComposeSnapshot,
     type ComposeSource,
-} from './compose-source'
+} from '../compose/compose-source'
 import {
     DEFAULT_PLACEMENT,
     DEFAULT_ROLLOUT,
@@ -23,7 +23,7 @@ import {
 } from './seed'
 import { primitiveInfo } from './types'
 
-import type { PlannedComponent, SplitPlan } from './compose'
+import type { PlannedComponent, SplitPlan } from '../compose/compose'
 import type {
     Binding,
     ComponentDecl,
@@ -41,7 +41,7 @@ import type {
     ToolDecl,
     ToolInstall,
 } from './types'
-import type { RunnerDecl } from '../source/runner'
+import type { RunnerDecl } from '../../source/models/runner'
 
 /**
  * Every change a screen can make to a project's topology, as a pure function from state to

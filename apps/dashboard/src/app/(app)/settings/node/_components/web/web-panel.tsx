@@ -17,7 +17,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { HostnamePicker } from '@/domains/network/hostname-picker'
+import { HostnamePicker } from '@/domains/network/components/hostname-picker'
 import {
     useDisableManagedWebTunnel,
     useEnableManagedWebTunnel,

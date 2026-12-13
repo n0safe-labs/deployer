@@ -2,12 +2,12 @@
 
 import { useCallback, useMemo } from 'react'
 
-import { pathOfGroup, rootGroup } from '@/domains/tree/path'
-import { setSetting } from '@/domains/tree/state'
-import { useTree } from '@/domains/tree/store'
+import { pathOfGroup, rootGroup } from '@/domains/tree/core/path'
+import { setSetting } from '@/domains/tree/core/state'
+import { useTree } from '@/domains/tree/core/store'
 
 import { useNetworkDnsZones, useNetworkOverview } from '../hooks'
-import { groupDomainsHref } from '../zones/zone-model'
+import { groupDomainsHref } from '../zones/models/zone-model'
 
 import {
     assessAll,

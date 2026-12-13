@@ -21,8 +21,8 @@ import {
     reachMatrix,
     type ReachCell,
     type ReachState,
-} from '../../network'
-import { useTree } from '../../store'
+} from '../../network/network'
+import { useTree } from '../../core/store'
 
 import { PolicyBuilder } from './policy-builder'
 

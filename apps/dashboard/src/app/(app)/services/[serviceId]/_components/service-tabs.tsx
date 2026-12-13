@@ -4,8 +4,8 @@ import { usePathname } from 'next/navigation'
 
 import { SectionTabs, type TabItem } from '@deployer/ui/dashboard'
 
-import { useProjectTopology } from '@/domains/topology/store'
-import { AppLink } from '@/lib/app-link'
+import { useProjectTopology } from '@/domains/topology/core/store'
+import { AppLink } from '@/lib/nav/app-link'
 import {
     ServicesServiceId,
     ServicesServiceIdBuild,

@@ -10,7 +10,7 @@ import {
     Panel,
 } from '@deployer/ui/dashboard'
 
-import { LOCAL_BADGE } from '@/domains/fleet/labels'
+import { LOCAL_BADGE } from '@/domains/fleet/models/labels'
 
 /** This console node's mesh agent: whether it answers, and the nodes it can see. */
 export function AgentPanel({ agent }: { agent: SettingMeshAgent }) {

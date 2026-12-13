@@ -4,11 +4,11 @@ import { ArrowRight, Inbox } from 'lucide-react'
 
 import { Button, PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { InboxIncidents } from '@/routes'
 
 import { AlertControlPanel } from './_components/alert-control-panel'
-import { MaintenancePanel } from './_components/maintenance-panel'
+import { MaintenancePanel } from './_components/maintenance/maintenance-panel'
 
 /**
  * Alerts → configuration.

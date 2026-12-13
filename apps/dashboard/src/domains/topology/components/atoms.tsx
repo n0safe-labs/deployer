@@ -1,8 +1,8 @@
 import { Badge, cn } from '@deployer/ui/dashboard'
 
-import { EXPOSURE_LABEL, primitiveInfo } from '../types'
+import { EXPOSURE_LABEL, primitiveInfo } from '../core/types'
 
-import type { Exposure, PortDecl, Primitive } from '../types'
+import type { Exposure, PortDecl, Primitive } from '../core/types'
 
 /**
  * Small pieces every topology screen shows the same way, so "public" and "detected" read

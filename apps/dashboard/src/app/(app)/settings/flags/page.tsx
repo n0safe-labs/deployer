@@ -18,7 +18,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useDeleteFeatureFlag,
     useFeatureFlags,
@@ -30,7 +30,7 @@ import {
     scopeLabel,
     valueSummary,
 } from '@/domains/flags/model'
-import { useTree } from '@/domains/tree/store'
+import { useTree } from '@/domains/tree/core/store'
 
 import { SourceGate } from '../_components/source-gate'
 

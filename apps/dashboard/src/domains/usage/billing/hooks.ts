@@ -20,9 +20,9 @@ import type {
     BillingSubscription,
 } from '@deployer/bff-contracts/modules/billing'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { usageEndpoints } from '../endpoints'
 import { usageInvalidations } from '../invalidations'

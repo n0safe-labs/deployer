@@ -17,8 +17,8 @@ import {
     isBooleanField,
     not,
     validateCondition,
-} from '../condition'
-import { PREVIEW_EVENTS } from '../types'
+} from '../core/condition'
+import { PREVIEW_EVENTS } from '../core/types'
 
 import { ChoiceSelect, ListInput, type Choice } from './fields'
 
@@ -27,7 +27,7 @@ import type {
     ConditionField,
     ConditionOp,
     PreviewEvent,
-} from '../types'
+} from '../core/types'
 
 /**
  * Build a condition without typing code: groups ("all of" / "any of"), "not", and rows of

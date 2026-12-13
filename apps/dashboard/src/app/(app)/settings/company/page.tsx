@@ -11,16 +11,16 @@ import {
     Skeleton,
 } from '@deployer/ui/dashboard'
 
-import { keyDef } from '@/domains/tree/catalog'
+import { keyDef } from '@/domains/tree/core/catalog'
 import {
     formatValue,
     ProvenanceChip,
 } from '@/domains/tree/components/provenance-chip'
-import { pathOfGroup, rootGroup } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
-import { useTree } from '@/domains/tree/store'
-import { ROOT_ID } from '@/domains/tree/types'
-import { AppLink } from '@/lib/app-link'
+import { pathOfGroup, rootGroup } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import { useTree } from '@/domains/tree/core/store'
+import { ROOT_ID } from '@/domains/tree/core/types'
+import { AppLink } from '@/lib/nav/app-link'
 import { GroupsPath } from '@/routes'
 
 /**

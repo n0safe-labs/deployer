@@ -13,10 +13,10 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { toPercent } from '@/domains/fleet/labels'
-import { useMeshLookup } from '@/domains/fleet/mesh-hooks'
-import { lookupSentence } from '@/domains/fleet/mesh-model'
-import { AppLink } from '@/lib/app-link'
+import { toPercent } from '@/domains/fleet/models/labels'
+import { useMeshLookup } from '@/domains/fleet/hooks/mesh-hooks'
+import { lookupSentence } from '@/domains/fleet/models/mesh-model'
+import { AppLink } from '@/lib/nav/app-link'
 import { FleetNodesNodeId } from '@/routes'
 
 /**

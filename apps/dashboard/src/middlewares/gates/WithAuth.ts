@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { getAuthUrl, getBaseApiUrl } from '@/lib/api-url'
+import { getAuthUrl, getBaseApiUrl } from '@/lib/api/api-url'
 
-import { isPublicPath } from './utils/matcher'
-import { signInRedirectUrl } from './utils/redirects'
+import { isPublicPath } from '../utils/matcher'
+import { signInRedirectUrl } from '../utils/redirects'
 import type {
     MiddlewareFactory,
     MiddlewareModule,
     NextHandler,
-} from './utils/stackMiddlewares'
+} from '../utils/stackMiddlewares'
 
 /**
  * Auth gate — an optimistic check, not the authority.

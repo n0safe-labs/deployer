@@ -7,10 +7,10 @@ import { useTheme } from 'next-themes'
 
 import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
 
-import { useTreeSearch } from '@/domains/tree/components/use-tree-search'
-import { useT } from '@/i18n/provider'
-import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
-import { startNavigation } from '@/lib/navigation-progress'
+import { useTreeSearch } from '@/domains/tree/components/search/use-tree-search'
+import { useT } from '@/i18n/core/provider'
+import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav/nav'
+import { startNavigation } from '@/lib/nav/navigation-progress'
 import { GroupsPath } from '@/routes'
 
 const TREE_ENTRY_LIMIT = 200

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptySource, type SourceConnection } from '../source/model'
+import { emptySource, type SourceConnection } from '../../source/model'
 
 import { addCreatedService } from './create'
 import {
@@ -12,8 +12,8 @@ import {
     stackProblems,
     type ComponentDraft,
 } from './create-draft'
-import { describeSchedule, initialPorts } from './primitive-profile'
-import { seedTopology } from './seed'
+import { describeSchedule, initialPorts } from '../core/primitive-profile'
+import { seedTopology } from '../core/seed'
 
 const ENVIRONMENTS = [
     { id: 'prod', name: 'Production', slug: 'production', kind: 'stable' },

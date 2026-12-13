@@ -10,7 +10,7 @@ import {
     StatusBadge,
 } from '@deployer/ui/dashboard'
 
-import { settingsHref, type RouteCardModel } from '../../routing'
+import { settingsHref, type RouteCardModel } from '../../routing-policy/routing'
 
 import { RequestPath } from './request-path'
 

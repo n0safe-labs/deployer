@@ -6,7 +6,7 @@ import type {
 import type { ManagedDatabaseEngine } from '@deployer/contracts-entities'
 import type { Tone } from '@deployer/ui/dashboard'
 
-import type { StateMark } from './model'
+import type { StateMark } from '../model'
 
 /**
  * The branch panel's vocabulary.

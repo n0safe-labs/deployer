@@ -27,19 +27,20 @@ import {
     useStopDatabase,
 } from '@/domains/databases/hooks'
 import { databaseStatus, engineLabel } from '@/domains/databases/model'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound, orpc } from '@/lib/orpc'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { orpc } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Databases } from '@/routes'
 
-import { BackupsTab } from './_components/backups-tab'
-import { ConnectionTab } from './_components/connection-tab'
-import { HaTab } from './_components/ha-tab'
+import { BackupsTab } from './_components/tabs/backups-tab'
+import { ConnectionTab } from './_components/tabs/connection-tab'
+import { HaTab } from './_components/tabs/ha-tab'
 import { ImportDumpSheet } from './_components/import-dump-sheet'
-import { LifecycleTab } from './_components/lifecycle-tab'
-import { OverviewTab } from './_components/overview-tab'
-import { PitrTab } from './_components/pitr-tab'
+import { LifecycleTab } from './_components/tabs/lifecycle-tab'
+import { OverviewTab } from './_components/tabs/overview-tab'
+import { PitrTab } from './_components/tabs/pitr-tab'
 
 const TABS = [
     'overview',

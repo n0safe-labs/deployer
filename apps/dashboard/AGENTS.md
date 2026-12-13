@@ -23,9 +23,10 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   `@/routes/hooks` (`useSearchParams` — typed, coercing int/bool/array, throws
   on genuinely invalid values; `useSearchParamState`, `usePush`, `useParams`).
   Generic/component URL state uses the param DSL in
-  `@/lib/query/search-params` with `useUrlState`/`useListQuery` from
-  `@/lib/query/use-search-param`. Bare `@/lib/query` is the TanStack wrappers
-  in `src/lib/query.ts`, so URL-state imports use those deep folder paths. Do
+  `@/lib/url-state/search-params/search-params` with `useUrlState`/`useListQuery`
+  from `@/lib/url-state/use-search-param`. Bare `@/lib/query` is the TanStack
+  wrappers in `src/lib/query/tanstack.ts` (re-exported by
+  `src/lib/query/index.ts`), so URL-state imports use those deep folder paths. Do
   not import `useQueryState` directly in app code, and there is no `_models/`
   pattern. Do not add a second React store for the same state.
 - **Internal navigation is built, never typed.** Use the typed builders from
@@ -64,5 +65,5 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   shrink by moving a rule to the enforced list in `tooling/config-eslint-org/src/nextjs.ts`.
 - **No `process.env` in business code** except build-time `NODE_ENV`; read the
   app config module. No `console.*` anywhere in `src/` (error boundaries
-  included); use the logger facade in `src/lib/logger.ts`. Formatters live in
+  included); use the logger facade in `src/lib/system/logger.ts`. Formatters live in
   `src/lib/format/*`.

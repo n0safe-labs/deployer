@@ -32,7 +32,7 @@ import {
     useProbeGitConnection,
     useRemoveGitConnection,
 } from '@/domains/previews/git-connections/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Previews } from '@/routes'
 
 import { ConnectionSheet } from './_components/connection-sheet'

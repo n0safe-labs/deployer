@@ -31,7 +31,7 @@ import {
     useFleetReachability,
     useProbeFleetReachability,
     useSetReachabilityConfig,
-} from '@/domains/fleet/mesh-hooks'
+} from '@/domains/fleet/hooks/mesh-hooks'
 
 type AccessPoint = NetworkPublicAccessPoint
 

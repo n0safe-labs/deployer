@@ -40,11 +40,14 @@ import { ProjectLimitsPanel } from '@/domains/group-settings/project-limits-pane
 import { ProjectTransferPanel } from '@/domains/project-transfer/project-transfer-panel'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { InternalGroupView } from '@/domains/tree/components/internal/internal-group-view'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups, GroupsPath } from '@/routes'
 
-import { instancesOf, visibleEnvironments } from '../environments'
-import { boundaryOf } from '../exposure'
+import {
+    instancesOf,
+    visibleEnvironments,
+} from '../../environments/environments'
+import { boundaryOf } from '../../network/exposure'
 import {
     childGroups,
     childServices,
@@ -53,9 +56,9 @@ import {
     pathOfGroup,
     pathOfService,
     slugOf,
-} from '../path'
-import { resolvePreviewDefaults } from '../previews'
-import { markGroupRename } from '../rename-intent'
+} from '../../core/path'
+import { resolvePreviewDefaults } from '../../settings-previews/previews'
+import { markGroupRename } from '../../mutations/rename-intent'
 import {
     countsOf,
     deleteGroup,
@@ -63,29 +66,29 @@ import {
     describeGroup,
     renameGroup,
     renameGroupProblem,
-} from '../state'
-import { useTree } from '../store'
+} from '../../core/state'
+import { useTree } from '../../core/store'
 
-import { AccessPanel } from './access/access-panel'
-import { EnvironmentsPanel } from './environments-panel'
-import { GroupGraph } from './graph/group-graph'
-import { MoveSheet } from './move-sheet'
-import { NetworkTab } from './network/network-tab'
-import { useNetworkSummary } from './network/use-network-summary'
+import { AccessPanel } from '../access/access-panel'
+import { EnvironmentsPanel } from '../environments-panel'
+import { GroupGraph } from '../graph/group-graph'
+import { MoveSheet } from '../move-sheet'
+import { NetworkTab } from '../network/network-tab'
+import { useNetworkSummary } from '../network/use-network-summary'
 import { NewGroupSheet } from './new-group-sheet'
 import {
     groupHref,
     PathCrumbs,
     realProjectOf,
     serviceHref,
-} from './path-crumbs'
-import { PreviewsPanel } from './previews-panel'
-import { ReachLine } from './reach-line'
-import { ownEntries } from './settings/sections'
-import { SetupCard } from './setup/setup-card'
-import { GroupUses } from './uses/group-uses'
+} from '../path-crumbs'
+import { PreviewsPanel } from '../previews-panel'
+import { ReachLine } from '../reach-line'
+import { ownEntries } from '../settings/sections'
+import { SetupCard } from '../setup/setup-card'
+import { GroupUses } from '../uses/group-uses'
 
-import type { GroupNode, ServiceNode, TreeState } from '../types'
+import type { GroupNode, ServiceNode, TreeState } from '../../core/types'
 
 const TABS = [
     { value: 'contents', label: 'Contents' },

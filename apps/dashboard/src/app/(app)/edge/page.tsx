@@ -19,7 +19,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useCdnConfigurations,
     useCdnStatus,

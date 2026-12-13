@@ -9,7 +9,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { textValue } from '@/lib/text'
+import { textValue } from '@/lib/format/text-humanize/text'
 
 import { NumberField } from './number-field'
 

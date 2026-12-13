@@ -28,6 +28,7 @@ const PROVIDERS = join(
     '..',
     '..',
     'components',
+    'providers',
     'providers.tsx'
 )
 
@@ -60,7 +61,7 @@ describe('nuqs adapter — no root-layout URL-data reads', () => {
 
     it('is the adapter mounted by Providers, outermost around the theme tree', () => {
         const src = read(PROVIDERS)
-        expect(src).toContain("from '@/lib/query/NuqsProvider'")
+        expect(src).toContain("from '@/lib/url-state/NuqsProvider'")
         expect(src).toContain('<NuqsProvider>')
         expect(src.indexOf('<NuqsProvider>')).toBeLessThan(
             src.indexOf('<ThemeProvider')

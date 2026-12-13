@@ -11,18 +11,23 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups, GroupsPath } from '@/routes'
 
-import { exposureLabel } from '../../exposure'
-import { decisionTrail, type TrailTarget } from '../../network'
-import { pathOfGroup, pathOfNode, serviceById, servicesBelow } from '../../path'
-import { useTree } from '../../store'
+import { exposureLabel } from '../../network/exposure'
+import { decisionTrail, type TrailTarget } from '../../network/network'
+import {
+    pathOfGroup,
+    pathOfNode,
+    serviceById,
+    servicesBelow,
+} from '../../core/path'
+import { useTree } from '../../core/store'
 import { serviceHref } from '../path-crumbs'
 
 import { InlinePicker, type PickOption } from './policy-builder'
 
-import type { TreeState } from '../../types'
+import type { TreeState } from '../../core/types'
 
 /** Where the setting behind a step lives. */
 function hrefOf(state: TreeState, target: TrailTarget): string {

@@ -23,7 +23,7 @@ import {
     NotChecked,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { usePlatformMetrics } from '@/domains/platform-metrics/hooks'
 import {
     alertHref,
@@ -40,7 +40,7 @@ import {
     sloStateTone,
     sourceLabel,
 } from '@/domains/platform-metrics/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import {
     AccessKeys,
     Backups,

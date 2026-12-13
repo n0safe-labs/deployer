@@ -20,7 +20,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { useServicePortProcesses, useServicePorts } from '../ports-hooks'
+import { useServicePortProcesses, useServicePorts } from '../create/ports-hooks'
 
 import { PortChip } from './atoms'
 

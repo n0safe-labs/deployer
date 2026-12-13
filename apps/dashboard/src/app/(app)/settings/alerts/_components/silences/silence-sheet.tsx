@@ -19,7 +19,7 @@ import {
 import {
     useCreateAlertSilence,
     useUpdateAlertSilence,
-} from './alert-control-hooks'
+} from '../alert-control-hooks'
 
 const SCOPES = [
     { value: 'platform', label: 'Platform (everything)' },

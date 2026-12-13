@@ -23,7 +23,7 @@ import {
     useMeshLocal,
     useMeshPeers,
     useMeshTopology,
-} from '@/domains/fleet/mesh-hooks'
+} from '@/domains/fleet/hooks/mesh-hooks'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

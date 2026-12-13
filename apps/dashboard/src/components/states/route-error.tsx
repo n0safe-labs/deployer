@@ -13,8 +13,8 @@ import {
     notify,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
-import { logger } from '@/lib/logger'
+import { AppLink } from '@/lib/nav/app-link'
+import { logger } from '@/lib/system/logger'
 import { App, Unavailable } from '@/routes'
 
 import { diagnosticsText, statusWord, toDiagnostics } from './error-diagnostics'

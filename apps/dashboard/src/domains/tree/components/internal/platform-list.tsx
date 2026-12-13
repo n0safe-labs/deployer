@@ -11,8 +11,11 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { INTERNAL_ROLE_LABEL } from '@/domains/topology/internal'
-import type { InternalLink, InternalService } from '@/domains/topology/internal'
+import { INTERNAL_ROLE_LABEL } from '@/domains/topology/detect-match/internal'
+import type {
+    InternalLink,
+    InternalService,
+} from '@/domains/topology/detect-match/internal'
 
 import {
     connectionCount,

@@ -7,12 +7,12 @@ import type {
     ReleaseQueueJobType,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { releasesEndpoints } from './endpoints'
-import { releasesInvalidations } from './invalidations'
+import { releasesEndpoints } from '../endpoints'
+import { releasesInvalidations } from '../invalidations'
 
 export interface ReleaseQueueDeadLettersInput {
     reason?: ReleaseQueueDeadLetterReason | undefined

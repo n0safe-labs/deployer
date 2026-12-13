@@ -7,7 +7,7 @@ import {
     composeReviewSourcePayload,
     type ServerComposeReviewView,
 } from './compose-review-server'
-import { topologyEndpoints } from './endpoints'
+import { topologyEndpoints } from '../endpoints'
 
 /**
  * The server's compose review for one service. Disabled unless the caller knows

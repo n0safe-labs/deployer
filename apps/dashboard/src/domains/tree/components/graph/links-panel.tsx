@@ -7,7 +7,7 @@ import { Badge, Button, CountBadge, cn } from '@deployer/ui/dashboard'
 
 import { ENV_WORD } from '@/domains/infra/components/view-model'
 import type { EnvKind, InfraGraph } from '@/domains/infra/types'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import {
     buildLinks,

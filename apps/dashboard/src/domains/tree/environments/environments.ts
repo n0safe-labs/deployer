@@ -1,11 +1,11 @@
-import { chainOfNode, groupById, pathOfNode, serviceById } from './path'
+import { chainOfNode, groupById, pathOfNode, serviceById } from '../core/path'
 import {
     tierOf,
     type EnvDeclaration,
     type EnvKind,
     type EnvTier,
     type TreeState,
-} from './types'
+} from '../core/types'
 
 /**
  * Environments are declared on groups and inherited. The same name down the tree is the same

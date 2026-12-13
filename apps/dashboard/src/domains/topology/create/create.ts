@@ -1,14 +1,14 @@
-import { TOOL_CATALOG } from './catalog'
-import { toolsFor } from './match'
+import { TOOL_CATALOG } from '../core/catalog'
+import { toolsFor } from '../detect-match/match'
 import {
     DEFAULT_PLACEMENT,
     DEFAULT_ROLLOUT,
     type ProjectTopologyState,
-} from './seed'
-import { newId } from './state'
-import { primitiveInfo } from './types'
+} from '../core/seed'
+import { newId } from '../core/state'
+import { primitiveInfo } from '../core/types'
 
-import type { ComposeSource } from './compose-source'
+import type { ComposeSource } from '../compose/compose-source'
 import type {
     Binding,
     ComponentDecl,
@@ -26,9 +26,9 @@ import type {
     ServiceOrigin,
     ServiceTopology,
     ToolInstall,
-} from './types'
-import type { BuildDecl, SourceDecl } from '../source/model'
-import type { RunnerDecl } from '../source/runner'
+} from '../core/types'
+import type { BuildDecl, SourceDecl } from '../../source/model'
+import type { RunnerDecl } from '../../source/models/runner'
 
 /**
  * Creating a service, as one pure step.

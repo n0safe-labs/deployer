@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { Button, Select, TextInput } from '@deployer/ui/dashboard'
 
-import { parseDecimal } from './model'
+import { parseDecimal } from '../model'
 
 import type { ComponentProps } from 'react'
 

@@ -30,7 +30,7 @@ import {
     type SnapshotPreview,
     type SnapshotProject,
     type SnapshotService,
-} from './types'
+} from '../types'
 
 const HOUR = 3_600_000
 

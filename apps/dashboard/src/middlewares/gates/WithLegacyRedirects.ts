@@ -4,7 +4,7 @@ import type {
     MiddlewareFactory,
     MiddlewareModule,
     NextHandler,
-} from './utils/stackMiddlewares'
+} from '../utils/stackMiddlewares'
 
 /**
  * Legacy-redirect mechanism — with an EMPTY default table.

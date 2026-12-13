@@ -6,7 +6,7 @@ import type { ServicePortProtocol } from '@deployer/bff-contracts'
 
 import { useQuery } from '@/lib/query'
 
-import { topologyEndpoints } from './endpoints'
+import { topologyEndpoints } from '../endpoints'
 
 /**
  * The real reads of the service Ports tab.

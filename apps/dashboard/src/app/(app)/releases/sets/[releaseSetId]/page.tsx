@@ -22,7 +22,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useReleaseSet } from '@/domains/releases/release-set-hooks'
+import { useReleaseSet } from '@/domains/releases/hooks/release-set-hooks'
 import {
     releaseSetCanRollback,
     releaseSetPercent,
@@ -33,9 +33,9 @@ import {
     releaseSetUnread,
     rollbackOutcome,
     waveRows,
-} from '@/domains/releases/release-set-models'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
+} from '@/domains/releases/models/release-set-models'
+import { AppLink } from '@/lib/nav/app-link'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { Releases, ReleasesReleaseId, ReleasesSets } from '@/routes'
 
 import { RollbackSetDialog } from '../_components/rollback-set-dialog'

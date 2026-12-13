@@ -14,8 +14,8 @@ import {
 import {
     SHARED_EXPOSURE_WORD,
     type SharedPortRow,
-} from '@/domains/tree/shared-ports'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/tree/network/shared-ports'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceId, ServicesServiceIdPorts } from '@/routes'
 
 import { GroupValue } from './group-value'

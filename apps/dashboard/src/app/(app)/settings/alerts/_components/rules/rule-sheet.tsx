@@ -23,7 +23,7 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { useCreateAlertRule, useUpdateAlertRule } from './alert-control-hooks'
+import { useCreateAlertRule, useUpdateAlertRule } from '../alert-control-hooks'
 
 const SCOPES = [
     { value: 'platform', label: 'Platform (everything)' },

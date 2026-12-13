@@ -11,11 +11,11 @@ import type {
     StatusPageIncidentStatus,
 } from '@deployer/bff-contracts'
 
-import { useTree } from '@/domains/tree/store'
-import type { TreeState } from '@/domains/tree/types'
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { useTree } from '@/domains/tree/core/store'
+import type { TreeState } from '@/domains/tree/core/types'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { statusPageEndpoints } from './endpoints'
 import { statusPageInvalidations } from './invalidations'

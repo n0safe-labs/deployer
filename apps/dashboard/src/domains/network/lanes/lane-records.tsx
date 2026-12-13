@@ -19,7 +19,7 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Network } from '@/routes'
 
 import {
@@ -28,9 +28,9 @@ import {
     useNetworkDnsRecordCheck,
     useNetworkDnsZones,
     useNetworkOverview,
-} from './hooks'
-import { planAdoption } from './records'
-import { recordMark } from './words'
+} from '../hooks'
+import { planAdoption } from '../core/records'
+import { recordMark } from '../core/words'
 
 /**
  * The record sets the lanes need, read only: the reconciler writes them through the account that

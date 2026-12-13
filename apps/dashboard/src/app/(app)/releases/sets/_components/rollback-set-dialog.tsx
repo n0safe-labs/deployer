@@ -11,7 +11,7 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { useRollbackReleaseSet } from '@/domains/releases/release-set-hooks'
+import { useRollbackReleaseSet } from '@/domains/releases/hooks/release-set-hooks'
 
 /**
  * Ask before rolling a set back. The consequence names the order and the limit: the runtime

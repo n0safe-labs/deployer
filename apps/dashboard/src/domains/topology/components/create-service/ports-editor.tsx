@@ -4,11 +4,11 @@ import { Plus, Trash2 } from 'lucide-react'
 
 import { Button, Field, Select, TextInput } from '@deployer/ui/dashboard'
 
-import { exposureLabel } from '@/domains/tree/exposure'
-import type { TreeState } from '@/domains/tree/types'
+import { exposureLabel } from '@/domains/tree/network/exposure'
+import type { TreeState } from '@/domains/tree/core/types'
 
-import type { PortDraftSeed } from '../../primitive-profile'
-import type { Exposure, PortProtocol } from '../../types'
+import type { PortDraftSeed } from '../../core/primitive-profile'
+import type { Exposure, PortProtocol } from '../../core/types'
 
 /**
  * How far a port reaches, as the tree words it: its own process, its service, its group,

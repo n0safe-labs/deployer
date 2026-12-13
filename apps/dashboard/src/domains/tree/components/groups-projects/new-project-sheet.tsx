@@ -14,11 +14,11 @@ import {
 
 import { Groups } from '@/routes'
 
-import { treeEndpoints } from '../endpoints'
-import { groupHref } from '../components/path-crumbs'
-import { pathOfGroup } from '../path'
-import { fromView, treeStore } from '../store'
-import { useCreateProject } from '../use-create-project'
+import { treeEndpoints } from '../../endpoints'
+import { groupHref } from '../path-crumbs'
+import { pathOfGroup } from '../../core/path'
+import { fromView, treeStore } from '../../core/store'
+import { useCreateProject } from '../../hooks/use-create-project'
 
 /**
  * Create a real project. The project service creates the group that carries its id on the

@@ -1,6 +1,6 @@
 'use client'
 
-import { useAccessCapabilities } from './hooks'
+import { useAccessCapabilities } from '../hooks'
 
 /**
  * One capability of the signed-in viewer, from the global platform access overview.

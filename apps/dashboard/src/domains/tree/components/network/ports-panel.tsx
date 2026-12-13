@@ -14,7 +14,7 @@ import {
     PopoverTrigger,
 } from '@deployer/ui/dashboard'
 
-import { exposureLabel } from '../../exposure'
+import { exposureLabel } from '../../network/exposure'
 import {
     ancestorChoices,
     plural,
@@ -22,13 +22,13 @@ import {
     reachLadder,
     reachShort,
     setPortExposure,
-} from '../../routing'
-import { removePort } from '../../state'
-import { useTree } from '../../store'
+} from '../../routing-policy/routing'
+import { removePort } from '../../core/state'
+import { useTree } from '../../core/store'
 
 import { ExposePortSheet, ReachLadder, ReachMeter } from './expose-port-sheet'
 
-import type { ServicePort } from '../../types'
+import type { ServicePort } from '../../core/types'
 
 /** The same ladder as the sheet, in a popover on one row. Choosing a step applies it at once, with an undo. */
 function ChangeReach({ port }: { port: ServicePort }) {

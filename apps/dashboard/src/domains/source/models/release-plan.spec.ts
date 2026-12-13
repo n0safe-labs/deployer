@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_PLACEMENT, DEFAULT_ROLLOUT } from '../topology/seed'
+import { DEFAULT_PLACEMENT, DEFAULT_ROLLOUT } from '../../topology/core/seed'
 
-import { defaultBuild, emptySource, sourceFromImage } from './model'
+import { defaultBuild, emptySource, sourceFromImage } from '../model'
 import { releasePlan } from './release-plan'
 
-import type { ComponentDecl, Primitive } from '../topology/types'
+import type { ComponentDecl, Primitive } from '../../topology/core/types'
 
 function component(
     name: string,

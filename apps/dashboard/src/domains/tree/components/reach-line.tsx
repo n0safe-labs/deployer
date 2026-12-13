@@ -7,7 +7,7 @@ import { cn } from '@deployer/ui/dashboard'
 
 import { TIER_GLYPH, TIER_LABEL } from './environments/kind'
 
-import type { VisibleEnvironment } from '../environments'
+import type { VisibleEnvironment } from '../environments/environments'
 
 /**
  * How far a group reaches, as a quiet line of facts under its header instead of a card: its

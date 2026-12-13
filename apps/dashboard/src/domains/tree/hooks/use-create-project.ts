@@ -2,11 +2,11 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { treeEndpoints } from './endpoints'
-import { treeInvalidations } from './invalidations'
+import { treeEndpoints } from '../endpoints'
+import { treeInvalidations } from '../invalidations'
 
 /**
  * Create the project row behind a top-level group, then the tree group that carries

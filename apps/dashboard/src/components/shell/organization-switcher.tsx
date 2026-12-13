@@ -13,6 +13,7 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
+    cn,
 } from '@deployer/ui/dashboard'
 
 import { organizationRoleLabel } from '@/domains/organizations/format'
@@ -20,9 +21,8 @@ import {
     useOrganizationsContext,
     useSwitchOrganization,
 } from '@/domains/organizations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { useSession } from '@/lib/auth'
-import { cn } from '@/lib/utils'
 import { Organizations, OrganizationsSettings } from '@/routes'
 
 /** The shell chip's surface: the same rule, radius and text size as `ConsoleNodeChip`. */

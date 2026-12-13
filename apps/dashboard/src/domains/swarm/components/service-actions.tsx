@@ -18,7 +18,7 @@ import {
     useRollbackSwarmService,
     useScaleSwarmService,
     type FleetSwarmService,
-} from '@/domains/fleet/swarm-hooks'
+} from '@/domains/fleet/hooks/swarm-hooks'
 
 import { parseReplicas, placementPreview, type PlacementNode } from '../model'
 

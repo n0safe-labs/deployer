@@ -2,13 +2,13 @@
 
 import { Button, Checkbox, Field, TextInput } from '@deployer/ui/dashboard'
 
-import { describeCondition, validateCondition } from '../condition'
-import { PREVIEW_EVENTS } from '../types'
+import { describeCondition, validateCondition } from '../core/condition'
+import { PREVIEW_EVENTS } from '../core/types'
 
 import { ConditionBuilder } from './condition-builder'
 import { Card, ChoiceField, Hint, type Choice } from './fields'
 
-import type { PreviewEvent, TriggerRule } from '../types'
+import type { PreviewEvent, TriggerRule } from '../core/types'
 
 const ACTIONS: readonly Choice<TriggerRule['action']>[] = [
     { value: 'create', label: 'Create or update the preview' },

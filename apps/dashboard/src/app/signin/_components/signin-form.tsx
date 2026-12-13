@@ -13,7 +13,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
 import { authClient, useSession } from '@/lib/auth'
 

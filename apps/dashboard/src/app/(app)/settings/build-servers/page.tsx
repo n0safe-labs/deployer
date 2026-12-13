@@ -9,7 +9,7 @@ import {
     SkeletonRows,
 } from '@deployer/ui/dashboard'
 
-import { useCan } from '@/domains/access/use-can'
+import { useCan } from '@/domains/access/hooks/use-can'
 import {
     useBuildServer,
     useBuildServerStatus,

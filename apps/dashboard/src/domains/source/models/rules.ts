@@ -1,4 +1,4 @@
-import { providerKind, type SourceDecl, type Trigger } from './model'
+import { providerKind, type SourceDecl, type Trigger } from '../model'
 
 import type {
     ReleasePolicyRecord,

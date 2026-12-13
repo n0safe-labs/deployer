@@ -2,9 +2,9 @@
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { declarativeEndpoints } from './endpoints'
 import { declarativeInvalidations } from './invalidations'

@@ -23,15 +23,15 @@ import type {
     ServiceBuildTriggerWriteInput,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { serviceConfigEndpoints } from './endpoints'
-import { serviceConfigInvalidations } from './invalidations'
-import { normalizeBuilder } from './model'
+import { serviceConfigEndpoints } from '../endpoints'
+import { serviceConfigInvalidations } from '../invalidations'
+import { normalizeBuilder } from '../model'
 
-import type { BuildConfig } from './model'
+import type { BuildConfig } from '../model'
 
 /** The screen's editable model over the values the service row stores. */
 export function toBuildConfig(overview: ServiceBuildOverview): BuildConfig {

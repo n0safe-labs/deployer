@@ -6,8 +6,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { EmptyState, Select } from '@deployer/ui/dashboard'
 
-import { pathOfNode, servicesBelow } from '../../path'
-import { useTree } from '../../store'
+import { pathOfNode, servicesBelow } from '../../core/path'
+import { useTree } from '../../core/store'
 
 import { BindingsPanel } from './bindings-panel'
 import { ConnectionTester } from './connection-tester'

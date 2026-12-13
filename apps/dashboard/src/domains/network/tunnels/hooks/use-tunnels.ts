@@ -9,11 +9,14 @@ import type {
     NetworkTunnels,
 } from '@deployer/bff-contracts'
 
-import { rootGroup } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
-import { generatedRoutes, type GeneratedRoute } from '@/domains/tree/traefik'
+import { rootGroup } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
+import {
+    generatedRoutes,
+    type GeneratedRoute,
+} from '@/domains/tree/routing-policy/traefik'
 
-import { useNetworkOverview, useNetworkTunnels } from '../hooks'
+import { useNetworkOverview, useNetworkTunnels } from '../../hooks'
 
 export interface ProviderTunnels {
     /** The account this page is about; null while loading, when it cannot run tunnels or does not exist. */

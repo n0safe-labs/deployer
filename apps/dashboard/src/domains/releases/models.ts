@@ -10,7 +10,7 @@ import type {
 } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
 
-import { mergeStreamItems } from '@/lib/stream-feed'
+import { mergeStreamItems } from '@/lib/query/stream-feed'
 
 /** Every status the ledger can filter by, with the operator's word for it. */
 export const STATUS_OPTIONS = [

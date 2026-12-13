@@ -12,16 +12,16 @@ import {
 
 import { useMoveServiceToGroup } from '@/domains/services/hooks'
 
-import { keyDef } from '../catalog'
-import { pathAfterMove, previewMove } from '../move'
-import { groupById, pathOfNode, serviceById, servicesBelow } from '../path'
-import { moveNode } from '../state'
-import { useTree } from '../store'
+import { keyDef } from '../core/catalog'
+import { pathAfterMove, previewMove } from '../mutations/move'
+import { groupById, pathOfNode, serviceById, servicesBelow } from '../core/path'
+import { moveNode } from '../core/state'
+import { useTree } from '../core/store'
 
-import { GroupPicker } from './group-picker'
+import { GroupPicker } from './groups-projects/group-picker'
 import { formatValue } from './provenance-chip'
 
-import type { TreeState } from '../types'
+import type { TreeState } from '../core/types'
 
 /** The project a group belongs to, found at the first level above it that has one. */
 function projectOfGroup(state: TreeState, groupId: string): string | null {

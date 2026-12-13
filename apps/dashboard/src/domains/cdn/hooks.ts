@@ -10,9 +10,9 @@ import type {
     CdnPurgeResult,
 } from '@deployer/bff-contracts/modules/cdn'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { cdnEndpoints } from './endpoints'
 import { cdnInvalidations } from './invalidations'

@@ -1,8 +1,8 @@
-import { groupById, serviceById } from '../../path'
-import { levelsOf, type Resolved } from '../../settings'
+import { groupById, serviceById } from '../../core/path'
+import { levelsOf, type Resolved } from '../../settings-previews/settings'
 
 import type { SettingSpec } from '../../schema/types'
-import type { SettingValue, TreeState } from '../../types'
+import type { SettingValue, TreeState } from '../../core/types'
 
 /**
  * The inheritance ladder of one setting: every level from the platform down to this node, with the

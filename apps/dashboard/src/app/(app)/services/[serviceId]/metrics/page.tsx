@@ -24,7 +24,7 @@ import { MetricChart } from '@/components/charts/metric-chart'
 import {
     latestSamplesByContainer,
     useServiceMetrics,
-} from '@/domains/service-config/observability-hooks'
+} from '@/domains/service-config/hooks/observability-hooks'
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'

@@ -1,6 +1,6 @@
 'use client'
 
-import { defineInvalidations } from '@/lib/invalidation'
+import { defineInvalidations } from '@/lib/query/invalidation'
 
 import { integrationsEndpoints } from './endpoints'
 

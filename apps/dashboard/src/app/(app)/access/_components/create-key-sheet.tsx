@@ -21,7 +21,10 @@ import {
     useKeyScopeProjects,
     useRoleCatalogue,
 } from '@/domains/access/hooks'
-import { defaultKeyScope, type KeyScopeType } from '@/domains/access/key-model'
+import {
+    defaultKeyScope,
+    type KeyScopeType,
+} from '@/domains/access/models/key-model'
 import { expiryPresets } from '@/domains/access-extras/model'
 
 const SCOPE_OPTIONS = [

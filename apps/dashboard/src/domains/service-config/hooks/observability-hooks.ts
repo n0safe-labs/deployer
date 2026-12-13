@@ -13,8 +13,8 @@ import type {
 
 import { useQuery } from '@/lib/query'
 
-import { serviceConfigEndpoints } from './endpoints'
-import { canLoadOlder, MAX_LOG_LINES } from './observability-logs.model'
+import { serviceConfigEndpoints } from '../endpoints'
+import { canLoadOlder, MAX_LOG_LINES } from '../models/observability-logs.model'
 
 /**
  * Hooks for the service log and metric tabs.

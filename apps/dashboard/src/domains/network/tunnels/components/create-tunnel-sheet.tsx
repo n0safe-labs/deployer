@@ -8,9 +8,9 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { useCreateTunnel } from '../hooks'
+import { useCreateTunnel } from '../../hooks'
 
-import { TUNNEL_NAME_MAX, validateTunnelName } from './tunnel-model'
+import { TUNNEL_NAME_MAX, validateTunnelName } from '../models/tunnel-model'
 
 /** Create a tunnel on one account: a name, and a plain statement of what that does and does not do. */
 export function CreateTunnelSheet({

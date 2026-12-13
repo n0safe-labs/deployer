@@ -46,8 +46,8 @@ import {
     versionStandingView,
     type TemplateEntry,
 } from '@/domains/templates/model'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
+import { AppLink } from '@/lib/nav/app-link'
+import { isNotFound } from '@/lib/errors/http-errors'
 import {
     ServicesServiceId,
     ServicesServiceIdVariables,

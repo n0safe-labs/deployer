@@ -1,5 +1,5 @@
-import { de } from './messages/de'
-import { en, type MessageKey } from './messages/en'
+import { de } from '../messages/de'
+import { en, type MessageKey } from '../messages/en'
 
 import type { Locale } from './locales'
 

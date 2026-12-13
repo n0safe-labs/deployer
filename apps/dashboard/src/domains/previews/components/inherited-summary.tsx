@@ -2,22 +2,22 @@
 
 import { Button, InlineAlert } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { GroupsPath } from '@/routes'
 
-import { groupById, pathOfGroup } from '../../tree/path'
-import { nameOfNode } from '../../tree/policy'
+import { groupById, pathOfGroup } from '../../tree/core/path'
+import { nameOfNode } from '../../tree/routing-policy/policy'
 import {
     baselineChoices,
     previewProblems,
     previewSafeMode,
     resolvePreviewDefaults,
-} from '../../tree/previews'
-import { resolveSetting } from '../../tree/settings'
-import { parseProvides, parseTriggerRules } from '../settings'
-import { ACCESS_LABEL } from '../types'
+} from '../../tree/settings-previews/previews'
+import { resolveSetting } from '../../tree/settings-previews/settings'
+import { parseProvides, parseTriggerRules } from '../core/settings'
+import { ACCESS_LABEL } from '../core/types'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../tree/core/types'
 import type { ReactNode } from 'react'
 
 const PROTECTION_LABEL: Record<string, string> = {

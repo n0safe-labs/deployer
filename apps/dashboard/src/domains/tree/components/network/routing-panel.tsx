@@ -14,7 +14,7 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { pathOfNode } from '../../path'
+import { pathOfNode } from '../../core/path'
 import {
     exposePreview,
     routeCards,
@@ -22,9 +22,9 @@ import {
     settingsHref,
     type ExposePreview,
     type SetupItem,
-} from '../../routing'
-import { useTree } from '../../store'
-import { traefikConfig } from '../../traefik'
+} from '../../routing-policy/routing'
+import { useTree } from '../../core/store'
+import { traefikConfig } from '../../routing-policy/traefik'
 
 import { ExposePortSheet } from './expose-port-sheet'
 import { RouteCard } from './route-card'

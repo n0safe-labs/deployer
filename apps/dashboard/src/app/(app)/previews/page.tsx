@@ -35,11 +35,11 @@ import {
     usePrPreviews,
     useRemovePrPreview,
 } from '@/domains/previews/pr-previews/hooks'
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useNow } from '@/lib/use-now'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useNow } from '@/lib/state/use-now'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { PreviewsPreviewId, SettingsIntegrationsGit } from '@/routes'
 
 import {

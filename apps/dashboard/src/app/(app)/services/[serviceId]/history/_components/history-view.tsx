@@ -28,13 +28,13 @@ import {
     revisionDiffLines,
     type Revision,
 } from '@/domains/service-config/model'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { DeployHookPanel } from './deploy-hook-panel'
 import { DiffView, diffSummary } from './diff-view'
 import { DriftTab } from './drift-tab'
-import { ManifestTab } from './manifest-tab'
+import { ManifestTab } from './manifest/manifest-tab'
 
 const VIEWS = ['revisions', 'manifest', 'drift'] as const
 const HISTORY = {

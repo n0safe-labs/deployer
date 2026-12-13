@@ -13,10 +13,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useSchemaContext, useSettingsSchema } from '@/domains/tree/schema'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
-import { removeSetting, setSetting } from '../../state'
-import { useTree } from '../../store'
+import { removeSetting, setSetting } from '../../core/state'
+import { useTree } from '../../core/store'
 import { ProvenanceChip } from '../provenance-chip'
 
 import {
@@ -29,7 +29,7 @@ import {
     type UseRow,
 } from './uses-model'
 
-import type { TreeState } from '../../types'
+import type { TreeState } from '../../core/types'
 
 /**
  * The panel behind the header button: one row for each kind of provider the group can declare,

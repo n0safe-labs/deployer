@@ -39,7 +39,7 @@ import {
     useDatabaseBranches,
     useDeleteDatabaseBranch,
     useExpireDatabaseBranches,
-} from '../branch-hooks'
+} from '../hooks/branch-hooks'
 import {
     BRANCH_TTL_CHOICES,
     branchCloneDisabledReason,
@@ -53,7 +53,7 @@ import {
     branchTtlSeconds,
     defaultBranchSuffix,
     type BranchTtlChoice,
-} from '../branch-model'
+} from '../models/branch-model'
 import { useDatabasePitr } from '../hooks'
 import { engineLabel } from '../model'
 

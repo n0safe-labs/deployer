@@ -4,9 +4,9 @@ import {
     serviceIntent,
     type Intent,
     type SourceKind,
-} from '@/domains/tree/readiness'
+} from '@/domains/tree/overview/readiness'
 
-import type { ComponentDraft } from '../../create-draft'
+import type { ComponentDraft } from '../../create/create-draft'
 
 /**
  * What the sheet is about to create, in the words readiness understands. Read from the component

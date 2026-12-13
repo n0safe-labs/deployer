@@ -19,7 +19,7 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
+import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
 
 import {
     useCloneProjectTransfer,

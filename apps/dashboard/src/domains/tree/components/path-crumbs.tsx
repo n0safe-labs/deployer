@@ -8,14 +8,14 @@ import {
     type Crumb,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups, GroupsPath, ServicesServiceId } from '@/routes'
 
-import { ancestorChain, pathOfGroup } from '../path'
+import { ancestorChain, pathOfGroup } from '../core/path'
 
 import type { Route } from 'next'
 
-import type { GroupNode, ServiceNode, TreeState } from '../types'
+import type { GroupNode, ServiceNode, TreeState } from '../core/types'
 
 export function groupHref(path: string): Route {
     return GroupsPath({

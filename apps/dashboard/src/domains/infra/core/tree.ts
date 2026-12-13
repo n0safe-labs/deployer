@@ -1,23 +1,26 @@
-import type { ProjectTopologyState } from '@/domains/topology/seed'
-import { primitiveInfo, type ServiceTopology } from '@/domains/topology/types'
-import { instancesOf } from '@/domains/tree/environments'
-import { boundaryOf } from '@/domains/tree/exposure'
-import { pathOfGroup, pathOfNode, serviceById } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
+import type { ProjectTopologyState } from '@/domains/topology/core/seed'
+import {
+    primitiveInfo,
+    type ServiceTopology,
+} from '@/domains/topology/core/types'
+import { instancesOf } from '@/domains/tree/environments/environments'
+import { boundaryOf } from '@/domains/tree/network/exposure'
+import { pathOfGroup, pathOfNode, serviceById } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
 import type {
     Exposure as TreeExposure,
     GroupNode,
     ServicePort,
     TreeState,
-} from '@/domains/tree/types'
-import { textValue } from '@/lib/text'
+} from '@/domains/tree/core/types'
+import { textValue } from '@/lib/format/text-humanize/text'
 import {
     GroupsPath,
     ServicesServiceId,
     ServicesServiceIdComponents,
 } from '@/routes'
 
-import { nodeIds } from './types'
+import { nodeIds } from '../types'
 
 import type {
     EdgeKind,
@@ -26,7 +29,7 @@ import type {
     InfraKind,
     InfraNode,
     InfraStatus,
-} from './types'
+} from '../types'
 
 /**
  * The graph of the tree: groups as containers, services as nodes, instances and components as

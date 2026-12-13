@@ -14,9 +14,9 @@ import {
 } from '@deployer/ui/dashboard'
 import type { DataTableColumn } from '@deployer/ui/dashboard'
 
-import { LOCAL_BADGE, toPercent } from '@/domains/fleet/labels'
-import { peerStateTone, peerStateWord } from '@/domains/fleet/mesh-model'
-import { AppLink } from '@/lib/app-link'
+import { LOCAL_BADGE, toPercent } from '@/domains/fleet/models/labels'
+import { peerStateTone, peerStateWord } from '@/domains/fleet/models/mesh-model'
+import { AppLink } from '@/lib/nav/app-link'
 import { FleetMembership, FleetNodesNodeId } from '@/routes'
 
 /** How the overlay reaches a member, as one word. A node with no link is not silently "direct". */

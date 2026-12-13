@@ -6,7 +6,7 @@ import type {
     InternalProcess,
     InternalRole,
     InternalService,
-} from '@/domains/topology/internal'
+} from '@/domains/topology/detect-match/internal'
 
 import {
     blastRadius,

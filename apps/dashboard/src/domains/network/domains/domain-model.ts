@@ -6,8 +6,12 @@ import {
     pathOfGroup,
     pathOfService,
     serviceById,
-} from '../../tree/path'
-import { hasValue, resolveSetting, validateWrite } from '../../tree/settings'
+} from '../../tree/core/path'
+import {
+    hasValue,
+    resolveSetting,
+    validateWrite,
+} from '../../tree/settings-previews/settings'
 import {
     groupDomainsHref,
     isWithinZone,
@@ -15,9 +19,9 @@ import {
     zoneStatus,
     type ZoneStatusModel,
     type ZoneTone,
-} from '../zones/zone-model'
+} from '../zones/models/zone-model'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../tree/core/types'
 
 /**
  * Which domains the platform and the groups use, and whether ONE DNS account answers for them.

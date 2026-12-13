@@ -2,7 +2,7 @@
 
 import { cn, MonoId } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import { useActorNames } from './hooks'
 

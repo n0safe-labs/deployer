@@ -13,7 +13,7 @@ import type {
 
 import { useQuery } from '@/lib/query'
 
-import { alertOrpc } from './client'
+import { alertOrpc } from '../client'
 
 const SCOPE = [alertOrpc.maintenance.key()] as const
 

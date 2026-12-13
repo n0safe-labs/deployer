@@ -19,7 +19,7 @@ import {
     useDatabaseProjectChoices,
 } from '@/domains/databases/hooks'
 import { DATABASE_ENGINE_OPTIONS } from '@/domains/databases/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Databases, Groups } from '@/routes'
 
 const NO_PROJECT = ''

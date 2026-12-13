@@ -12,9 +12,9 @@ import {
     removeEnvironmentProblem,
     suggestedEnvironmentNames,
 } from './environments-defaults'
-import { seedNewTree, seedProduction } from './seed'
-import { declareEnvironment } from './state'
-import { ROOT_ID, type TreeState } from './types'
+import { seedNewTree, seedProduction } from '../core/seed'
+import { declareEnvironment } from '../core/state'
+import { ROOT_ID, type TreeState } from '../core/types'
 
 function fixture(): TreeState {
     const g = (id: string, parentId: string | null, slug: string) => ({

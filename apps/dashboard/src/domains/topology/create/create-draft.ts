@@ -9,14 +9,17 @@ import {
     type BuildDecl,
     type SourceConnection,
     type SourceDecl,
-} from '../source/model'
-import { releasePolicyOf, releasePolicyProblems } from '../source/rules'
+} from '../../source/model'
+import {
+    releasePolicyOf,
+    releasePolicyProblems,
+} from '../../source/models/rules'
 import {
     defaultRunner,
     runnerProblems,
     type RunnerDecl,
-} from '../source/runner'
-import { buildDynamicProblems } from '../source/variables'
+} from '../../source/models/runner'
+import { buildDynamicProblems } from '../../source/models/variables'
 
 import {
     defaultConfig,
@@ -26,16 +29,16 @@ import {
     profileFor,
     suggestLinks,
     type PortDraftSeed,
-} from './primitive-profile'
+} from '../core/primitive-profile'
 import {
     primitiveInfo,
     type PlacementMode,
     type Primitive,
     type RolloutStrategy,
     type ServiceOrigin,
-} from './types'
+} from '../core/types'
 
-import type { ComposeSource } from './compose-source'
+import type { ComposeSource } from '../compose/compose-source'
 import type {
     ComponentLinkSpec,
     ComponentSpec,

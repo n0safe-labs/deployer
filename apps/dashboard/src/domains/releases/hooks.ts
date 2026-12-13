@@ -13,11 +13,11 @@ import type {
     ReleaseLogs,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { liveOrpc } from '@/lib/live-orpc'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { liveOrpc } from '@/lib/query/live-orpc'
 import { orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { releasesEndpoints } from './endpoints'
 import { releasesInvalidations } from './invalidations'

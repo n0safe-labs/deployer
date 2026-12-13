@@ -4,15 +4,14 @@ import type { Route } from 'next'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import type { LinkComponent } from '@deployer/ui/dashboard'
+import { cn, type LinkComponent } from '@deployer/ui/dashboard'
 
-import { isActivePath } from '@/lib/active-path'
-import { startNavigation } from '@/lib/navigation-progress'
-import { cn } from '@/lib/utils'
+import { isActivePath } from '@/lib/nav/active-path'
+import { startNavigation } from '@/lib/nav/navigation-progress'
 
 import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 
-export { isActivePath } from '@/lib/active-path'
+export { isActivePath } from '@/lib/nav/active-path'
 
 /** Only a plain left click navigates in the tab: everything else keeps its browser meaning. */
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>): boolean {

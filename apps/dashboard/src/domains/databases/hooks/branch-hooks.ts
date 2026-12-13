@@ -9,13 +9,13 @@ import type {
     DatabaseBranchMode,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { databasesEndpoints } from './endpoints'
-import { databasesInvalidations } from './invalidations'
+import { databasesEndpoints } from '../endpoints'
+import { databasesInvalidations } from '../invalidations'
 
 /**
  * The database detail screen's branch data.

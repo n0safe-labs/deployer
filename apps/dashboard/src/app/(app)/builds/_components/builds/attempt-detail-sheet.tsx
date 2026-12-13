@@ -32,7 +32,7 @@ import {
     shortSourceRef,
     signatureView,
 } from '@/domains/builds/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
 
 import { BuildLogPanel } from './build-log-panel'

@@ -21,9 +21,9 @@ import {
     useAcceptInvitation,
     useDeclineInvitation,
 } from '@/domains/organizations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { authClient, useSession } from '@/lib/auth'
-import { organizations } from '@/lib/orpc/organizations'
+import { organizations } from '@/domains/organizations/client'
 import { useQuery } from '@/lib/query'
 import { OrgInviteToken, Organizations, Signin } from '@/routes'
 

@@ -1,11 +1,11 @@
 import './globals.css'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
-import { Providers } from '@/components/providers'
-import { LocaleProvider } from '@/i18n/provider'
-import { getRequestLocale } from '@/i18n/server'
-import { siteUrl } from '@/lib/site-url'
-import { cn } from '@/lib/utils'
+import { Providers } from '@/components/providers/providers'
+import { LocaleProvider } from '@/i18n/core/provider'
+import { getRequestLocale } from '@/i18n/core/server'
+import { siteUrl } from '@/lib/api/site-url'
+import { cn } from '@deployer/ui/dashboard'
 
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'

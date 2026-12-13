@@ -10,11 +10,11 @@ import {
 } from '@deployer/bff-contracts/modules/group-access'
 import { toast } from '@deployer/ui/dashboard'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
 
-import { treeEndpoints } from './endpoints'
-import { treeInvalidations } from './invalidations'
+import { treeEndpoints } from '../endpoints'
+import { treeInvalidations } from '../invalidations'
 
 import type { QueryKey } from '@tanstack/react-query'
 

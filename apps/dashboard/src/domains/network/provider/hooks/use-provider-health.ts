@@ -6,7 +6,7 @@ import {
     useNetworkDnsZones,
     useNetworkOverview,
     useNetworkTunnels,
-} from '../hooks'
+} from '../../hooks'
 
 import {
     capabilityChecks,
@@ -15,7 +15,7 @@ import {
     type Finding,
     type ProviderFacts,
     type Source,
-} from './provider-findings'
+} from '../models/provider-findings'
 
 interface QueryLike<T> {
     data: T | undefined

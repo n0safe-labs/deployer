@@ -18,7 +18,7 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import {
     useChangeRole,
     useDeletePerson,
@@ -30,9 +30,13 @@ import {
 import {
     mayAdministerPerson,
     mayImpersonatePerson,
-} from '@/domains/access/person-model'
+} from '@/domains/access/models/person-model'
 import { authClient } from '@/lib/auth'
-import { generatePassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
+import {
+    generatePassword,
+    PASSWORD_MAX,
+    PASSWORD_MIN,
+} from '@/lib/auth/password'
 
 import { StepUpNotice, useStepUpBlocked } from './step-up'
 

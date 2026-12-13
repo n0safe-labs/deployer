@@ -3,7 +3,7 @@
 App-level helpers. Anything that needs `next/*` or TanStack Query lives here; the design system
 (`@deployer/ui/dashboard`, see `packages/ui/src/dashboard/README.md`) stays free of both.
 
-## app-link.tsx
+## nav/app-link.tsx
 
 `AppLink`, `NavLink` and `isActivePath` still exist as compatibility wrappers. Canonical hrefs are
 builder calls from `@/routes`, never typed internal paths:
@@ -23,21 +23,23 @@ import { Groups } from '@/routes'
   section; `className` and `children` may be functions of `active`.
 - **`isActivePath(pathname, href)`**: `/` matches only itself, everything else by prefix on a segment boundary.
 
-## lib/query/ — URL state (canonical)
+## url-state/ — URL state (canonical)
 
 Filters, sort and page of a list live in the URL, so a view can be shared, bookmarked and survives a reload.
-The canonical home is the `src/lib/query/` folder: the `param` DSL and pure helpers in
-`@/lib/query/search-params`, and `useUrlState` / `useListQuery` in `@/lib/query/use-search-param`.
+The canonical home is the `src/lib/url-state/` folder: the `param` DSL and pure helpers in
+`@/lib/url-state/search-params/search-params`, and `useUrlState` / `useListQuery` in
+`@/lib/url-state/use-search-param`.
 
-> **Collision warning:** bare `@/lib/query` is `src/lib/query.ts` — the TanStack Query wrappers
+> **Collision warning:** bare `@/lib/query` is `src/lib/query/index.ts` (re-exporting
+> `src/lib/query/tanstack.ts`) — the TanStack Query wrappers
 > (`useQuery`, `useInfiniteQuery`, `useQueries`) — not this folder. URL-state imports use the deep
-> folder paths (`@/lib/query/search-params`, `@/lib/query/use-search-param`); `NuqsProvider` is
-> deep-imported from `@/lib/query/NuqsProvider` and mounted by `Providers`
-> (`src/components/providers.tsx`).
+> folder paths (`@/lib/url-state/search-params/search-params`, `@/lib/url-state/use-search-param`);
+> `NuqsProvider` is deep-imported from `@/lib/url-state/NuqsProvider` and mounted by `Providers`
+> (`src/components/providers/providers.tsx`).
 
 ```tsx
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 const LIST = {
     q: param.string(),
@@ -67,13 +69,13 @@ set({ limit: 50, offset: 0 }) // several params in ONE call
   the page to 1, page/view changes push, and `clearFilters()` / `activeFilters` / `reset()` operate on
   the grammar params only.
 - Needs a Suspense boundary above the page for static rendering; `AppShell` already wraps page content in one.
-- Pure functions for tests and non-React code (from `@/lib/query/search-params`): `readUrlState(schema, searchParams)`,
+- Pure functions for tests and non-React code (from `@/lib/url-state/search-params/search-params`): `readUrlState(schema, searchParams)`,
   `buildSearch(schema, currentSearch, patch, options)`, `withSearch(pathname, search)`.
-- `@/lib/url-state` and `@/lib/use-url-state` were thin re-export shims and have been removed.
-  Import from the deep `@/lib/query/...` paths above (`@/lib/query/search-params`,
-  `@/lib/query/use-search-param`).
+- `@/lib/url-state` is now the real url-state folder (formerly under `@/lib/query/`); import from
+  the deep `@/lib/url-state/...` paths above (`@/lib/url-state/search-params/search-params`,
+  `@/lib/url-state/use-search-param`).
 
-## use-mutation-toast.ts
+## query/use-mutation-toast.ts
 
 `useMutationToast({ label, success, invalidate?, ...useMutationOptions })`: `useMutation` plus feedback.
 
@@ -89,7 +91,7 @@ set({ limit: 50, offset: 0 }) // several params in ONE call
 - Your own `onSuccess` / `onError` still run, after the toast. Prefer `mutate`; use `mutateAsync` only when something
   awaits it (a `ConfirmDialog`'s `onConfirm`), since failures are already reported.
 
-## query-keys.ts
+## query/query-keys.ts
 
 Conventions for non-oRPC queries (oRPC procedures already give you `.queryOptions()` and `.key()`): keys are
 `[scope, kind, ...params]`. `queryKeys.scope('releases')`, `queryKeys.list('releases', filters)`,
@@ -116,20 +118,20 @@ const query = useQuery({
 // A snapshot stream (one value replaces the last): `experimental_liveObservableOptions`.
 ```
 
-`liveOrpc` (`src/lib/live-orpc.ts`) is `orpc` with those two helpers attached; both are built from the same
+`liveOrpc` (`src/lib/query/live-orpc.ts`) is `orpc` with those two helpers attached; both are built from the same
 client and therefore share keys with the plain queries. The TanStack Query retry policy owns reconnection — do not
 hand-write a retry loop. `useNow` is for clocks only, never for scheduling a data read.
 
-## stream-feed.ts
+## query/stream-feed.ts
 
 `mergeStreamItems` is the pure reducer behind a live feed: de-duplicate by `id` (incoming wins), order by the
 event time, and keep the newest `limit`. Use it in `select` or a hook so a reconnect replay cannot duplicate a
-row; `domains/releases` and `domains/fleet/activity-model` wrap it for their own order/window.
+row; `domains/releases` and `domains/fleet/models/activity-model` wrap it for their own order/window.
 
-## nav.ts
+## nav/nav.ts
 
 Exports `WORK`, `ADMIN`, `INBOX`, `DEEP_LINKS` and `activeNavHref(pathname, items)` (there is no
-`isActive` here; `isActivePath` lives in `./active-path`). Every href is builder-based — a call to a
+`isActive` here; `isActivePath` lives in `./nav/active-path`). Every href is builder-based — a call to a
 builder from `@/routes` (`App()`, `Groups()`, `Releases()`, …), never a typed internal path — and each
 item may carry the `key` pressed after `g` to go there.
 
@@ -149,5 +151,5 @@ the Board from every page.
 `apps/dashboard` has both vitest configs and scripts: `vitest.config.mts` (node-only, for
 `src/**/*.spec.ts` and `perf/**/*.spec.ts`) behind `bun run test`, and `vitest.component.mts`
 (jsdom + Testing Library) behind `bun run test:component`. URL-state specs live beside the code in
-`src/lib/query/` (`search-params.spec.ts`, `list-query.spec.ts`, `nuqs-parsers.spec.ts`,
-`NuqsProvider.spec.ts`), alongside the legacy `url-state.spec.ts` in this folder.
+`src/lib/url-state/` (`search-params/search-params.spec.ts`, `search-params/list-query.spec.ts`,
+`search-params/nuqs-parsers.spec.ts`, `NuqsProvider.spec.ts`), alongside `url-state.spec.ts` there.

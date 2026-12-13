@@ -1,8 +1,13 @@
 import { GroupsPath, ServicesServiceId } from '@/routes'
 
-import { instancesOf, visibleEnvironments } from './environments'
-import { boundaryOf } from './exposure'
-import { ancestorChain, depthOf, pathOfGroup, pathOfService } from './path'
+import { instancesOf, visibleEnvironments } from '../environments/environments'
+import { boundaryOf } from '../network/exposure'
+import {
+    ancestorChain,
+    depthOf,
+    pathOfGroup,
+    pathOfService,
+} from '../core/path'
 import {
     ANY_SERVICE,
     ATTENTION_ADVICE,
@@ -11,9 +16,9 @@ import {
     type ReadinessContext,
     type Requirement,
 } from './readiness'
-import { EMPTY_CONTEXT } from './schema/types'
+import { EMPTY_CONTEXT } from '../schema/types'
 
-import type { GroupNode, ServiceNode, TreeState } from './types'
+import type { GroupNode, ServiceNode, TreeState } from '../core/types'
 
 /**
  * What the Groups page says about the whole company: a few figures and a short list of things worth

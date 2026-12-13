@@ -13,7 +13,7 @@ import {
 
 import { useFleetContainerLogs } from '@/domains/fleet/hooks'
 
-import { formatLogTime } from '../../../_utils/log-time'
+import { formatLogTime } from '../../../../../../domains/fleet/log-time'
 
 /** The container's logs, read on open and on Refresh; there is no log stream in this contract. */
 export function LogsTab({

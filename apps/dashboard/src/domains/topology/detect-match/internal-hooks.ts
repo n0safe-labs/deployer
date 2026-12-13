@@ -8,7 +8,7 @@ import type { FleetPlatformServices } from '@deployer/bff-contracts'
 import { useFleetContainers } from '@/domains/fleet/hooks'
 import { useQuery } from '@/lib/query'
 
-import { topologyEndpoints } from './endpoints'
+import { topologyEndpoints } from '../endpoints'
 
 import {
     groupInternal,

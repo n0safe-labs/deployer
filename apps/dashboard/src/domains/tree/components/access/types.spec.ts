@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_TREE, type GroupNode } from '../../types'
+import { EMPTY_TREE, type GroupNode } from '../../core/types'
 
 import {
     GROUP_ROLE_LABEL,
@@ -11,7 +11,7 @@ import {
     subjectLabel,
 } from './types'
 
-import type { GroupGrantView } from '../../access-store'
+import type { GroupGrantView } from '../../hooks/access-store'
 
 function grant(overrides: Partial<GroupGrantView> = {}): GroupGrantView {
     return {

@@ -16,34 +16,39 @@ import {
     type KeyValueItem,
 } from '@deployer/ui/dashboard'
 
-import { validateWrite } from '@/domains/tree/settings'
-import { removeSetting, setSetting } from '@/domains/tree/state'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
+import { validateWrite } from '@/domains/tree/settings-previews/settings'
+import { removeSetting, setSetting } from '@/domains/tree/core/state'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceId } from '@/routes'
 
-import { ReplaceTokenSheet } from '../dns-providers'
+import { ReplaceTokenSheet } from '../../components/dns-providers'
 import {
     useInspectDomain,
     useNetworkOverview,
     useNetworkTunnels,
     useUpdateDnsProvider,
     useVerifyDnsProvider,
-} from '../hooks'
-import { capabilitiesOf, kindOf, providerHref, usable } from '../provider-model'
-import { edgeMark, laneMark, tunnelMark } from '../words'
+} from '../../hooks'
+import {
+    capabilitiesOf,
+    kindOf,
+    providerHref,
+    usable,
+} from '../models/provider-model'
+import { edgeMark, laneMark, tunnelMark } from '../../core/words'
 
 import { TokenLine } from './provider-card'
-import { companyDefault } from './provider-default'
+import { companyDefault } from '../models/provider-default'
 import {
     carriesPublicEdge,
     carryingTunnel,
     groupSettingsHref,
-} from './provider-usage'
-import { useProviderHealth } from './use-provider-health'
-import { useProviderUsage } from './use-provider-usage'
+} from '../models/provider-usage'
+import { useProviderHealth } from '../hooks/use-provider-health'
+import { useProviderUsage } from '../hooks/use-provider-usage'
 
-import type { CapabilityCheck, Finding } from './provider-findings'
+import type { CapabilityCheck, Finding } from '../models/provider-findings'
 
 /**
  * What this account does for the platform, in three honest blocks (the edge, the DNS, who uses it),

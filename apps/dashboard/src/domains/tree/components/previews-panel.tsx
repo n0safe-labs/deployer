@@ -26,19 +26,19 @@ import {
 import { PreviewPolicyEditor } from '@/domains/previews/components/policy-editor'
 import { ProvidesPanel } from '@/domains/previews/components/provides-panel'
 import { TriggerRulesPanel } from '@/domains/previews/components/trigger-rules-panel'
-import { usePreviewWriter } from '@/domains/previews/use-preview-writer'
+import { usePreviewWriter } from '@/domains/previews/hooks/use-preview-writer'
 import {
     useDestroyPreview,
     useExtendPreview,
     useReleasePreviews,
 } from '@/domains/releases/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
-import { useNow } from '@/lib/use-now'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
+import { useNow } from '@/lib/state/use-now'
 import { ReleasesPreviews, ReleasesReleaseId } from '@/routes'
 
-import type { TreeState } from '../types'
+import type { TreeState } from '../core/types'
 
 const DAY_HOURS = 24
 

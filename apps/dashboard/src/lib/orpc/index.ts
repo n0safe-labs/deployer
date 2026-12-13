@@ -4,7 +4,7 @@ import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 import { appContract, type AppContract } from './app-contract'
 
@@ -42,22 +42,4 @@ export const orpc = createTanstackQueryUtils(orpcClient)
 export { appContract }
 export type { AppContract }
 
-/**
- * Was this failure "there is no such thing" rather than "the server could not answer"?
- *
- * oRPC carries the HTTP status on the error's `data` and a `code` on the error itself. A dead
- * link (a project someone deleted, an old bookmark) used to render the retryable "couldn't
- * read … check the API is reachable" box, which invites a retry that can never succeed.
- */
-export function isNotFound(error: unknown): boolean {
-    if (typeof error !== 'object' || error === null) return false
-    const candidate = error as {
-        code?: unknown
-        status?: unknown
-        data?: { status?: unknown; code?: unknown } | null
-    }
-    if (candidate.code === 'NOT_FOUND') return true
-    if (candidate.status === 404) return true
-    if (candidate.data?.status === 404) return true
-    return candidate.data?.code === 'NOT_FOUND'
-}
+export { isNotFound } from '../errors/http-errors'

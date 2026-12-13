@@ -4,10 +4,10 @@ import { useState } from 'react'
 
 import { Field, Select, TextInput } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { NetworkProviders } from '@/routes'
 
-import { useNetworkDnsProviders, useNetworkDnsZones } from './hooks'
+import { useNetworkDnsProviders, useNetworkDnsZones } from '../hooks'
 
 /**
  * A hostname under a domain one of the operator's DNS accounts manages.

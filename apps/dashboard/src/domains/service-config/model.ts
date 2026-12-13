@@ -11,7 +11,7 @@ import type {
     ServiceRuntimeDriftKind,
 } from '@deployer/bff-contracts'
 
-import { textValue } from '@/lib/text'
+import { textValue } from '@/lib/format/text-humanize/text'
 
 // ── types ────────────────────────────────────────────────────────────────────
 

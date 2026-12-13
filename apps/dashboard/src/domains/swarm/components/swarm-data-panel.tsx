@@ -26,7 +26,7 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Audit } from '@/routes'
 
 import {

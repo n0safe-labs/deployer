@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 
 import { errorMessage } from '@deployer/ui/dashboard'
 
-import { hasValue, validateWrite } from '../tree/settings'
-import { removeSetting, setSetting } from '../tree/state'
+import { hasValue, validateWrite } from '../../tree/settings-previews/settings'
+import { removeSetting, setSetting } from '../../tree/core/state'
 
-import type { SettingValue, TreeState } from '../tree/types'
+import type { SettingValue, TreeState } from '../../tree/core/types'
 
 export interface PreviewWriteError {
     key: string

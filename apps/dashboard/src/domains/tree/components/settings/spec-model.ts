@@ -1,11 +1,15 @@
 import { availabilityOf } from '../../schema/availability'
-import { levelsOf, resolveSetting, sameValue } from '../../settings'
+import {
+    levelsOf,
+    resolveSetting,
+    sameValue,
+} from '../../settings-previews/settings'
 import {
     ENV_KINDS,
     type EnvKind,
     type SettingValue,
     type TreeState,
-} from '../../types'
+} from '../../core/types'
 import { formatValue } from '../provenance-chip'
 
 import { EDITOR_KEYS } from './sections'

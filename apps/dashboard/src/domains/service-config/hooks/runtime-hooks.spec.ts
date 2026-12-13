@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 // client and the toast layer. Neither is exercised here; stubbing them keeps
 // this a Node test of the draft model (the config has no DOM).
 vi.mock('@/lib/orpc', () => ({ orpc: {}, orpcClient: {} }))
-vi.mock('@/lib/use-mutation-toast', () => ({ useMutationToast: vi.fn() }))
-vi.mock('@/lib/invalidation', () => ({
+vi.mock('@/lib/query/use-mutation-toast', () => ({ useMutationToast: vi.fn() }))
+vi.mock('@/lib/query/invalidation', () => ({
     defineInvalidations: vi.fn(),
     wrapWithInvalidations: vi.fn(),
 }))
-vi.mock('./endpoints', () => ({ serviceConfigEndpoints: {} }))
-vi.mock('./invalidations', () => ({ serviceConfigInvalidations: {} }))
+vi.mock('../endpoints', () => ({ serviceConfigEndpoints: {} }))
+vi.mock('../invalidations', () => ({ serviceConfigInvalidations: {} }))
 
 import {
     serviceRuntimeSaveBodySchema,

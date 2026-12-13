@@ -13,8 +13,8 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { EXPOSURE_ORDER, exposureLabel } from '../../exposure'
-import { pathOfNode, servicesBelow } from '../../path'
+import { EXPOSURE_ORDER, exposureLabel } from '../../network/exposure'
+import { pathOfNode, servicesBelow } from '../../core/path'
 import {
     ancestorChoices,
     portProblems,
@@ -23,11 +23,11 @@ import {
     setPortExposure,
     settingsHref,
     type ReachRung,
-} from '../../routing'
-import { addPort } from '../../state'
-import { useTree } from '../../store'
+} from '../../routing-policy/routing'
+import { addPort } from '../../core/state'
+import { useTree } from '../../core/store'
 
-import type { Exposure, GroupNode, ServicePort } from '../../types'
+import type { Exposure, GroupNode, ServicePort } from '../../core/types'
 
 const PROTOCOLS: readonly ServicePort['protocol'][] = [
     'http',

@@ -5,10 +5,10 @@ import { useEffect, useState } from 'react'
 
 import type { ProjectServiceRow, ProjectSummary } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpc } from '@/lib/orpc'
 import { useQueries, useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { servicesIndexEndpoints } from './endpoints'
 import { servicesIndexInvalidations } from './invalidations'

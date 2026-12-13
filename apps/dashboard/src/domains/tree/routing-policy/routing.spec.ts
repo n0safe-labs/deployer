@@ -21,7 +21,7 @@ import {
     suggestAlias,
     suggestVariable,
 } from './routing'
-import { ROOT_ID, type TreeState } from './types'
+import { ROOT_ID, type TreeState } from '../core/types'
 
 /**
  * company

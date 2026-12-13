@@ -1,6 +1,6 @@
 import { ancestorsOf, indexChildren } from './expand'
 
-import type { InfraEdge, InfraEvent, InfraGraph, InfraNode } from './types'
+import type { InfraEdge, InfraEvent, InfraGraph, InfraNode } from '../types'
 
 /**
  * Questions worth asking of the graph.

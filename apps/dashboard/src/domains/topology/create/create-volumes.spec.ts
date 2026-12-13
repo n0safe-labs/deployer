@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { volumesForCreate } from './create-volumes'
 
-import type { PlannedVolume } from './compose'
+import type { PlannedVolume } from '../compose/compose'
 
 const SERVICE = '11111111-2222-3333-4444-555555555555'
 

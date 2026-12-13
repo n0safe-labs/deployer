@@ -2,8 +2,8 @@
 
 import { useParams } from 'next/navigation'
 
-import { ZoneDetail } from '@/domains/network/zones/zone-detail'
-import { decodeSegment } from '@/domains/network/zones/zone-model'
+import { ZoneDetail } from '@/domains/network/zones/panels/zone-detail'
+import { decodeSegment } from '@/domains/network/zones/models/zone-model'
 
 /**
  * One zone of a provider account: its facts and its records. Both ids come from the address;

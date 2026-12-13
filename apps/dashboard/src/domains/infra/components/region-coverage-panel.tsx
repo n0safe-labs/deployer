@@ -3,7 +3,7 @@ import { Panel, StatusMark } from '@deployer/ui/dashboard'
 import {
     regionTone,
     type RegionCoverageGroup,
-} from '@/domains/fleet/regions-model'
+} from '@/domains/fleet/models/regions-model'
 
 /**
  * Region coverage, as data. The caller passes the groups it derived from the

@@ -37,8 +37,8 @@ import {
     type Registry,
     type RegistryProbe,
 } from '@/domains/registries/model'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Services } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

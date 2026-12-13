@@ -44,7 +44,7 @@
  * | Back/forward navigation | Next.js router state, as stock |
  * | `pathname` | Left `undefined` — nuqs falls back to `location.pathname`, what `usePathname()` returns client-side |
  *
- * Import this module directly (`@/lib/query/NuqsProvider`); it is deliberately not exported
+ * Import this module directly (`@/lib/url-state/NuqsProvider`); it is deliberately not exported
  * from the `./index` barrel, so barrel consumers never pull this `'use client'` adapter in.
  * Adapted from the archived app's adapter (`archive/apps/web/src/utils/providers/`).
  */

@@ -17,10 +17,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useContainer } from '@/domains/containers/hooks'
-import { containerMark } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { containerMark } from '@/domains/fleet/models/labels'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Fleet, FleetContainers } from '@/routes'
 
 import { ContainerActions } from './_components/container-actions'

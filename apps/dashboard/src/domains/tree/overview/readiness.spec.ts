@@ -14,13 +14,13 @@ import {
     type ReadinessContext,
     type Requirement,
 } from './readiness'
-import { EMPTY_CONTEXT } from './schema/types'
+import { EMPTY_CONTEXT } from '../schema/types'
 import {
     ROOT_ID,
     type GroupNode,
     type SettingEntry,
     type TreeState,
-} from './types'
+} from '../core/types'
 
 function group(
     id: string,

@@ -4,16 +4,16 @@ import { useState } from 'react'
 
 import { Badge, Button, InlineAlert } from '@deployer/ui/dashboard'
 
-import { resolveSetting } from '../../tree/settings'
-import { previewProvidesFor } from '../from-tree'
-import { parseProvides, serializeProvides } from '../settings'
+import { resolveSetting } from '../../tree/settings-previews/settings'
+import { previewProvidesFor } from '../core/from-tree'
+import { parseProvides, serializeProvides } from '../core/settings'
 
 import { ProvidesEditor } from './provides-editor'
 import { SourceLine } from './source-line'
 
-import type { TreeState } from '../../tree/types'
-import type { PreviewProvides } from '../types'
-import type { PreviewWriter } from '../use-preview-writer'
+import type { TreeState } from '../../tree/core/types'
+import type { PreviewProvides } from '../core/types'
+import type { PreviewWriter } from '../hooks/use-preview-writer'
 
 function documentKey(provides: PreviewProvides): string {
     return JSON.stringify(provides)

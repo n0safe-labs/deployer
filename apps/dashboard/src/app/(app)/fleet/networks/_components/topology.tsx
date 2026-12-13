@@ -2,7 +2,7 @@
 
 import { useId, useMemo } from 'react'
 
-import type { FleetNetwork } from '@/domains/fleet/swarm-hooks'
+import type { FleetNetwork } from '@/domains/fleet/hooks/swarm-hooks'
 
 const WIDTH = 760
 const LEFT = 170

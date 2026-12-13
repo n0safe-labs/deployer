@@ -7,10 +7,10 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
-import { groupRoleSchema, type GroupRole } from '../../access-store'
-import type { TreeState } from '../../types'
+import { groupRoleSchema, type GroupRole } from '../../hooks/access-store'
+import type { TreeState } from '../../core/types'
 
 import {
     GROUP_ROLE_OPTIONS,

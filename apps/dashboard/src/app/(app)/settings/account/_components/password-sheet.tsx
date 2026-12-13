@@ -8,9 +8,9 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { useChangePassword } from '@/domains/settings/hooks'
-import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
 
 /**
  * Change the password. Other devices are signed out unless the box is cleared: a password

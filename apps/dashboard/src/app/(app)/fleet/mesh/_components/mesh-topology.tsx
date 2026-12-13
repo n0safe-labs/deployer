@@ -11,8 +11,11 @@ import {
     shortId,
 } from '@deployer/ui/dashboard'
 
-import { toPercent } from '@/domains/fleet/labels'
-import { layoutMeshTopology, topologyState } from '@/domains/fleet/mesh-model'
+import { toPercent } from '@/domains/fleet/models/labels'
+import {
+    layoutMeshTopology,
+    topologyState,
+} from '@/domains/fleet/models/mesh-model'
 
 function loadWord(load: number | null): string {
     return load === null ? 'Idle' : `${String(toPercent(load) ?? 0)}%`

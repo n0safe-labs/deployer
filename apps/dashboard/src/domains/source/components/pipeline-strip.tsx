@@ -3,8 +3,8 @@ import {
     type BuildDecl,
     type SourceDecl,
 } from '@/domains/source/model'
-import type { RunnerDecl } from '@/domains/source/runner'
-import { cn } from '@/lib/utils'
+import type { RunnerDecl } from '@/domains/source/models/runner'
+import { cn } from '@deployer/ui/dashboard'
 
 /**
  * Source, build, image, run: the chain a release goes through, in the order it happens. A step

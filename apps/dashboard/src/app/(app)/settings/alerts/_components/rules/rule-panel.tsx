@@ -18,8 +18,8 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { useDeleteAlertRule } from './alert-control-hooks'
-import { conditionWords } from './alert-words'
+import { useDeleteAlertRule } from '../alert-control-hooks'
+import { conditionWords } from '../alert-words'
 import { AlertRuleSheet } from './rule-sheet'
 
 function targetWords(rule: AlertRule): string {

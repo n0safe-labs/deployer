@@ -3,9 +3,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { serviceRuntimeEndpoints } from './endpoints'
 import { serviceRuntimeInvalidations } from './invalidations'

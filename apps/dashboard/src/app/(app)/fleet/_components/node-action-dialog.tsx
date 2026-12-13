@@ -4,7 +4,10 @@ import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
 import { ConfirmDialog } from '@deployer/ui/dashboard'
 
 import { useChangeNode } from '@/domains/fleet/hooks'
-import { NODE_ACTION_COPY, nodeActionConsequence } from '@/domains/fleet/labels'
+import {
+    NODE_ACTION_COPY,
+    nodeActionConsequence,
+} from '@/domains/fleet/models/labels'
 
 /**
  * One confirmation for the six node lifecycle actions. Mounted only while an action is pending

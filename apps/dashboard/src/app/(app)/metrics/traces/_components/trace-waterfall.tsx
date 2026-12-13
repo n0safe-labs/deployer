@@ -15,15 +15,15 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { useTraceDetail } from '@/domains/platform-metrics/hooks'
 import { readErrorFacts } from '@/domains/platform-metrics/model'
 import {
     formatDurationMs,
     traceLinks,
     traceRows,
-} from '@/domains/platform-metrics/observability.model'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/platform-metrics/models/observability.model'
+import { AppLink } from '@/lib/nav/app-link'
 
 const STATUS = {
     ok: { tone: 'live', word: 'Ok' },

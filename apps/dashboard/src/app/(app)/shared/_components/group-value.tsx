@@ -1,6 +1,6 @@
 import { groupHref } from '@/domains/tree/components/path-crumbs'
-import type { SharedGroupRef } from '@/domains/tree/shared-ports'
-import { AppLink } from '@/lib/app-link'
+import type { SharedGroupRef } from '@/domains/tree/network/shared-ports'
+import { AppLink } from '@/lib/nav/app-link'
 
 /** A group as a path link; the owner group and an ancestor exposure both use it. */
 export function GroupValue({ group }: { group: SharedGroupRef | null }) {

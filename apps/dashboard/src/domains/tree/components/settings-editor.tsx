@@ -38,7 +38,7 @@ import { SettingsEditorSkeleton } from './settings/skeleton'
 import { availabilityMap, editorSpecs } from './settings/spec-model'
 import { useSettingsUrl } from './settings/use-settings-section'
 
-import type { TreeState } from '../types'
+import type { TreeState } from '../core/types'
 import type { Apply, SchemaEditorContext } from './settings/types'
 
 export { useSettingsSection } from './settings/use-settings-section'

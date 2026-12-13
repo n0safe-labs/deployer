@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import { ruleFor, slugify, toTraefikConfig, toYaml } from './traefik'
 
-import type { ProjectTopologyState } from './seed'
+import type { ProjectTopologyState } from '../core/seed'
 import type {
     LoadBalancerDecl,
     MiddlewareDecl,
     RouterDecl,
     ServiceTopology,
-} from './types'
+} from '../core/types'
 
 function service(id: string, replicas = 2): ServiceTopology {
     return {

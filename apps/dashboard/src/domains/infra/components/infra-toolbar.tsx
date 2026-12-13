@@ -10,13 +10,13 @@ import {
     cn,
 } from '@deployer/ui/dashboard'
 
-import { envKindsIn } from '../build'
+import { envKindsIn } from '../core/build'
 import {
     allowedNodes,
     expandToDepth,
     expansionForMatches,
     visibleGraph,
-} from '../expand'
+} from '../core/expand'
 import {
     ENV_KINDS,
     type EnvKind,

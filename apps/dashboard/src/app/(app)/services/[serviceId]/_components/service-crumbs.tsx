@@ -3,9 +3,9 @@
 import { Breadcrumbs } from '@deployer/ui/dashboard'
 
 import { PathCrumbs } from '@/domains/tree/components/path-crumbs'
-import { serviceById } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
+import { serviceById } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups } from '@/routes'
 
 /**

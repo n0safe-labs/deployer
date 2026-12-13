@@ -32,7 +32,7 @@ import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
 import {
     useReplayDeadLetter,
     useReleaseQueueDeadLetters,
-} from '@/domains/releases/dead-letter-hooks'
+} from '@/domains/releases/hooks/dead-letter-hooks'
 import { useReleaseQueue } from '@/domains/releases/hooks'
 import {
     DEAD_LETTER_REASON_OPTIONS,
@@ -44,9 +44,9 @@ import {
     projectSlotText,
     queueCountsWords,
 } from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Releases, ReleasesReleaseId, ServicesServiceId } from '@/routes'
 
 /**

@@ -1,19 +1,19 @@
-import { visibleEnvironments } from '../environments'
+import { visibleEnvironments } from '../environments/environments'
 import {
     ancestorChain,
     descendantGroups,
     groupById,
     serviceById,
     servicesBelow,
-} from '../path'
+} from '../core/path'
 import {
     constraintOf,
     excludingStep,
     formatMinutes,
     nameOfNode,
-} from '../policy'
-import { baselineChoices } from '../previews'
-import { hasValue, resolveSetting } from '../settings'
+} from '../routing-policy/policy'
+import { baselineChoices } from '../settings-previews/previews'
+import { hasValue, resolveSetting } from '../settings-previews/settings'
 
 import {
     PROVIDER_KINDS,
@@ -28,7 +28,7 @@ import {
     type Subject,
 } from './types'
 
-import type { EnvKind, SettingValue, TreeState } from '../types'
+import type { EnvKind, SettingValue, TreeState } from '../core/types'
 
 /**
  * Evaluating the schema against the tree: is a setting editable here, which of its choices are

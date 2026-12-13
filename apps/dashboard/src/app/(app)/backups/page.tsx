@@ -37,7 +37,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useBackups,
     useBackupRuns,
@@ -76,7 +76,7 @@ import {
     shortChecksum,
     sourceDestinationLabel,
 } from '@/domains/backups/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Audit, Databases } from '@/routes'
 
 const columns: DataTableColumn<BackupsItem>[] = [

@@ -8,8 +8,8 @@ import {
     type LucideIcon,
 } from 'lucide-react'
 
-import { visibleEnvironments } from '../../environments'
-import { ENV_KINDS, type EnvKind, type TreeState } from '../../types'
+import { visibleEnvironments } from '../../environments/environments'
+import { ENV_KINDS, type EnvKind, type TreeState } from '../../core/types'
 
 /**
  * Names and glyphs for kinds of environment. The lens itself (the pill, `?env=`) lives in

@@ -18,10 +18,10 @@ import {
 
 import { useReleaseApprovals } from '@/domains/releases/hooks'
 import { approvalProgressLabel } from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { useOnline } from '@/lib/offline/use-online'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Releases } from '@/routes'
 
 import { approvalStateMark } from './_components/approval-model'

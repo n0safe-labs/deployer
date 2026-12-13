@@ -39,11 +39,11 @@ import {
     useInspectDomain,
 } from '@/domains/network/hooks'
 import { useService } from '@/domains/services/hooks'
-import { groupById } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
-import { setSetting } from '@/domains/tree/state'
-import { AppLink } from '@/lib/app-link'
-import { useNow } from '@/lib/use-now'
+import { groupById } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import { setSetting } from '@/domains/tree/core/state'
+import { AppLink } from '@/lib/nav/app-link'
+import { useNow } from '@/lib/state/use-now'
 import { NetworkProviders } from '@/routes'
 
 import {
@@ -56,7 +56,7 @@ import {
 } from './use-domain-setup'
 
 import type { SchemaEditorContext } from './types'
-import type { GroupNode, TreeState } from '../../types'
+import type { GroupNode, TreeState } from '../../core/types'
 
 /**
  * The Domains and DNS page, below the two settings that name the domain and its account.

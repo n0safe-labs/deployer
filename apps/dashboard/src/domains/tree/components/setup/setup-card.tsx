@@ -4,8 +4,8 @@ import { useEffect } from 'react'
 
 import { Button, ProgressBar } from '@deployer/ui/dashboard'
 
-import { ancestorChain, groupById } from '../../path'
-import { ANY_SERVICE, isUnmet, progressOf } from '../../readiness'
+import { ancestorChain, groupById } from '../../core/path'
+import { ANY_SERVICE, isUnmet, progressOf } from '../../overview/readiness'
 
 import {
     dismiss,

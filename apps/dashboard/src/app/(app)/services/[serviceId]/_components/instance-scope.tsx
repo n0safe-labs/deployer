@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 
 import { cn } from '@deployer/ui/dashboard'
 
-import type { Instance } from '@/domains/tree/environments'
+import type { Instance } from '@/domains/tree/environments/environments'
 
 const CHIP =
     'inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium'

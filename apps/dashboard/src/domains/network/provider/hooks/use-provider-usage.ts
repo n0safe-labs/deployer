@@ -3,15 +3,15 @@
 import { useParams } from 'next/navigation'
 import { useMemo } from 'react'
 
-import { useTree } from '@/domains/tree/store'
+import { useTree } from '@/domains/tree/core/store'
 
-import { useNetworkTunnels } from '../hooks'
+import { useNetworkTunnels } from '../../hooks'
 
 import {
     carriesPublicEdge,
     providerUsage,
     type ProviderUsage,
-} from './provider-usage'
+} from '../models/provider-usage'
 
 /**
  * Which groups and services use each account, from the tree. `null` until the tree has been read:

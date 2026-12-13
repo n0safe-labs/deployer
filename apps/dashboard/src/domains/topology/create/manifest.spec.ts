@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptySource } from '../source/model'
+import { emptySource } from '../../source/model'
 
 import { newDraft, proposeLinks, type ComponentDraft } from './create-draft'
 import { renderManifest } from './manifest'

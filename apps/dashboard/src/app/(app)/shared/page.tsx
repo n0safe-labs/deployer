@@ -23,11 +23,11 @@ import {
     sharedPortRows,
     sortSharedPorts,
     type SharedPortRow,
-} from '@/domains/tree/shared-ports'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+} from '@/domains/tree/network/shared-ports'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import {
     Infrastructure,
     Services,

@@ -16,7 +16,7 @@ import {
     type UseRow,
 } from './uses-model'
 
-import type { SettingEntry, TreeState } from '../../types'
+import type { SettingEntry, TreeState } from '../../core/types'
 
 const group = (
     id: string,

@@ -15,7 +15,7 @@ import {
 
 import { MetricChart } from '@/components/charts/metric-chart'
 import { useContainerMetrics } from '@/domains/containers/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceId } from '@/routes'
 
 function MonoList({ items, empty }: { items: string[]; empty: string }) {

@@ -16,7 +16,7 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { NumberField } from '@/domains/service-config/fields'
+import { NumberField } from '@/domains/service-config/components/fields'
 
 const EVENT_OPTIONS = [
     {

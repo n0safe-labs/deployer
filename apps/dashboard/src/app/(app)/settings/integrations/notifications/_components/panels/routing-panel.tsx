@@ -15,14 +15,14 @@ import {
     Switch,
 } from '@deployer/ui/dashboard'
 
-import { useDeleteRoute, useRoutes, useUpdateRouteInline } from './hooks'
+import { useDeleteRoute, useRoutes, useUpdateRouteInline } from '../hooks'
 import {
     readinessSummary,
     scopeWords,
     severityWords,
     windowWords,
-} from './model'
-import { RouteSheet } from './route-sheet'
+} from '../model'
+import { RouteSheet } from '../route-sheet'
 
 function EnabledSwitch({ route }: { route: NotificationRoute }) {
     const update = useUpdateRouteInline()

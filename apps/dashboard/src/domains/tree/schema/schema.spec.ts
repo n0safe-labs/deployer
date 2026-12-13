@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { KEYS } from '../catalog'
-import { declareEnvironment, setAllow, setSetting } from '../state'
-import { ROOT_ID, type TreeState } from '../types'
+import { KEYS } from '../core/catalog'
+import { declareEnvironment, setAllow, setSetting } from '../core/state'
+import { ROOT_ID, type TreeState } from '../core/types'
 
 import {
     allowedProviderIds,

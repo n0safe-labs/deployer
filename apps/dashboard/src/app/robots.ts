@@ -1,4 +1,4 @@
-import { siteUrl } from '@/lib/site-url'
+import { siteUrl } from '@/lib/api/site-url'
 
 import type { MetadataRoute } from 'next'
 

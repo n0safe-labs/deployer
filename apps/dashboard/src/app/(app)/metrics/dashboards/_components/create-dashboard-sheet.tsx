@@ -10,7 +10,7 @@ import {
     RANGE_PRESETS,
     rangePreset,
     type RangePreset,
-} from '@/domains/platform-metrics/observability.model'
+} from '@/domains/platform-metrics/models/observability.model'
 
 const STEPS = [60, 300, 900, 3_600] as const
 

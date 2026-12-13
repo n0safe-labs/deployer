@@ -5,11 +5,11 @@ import { useState } from 'react'
 
 import { Button, Panel, Skeleton } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import { SetupInlineFix } from '../setup/inline-fix'
 
-import type { AttentionItem } from '../../overview'
+import type { AttentionItem } from '../../overview/overview'
 
 const COLLAPSED = 5
 

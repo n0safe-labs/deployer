@@ -7,7 +7,7 @@ import {
     runnerFromDetection,
     splitRepository,
 } from './detect'
-import { defaultBuild } from './model'
+import { defaultBuild } from '../model'
 import { defaultRunner } from './runner'
 
 describe('repository detection', () => {

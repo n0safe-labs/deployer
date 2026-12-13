@@ -22,10 +22,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useIncidents, useServiceCatalog } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { isForbiddenError, isNotFound } from '@/lib/errors/http-errors'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import {
     InboxIncidentsIncidentId,
     SettingsIntegrationsNotifications,
@@ -38,7 +38,6 @@ import {
 } from '../_components/inbox-model'
 import { InboxTabs } from '../_components/inbox-tabs'
 
-import { isForbiddenError } from './_components/incident-errors'
 import {
     INCIDENT_WINDOW_LABELS,
     INCIDENT_WINDOWS,

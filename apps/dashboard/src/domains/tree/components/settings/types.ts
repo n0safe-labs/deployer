@@ -5,7 +5,7 @@ import type {
     SettingSpec,
     SettingsSchema,
 } from '../../schema/types'
-import type { EnvKind, TreeState } from '../../types'
+import type { EnvKind, TreeState } from '../../core/types'
 
 /** Applies a change to the tree. `label` is a human sentence ("Set Owner to platform") used by undo toasts. */
 export type Apply = (

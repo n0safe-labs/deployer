@@ -41,10 +41,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
-import { GraphLink } from '@/components/graph-link'
+import { GraphLink } from '@/domains/infra/components/graph-link'
 import { nodeIds } from '@/domains/infra/types'
-import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
-import { useRestartService } from '@/domains/service-config/runtime-hooks'
+import { useServiceHealth } from '@/domains/service-config/hooks/service-health-hooks'
+import { useRestartService } from '@/domains/service-config/hooks/runtime-hooks'
 import { useApplyEnvironmentChanges } from '@/domains/service-runtime/hooks'
 import {
     useAttachServiceDomain,
@@ -61,25 +61,28 @@ import {
     releaseInScope,
 } from '@/domains/services-index/overview-status'
 import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
-import { useServiceComposeReview } from '@/domains/topology/compose-review-hooks'
+import { useServiceComposeReview } from '@/domains/topology/compose/compose-review-hooks'
 import {
     composeGateBlocks,
     composeGateStatusOf,
     composeSourceIdentityFromService,
     provisionalComposeSource,
-} from '@/domains/topology/compose-review-server'
-import { useProjectTopology } from '@/domains/topology/store'
+} from '@/domains/topology/compose/compose-review-server'
+import { useProjectTopology } from '@/domains/topology/core/store'
 import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
 import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
-import { instancesOf, visibleEnvironments } from '@/domains/tree/environments'
-import { groupById, internalName, pathOfNode } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
-import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
-import { textValue } from '@/lib/text'
+import {
+    instancesOf,
+    visibleEnvironments,
+} from '@/domains/tree/environments/environments'
+import { groupById, internalName, pathOfNode } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
+import { isNotFound } from '@/lib/errors/http-errors'
+import { addressOf, serviceTypeLabel } from '@/domains/services/format'
+import { textValue } from '@/lib/format/text-humanize/text'
 import { Groups, GroupsPath, Releases, ReleasesReleaseId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

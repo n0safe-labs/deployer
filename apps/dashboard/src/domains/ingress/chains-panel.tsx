@@ -18,8 +18,8 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { GroupPicker } from '@/domains/tree/components/group-picker'
-import { useTree } from '@/domains/tree/store'
+import { GroupPicker } from '@/domains/tree/components/groups-projects/group-picker'
+import { useTree } from '@/domains/tree/core/store'
 
 import {
     useCreateIngressChain,

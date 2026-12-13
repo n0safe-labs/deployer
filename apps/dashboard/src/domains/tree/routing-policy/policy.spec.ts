@@ -7,21 +7,26 @@ import {
     ladderOf,
     violationsOf,
 } from './policy'
-import { specOf } from './schema/default-schema'
+import { specOf } from '../schema/default-schema'
 import {
     EMPTY_CONTEXT,
     type SchemaContext,
     type SettingSpec,
-} from './schema/types'
-import { resolveSetting } from './settings'
+} from '../schema/types'
+import { resolveSetting } from '../settings-previews/settings'
 import {
     allowProblem,
     clearAllow,
     removeSetting,
     setAllow,
     setSetting,
-} from './state'
-import { ROOT_ID, type Allow, type SettingEntry, type TreeState } from './types'
+} from '../core/state'
+import {
+    ROOT_ID,
+    type Allow,
+    type SettingEntry,
+    type TreeState,
+} from '../core/types'
 
 const g = (id: string, parentId: string | null, slug: string) => ({
     id,

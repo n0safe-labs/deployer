@@ -20,7 +20,7 @@ import {
     errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { NetworkProviders } from '@/routes'
 
 import {
@@ -29,8 +29,8 @@ import {
     useNetworkDnsZones,
     usePrepareDomain,
     useServePublicLane,
-} from './hooks'
-import { domainValidationError } from './records'
+} from '../hooks'
+import { domainValidationError } from '../core/records'
 
 type OptionValues = Record<string, string | boolean>
 

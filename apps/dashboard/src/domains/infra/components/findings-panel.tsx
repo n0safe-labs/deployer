@@ -7,7 +7,7 @@ import { CountBadge, EmptyState, cn } from '@deployer/ui/dashboard'
 import { KindIcon } from './infra-visuals'
 import { ENV_WORD } from './view-model'
 
-import type { FindingSeverity, InfraFinding } from '../findings'
+import type { FindingSeverity, InfraFinding } from '../core/findings'
 import type { InfraGraph } from '../types'
 
 const GROUPS: readonly {

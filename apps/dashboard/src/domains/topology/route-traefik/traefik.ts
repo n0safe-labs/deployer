@@ -1,11 +1,11 @@
-import type { ProjectTopologyState } from './seed'
+import type { ProjectTopologyState } from '../core/seed'
 import type {
     LoadBalancerDecl,
     MiddlewareDecl,
     PortDecl,
     RouterDecl,
     ServiceTopology,
-} from './types'
+} from '../core/types'
 
 /**
  * Turns a project's routing model into Traefik v3 DYNAMIC configuration (the file provider): the

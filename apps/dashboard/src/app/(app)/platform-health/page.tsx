@@ -22,8 +22,8 @@ import {
     subsystemCounts,
     subsystemStateLabel,
     subsystemTone,
-} from '@/domains/platform-metrics/platform-health.model'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/platform-metrics/models/platform-health.model'
+import { AppLink } from '@/lib/nav/app-link'
 
 /**
  * The platform's default operational verdict.

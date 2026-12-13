@@ -11,8 +11,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useAcks, useAcknowledgeAck } from './hooks'
-import { ackWords } from './model'
+import { useAcks, useAcknowledgeAck } from '../hooks'
+import { ackWords } from '../model'
 
 /**
  * Alerts → Acknowledgements.

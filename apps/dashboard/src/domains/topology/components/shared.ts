@@ -1,8 +1,8 @@
 import type { SelectOption } from '@deployer/ui/dashboard'
 
-import { EXPOSURE_LABEL, EXPOSURES } from '../types'
+import { EXPOSURE_LABEL, EXPOSURES } from '../core/types'
 
-import type { Exposure } from '../types'
+import type { Exposure } from '../core/types'
 
 /** Small option lists and guards the topology forms share. */
 

@@ -1,4 +1,4 @@
-import { canReach, exposureRank } from './match'
+import { canReach, exposureRank } from '../detect-match/match'
 import { EVERY_SERVICE } from './types'
 
 import type {

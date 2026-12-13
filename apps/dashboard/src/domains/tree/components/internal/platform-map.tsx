@@ -14,7 +14,10 @@ import {
 
 import { Button, cn, Panel, StatusMark } from '@deployer/ui/dashboard'
 
-import type { InternalLink, InternalService } from '@/domains/topology/internal'
+import type {
+    InternalLink,
+    InternalService,
+} from '@/domains/topology/detect-match/internal'
 
 import {
     blastRadius,

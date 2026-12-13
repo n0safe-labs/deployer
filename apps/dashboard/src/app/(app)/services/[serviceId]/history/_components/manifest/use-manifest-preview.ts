@@ -14,9 +14,9 @@ import type { ServiceHistoryManifestPreview } from '@deployer/bff-contracts'
 
 import { serviceConfigEndpoints } from '@/domains/service-config/endpoints'
 import { serviceConfigInvalidations } from '@/domains/service-config/invalidations'
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 export interface ApplyManifestWithPlanInput {
     text: string

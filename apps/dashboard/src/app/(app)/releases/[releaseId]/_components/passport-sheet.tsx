@@ -29,7 +29,7 @@ import {
     manifestIntegrityLabel,
     passportTimelineTone,
 } from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId } from '@/routes'
 
 /** The refusal's own words, so a missing and a tampered seal never read the same. */

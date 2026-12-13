@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 
 import { useSchemaContext } from '@/domains/tree/schema'
 
-import { useTree } from '../../store'
+import { useTree } from '../../core/store'
 
 import { resolveUses, type ResolvedUse } from './uses-model'
 

@@ -10,7 +10,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useAccessOverview } from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import type { ReactNode } from 'react'
 import {

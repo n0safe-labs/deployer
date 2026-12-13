@@ -12,9 +12,9 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { usePeople } from '@/domains/access/hooks'
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { accessExtrasEndpoints } from './endpoints'
 import { accessExtrasInvalidations } from './invalidations'

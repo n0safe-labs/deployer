@@ -4,7 +4,7 @@ import { Users } from 'lucide-react'
 
 import { PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { useSession } from '@/lib/auth'
 import { Access, Groups } from '@/routes'
 

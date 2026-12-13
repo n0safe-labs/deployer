@@ -18,8 +18,8 @@ import {
     useOrganizationsContext,
     useSwitchOrganization,
 } from '@/domains/organizations/hooks'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { CreateOrganizationSheet } from './_components/create-organization-sheet'
 

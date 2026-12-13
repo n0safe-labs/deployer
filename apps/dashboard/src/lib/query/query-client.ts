@@ -17,29 +17,13 @@
 
 import { QueryClient, type QueryCache } from '@tanstack/react-query'
 
+import { isUnauthorized } from '../errors/http-errors'
+
+export { isUnauthorized }
+
 export interface CreateQueryClientOptions {
     /** Cache built by the caller (providers passes its watchdog cache). */
     queryCache?: QueryCache
-}
-
-/**
- * True for the shapes a 401 arrives in: ORPC's `status`, a nested `data.status`,
- * or its `UNAUTHORIZED` code.
- */
-export function isUnauthorized(error: unknown): boolean {
-    if (typeof error !== 'object' || error === null) return false
-    const { code, status, data } = error as {
-        code?: unknown
-        status?: unknown
-        data?: { status?: unknown } | null
-    }
-    if (code === 'UNAUTHORIZED') return true
-    if (status === 401 || status === '401') return true
-    return (
-        typeof data === 'object' &&
-        data !== null &&
-        (data.status === 401 || data.status === '401')
-    )
 }
 
 export function createQueryClient(

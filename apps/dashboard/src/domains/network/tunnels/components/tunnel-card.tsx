@@ -16,10 +16,10 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { GeneratedRoute } from '@/domains/tree/traefik'
-import { AppLink } from '@/lib/app-link'
+import type { GeneratedRoute } from '@/domains/tree/routing-policy/traefik'
+import { AppLink } from '@/lib/nav/app-link'
 
-import { edgeMark, laneMark, recordMark, tunnelMark } from '../words'
+import { edgeMark, laneMark, recordMark, tunnelMark } from '../../core/words'
 
 import {
     connectionsLabel,
@@ -29,7 +29,7 @@ import {
     routeHref,
     routesBehind,
     tunnelLabel,
-} from './tunnel-model'
+} from '../models/tunnel-model'
 
 /** What the public lane and the tree say about the edge, passed to every card. */
 export interface EdgeContext {

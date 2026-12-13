@@ -13,16 +13,16 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { visibleEnvironments } from '../environments'
-import { pathOfGroup, rootGroup, slugOf } from '../path'
+import { visibleEnvironments } from '../../environments/environments'
+import { pathOfGroup, rootGroup, slugOf } from '../../core/path'
 import {
     createGroup,
     createGroupProblem,
     declareEnvironment,
     setSetting,
-} from '../state'
-import { useTree } from '../store'
-import { ROOT_ID, type TreeState } from '../types'
+} from '../../core/state'
+import { useTree } from '../../core/store'
+import { ROOT_ID, type TreeState } from '../../core/types'
 
 import { GroupPicker } from './group-picker'
 

@@ -12,10 +12,10 @@ import {
     Panel,
 } from '@deployer/ui/dashboard'
 
-import { bindingVariables } from '../../network'
-import { bindingRows } from '../../routing'
-import { removeBinding } from '../../state'
-import { useTree } from '../../store'
+import { bindingVariables } from '../../network/network'
+import { bindingRows } from '../../routing-policy/routing'
+import { removeBinding } from '../../core/state'
+import { useTree } from '../../core/store'
 
 import { BindingSheet } from './binding-sheet'
 

@@ -25,7 +25,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useDeleteStorageBucket,
     useStorageBuckets,
@@ -37,9 +37,9 @@ import {
     storageBucketListQuery,
     type StorageStatusFilter,
 } from '@/domains/storage/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { StorageBucketId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

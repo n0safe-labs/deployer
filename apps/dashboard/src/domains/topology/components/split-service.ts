@@ -1,5 +1,5 @@
-import type { PlannedComponent, SplitPlan } from '../compose'
-import type { ServiceTopology } from '../types'
+import type { PlannedComponent, SplitPlan } from '../compose/compose'
+import type { ServiceTopology } from '../core/types'
 
 /**
  * The plan that turns a composite service back into one service per component, in the same

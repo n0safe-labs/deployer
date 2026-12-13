@@ -28,10 +28,10 @@ import {
 import {
     useFleetSwarmEvents,
     type FleetEngineEvent,
-} from '@/domains/fleet/swarm-hooks'
+} from '@/domains/fleet/hooks/swarm-hooks'
 import { EVENT_TYPES, filterSummary, toggleValue } from '@/domains/swarm/model'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

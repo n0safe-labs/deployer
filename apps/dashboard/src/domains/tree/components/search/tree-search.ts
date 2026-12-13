@@ -1,10 +1,10 @@
-import { pathOfGroup, pathOfService } from '../path'
+import { pathOfGroup, pathOfService } from '../../core/path'
 
-import type { TreeState } from '../types'
+import type { TreeState } from '../../core/types'
 
 /**
  * The pure side of the tree search: no React and no store, so the ranking can be checked by hand
- * in `search.spec.ts` without loading the API client.
+ * in `tree-search.spec.ts` without loading the API client.
  */
 
 export interface TreeMatch {

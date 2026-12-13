@@ -8,9 +8,9 @@ import {
     NAMESPACE_LABEL,
     NAMESPACES,
     SHARED_KINDS,
-} from '../labels'
-import { providesWarning } from '../settings'
-import { ACCESS_LABEL } from '../types'
+} from '../core/labels'
+import { providesWarning } from '../core/settings'
+import { ACCESS_LABEL } from '../core/types'
 
 import { ChoiceField, Hint, type Choice } from './fields'
 
@@ -19,7 +19,7 @@ import type {
     EnvironmentKind,
     NamespaceBy,
     PreviewProvides,
-} from '../types'
+} from '../core/types'
 
 const NO_NAMESPACE = 'none'
 

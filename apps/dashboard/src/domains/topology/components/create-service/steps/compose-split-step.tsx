@@ -2,13 +2,13 @@
 
 import { InlineAlert } from '@deployer/ui/dashboard'
 
-import { primitiveInfo } from '../../types'
+import { primitiveInfo } from '../../../core/types'
 
 import type {
     ComposeInterpolationIssue,
     PlannedService,
     SplitPlan,
-} from '../../compose'
+} from '../../../compose/compose'
 
 /**
  * The last look before the import writes anything: every service the file becomes, the port it

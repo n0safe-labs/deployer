@@ -8,7 +8,7 @@ import {
     Skeleton,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesInsights } from '@/routes'
 
 import { useReleaseActivity } from '../hooks'

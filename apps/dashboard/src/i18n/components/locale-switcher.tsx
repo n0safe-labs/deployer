@@ -5,8 +5,8 @@ import { useId } from 'react'
 
 import { Button } from '@deployer/ui/dashboard'
 
-import { SUPPORTED_LOCALES, type Locale } from '../locales'
-import { useLocale, useT } from '../provider'
+import { SUPPORTED_LOCALES, type Locale } from '../core/locales'
+import { useLocale, useT } from '../core/provider'
 
 /**
  * The language chooser.

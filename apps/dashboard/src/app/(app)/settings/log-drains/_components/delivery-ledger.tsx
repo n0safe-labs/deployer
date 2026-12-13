@@ -20,7 +20,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { useLogDrainDeliveries } from '@/domains/log-drains/hooks'
 import { DELIVERY_STATUS } from '@/domains/log-drains/model'
 

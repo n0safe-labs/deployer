@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { defaultBuild, emptySource } from './model'
+import { defaultBuild, emptySource } from '../model'
 import { defaultRunner } from './runner'
 import {
     buildDynamicProblems,

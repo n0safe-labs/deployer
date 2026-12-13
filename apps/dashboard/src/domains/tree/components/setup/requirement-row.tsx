@@ -6,7 +6,7 @@ import { cn } from '@deployer/ui/dashboard'
 
 import { FixControl, type FixEnv } from './fix-control'
 
-import type { Requirement } from '../../readiness'
+import type { Requirement } from '../../overview/readiness'
 import type { ReactNode } from 'react'
 
 /**

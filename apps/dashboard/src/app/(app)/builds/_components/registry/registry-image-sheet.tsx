@@ -33,10 +33,10 @@ import {
     shortDigest,
     signatureView,
 } from '@/domains/builds/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Builds, ReleasesReleaseId } from '@/routes'
 
-import { EvidenceStatus } from './evidence-status'
+import { EvidenceStatus } from '../builds/evidence-status'
 
 function ScanDetails({ summary }: { summary: BuildVulnerabilitySummary }) {
     const view = scanSummary(summary)
