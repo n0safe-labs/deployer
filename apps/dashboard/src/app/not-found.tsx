@@ -1,6 +1,7 @@
 import { Button } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { App, Groups } from '@/routes'
 
 import type { Metadata } from 'next'
 
@@ -26,10 +27,10 @@ export default function NotFound() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <Button asChild variant="primary">
-                        <AppLink href="/">Go to the Board</AppLink>
+                        <AppLink href={App()}>Go to the Board</AppLink>
                     </Button>
                     <Button asChild variant="secondary">
-                        <AppLink href="/groups">Browse groups</AppLink>
+                        <AppLink href={Groups()}>Browse groups</AppLink>
                     </Button>
                 </div>
             </div>

@@ -3,6 +3,7 @@
 import { Button } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Infrastructure } from '@/routes'
 
 /**
  * The other half of the graph dashboards' "Open page": a page that exists in the model can always
@@ -18,9 +19,7 @@ export function GraphLink({
 }) {
     return (
         <Button asChild size="sm" variant="quiet">
-            <AppLink
-                href={`/infrastructure?focus=${encodeURIComponent(nodeId)}`}
-            >
+            <AppLink href={Infrastructure(undefined, { focus: nodeId })}>
                 {label}
             </AppLink>
         </Button>

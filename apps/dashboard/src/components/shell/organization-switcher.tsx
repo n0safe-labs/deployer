@@ -23,6 +23,7 @@ import {
 import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { Organizations, OrganizationsSettings } from '@/routes'
 
 /** The shell chip's surface: the same rule, radius and text size as `ConsoleNodeChip`. */
 const SHELL =
@@ -129,14 +130,16 @@ export function OrganizationSwitcher({ className }: { className?: string }) {
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                    <AppLink href="/organizations">
+                    <AppLink href={Organizations()}>
                         <List aria-hidden />
                         All organizations
                     </AppLink>
                 </DropdownMenuItem>
                 {signedIn ? (
                     <DropdownMenuItem asChild>
-                        <AppLink href="/organizations?create=true">
+                        <AppLink
+                            href={Organizations(undefined, { create: true })}
+                        >
                             <Plus aria-hidden />
                             Create organization
                         </AppLink>
@@ -144,7 +147,7 @@ export function OrganizationSwitcher({ className }: { className?: string }) {
                 ) : null}
                 {canManage ? (
                     <DropdownMenuItem asChild>
-                        <AppLink href="/organizations/settings">
+                        <AppLink href={OrganizationsSettings()}>
                             <Settings aria-hidden />
                             Organization settings
                         </AppLink>

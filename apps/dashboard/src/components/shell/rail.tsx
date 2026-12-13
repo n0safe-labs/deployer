@@ -9,6 +9,7 @@ import { AppLink } from '@/lib/app-link'
 import { authClient, useSession } from '@/lib/auth'
 import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav'
 import { cn } from '@/lib/utils'
+import { App, Signin } from '@/routes'
 
 function NavLink({
     item,
@@ -66,14 +67,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
 
     async function signOut() {
         await authClient.signOut()
-        router.replace('/signin')
+        router.replace(Signin())
     }
 
     return (
         <div className="bg-sidebar text-sidebar-foreground flex h-full w-[232px] flex-col">
             <div className="px-5 pt-5 pb-6">
                 <AppLink
-                    href="/"
+                    href={App()}
                     onClick={onNavigate}
                     aria-label={t('shell.home')}
                     className="focus-visible:ring-sidebar-ring block w-fit rounded-sm focus-visible:ring-2 focus-visible:outline-none"

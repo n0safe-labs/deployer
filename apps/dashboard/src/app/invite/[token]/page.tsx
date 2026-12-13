@@ -22,6 +22,7 @@ import { useSession } from '@/lib/auth'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
 import { useQuery } from '@/lib/query'
+import { Signin } from '@/routes'
 
 /**
  * Where an invitation link lands. PUBLIC: it lives outside `(app)`, so the auth gate never runs
@@ -288,7 +289,7 @@ export default function InvitePage() {
                         variant="secondary"
                         className="w-full"
                         onClick={() => {
-                            router.replace('/signin')
+                            router.replace(Signin())
                         }}
                     >
                         Go to sign in
@@ -321,7 +322,7 @@ export default function InvitePage() {
                 onDone={(redirectTo) => {
                     setCreated(true)
                     router.replace(
-                        redirectTo.startsWith('/') ? redirectTo : '/signin'
+                        redirectTo.startsWith('/') ? redirectTo : Signin()
                     )
                 }}
             />

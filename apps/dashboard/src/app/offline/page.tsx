@@ -1,5 +1,7 @@
 import { Button, PageHeader } from '@deployer/ui/dashboard'
 
+import { App } from '@/routes'
+
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -39,7 +41,7 @@ export default function OfflinePage() {
             </section>
             <div>
                 <Button asChild variant="primary">
-                    <a href="/">Try again</a>
+                    <a href={App()}>Try again</a>
                 </Button>
             </div>
         </main>

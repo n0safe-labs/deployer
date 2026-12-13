@@ -7,6 +7,7 @@ import { Button } from '@deployer/ui/dashboard'
 
 import { BootScreen } from '@/components/states/boot-screen'
 import { getSession, useSession } from '@/lib/auth'
+import { Signin } from '@/routes'
 
 type Verdict =
     | { state: 'checking' }
@@ -97,7 +98,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         if (verdict.state !== 'out') return
-        router.replace(`/signin?next=${encodeURIComponent(pathname)}`)
+        router.replace(Signin(undefined, { next: pathname }))
     }, [verdict.state, router, pathname])
 
     if (session !== null) return <>{children}</>

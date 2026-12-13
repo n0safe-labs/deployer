@@ -1,3 +1,5 @@
+import { App } from '@/routes'
+
 /**
  * Where a sign-in may land: an in-app path, never another origin.
  *
@@ -10,21 +12,21 @@ export function safeDestination(
     raw: string | string[] | undefined | null
 ): string {
     const value = Array.isArray(raw) ? raw[0] : raw
-    if (typeof value !== 'string' || value === '') return '/'
-    if (!value.startsWith('/')) return '/'
+    if (typeof value !== 'string' || value === '') return App()
+    if (!value.startsWith('/')) return App()
     const lower = value.toLowerCase()
     if (
         value.startsWith('//') ||
         value.startsWith('/\\') ||
         lower.startsWith('/%5c')
     ) {
-        return '/'
+        return App()
     }
     try {
         const resolved = new URL(value, 'http://deployer.invalid')
-        if (resolved.origin !== 'http://deployer.invalid') return '/'
+        if (resolved.origin !== 'http://deployer.invalid') return App()
         return value
     } catch {
-        return '/'
+        return App()
     }
 }

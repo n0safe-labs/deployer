@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@deployer/ui/dashboard'
 
+import { App } from '@/routes'
+
 /**
  * The last-resort recovery page.
  *
@@ -72,7 +74,7 @@ export default function UnavailablePage() {
                 setLastCheckedAt(answer.checkedAt ?? new Date().toISOString())
 
                 if (response.ok && answer.ok && answer.api === 'up') {
-                    window.location.replace('/')
+                    window.location.replace(App())
                     return
                 }
             } catch {

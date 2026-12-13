@@ -25,6 +25,7 @@ import { AppLink } from '@/lib/app-link'
 import { authClient, useSession } from '@/lib/auth'
 import { organizations } from '@/lib/orpc/organizations'
 import { useQuery } from '@/lib/query'
+import { OrgInviteToken, Organizations, Signin } from '@/routes'
 
 function Shell({ children }: { children: ReactNode }) {
     return (
@@ -76,7 +77,7 @@ export default function OrganizationInvitePage() {
         retry: false,
     })
     const accept = useAcceptInvitation(() => {
-        router.replace('/organizations')
+        router.replace(Organizations())
         router.refresh()
     })
     const decline = useDeclineInvitation(() => {
@@ -94,7 +95,7 @@ export default function OrganizationInvitePage() {
                 </InlineAlert>
                 {session === null ? null : (
                     <Button asChild variant="secondary" className="w-full">
-                        <AppLink href="/organizations">
+                        <AppLink href={Organizations()}>
                             Go to your organizations
                         </AppLink>
                     </Button>
@@ -155,14 +156,16 @@ export default function OrganizationInvitePage() {
                 {session === null ? (
                     <Button asChild variant="secondary" className="w-full">
                         <AppLink
-                            href={`/signin?next=${encodeURIComponent(`/org-invite/${token}`)}`}
+                            href={Signin(undefined, {
+                                next: OrgInviteToken({ token }),
+                            })}
                         >
                             Go to sign in
                         </AppLink>
                     </Button>
                 ) : (
                     <Button asChild variant="secondary" className="w-full">
-                        <AppLink href="/organizations">
+                        <AppLink href={Organizations()}>
                             Go to your organizations
                         </AppLink>
                     </Button>
@@ -200,7 +203,9 @@ export default function OrganizationInvitePage() {
                     </p>
                     <Button asChild variant="primary" className="w-full">
                         <AppLink
-                            href={`/signin?next=${encodeURIComponent(`/org-invite/${token}`)}`}
+                            href={Signin(undefined, {
+                                next: OrgInviteToken({ token }),
+                            })}
                         >
                             Sign in to accept
                         </AppLink>

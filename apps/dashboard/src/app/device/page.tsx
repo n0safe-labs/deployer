@@ -14,6 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { authClient } from '@/lib/auth'
+import { Device, Signin } from '@/routes'
 
 type Status =
     | 'checking'
@@ -209,7 +210,9 @@ export default function DevicePage() {
                             </p>
                         </div>
                         <Button asChild className="w-full">
-                            <Link href="/signin?next=/device">Sign in</Link>
+                            <Link href={Signin(undefined, { next: Device() })}>
+                                Sign in
+                            </Link>
                         </Button>
                     </div>
                 ) : null}

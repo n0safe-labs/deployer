@@ -14,6 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { App, Unavailable } from '@/routes'
 
 import { diagnosticsText, statusWord, toDiagnostics } from './error-diagnostics'
 
@@ -98,7 +99,7 @@ export function RouteError({
             <Missing
                 what="page at this address"
                 hint="The link may be from before it existed, or the thing it named was deleted."
-                action={{ label: 'Go to the Board', href: '/' }}
+                action={{ label: 'Go to the Board', href: App() }}
             />
         )
     }
@@ -204,11 +205,11 @@ export function RouteError({
                     </a>
                 )}
                 <Button asChild variant="secondary">
-                    <AppLink href="/">Go to the Board</AppLink>
+                    <AppLink href={App()}>Go to the Board</AppLink>
                 </Button>
                 {fullPage ? (
                     <a
-                        href="/unavailable"
+                        href={Unavailable()}
                         className={buttonVariants({ variant: 'secondary' })}
                     >
                         Dashboard recovery

@@ -1,3 +1,5 @@
+import { App, Approvals, Assistant } from '@/routes'
+
 import type { MetadataRoute } from 'next'
 
 /**
@@ -20,7 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
         name: 'Deployer',
         short_name: 'Deployer',
         description: 'Self-hosted deployment platform',
-        start_url: '/',
+        start_url: App(),
         scope: '/',
         display: 'standalone',
         display_override: [
@@ -66,7 +68,7 @@ export default function manifest(): MetadataRoute.Manifest {
                 name: 'Approvals',
                 short_name: 'Approvals',
                 description: 'Deployments waiting for a decision',
-                url: '/approvals',
+                url: Approvals(),
                 icons: [
                     {
                         src: '/icons/icon-192x192.png',
@@ -79,7 +81,7 @@ export default function manifest(): MetadataRoute.Manifest {
                 name: 'AI assistant',
                 short_name: 'Assistant',
                 description: 'Evidence-backed suggestions for a failure',
-                url: '/assistant',
+                url: Assistant(),
                 icons: [
                     {
                         src: '/icons/icon-192x192.png',

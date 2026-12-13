@@ -9,12 +9,13 @@ import { usePathname, useRouter } from 'next/navigation'
 
 import { ADMIN, INBOX, WORK } from '@/lib/nav'
 import { startNavigation } from '@/lib/navigation-progress'
+import { GroupsPath } from '@/routes'
 
 /**
  * `g _` opens the platform's own services (the hidden `_internal` group). It is deliberately
  * not in the rail, the palette or the groups list: it is for the people who know it is there.
  */
-const HIDDEN = [{ key: '_', href: '/groups/_internal' }]
+const HIDDEN = [{ key: '_', href: GroupsPath({ path: ['_internal'] }) }]
 
 const GO_TO = [...WORK, ...ADMIN, INBOX, ...HIDDEN]
 

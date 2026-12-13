@@ -1,4 +1,5 @@
 import { siteUrl } from '@/lib/site-url'
+import { Signin, Unavailable } from '@/routes'
 
 import type { MetadataRoute } from 'next'
 
@@ -12,12 +13,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     const base = siteUrl()
     return [
         {
-            url: new URL('/signin', base).href,
+            url: new URL(Signin(), base).href,
             changeFrequency: 'yearly',
             priority: 0.4,
         },
         {
-            url: new URL('/unavailable', base).href,
+            url: new URL(Unavailable(), base).href,
             changeFrequency: 'yearly',
             priority: 0.1,
         },

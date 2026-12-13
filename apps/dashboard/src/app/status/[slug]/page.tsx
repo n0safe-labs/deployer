@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 
 import { StatusPageVisitorView } from '@/domains/status-page/visitor-view'
 import { readPublicStatusPage } from '@/domains/status-page/read.server'
+import { StatusSlug } from '@/routes'
 
 import { SubscribeForm } from './_components/subscribe-form'
 
@@ -44,7 +45,7 @@ export async function generateMetadata({
         title: `${view.title} status`,
         description,
         alternates: {
-            canonical: `/status/${encodeURIComponent(decodeURIComponent(slug))}`,
+            canonical: StatusSlug({ slug: decodeURIComponent(slug) }),
         },
         openGraph: {
             title: `${view.title} status`,

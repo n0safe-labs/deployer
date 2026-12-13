@@ -10,6 +10,7 @@ import { useTreeSearch } from '@/domains/tree/components/use-tree-search'
 import { useT } from '@/i18n/provider'
 import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
 import { startNavigation } from '@/lib/navigation-progress'
+import { GroupsPath } from '@/routes'
 
 const TREE_ENTRY_LIMIT = 200
 
@@ -97,7 +98,13 @@ export function CommandMenu({
                           icon: <Folder aria-hidden />,
                           keywords: ['group', 'tree', match.path],
                           onSelect: () => {
-                              go(`/groups/${match.path}`)
+                              go(
+                                  GroupsPath({
+                                      path: match.path
+                                          .split('/')
+                                          .filter(Boolean),
+                                  })
+                              )
                           },
                       })),
                   },
@@ -114,7 +121,13 @@ export function CommandMenu({
                           icon: <Box aria-hidden />,
                           keywords: ['service', 'tree', match.path],
                           onSelect: () => {
-                              go(`/groups/${match.path}`)
+                              go(
+                                  GroupsPath({
+                                      path: match.path
+                                          .split('/')
+                                          .filter(Boolean),
+                                  })
+                              )
                           },
                       })),
                   },

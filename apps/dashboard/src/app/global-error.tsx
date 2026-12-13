@@ -7,6 +7,7 @@ import { useEffect } from 'react'
 import { buttonVariants } from '@deployer/ui/dashboard'
 
 import { toDiagnostics } from '@/components/states/error-diagnostics'
+import { App, Unavailable } from '@/routes'
 
 /**
  * Replaces the root layout when the layout itself throws, so it renders its own `html` and
@@ -65,7 +66,7 @@ export default function GlobalError({
                             </button>
                             {/* A plain anchor: the router may be the thing that broke. */}
                             <a
-                                href="/"
+                                href={App()}
                                 className={buttonVariants({
                                     variant: 'secondary',
                                 })}
@@ -73,7 +74,7 @@ export default function GlobalError({
                                 Go to the Board
                             </a>
                             <a
-                                href="/unavailable"
+                                href={Unavailable()}
                                 className={buttonVariants({
                                     variant: 'secondary',
                                 })}
