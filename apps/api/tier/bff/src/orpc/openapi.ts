@@ -1,23 +1,12 @@
-import { OpenAPIGenerator } from '@orpc/openapi'
-import { ZodToJsonSchemaConverter } from '@orpc/zod'
-
-import { appContract } from './app-contract'
-
 /**
- * The OpenAPI document of the composed API.
+ * Compatibility entry point.
  *
- * One function for both consumers: the live `/openapi.json` endpoint and the offline
- * `openapi:generate` script (CI, SDK generation), so a spec written to a file cannot differ
- * from the one the running BFF serves. It is built from `appContract`, so it describes only
- * what this process mounts.
+ * The generator now lives in `./openapi/**` (version pin, security schemes,
+ * exclusions with completeness enforcement, typed error responses, snapshot
+ * builder). This module re-exports that surface so existing imports
+ * (`@/orpc/openapi` in the docs controller, the archived generate script's
+ * consumers) keep working unchanged. `generateOpenApiSpec` keeps its name
+ * and its contract — it now returns the typed `OpenApiDocumentV1` instead
+ * of `Promise<unknown>`.
  */
-export function generateOpenApiSpec(): Promise<unknown> {
-    return new OpenAPIGenerator({
-        converters: [new ZodToJsonSchemaConverter()],
-    }).generate(appContract, {
-        base: {
-            info: { title: 'Deployer API', version: '1.0.0' },
-            servers: [{ url: '/' }],
-        },
-    })
-}
+export * from './openapi/index'
