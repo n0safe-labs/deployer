@@ -522,7 +522,7 @@ describe('ServicesTierProvisioner', () => {
         })
     })
 
-    describe('the admin door (svc-fleet only)', () => {
+    describe('the admin door (svc-fleet and svc-runtime only)', () => {
         const adminMount = {
             Type: 'volume',
             Source: 'deployer-node-agent-admin',
@@ -530,7 +530,7 @@ describe('ServicesTierProvisioner', () => {
             ReadOnly: false,
         }
 
-        it('gives svc-fleet the admin socket env and volume, and no other app', async () => {
+        it('gives svc-fleet and svc-runtime the admin socket env and volume, and no other app', async () => {
             const { created, envOf } = await schedule({})
 
             expect(envOf('svc-fleet')).toContain(
@@ -541,7 +541,20 @@ describe('ServicesTierProvisioner', () => {
                 adminMount
             )
 
-            for (const name of ['svc-health', 'svc-bff']) {
+            expect(envOf('svc-runtime')).toContain(
+                'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
+            )
+            const runtime = created.find((s) => s.Name === 'svc-runtime')
+            expect(
+                runtime?.TaskTemplate.ContainerSpec.Mounts
+            ).toContainEqual(adminMount)
+
+            for (const name of [
+                'svc-health',
+                'svc-identity',
+                'svc-project',
+                'svc-bff',
+            ]) {
                 expect(
                     envOf(name).some((entry) =>
                         entry.startsWith('NODE_AGENT_ADMIN_SOCKET=')
@@ -570,6 +583,20 @@ describe('ServicesTierProvisioner', () => {
             expect(fleet?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
                 adminMount
             )
+        })
+
+        it('still gives a prefixed svc-runtime the admin door, by its bare name', async () => {
+            const { created, envOf } = await schedule({
+                DEPLOYER_PREFIX: 'acme',
+            })
+
+            expect(envOf('svc-runtime-acme')).toContain(
+                'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
+            )
+            const runtime = created.find((s) => s.Name === 'svc-runtime-acme')
+            expect(
+                runtime?.TaskTemplate.ContainerSpec.Mounts
+            ).toContainEqual(adminMount)
         })
     })
 })

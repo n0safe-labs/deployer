@@ -16,7 +16,6 @@ import {
 
 import { IngressService } from './ingress.service'
 
-
 import type { BoundaryGroupPolicy } from '../repositories/ingress.repository'
 
 type StoredRoute = { route: RouteRow; serviceName: string }

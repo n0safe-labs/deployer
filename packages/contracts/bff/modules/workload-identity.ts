@@ -186,7 +186,9 @@ export const workloadIdentityRevokeContract = identityOps
     .create()
     .path('/workload-identities/{id}/revoke')
     .input((b) =>
-        b.params(z.object({ id: z.string().min(1) })).body(z.object({}).optional())
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(z.object({}).optional())
     )
     .output(workloadIdentitySchema)
     .summary('Revoke a workload identity')

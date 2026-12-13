@@ -12,7 +12,6 @@ import { startTracing } from './tracing'
 
 startTracing({
     serviceName:
-         
         process.env.OTEL_SERVICE_NAME ??
         // eslint-disable-next-line turbo/no-undeclared-env-vars -- Bun sets this when a tier starts via `bun run start`
         process.env.npm_package_name ??

@@ -8,7 +8,6 @@ import {
     type DeclarativeSecretRemoveResult,
 } from '@deployer/project-contracts/modules/declarative/index'
 
-
 import {
     ProjectConflict,
     ProjectInvalid,

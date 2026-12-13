@@ -22,10 +22,7 @@ import {
     accessReviewItem,
 } from '@deployer/schema/global/identity/access-review'
 import { authAuditEvents } from '@deployer/schema/global/identity/audit'
-import {
-    authzGrants,
-    authzRoles,
-} from '@deployer/schema/global/identity/authz'
+import { authzGrants, authzRoles } from '@deployer/schema/global/identity/authz'
 import {
     organization,
     organizationMember,

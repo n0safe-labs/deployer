@@ -145,6 +145,7 @@ void bootstrapApiServer({
     host: peerDoor.host,
     name: NAME,
     dependencies: DEPENDENCIES.none,
+    accessAudit: 'strict',
 })
     .then(async (app) => {
         const transport = app.get(MeshTransportService)

@@ -4,10 +4,7 @@ import type { QueryKey } from '@tanstack/react-query'
 
 import { defineInvalidations } from '@/lib/invalidation'
 
-import {
-    buildServersEndpoints,
-    type BuildServersEndpoints,
-} from './endpoints'
+import { buildServersEndpoints, type BuildServersEndpoints } from './endpoints'
 
 /** The saved server and its live status; the old scope was `orpc.buildServers.key()`. */
 type BuildServerQueryKeyFactories = Pick<
@@ -17,10 +14,7 @@ type BuildServerQueryKeyFactories = Pick<
 
 const buildServerQueryKeys = (
     keys: BuildServerQueryKeyFactories
-): QueryKey[] => [
-    keys.get(),
-    keys.status(),
-]
+): QueryKey[] => [keys.get(), keys.status()]
 
 export const buildServersInvalidations = defineInvalidations(
     buildServersEndpoints,

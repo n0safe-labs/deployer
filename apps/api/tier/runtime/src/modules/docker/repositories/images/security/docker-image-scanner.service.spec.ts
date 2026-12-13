@@ -483,9 +483,7 @@ describe('DockerImageScannerService scanner cache configuration', () => {
             'TRIVY_CACHE_DIR=/root/.cache/trivy',
             'GRYPE_DB_CACHE_DIR=/root/.cache/grype',
         ])
-        expect(scannerCacheBind({})).toBe(
-            'deployer-scanner-cache:/root/.cache'
-        )
+        expect(scannerCacheBind({})).toBe('deployer-scanner-cache:/root/.cache')
     })
 
     it('honours the environment overrides and ignores blank values', () => {
@@ -526,9 +524,7 @@ describe('DockerImageScannerService scanner cache configuration', () => {
             ])
         )
         expect(created.HostConfig?.Binds).toEqual(
-            expect.arrayContaining([
-                expect.stringMatching(/:\/root\/\.cache$/),
-            ])
+            expect.arrayContaining([expect.stringMatching(/:\/root\/\.cache$/)])
         )
     })
 })

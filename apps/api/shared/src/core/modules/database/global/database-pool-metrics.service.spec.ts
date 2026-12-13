@@ -175,9 +175,9 @@ describe('DatabasePoolMetricsService', () => {
         expect(
             messages.some((message) => message.includes('1 client(s) waiting'))
         ).toBe(true)
-        expect(
-            messages.some((message) => message.includes('saturated'))
-        ).toBe(false)
+        expect(messages.some((message) => message.includes('saturated'))).toBe(
+            false
+        )
         expect(log.debug).not.toHaveBeenCalled()
     })
 

@@ -272,9 +272,7 @@ describe('classifyDoorProbeError', () => {
 
     it('separates a timeout from a refused socket for the restart log', () => {
         expect(classifyDoorProbeError({ code: 'ETIMEDOUT' })).toBe('timeout')
-        expect(classifyDoorProbeError({ code: 'ECONNREFUSED' })).toBe(
-            'refused'
-        )
+        expect(classifyDoorProbeError({ code: 'ECONNREFUSED' })).toBe('refused')
         expect(classifyDoorProbeError({ code: 'ENOENT' })).toBe('missing')
     })
 })

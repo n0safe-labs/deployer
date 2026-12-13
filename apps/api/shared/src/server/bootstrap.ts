@@ -187,7 +187,11 @@ export async function createApiServerApp(
         readonly preHandlers?: readonly express.RequestHandler[]
         /** Procedures still allowed to have no access middleware while the migration runs (`AUTHZ-012`); only shrinks. */
         readonly accessLedger?: readonly string[]
-        /** `report` (default) logs what is undeclared; `strict` refuses to start on any procedure outside the ledger. */
+        /**
+         * `strict` (the default): refuse to start on any procedure with no access declaration outside the ledger
+         * (and on a stale ledger entry); a clean run with an empty ledger arms per-area `enforce`.
+         * `report` only logs, `off` skips the audit — both remain explicit opt-outs.
+         */
         readonly accessAudit?: AccessAuditMode
     } = {}
 ): Promise<INestApplication> {
@@ -208,7 +212,7 @@ export async function createApiServerApp(
     await app.init()
     enforceAccessAudit(modulesOf(app), {
         ledger: options.accessLedger,
-        mode: options.accessAudit,
+        mode: options.accessAudit ?? 'strict',
     })
 
     return app
@@ -287,6 +291,7 @@ export async function bootstrapApiServer<M extends Type<unknown>>(options: {
     preHandlers?: readonly express.RequestHandler[]
     /** Procedures still allowed to have no access middleware (`accessAudit: 'strict'` refuses any other). */
     accessLedger?: readonly string[]
+    /** Defaults to `'strict'` in `createApiServerApp`; pass `'report'` or `'off'` to opt out. */
     accessAudit?: AccessAuditMode
 }): Promise<INestApplication> {
     const app = await createApiServerApp(options.rootModule, {

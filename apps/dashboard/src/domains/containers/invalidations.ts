@@ -12,9 +12,7 @@ type ContainersQueryKeyFactories = Pick<
     'detail' | 'processes' | 'files' | 'fileRead'
 >
 
-const containersQueryKeys = (
-    keys: ContainersQueryKeyFactories
-): QueryKey[] => [
+const containersQueryKeys = (keys: ContainersQueryKeyFactories): QueryKey[] => [
     keys.detail(),
     keys.processes(),
     keys.files(),

@@ -244,36 +244,28 @@ describe('MemoryHealthIndicator', () => {
         expect(statusOf(first)).toBe('up')
         expect(statusOf(second)).toBe('up')
         expect(statusOf(third)).toBe('down')
-        expect(Object.values(third)[0]?.message).toContain('consecutive samples')
+        expect(Object.values(third)[0]?.message).toContain(
+            'consecutive samples'
+        )
     })
 
     it('resets the counter when a sample is under the threshold', async () => {
         let ratio = 0.96
         const indicator = indicatorAt(() => sample(ratio))
 
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('up')
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('up')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
 
         // One healthy sample clears the run, so the two spikes after it are not enough.
         ratio = 0.5
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('up')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
 
         ratio = 0.96
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('up')
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('up')
-        expect(
-            statusOf(await Effect.runPromise(indicator.check()))
-        ).toBe('down')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
+        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe(
+            'down'
+        )
     })
 })
 

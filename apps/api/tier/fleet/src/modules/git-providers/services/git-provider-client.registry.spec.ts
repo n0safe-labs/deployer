@@ -8,11 +8,8 @@ import { GitProviderClientRegistry } from './git-provider-client.registry'
 
 import type { GitProviderConnectionSecrets } from './git-provider.types'
 
-
 /** Recorded fetch inputs read as text without String()-ing a Request object. */
-function urlText(
-    input: string | URL | Request | undefined
-): string {
+function urlText(input: string | URL | Request | undefined): string {
     if (typeof input === 'string') return input
     if (input instanceof URL) return input.href
     if (input instanceof Request) return input.url
@@ -68,11 +65,14 @@ function jsonFetch(body: unknown): {
 
 /** A port that fails the test if a non-GitHub client touches it. */
 function unusedGitHub(): GitHubShape {
-    return new Proxy({}, {
-        get: () => () => {
-            throw new Error('the shared GitHub port must not be used here')
-        },
-    }) as unknown as GitHubShape
+    return new Proxy(
+        {},
+        {
+            get: () => () => {
+                throw new Error('the shared GitHub port must not be used here')
+            },
+        }
+    ) as unknown as GitHubShape
 }
 
 const run = <A, E>(
@@ -140,13 +140,12 @@ describe('GitProviderClientRegistry — GitLab', () => {
                 },
             ],
         ]
-        const spy = vi.fn(
-            (_input: Parameters<typeof fetch>[0]) =>
-                Promise.resolve(
-                    new Response(JSON.stringify(responses.shift()), {
-                        status: 200,
-                    })
-                )
+        const spy = vi.fn((_input: Parameters<typeof fetch>[0]) =>
+            Promise.resolve(
+                new Response(JSON.stringify(responses.shift()), {
+                    status: 200,
+                })
+            )
         )
         const registry = new GitProviderClientRegistry.live(
             spy as unknown as typeof fetch
@@ -185,7 +184,9 @@ describe('GitProviderClientRegistry — GitLab', () => {
             '/api/v4/projects/acme%2Fapp/statuses/deadbeef'
         )
         expect(init?.method).toBe('POST')
-        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
+        expect(
+            JSON.parse(typeof init?.body === 'string' ? init.body : '')
+        ).toMatchObject({
             state: 'pending',
             name: 'deployer/preview',
             target_url: 'https://pr-7.example.com',
@@ -238,7 +239,9 @@ describe('GitProviderClientRegistry — Bitbucket', () => {
         expect(urlText(url)).toContain(
             '/repositories/acme/app/commit/cafe/statuses/build'
         )
-        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
+        const body = JSON.parse(
+            typeof init?.body === 'string' ? init.body : ''
+        ) as Record<string, unknown>
         expect(body.state).toBe('FAILED')
         expect(body.key).toBe('deployer/preview')
     })
@@ -282,7 +285,9 @@ describe('GitProviderClientRegistry — Gitea', () => {
 
         const [url, init] = fetched.calls()[0] ?? []
         expect(urlText(url)).toContain('/api/v1/repos/acme/app/statuses/abc123')
-        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
+        const body = JSON.parse(
+            typeof init?.body === 'string' ? init.body : ''
+        ) as Record<string, unknown>
         expect(body.state).toBe('error')
         expect(body.context).toBe('deployer/preview')
     })
@@ -374,15 +379,15 @@ describe('GitProviderClientRegistry — GitHub', () => {
             const url = urlText(input)
             return Promise.resolve(
                 url.includes('/branches')
-                ? new Response(
-                      JSON.stringify([
-                          { name: 'main', commit: { sha: 'abc' } },
-                      ]),
-                      { status: 200 }
-                  )
-                : new Response(JSON.stringify({ default_branch: 'main' }), {
-                      status: 200,
-                  })
+                    ? new Response(
+                          JSON.stringify([
+                              { name: 'main', commit: { sha: 'abc' } },
+                          ]),
+                          { status: 200 }
+                      )
+                    : new Response(JSON.stringify({ default_branch: 'main' }), {
+                          status: 200,
+                      })
             )
         })
         const registry = new GitProviderClientRegistry.live(
@@ -429,7 +434,9 @@ describe('GitProviderClientRegistry — GitHub', () => {
         )
         expect(init?.method).toBe('POST')
         expect(urlText(url)).not.toContain('ghs-installation-token')
-        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
+        expect(
+            JSON.parse(typeof init?.body === 'string' ? init.body : '')
+        ).toMatchObject({
             name: 'deployer/preview',
             head_sha: 'abc123',
             status: 'completed',
@@ -472,7 +479,9 @@ describe('GitProviderClientRegistry — GitHub', () => {
         )
         expect(urlText(url)).not.toContain('check-runs')
         expect(urlText(url)).not.toContain('ghp-personal-token')
-        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
+        const body = JSON.parse(
+            typeof init?.body === 'string' ? init.body : ''
+        ) as Record<string, unknown>
         expect(body.state).toBe('pending')
         expect(body.context).toBe('deployer/preview')
         expect(String(body.description).length).toBeLessThanOrEqual(140)
@@ -500,7 +509,9 @@ describe('GitProviderClientRegistry — GitHub', () => {
             'https://api.github.com/repos/acme/app/check-runs/98765'
         )
         expect(init?.method).toBe('PATCH')
-        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
+        expect(
+            JSON.parse(typeof init?.body === 'string' ? init.body : '')
+        ).toMatchObject({
             status: 'in_progress',
         })
     })

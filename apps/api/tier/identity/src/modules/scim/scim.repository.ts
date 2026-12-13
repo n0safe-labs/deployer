@@ -3,15 +3,8 @@ import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import {
-    apikey,
-    session,
-    user,
-} from '@deployer/schema/global/identity/auth'
-import {
-    authzGrants,
-    authzRoles,
-} from '@deployer/schema/global/identity/authz'
+import { apikey, session, user } from '@deployer/schema/global/identity/auth'
+import { authzGrants, authzRoles } from '@deployer/schema/global/identity/authz'
 import {
     scimGroups,
     scimUsers,
@@ -22,7 +15,6 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { ScimRepositoryFailure } from './scim.errors'
-
 
 export type ScimUserRecord = {
     readonly id: string

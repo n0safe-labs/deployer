@@ -125,23 +125,19 @@ describe('SwarmBootstrap', () => {
             withParticipation(
                 new SwarmBootstrap.live()
                     .converge('boot')
-                    .pipe(
-                        Effect.provide(
-                            Logger.layer([logger])
-                        )
-                    ),
+                    .pipe(Effect.provide(Logger.layer([logger]))),
                 inactive.shape
             )
         )
 
         expect(inactive.converge).toHaveBeenCalledTimes(1)
         expect(inactive.effectiveConfig).not.toHaveBeenCalled()
-        expect(
-            messages.some((line) => line.includes('Swarm active'))
-        ).toBe(false)
-        expect(
-            messages.some((line) => line.includes('Swarm not active'))
-        ).toBe(true)
+        expect(messages.some((line) => line.includes('Swarm active'))).toBe(
+            false
+        )
+        expect(messages.some((line) => line.includes('Swarm not active'))).toBe(
+            true
+        )
     })
 
     it('never fails: a failed convergence only degrades', async () => {

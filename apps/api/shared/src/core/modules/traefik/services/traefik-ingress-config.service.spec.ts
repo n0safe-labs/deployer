@@ -156,9 +156,7 @@ describe('TraefikIngressConfigService', () => {
             '(Host(`api.deployer.localhost`) || Host(`web.deployer.localhost`)) && PathPrefix(`/manage/web-app`)'
         )
         // With no managed web, the stable console URL is the API's own HTML console.
-        expect(
-            http.middlewares?.['platform-setup-redirect']
-        ).toMatchObject({
+        expect(http.middlewares?.['platform-setup-redirect']).toMatchObject({
             redirectRegex: {
                 replacement: 'http://api.deployer.localhost/manage/web-app',
             },
@@ -500,11 +498,13 @@ describe('TraefikIngressConfigService', () => {
             expect(http.routers['platform-setup-redirect-local']).toMatchObject(
                 { middlewares: ['platform-setup-redirect'], priority: 3100 }
             )
-            expect(http.middlewares?.['platform-setup-redirect']).toMatchObject({
-                redirectRegex: {
-                    replacement: 'http://web.deployer.localhost',
-                },
-            })
+            expect(http.middlewares?.['platform-setup-redirect']).toMatchObject(
+                {
+                    redirectRegex: {
+                        replacement: 'http://web.deployer.localhost',
+                    },
+                }
+            )
         })
 
         it('belongs to the API when the handover file targets the done page via replacePath', async () => {

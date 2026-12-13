@@ -40,6 +40,10 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
+import {
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
+} from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -1017,20 +1021,32 @@ export class DockerRuntimeRunner extends Context.Service<
                     ...(storageMaterialization.binds.length > 0
                         ? { Binds: storageMaterialization.binds }
                         : {}),
-                    ...(storageMaterialization.mounts.length > 0 ||
-                    (deployment.mounts?.length ?? 0) > 0
-                        ? {
-                              Mounts: [
-                                  ...storageMaterialization.mounts,
-                                  ...(deployment.mounts ?? []).map((mount) => ({
-                                      Type: mount.type,
-                                      Source: mount.source,
-                                      Target: mount.target,
-                                      ReadOnly: mount.readOnly === true,
-                                  })),
-                              ],
-                          }
-                        : {}),
+                    // The node-agent runtime volume is ALWAYS mounted: the
+                    // workload's runtime door lives there. It is appended last
+                    // and any user/storage mount already targeting the runtime
+                    // dir is dropped, so the runtime mount wins (Docker would
+                    // reject two mounts on one target; last-wins by construction).
+                    Mounts: [
+                        ...storageMaterialization.mounts.filter(
+                            (mount) => mount.Target !== NODE_AGENT_RUNTIME_DIR
+                        ),
+                        ...(deployment.mounts ?? [])
+                            .filter(
+                                (mount) =>
+                                    mount.target !== NODE_AGENT_RUNTIME_DIR
+                            )
+                            .map((mount) => ({
+                                Type: mount.type,
+                                Source: mount.source,
+                                Target: mount.target,
+                                ReadOnly: mount.readOnly === true,
+                            })),
+                        {
+                            Type: 'volume',
+                            Source: NODE_AGENT_RUNTIME_VOLUME,
+                            Target: NODE_AGENT_RUNTIME_DIR,
+                        },
+                    ],
                 }
 
                 const createdContainerIds: string[] = []

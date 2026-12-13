@@ -124,7 +124,8 @@ function isUrl(value: string): boolean {
 }
 
 function isValidValueType(value: string, type: MatrixValueType): boolean {
-    if (type === 'number') return value.trim() !== '' && Number.isFinite(Number(value))
+    if (type === 'number')
+        return value.trim() !== '' && Number.isFinite(Number(value))
     if (type === 'boolean') return value === 'true' || value === 'false'
     if (type === 'url') return isUrl(value)
     return true
@@ -166,7 +167,8 @@ export function validateMatrixRows(
             cell?.hasValue === true && typeof cell.value === 'string'
                 ? cell.value
                 : null
-        const effectiveValue = secret === null ? (inlineValue ?? storedValue) : null
+        const effectiveValue =
+            secret === null ? (inlineValue ?? storedValue) : null
 
         if (
             row.required === true &&
@@ -230,10 +232,7 @@ export function validateMatrixRows(
 }
 
 export type MatrixDiffAction =
-    | 'create'
-    | 'update'
-    | 'no-op'
-    | 'delete-candidate'
+    'create' | 'update' | 'no-op' | 'delete-candidate'
 
 export type MatrixDiffEntry = {
     readonly key: string
@@ -266,12 +265,7 @@ function sameStringSet(
     return a.every((value, index) => value === b[index])
 }
 
-const BASE_FIELDS = [
-    'scope',
-    'required',
-    'valueType',
-    'allowedValues',
-] as const
+const BASE_FIELDS = ['scope', 'required', 'valueType', 'allowedValues'] as const
 
 function declaredFieldNames(row: MatrixRowShape): string[] {
     return [
@@ -329,10 +323,7 @@ export function matrixDiff(
             fields.push('valueType')
         }
         if (
-            !sameStringSet(
-                row.allowedValues ?? [],
-                current.allowedValues ?? []
-            )
+            !sameStringSet(row.allowedValues ?? [], current.allowedValues ?? [])
         ) {
             fields.push('allowedValues')
         }
@@ -366,7 +357,11 @@ export function matrixDiff(
         compareText(left.key, right.key)
     )) {
         if (desiredKeys.has(current.key)) continue
-        entries.push({ key: current.key, action: 'delete-candidate', fields: [] })
+        entries.push({
+            key: current.key,
+            action: 'delete-candidate',
+            fields: [],
+        })
     }
 
     return entries

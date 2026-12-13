@@ -23,10 +23,7 @@ import type {
     GroupSettingView,
     GroupTreeView,
 } from '@deployer/project-contracts'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     groupBlueprints,
     groupEnvironments,

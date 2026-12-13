@@ -23,7 +23,6 @@ import {
     type WebPushTransportShape,
 } from './push.transport'
 
-
 import type {
     PublicKey,
     DeliveryReport,

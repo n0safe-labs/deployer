@@ -22,10 +22,18 @@ import {
 import { EnvService } from '@deployer/shared/config/env/env.module'
 
 /**
- * The tier apps that perform operator actions on their node's agent over the admin door: `fleet` cuts a member out of
- * the roster for the ingress and issues the enrollment token. Every other service keeps the service door only.
+ * The tier apps that perform operator actions on their node's agent over the admin door — direct evidence only:
+ * `fleet` performs operator door calls (via `MeshCoreModule`) and reads/writes `ClusterSettings` (via
+ * `IngressLanesService`) to cut a member out of the roster for the ingress and issue the enrollment token;
+ * `runtime` hosts `NodeStateModule`, whose `NodeConfigRepository` reads/writes the agent record over the admin
+ * door (`agentNodeRecords({ door: 'admin' })`). Every other service keeps the service door only.
+ *
+ * Direct-only is load-bearing: `project` reaches `ClusterSettings` only transitively through `IngressLanesService`,
+ * so it is not a member; following transitive `DatabaseModule` → `NodeStateModule` imports would widen this to all
+ * six apps and is rejected. The orchestrator also hosts `NodeStateModule` but is compose-run, not
+ * provisioner-scheduled, so adding it here would be inert.
  */
-const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet'])
+const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet', 'runtime'])
 
 /** A configuration key this provisioner reads. */
 type EnvKey = keyof ApiEnv

@@ -17,9 +17,7 @@ export const declarativeApplyInputSchema = z.object({
     branch: z.string().optional(),
     environmentVariables: z.record(z.string(), z.string()).optional(),
 })
-export type DeclarativeApplyInput = z.infer<
-    typeof declarativeApplyInputSchema
->
+export type DeclarativeApplyInput = z.infer<typeof declarativeApplyInputSchema>
 
 const declarativeApplyOps = standard.zod(
     declarativeApplyResultSchema,

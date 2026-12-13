@@ -51,8 +51,9 @@ export class MemoryHealthIndicator extends Context.Service<
             /** Injectable so a spec can drive the threshold without depending on this worker's heap. */
             private readonly usage: () => NodeJS.MemoryUsage = () =>
                 process.memoryUsage(),
-            private readonly readLimit: () => Promise<number | undefined> =
-                readCgroupLimitBytes
+            private readonly readLimit: () => Promise<
+                number | undefined
+            > = readCgroupLimitBytes
         ) {}
 
         check(): Effect.Effect<IndicatorResult> {
@@ -92,8 +93,7 @@ export class MemoryHealthIndicator extends Context.Service<
                 // turns red for one GC cycle produces alerts nobody can act on, and then gets
                 // ignored at the moment it matters.
                 if (
-                    this.overThresholdSamples >=
-                    HEAP_DOWN_CONSECUTIVE_SAMPLES
+                    this.overThresholdSamples >= HEAP_DOWN_CONSECUTIVE_SAMPLES
                 ) {
                     return check.down({
                         message: `heap is at ${String(Math.round(ratio * 100))}% for ${String(this.overThresholdSamples)} consecutive samples — out of memory imminent`,

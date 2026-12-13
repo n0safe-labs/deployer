@@ -159,9 +159,7 @@ export type DeclarativeSecretBinding = z.infer<
 export const declarativeSecretListSchema = z.object({
     items: z.array(declarativeSecretBindingSchema),
 })
-export type DeclarativeSecretList = z.infer<
-    typeof declarativeSecretListSchema
->
+export type DeclarativeSecretList = z.infer<typeof declarativeSecretListSchema>
 
 export const declarativeSecretCreateInputSchema = z.object({
     name: declarativeSecretNameSchema,
@@ -186,7 +184,12 @@ export const matrixScopeSchema = z.enum(['runtime', 'build', 'both'])
 export type MatrixScope = z.infer<typeof matrixScopeSchema>
 
 /** The type a matrix cell's value must satisfy. */
-export const matrixValueTypeSchema = z.enum(['string', 'number', 'boolean', 'url'])
+export const matrixValueTypeSchema = z.enum([
+    'string',
+    'number',
+    'boolean',
+    'url',
+])
 export type MatrixValueType = z.infer<typeof matrixValueTypeSchema>
 
 /** The env-var name grammar the platform uses everywhere. */

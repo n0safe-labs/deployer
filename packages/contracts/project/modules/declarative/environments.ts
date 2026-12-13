@@ -118,7 +118,9 @@ const declarativeEnvironmentOps = standard.zod(
  */
 export const declarativeEnvironmentCloneContract = declarativeEnvironmentOps
     .create()
-    .summary('Clone an environment into a new or existing target (dry-run by default)')
+    .summary(
+        'Clone an environment into a new or existing target (dry-run by default)'
+    )
     .path('/declarative/environments/{environmentId}/clone')
     .input((b) =>
         b

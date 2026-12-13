@@ -67,6 +67,10 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
+import {
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
+} from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -981,13 +985,30 @@ export class SwarmRuntimeRunner extends Context.Service<
                         ...(yield* Effect.try({
                             try: () => buildStorageMounts(input),
                             catch: (cause) => cause,
-                        })),
-                        ...(deployment.mounts ?? []).map((mount) => ({
-                            type: mount.type,
-                            source: mount.source,
-                            target: mount.target,
-                            readOnly: mount.readOnly === true,
-                        })),
+                        })).filter(
+                            (mount) => mount.target !== NODE_AGENT_RUNTIME_DIR
+                        ),
+                        ...(deployment.mounts ?? [])
+                            .filter(
+                                (mount) =>
+                                    mount.target !== NODE_AGENT_RUNTIME_DIR
+                            )
+                            .map((mount) => ({
+                                type: mount.type,
+                                source: mount.source,
+                                target: mount.target,
+                                readOnly: mount.readOnly === true,
+                            })),
+                        // The node-agent runtime volume is ALWAYS mounted: the
+                        // workload's runtime door lives there. Appended last,
+                        // with any user/storage mount on the same target dropped
+                        // above, so the runtime mount wins (last-wins).
+                        {
+                            type: 'volume',
+                            source: NODE_AGENT_RUNTIME_VOLUME,
+                            target: NODE_AGENT_RUNTIME_DIR,
+                            readOnly: false,
+                        },
                     ],
                     ...(secrets.length > 0 ? { secrets } : {}),
                     ...(configs.length > 0 ? { configs } : {}),

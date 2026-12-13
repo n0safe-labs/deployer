@@ -51,9 +51,7 @@ export function useCreateComposeServices(
         },
         onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
             (created) => {
-                options.onSuccess?.(
-                    created as { id: string; name: string }[]
-                )
+                options.onSuccess?.(created as { id: string; name: string }[])
             }
         ),
     })

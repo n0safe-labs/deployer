@@ -15,10 +15,7 @@ import {
     user,
     userVapidKeys,
 } from '@deployer/schema/global/identity/auth'
-import {
-    authzGrants,
-    authzRoles,
-} from '@deployer/schema/global/identity/authz'
+import { authzGrants, authzRoles } from '@deployer/schema/global/identity/authz'
 import { authzEpoch } from '@deployer/schema/global/identity/index'
 import {
     organization,

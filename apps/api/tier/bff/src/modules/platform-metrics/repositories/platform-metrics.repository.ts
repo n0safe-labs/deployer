@@ -5,10 +5,7 @@ import {
     deploymentStatusSchema,
     type DeploymentStatus,
 } from '@deployer/contracts-entities'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import { groups } from '@deployer/schema/global/project/group'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {

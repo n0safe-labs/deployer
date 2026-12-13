@@ -10,7 +10,6 @@ import type { IdentityReadsPort } from '@/clients/service-clients.ports'
 
 import type { Jwks } from './jwt'
 
-
 export type WorkloadIdentityRecord = {
     readonly id: string
     readonly organizationId: string

@@ -17,10 +17,7 @@ import { healthChecks } from '@deployer/schema/global/health/health'
 import { analyticsReports } from '@deployer/schema/global/identity/analytics'
 import { analyticsReportConfigs } from '@deployer/schema/global/identity/analytics'
 import { analyticsReportDeliveries } from '@deployer/schema/global/identity/report-delivery'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     deploymentRollbacks,
     deployments,

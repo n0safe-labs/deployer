@@ -17,12 +17,7 @@ type DockerCleanupQueryKeyFactories = Pick<
 
 const dockerCleanupQueryKeys = (
     keys: DockerCleanupQueryKeyFactories
-): QueryKey[] => [
-    keys.policy(),
-    keys.status(),
-    keys.runs(),
-    keys.runDetail(),
-]
+): QueryKey[] => [keys.policy(), keys.status(), keys.runs(), keys.runDetail()]
 
 /** A policy save or a cleanup run moves the policy, the status and the run history together. */
 export const dockerCleanupInvalidations = defineInvalidations(

@@ -74,8 +74,7 @@ export function stackMiddlewares(modules: StackModule[]): NextHandler {
                 layer ??= factory(inner)
                 return await layer(req, ctx)
             } catch (err) {
-                const errorName =
-                    err instanceof Error ? err.name : typeof err
+                const errorName = err instanceof Error ? err.name : typeof err
                 const errorMessage =
                     err instanceof Error ? err.message : String(err)
                 logger.error('middleware layer failed', {

@@ -164,7 +164,9 @@ export const bffDeclarativeHistoryContract = declarativeHistoryOps
     .list()
     .path('/projects/{projectId}/declarative/history')
     .input((b) =>
-        b.params(declarativePlanParamsSchema).query(declarativeHistoryQuerySchema)
+        b
+            .params(declarativePlanParamsSchema)
+            .query(declarativeHistoryQuerySchema)
     )
     .output(declarativeHistoryPageSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -323,19 +325,20 @@ const declarativeEnvironmentCloneOps = standard.zod(
 )
 
 /** POST …/environments/{environmentId}/clone — `environmentId` is the SOURCE. */
-export const bffDeclarativeEnvironmentCloneContract = declarativeEnvironmentCloneOps
-    .create()
-    .path(
-        '/projects/{projectId}/declarative/environments/{environmentId}/clone'
-    )
-    .input((b) =>
-        b
-            .params(declarativeEnvironmentParamsSchema)
-            .body(declarativeEnvironmentCloneInputSchema)
-    )
-    .output(declarativeEnvironmentCloneResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
+export const bffDeclarativeEnvironmentCloneContract =
+    declarativeEnvironmentCloneOps
+        .create()
+        .path(
+            '/projects/{projectId}/declarative/environments/{environmentId}/clone'
+        )
+        .input((b) =>
+            b
+                .params(declarativeEnvironmentParamsSchema)
+                .body(declarativeEnvironmentCloneInputSchema)
+        )
+        .output(declarativeEnvironmentCloneResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 const declarativeEnvironmentPauseOps = standard.zod(
     declarativeEnvironmentPauseResultSchema,
@@ -348,19 +351,20 @@ const declarativeEnvironmentPauseOps = standard.zod(
  * Pause stops NEW deployments; running workloads keep serving and nothing is
  * deleted. The owner's body requires `confirm: true`.
  */
-export const bffDeclarativeEnvironmentPauseContract = declarativeEnvironmentPauseOps
-    .update()
-    .path(
-        '/projects/{projectId}/declarative/environments/{environmentId}/pause'
-    )
-    .input((b) =>
-        b
-            .params(declarativeEnvironmentParamsSchema)
-            .body(declarativeEnvironmentPauseInputSchema)
-    )
-    .output(declarativeEnvironmentPauseResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
+export const bffDeclarativeEnvironmentPauseContract =
+    declarativeEnvironmentPauseOps
+        .update()
+        .path(
+            '/projects/{projectId}/declarative/environments/{environmentId}/pause'
+        )
+        .input((b) =>
+            b
+                .params(declarativeEnvironmentParamsSchema)
+                .body(declarativeEnvironmentPauseInputSchema)
+        )
+        .output(declarativeEnvironmentPauseResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 export const declarativeEnvironmentPromoteInputSchema = z.object({
     deploymentId: z.uuid(),

@@ -52,20 +52,19 @@ function row(eventNumber: number, state: OutboxState = 'sent'): FakeRow {
     }
 }
 
-const asOutboxRow = (row: FakeRow): OutboxRow =>
-    ({
-        id: row.id,
-        nodeId: 'node-a',
-        topic: row.topic,
-        payload: row.payload,
-        state: row.state,
-        retryCount: 0,
-        nextRetryAt: null,
-        eventId: envelope(Number.parseInt(row.id.slice(-12), 10)).eventId,
-        lockedUntil: null,
-        createdAt: row.createdAt,
-        updatedAt: row.createdAt,
-    })
+const asOutboxRow = (row: FakeRow): OutboxRow => ({
+    id: row.id,
+    nodeId: 'node-a',
+    topic: row.topic,
+    payload: row.payload,
+    state: row.state,
+    retryCount: 0,
+    nextRetryAt: null,
+    eventId: envelope(Number.parseInt(row.id.slice(-12), 10)).eventId,
+    lockedUntil: null,
+    createdAt: row.createdAt,
+    updatedAt: row.createdAt,
+})
 
 /**
  * An in-memory outbox that models the two reads the catch-up relies on: the keyset read after a

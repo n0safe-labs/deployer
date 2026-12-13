@@ -195,9 +195,9 @@ describe('matrix rows', () => {
         expect(codes).toContain('matrix_required_missing')
         expect(codes).toContain('matrix_type_invalid')
         expect(codes).toContain('matrix_allowed_value')
-        expect(diagnostics.every((diagnostic) => diagnostic.severity === 'error')).toBe(
-            true
-        )
+        expect(
+            diagnostics.every((diagnostic) => diagnostic.severity === 'error')
+        ).toBe(true)
     })
 
     it('accepts a required secret reference with no plaintext value', () => {
@@ -290,7 +290,9 @@ describe('matrix rows', () => {
             matrixHash([{ key: 'A', cells: [{ ...cell, hash: 'other' }] }])
         ).not.toBe(matrixHash(rows))
         expect(
-            matrixHash([{ key: 'A', cells: [{ ...cell, secretRef: 'secret://x' }] }])
+            matrixHash([
+                { key: 'A', cells: [{ ...cell, secretRef: 'secret://x' }] },
+            ])
         ).not.toBe(matrixHash(rows))
     })
 })
@@ -313,9 +315,9 @@ describe('declarative outputs', () => {
             issues: [],
             diagnostics: [],
         }
-        expect(
-            declarativeApplyResultSchema.safeParse(result).success
-        ).toBe(true)
+        expect(declarativeApplyResultSchema.safeParse(result).success).toBe(
+            true
+        )
     })
 
     it('parses drift with secret drift and rejects a missing field', () => {
@@ -338,8 +340,10 @@ describe('declarative outputs', () => {
         }
         expect(declarativeDriftSchema.safeParse(drift).success).toBe(true)
         expect(
-            declarativeDriftSchema.safeParse({ ...drift, secretDrift: undefined })
-                .success
+            declarativeDriftSchema.safeParse({
+                ...drift,
+                secretDrift: undefined,
+            }).success
         ).toBe(false)
     })
 
@@ -389,16 +393,16 @@ describe('declarative outputs', () => {
 
 describe('declarative matrix contracts', () => {
     it('applies row defaults', () => {
-        expect(matrixRowInputSchema.parse({ key: 'DATABASE_URL' })).toMatchObject(
-            {
-                key: 'DATABASE_URL',
-                scope: 'runtime',
-                required: false,
-                valueType: 'string',
-                allowedValues: [],
-                isSecret: false,
-            }
-        )
+        expect(
+            matrixRowInputSchema.parse({ key: 'DATABASE_URL' })
+        ).toMatchObject({
+            key: 'DATABASE_URL',
+            scope: 'runtime',
+            required: false,
+            valueType: 'string',
+            allowedValues: [],
+            isSecret: false,
+        })
     })
 
     it('requires the preview hash on save', () => {

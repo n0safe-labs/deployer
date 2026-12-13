@@ -212,8 +212,9 @@ export function useCreateContainerFolder(containerId: string) {
                 containerId,
                 path,
             }),
-        onSuccess:
-            enhanced.fileCreateDirectory.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.fileCreateDirectory.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 

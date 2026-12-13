@@ -18,8 +18,7 @@ interface BuiltContract {
 /** The schema the running handler validates with — not a local copy. */
 function contractInputSchema(contract: BuiltContract): ParsedSchema {
     const schema = contract['~orpc'].inputSchemas?.[0] as
-        | ParsedSchema
-        | undefined
+        ParsedSchema | undefined
     if (schema === undefined) {
         throw new Error('the contract declares no input schema')
     }
@@ -55,8 +54,8 @@ describe('preview gateway input structure', () => {
         expect(
             input.safeParse({ query: { host: 'preview.example.com' } }).success
         ).toBe(true)
-        expect(
-            input.safeParse({ host: 'preview.example.com' }).success
-        ).toBe(false)
+        expect(input.safeParse({ host: 'preview.example.com' }).success).toBe(
+            false
+        )
     })
 })

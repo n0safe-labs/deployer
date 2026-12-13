@@ -282,10 +282,13 @@ describe('registration ceiling', () => {
         const attempt = (actorRole: string, grantedRole: string) =>
             Effect.runPromiseExit(
                 service
-                    .create({ ...createInput, grantedRole }, {
-                        userId: 'actor-1',
-                        role: actorRole,
-                    })
+                    .create(
+                        { ...createInput, grantedRole },
+                        {
+                            userId: 'actor-1',
+                            role: actorRole,
+                        }
+                    )
                     .pipe(
                         Effect.provideService(
                             WorkloadIdentityStorePort,
@@ -318,9 +321,7 @@ describe('discovery', () => {
                         }),
                 }),
         })
-        const exit = await Effect.runPromiseExit(
-            discovery.discover(ISSUER)
-        )
+        const exit = await Effect.runPromiseExit(discovery.discover(ISSUER))
         expect(Exit.isFailure(exit)).toBe(true)
     })
 

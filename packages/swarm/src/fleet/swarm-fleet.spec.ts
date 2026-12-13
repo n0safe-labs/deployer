@@ -107,9 +107,7 @@ describe('SwarmFleet outside a swarm', () => {
         })
 
         const services = await exec(
-            fleet
-                .listServices()
-                .pipe(Effect.provide(Logger.layer([logger])))
+            fleet.listServices().pipe(Effect.provide(Logger.layer([logger])))
         )
 
         expect(services).toEqual([])

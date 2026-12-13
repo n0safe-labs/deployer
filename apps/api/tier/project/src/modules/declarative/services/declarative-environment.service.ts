@@ -10,7 +10,6 @@ import {
     type DeclarativeEnvironmentPauseResult,
 } from '@deployer/project-contracts/modules/declarative/index'
 
-
 import {
     ProjectConflict,
     ProjectInvalid,
@@ -209,7 +208,7 @@ export class DeclarativeEnvironmentServiceImpl {
                             serviceId: link.serviceId,
                             environmentId: resolvedTargetId,
                             isEnabled: link.isEnabled,
-                            overrides: (link.overrides ?? null),
+                            overrides: link.overrides ?? null,
                         })
                     )
                 }

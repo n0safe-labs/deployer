@@ -159,11 +159,9 @@ export function useCreateAccessReview(
         ...accessExtrasEndpoints.createReview.mutationOptions(),
         label: 'Create access review',
         success: 'Access review created',
-        onSuccess: enhanced.createReview.withInvalidationOnSuccess(
-            (detail) => {
-                onCreated?.((detail as AccessReviewDetail).campaign)
-            }
-        ),
+        onSuccess: enhanced.createReview.withInvalidationOnSuccess((detail) => {
+            onCreated?.((detail as AccessReviewDetail).campaign)
+        }),
     })
 }
 
@@ -180,8 +178,8 @@ export function useStartAccessReview(
         ...accessExtrasEndpoints.startReview.mutationOptions(),
         label: 'Start access review',
         success: 'Access review started',
-        onSuccess: enhanced.startReview.withInvalidationOnSuccess(
-            (detail) => onStarted?.(detail as AccessReviewDetail)
+        onSuccess: enhanced.startReview.withInvalidationOnSuccess((detail) =>
+            onStarted?.(detail as AccessReviewDetail)
         ),
     })
 }

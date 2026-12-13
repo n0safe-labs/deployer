@@ -92,7 +92,10 @@ describe('AI redaction', () => {
 })
 
 describe('log excerpt bounds', () => {
-    const lines = Array.from({ length: 250 }, (_, index) => `line ${String(index)}`)
+    const lines = Array.from(
+        { length: 250 },
+        (_, index) => `line ${String(index)}`
+    )
 
     it('keeps the newest 200 lines and records the truncation', () => {
         const bounded = boundAiLogExcerpt(lines.join('\n'))

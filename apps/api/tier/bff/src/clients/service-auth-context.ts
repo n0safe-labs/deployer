@@ -75,7 +75,6 @@ export function isBackgroundFiber(): boolean {
  * a configured key, while a whitespace-only value is not.
  */
 export function backgroundApiKey(): string | undefined {
-     
     const value = process.env.OBSERVABILITY_BACKGROUND_API_KEY
     if (value === undefined) return undefined
     const trimmed = value.trim()

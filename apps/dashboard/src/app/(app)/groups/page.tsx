@@ -126,7 +126,7 @@ export default function GroupsPage() {
                     // groupHref(path) is a builder-derived in-app route; ?section=ownership is appended dynamically here.
                     router.push(
                         landing === 'settings'
-                            ? `${groupHref(path)}?section=ownership` as Route
+                            ? (`${groupHref(path)}?section=ownership` as Route)
                             : groupHref(path)
                     )
                 }}

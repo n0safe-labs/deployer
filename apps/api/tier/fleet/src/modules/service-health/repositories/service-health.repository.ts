@@ -17,7 +17,7 @@ import { environments } from '@deployer/schema/global/project/environment'
 import { services } from '@deployer/schema/global/project/deployment'
 // A probe is attributed to the newest successful deployment's environment, so
 // fleet reads one runtime row it does not own. Read-only and keyed by service.
- 
+
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     DatabasePort,

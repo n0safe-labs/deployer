@@ -96,9 +96,7 @@ export const buildAttemptListQuerySchema = z.object({
     cursor: z.string().min(1).max(200).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(30),
 })
-export type BuildAttemptListQuery = z.output<
-    typeof buildAttemptListQuerySchema
->
+export type BuildAttemptListQuery = z.output<typeof buildAttemptListQuerySchema>
 
 export const buildAttemptListSchema = z.object({
     attempts: z.array(buildAttemptSchema),
@@ -242,10 +240,7 @@ export type BuildCapabilities = z.output<typeof buildCapabilitiesSchema>
 // ─── Operations ──────────────────────────────────────────────────────────────
 
 const attemptOps = standard.zod(buildAttemptSchema, 'buildAttempt')
-const attemptListOps = standard.zod(
-    buildAttemptListSchema,
-    'buildAttemptList'
-)
+const attemptListOps = standard.zod(buildAttemptListSchema, 'buildAttemptList')
 const buildLogsOps = standard.zod(buildLogsSchema, 'buildLogs')
 const artifactOps = standard.zod(buildArtifactSchema, 'buildArtifact')
 const artifactListOps = standard.zod(

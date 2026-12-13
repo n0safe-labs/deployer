@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-
 import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
 import {
     DatabasePort,

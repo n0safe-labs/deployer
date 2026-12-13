@@ -14,6 +14,8 @@ import {
     NODE_AGENT_NANO_CPUS,
     NODE_AGENT_PIDS_LIMIT,
     NODE_AGENT_PORT,
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
     NODE_AGENT_RUN_VOLUME,
     NODE_AGENT_SANDBOX,
     NODE_AGENT_SANDBOX_ENV,
@@ -205,8 +207,11 @@ it("mounts the agent's own data volume and the shared run volume under the share
         `${NODE_AGENT_DATA_VOLUME}:/var/lib/deployer/node-agent`,
         `${NODE_AGENT_RUN_VOLUME}:/run/deployer-node`,
         `${NODE_AGENT_ADMIN_VOLUME}:/run/deployer-node-admin`,
+        `${NODE_AGENT_RUNTIME_VOLUME}:${NODE_AGENT_RUNTIME_DIR}`,
         '/var/run/docker.sock:/var/run/docker.sock',
     ])
+    expect(NODE_AGENT_RUNTIME_VOLUME).toBe('deployer-node-runtime')
+    expect(NODE_AGENT_RUNTIME_DIR).toBe('/run/deployer-runtime')
     expect(spec.Env).toContain(
         'NODE_AGENT_SOCKET=/run/deployer-node/agent.sock'
     )

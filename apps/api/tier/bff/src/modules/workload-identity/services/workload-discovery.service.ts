@@ -49,9 +49,7 @@ class WorkloadDiscoveryServiceImpl implements WorkloadDiscovery {
     private readonly now: () => number
 
     constructor(options: WorkloadDiscoveryOptions = {}) {
-        this.fetchImpl =
-            options.fetchImpl ??
-            ((url, init) => fetch(url, init))
+        this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init))
         this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
         this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         this.now = options.now ?? Date.now

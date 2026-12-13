@@ -27,9 +27,7 @@ type RegistryImageKeyFactories = Pick<
     'registryImages'
 >
 
-const registryImagesKeys = (
-    keys: RegistryImageKeyFactories
-): QueryKey[] => [
+const registryImagesKeys = (keys: RegistryImageKeyFactories): QueryKey[] => [
     keys.registryImages(),
 ]
 

@@ -18,7 +18,6 @@ import { Actor as CoreActor, CurrentActor } from '@n0safe-labs/effect-core'
 
 import type { Actor, CapabilitySet, Permission } from '@deployer/auth/authz'
 
-
 import {
     type AuthzOptions,
     type DecisionEvent,

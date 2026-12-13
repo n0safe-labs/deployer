@@ -12,10 +12,7 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    services,
-    projects,
-} from '@deployer/schema/global/project/deployment'
+import { services, projects } from '@deployer/schema/global/project/deployment'
 import {
     traefikServiceConfigs,
     traefikDomainRoutes,

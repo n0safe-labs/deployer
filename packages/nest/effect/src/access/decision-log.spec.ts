@@ -18,7 +18,6 @@ import {
 
 import type { DecisionEvent } from '../authz'
 
-
 afterEach(() => {
     clearAccessDecisionLog()
     setDecisionLogSink(null)

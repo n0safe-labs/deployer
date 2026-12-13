@@ -342,9 +342,7 @@ export function useChangeRole(onDone?: () => void) {
         ...accessEndpoints.setRole.mutationOptions(),
         label: 'Change role',
         success: 'Role changed',
-        onSuccess: enhanced.setRole.withInvalidationOnSuccess(
-            () => onDone?.()
-        ),
+        onSuccess: enhanced.setRole.withInvalidationOnSuccess(() => onDone?.()),
     })
 }
 
@@ -359,8 +357,8 @@ export function useSuspension(suspended: boolean, onDone?: () => void) {
         ...accessEndpoints.setSuspension.mutationOptions(),
         label: suspended ? 'Suspend person' : 'Reinstate person',
         success: suspended ? 'Person suspended' : 'Person reinstated',
-        onSuccess: enhanced.setSuspension.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.setSuspension.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -376,8 +374,8 @@ export function useSetPassword(onDone?: () => void) {
         ...accessEndpoints.setPassword.mutationOptions(),
         label: 'Set password',
         success: 'Password set',
-        onSuccess: enhanced.setPassword.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.setPassword.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -393,8 +391,8 @@ export function useRevokeSession(onDone?: () => void) {
         ...accessEndpoints.revokeSession.mutationOptions(),
         label: 'Revoke session',
         success: 'Session revoked',
-        onSuccess: enhanced.revokeSession.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.revokeSession.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -410,8 +408,8 @@ export function useDeletePerson(onDone?: () => void) {
         ...accessEndpoints.deleteUser.mutationOptions(),
         label: 'Delete person',
         success: 'Person deleted',
-        onSuccess: enhanced.deleteUser.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.deleteUser.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -429,8 +427,8 @@ export function useCreateRole(onDone?: () => void) {
         ...accessEndpoints.createRole.mutationOptions(),
         label: 'Create role',
         success: 'Role created',
-        onSuccess: enhanced.createRole.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.createRole.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -446,8 +444,8 @@ export function useUpdateRole(onDone?: () => void) {
         ...accessEndpoints.updateRole.mutationOptions(),
         label: 'Save role',
         success: 'Role saved',
-        onSuccess: enhanced.updateRole.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.updateRole.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -463,8 +461,8 @@ export function useDeleteRole(onDone?: () => void) {
         ...accessEndpoints.deleteRole.mutationOptions(),
         label: 'Delete role',
         success: 'Role deleted',
-        onSuccess: enhanced.deleteRole.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.deleteRole.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -480,8 +478,8 @@ export function useAssignRole(onDone?: () => void) {
         ...accessEndpoints.assignRole.mutationOptions(),
         label: 'Assign role',
         success: 'Role assigned',
-        onSuccess: enhanced.assignRole.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.assignRole.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -497,8 +495,8 @@ export function useUnassignRole(onDone?: () => void) {
         ...accessEndpoints.unassignRole.mutationOptions(),
         label: 'Remove assignment',
         success: 'Assignment removed',
-        onSuccess: enhanced.unassignRole.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.unassignRole.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -562,8 +560,8 @@ export function useRevokeInvitation(onDone?: () => void) {
         ...accessEndpoints.revokeInvitation.mutationOptions(),
         label: 'Revoke invitation',
         success: 'Invitation revoked',
-        onSuccess: enhanced.revokeInvitation.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.revokeInvitation.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -581,15 +579,13 @@ export function useMintKey(
         ...accessEndpoints.createApiKey.mutationOptions(),
         label: 'Create API key',
         success: 'API key created',
-        onSuccess: enhanced.createApiKey.withInvalidationOnSuccess(
-            (minted) => {
-                const result = minted as {
-                    key: string
-                    apiKey: AccessApiKey
-                }
-                onMinted(result.key, result.apiKey)
+        onSuccess: enhanced.createApiKey.withInvalidationOnSuccess((minted) => {
+            const result = minted as {
+                key: string
+                apiKey: AccessApiKey
             }
-        ),
+            onMinted(result.key, result.apiKey)
+        }),
     })
 }
 
@@ -604,8 +600,8 @@ export function useRevokeKey(onDone?: () => void) {
         ...accessEndpoints.revokeApiKey.mutationOptions(),
         label: 'Revoke API key',
         success: 'API key revoked',
-        onSuccess: enhanced.revokeApiKey.withInvalidationOnSuccess(
-            () => onDone?.()
+        onSuccess: enhanced.revokeApiKey.withInvalidationOnSuccess(() =>
+            onDone?.()
         ),
     })
 }
@@ -621,8 +617,8 @@ export function useRenameKey(onDone?: (name: string) => void) {
         ...accessEndpoints.renameApiKey.mutationOptions(),
         label: 'Rename API key',
         success: 'API key renamed',
-        onSuccess: enhanced.renameApiKey.withInvalidationOnSuccess(
-            (key) => onDone?.((key as { name: string }).name)
+        onSuccess: enhanced.renameApiKey.withInvalidationOnSuccess((key) =>
+            onDone?.((key as { name: string }).name)
         ),
     })
 }
@@ -641,15 +637,13 @@ export function useRotateKey(
         label: 'Rotate API key',
         success:
             'API key rotated; the old key keeps working until the overlap ends',
-        onSuccess: enhanced.rotateApiKey.withInvalidationOnSuccess(
-            (minted) => {
-                const result = minted as {
-                    key: string
-                    apiKey: AccessApiKey
-                }
-                onMinted(result.key, result.apiKey)
+        onSuccess: enhanced.rotateApiKey.withInvalidationOnSuccess((minted) => {
+            const result = minted as {
+                key: string
+                apiKey: AccessApiKey
             }
-        ),
+            onMinted(result.key, result.apiKey)
+        }),
     })
 }
 

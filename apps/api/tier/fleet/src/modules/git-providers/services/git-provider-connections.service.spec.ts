@@ -7,21 +7,11 @@ import type {
     GitProviderCapabilities,
     GitProviderConnectionRow,
 } from '@deployer/schema/global/platform/git-provider-connection'
-import {
-    EdgeProviderRegistry,
-} from '@deployer/shared/core/modules/edge/edge-provider.registry'
-import {
-    EgressService,
-} from '@deployer/shared/core/modules/egress/egress.service'
-import {
-    ClusterSettings,
-} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import {
-    IngressLanesService,
-} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
-import {
-    ReachabilityService,
-} from '@deployer/shared/core/modules/reachability/services/reachability.service'
+import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'

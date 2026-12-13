@@ -287,6 +287,11 @@ describe('DockerRuntimeRunner', () => {
                             Target: '/workspace/storage',
                             ReadOnly: true,
                         }),
+                        {
+                            Type: 'volume',
+                            Source: 'deployer-node-runtime',
+                            Target: '/run/deployer-runtime',
+                        },
                     ],
                 }),
                 Labels: expect.objectContaining({
@@ -478,6 +483,56 @@ describe('DockerRuntimeRunner', () => {
                     'NODE_ENV=production',
                     'API_URL=https://api.example.test',
                 ]),
+            })
+        )
+    })
+
+    it('always mounts the node-agent runtime volume and passes the runtime token env', async () => {
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-runtime-1',
+                    serviceId: 'service-runtime-1',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-runtime-1',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: {
+                    maxRetries: 3,
+                    retryIntervalMs: 200,
+                },
+                executorOptions: {
+                    environmentVariables: {
+                        NODE_ENV: 'production',
+                        DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                    },
+                },
+                storageBinding: null,
+            })
+        )
+
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                Env: expect.arrayContaining([
+                    'NODE_ENV=production',
+                    'DEPLOYER_RUNTIME_TOKEN=minted-token',
+                ]),
+                HostConfig: expect.objectContaining({
+                    Mounts: expect.arrayContaining([
+                        expect.objectContaining({
+                            Type: 'volume',
+                            Source: 'deployer-node-runtime',
+                            Target: '/run/deployer-runtime',
+                        }),
+                    ]),
+                }),
             })
         )
     })

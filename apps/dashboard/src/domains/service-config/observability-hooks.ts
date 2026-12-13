@@ -507,7 +507,8 @@ export function useServiceLogStream(
             if (olderCursor === null || loadingOlder) return
             setLoadingOlder(true)
             setHistoryError(null)
-            void serviceConfigEndpoints.logsHistory.call({
+            void serviceConfigEndpoints.logsHistory
+                .call({
                     params: { serviceId },
                     query: {
                         limit: 1_000,

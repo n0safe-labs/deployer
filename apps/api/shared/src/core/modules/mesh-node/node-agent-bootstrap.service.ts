@@ -77,11 +77,7 @@ export const DOOR_FAILURES_BEFORE_RESTART = 3
 const DOOR_CLASSIFY_TIMEOUT_MS = 2_000
 
 /** Why a socket-level probe failed, in the terms an operator needs to fix it. */
-export type DoorProbeFailure =
-    | 'timeout'
-    | 'refused'
-    | 'missing'
-    | 'unreachable'
+export type DoorProbeFailure = 'timeout' | 'refused' | 'missing' | 'unreachable'
 
 /** Map a `net` connection error to the one sentence the restart log carries. */
 export function classifyDoorProbeError(error: unknown): DoorProbeFailure {
@@ -115,11 +111,17 @@ function probeDoorSocket(
             socket.destroy()
             resolve(failure)
         }
-        socket.setTimeout(timeoutMs, () => { finish('timeout'); })
+        socket.setTimeout(timeoutMs, () => {
+            finish('timeout')
+        })
         // A listener accepted the socket, yet the door call still timed out: report
         // the same deadline the caller waited on rather than inventing a new state.
-        socket.once('connect', () => { finish('timeout'); })
-        socket.once('error', (error) => { finish(classifyDoorProbeError(error)); })
+        socket.once('connect', () => {
+            finish('timeout')
+        })
+        socket.once('error', (error) => {
+            finish(classifyDoorProbeError(error))
+        })
     })
 }
 
@@ -374,9 +376,7 @@ export class NodeAgentBootstrap extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 yield* this.ensure()
                 if (isNodeAgentSwarmMode(this.settings.swarmMode())) return
-                const status = yield* Effect.promise(() =>
-                    this.door.status()
-                )
+                const status = yield* Effect.promise(() => this.door.status())
                 if (status !== null) {
                     this.consecutiveDoorFailures = 0
                     return
@@ -386,8 +386,7 @@ export class NodeAgentBootstrap extends Context.Service<
                 // misses justifies the restart, and a dip below the budget logs INFO.
                 this.consecutiveDoorFailures += 1
                 if (
-                    this.consecutiveDoorFailures <
-                    DOOR_FAILURES_BEFORE_RESTART
+                    this.consecutiveDoorFailures < DOOR_FAILURES_BEFORE_RESTART
                 ) {
                     yield* Effect.logInfo(
                         `Agent supervision: door did not answer (${String(this.consecutiveDoorFailures)}/${String(DOOR_FAILURES_BEFORE_RESTART)}) at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'}; not restarting yet`
@@ -450,10 +449,9 @@ export class NodeAgentBootstrap extends Context.Service<
             const socketPath = this.settings.doorSocket()
             if (socketPath === undefined || socketPath === '')
                 return Promise.resolve('NODE_AGENT_SOCKET is unset')
-            return probeDoorSocket(
-                socketPath,
-                DOOR_CLASSIFY_TIMEOUT_MS
-            ).then((failure) => describeDoorFailure(failure))
+            return probeDoorSocket(socketPath, DOOR_CLASSIFY_TIMEOUT_MS).then(
+                (failure) => describeDoorFailure(failure)
+            )
         }
 
         /** This node's own roster labels: what the API published about it, as the agent stores them. */

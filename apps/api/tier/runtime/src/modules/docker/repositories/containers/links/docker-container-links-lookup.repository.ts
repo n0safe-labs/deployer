@@ -3,10 +3,7 @@ import { Context, Effect } from 'effect'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
 import type { DbError } from '@deployer/effect-infra'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import {

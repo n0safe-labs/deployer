@@ -350,13 +350,16 @@ export class ControlPlaneLeaderService extends Context.Service<
                         // renewal UPDATE cannot write a row that was never inserted.
                         const pending = this.pendingAcquisitions.get(lease)
                         if (pending !== undefined) {
-                            const recorded = yield* this.persist('acquire', () =>
-                                this.recorder?.recordAcquired({
-                                    ...pending,
-                                    expiresAt: new Date(
-                                        Date.now() + CONTROL_PLANE_LEASE_TTL_MS
-                                    ),
-                                })
+                            const recorded = yield* this.persist(
+                                'acquire',
+                                () =>
+                                    this.recorder?.recordAcquired({
+                                        ...pending,
+                                        expiresAt: new Date(
+                                            Date.now() +
+                                                CONTROL_PLANE_LEASE_TTL_MS
+                                        ),
+                                    })
                             )
                             if (recorded) this.pendingAcquisitions.delete(lease)
                             return true

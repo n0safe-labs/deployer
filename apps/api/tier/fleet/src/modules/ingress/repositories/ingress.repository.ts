@@ -6,10 +6,7 @@ import {
     type TrafficPolicyReportInsert,
 } from '@deployer/schema/global/fleet/index'
 import { services } from '@deployer/schema/global/project/deployment'
-import {
-    groupSettings,
-    groups,
-} from '@deployer/schema/global/project/group'
+import { groupSettings, groups } from '@deployer/schema/global/project/group'
 import {
     ingressLanePublications,
     type IngressLanePublicationRow,

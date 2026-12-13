@@ -38,8 +38,9 @@ export function useGenerateReport() {
             range: UsageRange
             format: 'csv' | 'json'
         }) => usageEndpoints.reportGenerate.call(input),
-        onSuccess:
-            enhanced.reportGenerate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.reportGenerate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 
@@ -96,8 +97,9 @@ export function useCreateSchedule() {
             recipient: string
             format: 'csv' | 'pdf'
         }) => usageEndpoints.scheduleCreate.call(input),
-        onSuccess:
-            enhanced.scheduleCreate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.scheduleCreate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 
@@ -116,8 +118,9 @@ export function useUpdateSchedule() {
             enabled: boolean
             cadence?: 'weekly' | 'monthly'
         }) => usageEndpoints.scheduleUpdate.call(input),
-        onSuccess:
-            enhanced.scheduleUpdate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.scheduleUpdate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 
@@ -131,9 +134,9 @@ export function useDeleteSchedule() {
     return useMutationToast({
         label: 'Remove schedule',
         success: 'Schedule removed',
-        mutationFn: (id: string) =>
-            usageEndpoints.scheduleDelete.call({ id }),
-        onSuccess:
-            enhanced.scheduleDelete.withInvalidationOnSuccess?.(() => {}),
+        mutationFn: (id: string) => usageEndpoints.scheduleDelete.call({ id }),
+        onSuccess: enhanced.scheduleDelete.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }

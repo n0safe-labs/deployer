@@ -30,7 +30,8 @@ export const en = {
     'nav.storage.description':
         'Object-storage buckets, credentials, lifecycle and usage',
     'nav.builds': 'Builds',
-    'nav.builds.description': 'Builder runs, artifacts and the project registry',
+    'nav.builds.description':
+        'Builder runs, artifacts and the project registry',
     'nav.schedules': 'Schedules',
     'nav.schedules.description':
         'Cron jobs and one-shot tasks with pause, retries and run history',
@@ -86,8 +87,7 @@ export const en = {
     'nav.approvals': 'Approvals',
     'nav.approvals.description': 'Requests waiting for a second pair of eyes',
     'nav.assistant': 'Assistant',
-    'nav.assistant.description':
-        'Ask about the platform and stage suggestions',
+    'nav.assistant.description': 'Ask about the platform and stage suggestions',
     'nav.inbox': 'Inbox',
 
     // ── Navigation: palette groups ──────────────────────────────────────────

@@ -18,10 +18,7 @@ import z from 'zod/v4'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
-import {
-    GLOBAL_MIGRATIONS_DIR,
-    listGlobalMigrations,
-} from '@deployer/schema'
+import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '@deployer/schema'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

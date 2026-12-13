@@ -75,9 +75,7 @@ class StatusPageWebhookServiceImpl implements StatusPageWebhookDeliverer {
     private readonly maxResponseBytes: number
 
     constructor(options: StatusPageWebhookClientOptions = {}) {
-        this.fetchImpl =
-            options.fetchImpl ??
-            ((url, init) => fetch(url, init))
+        this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init))
         this.resolveImpl = options.resolveImpl
         this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         this.maxResponseBytes =

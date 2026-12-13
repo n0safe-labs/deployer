@@ -38,7 +38,8 @@ export function startDockerRuntimeActivityRetentionScheduler(
     const logger = new Logger('DockerRuntimeActivityRetentionScheduler')
     const tickMs = options.tickMs ?? DOCKER_RUNTIME_ACTIVITY_RETENTION_TICK_MS
     const initialDelayMs =
-        options.initialDelayMs ?? DOCKER_RUNTIME_ACTIVITY_RETENTION_STARTUP_DELAY_MS
+        options.initialDelayMs ??
+        DOCKER_RUNTIME_ACTIVITY_RETENTION_STARTUP_DELAY_MS
 
     const stop = host.fork(
         'runtime/docker-runtime-activity-retention',

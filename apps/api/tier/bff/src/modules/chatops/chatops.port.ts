@@ -18,9 +18,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-
 import type { Jwks } from '../workload-identity/jwt'
-
 
 export type ChatopsUserMappingRecord = {
     readonly userId: string

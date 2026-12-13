@@ -59,7 +59,6 @@ import {
     type AiUsageRepositoryShape,
 } from '../repositories/ai-usage.repository'
 
-
 /** One ledger window; a person cannot plausibly make more than this in 30 days. */
 const USAGE_WINDOW_CAP = 500
 

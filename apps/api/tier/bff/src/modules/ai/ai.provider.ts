@@ -98,7 +98,7 @@ function anthropicTextOf(content: unknown): string {
 }
 
 function anthropicEndpoint(baseUrl: string): string {
-    return baseUrl.endsWith("/v1")
+    return baseUrl.endsWith('/v1')
         ? `${baseUrl}/messages`
         : `${baseUrl}/v1/messages`
 }

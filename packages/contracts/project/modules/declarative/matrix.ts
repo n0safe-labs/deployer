@@ -44,7 +44,8 @@ export const declarativeMatrixPreviewContract = declarativeMatrixOps
     .input((b) =>
         b
             .params(
-                (p) => p`/${p('projectId', z.uuid())}/declarative/matrix/preview`
+                (p) =>
+                    p`/${p('projectId', z.uuid())}/declarative/matrix/preview`
             )
             .body(matrixPreviewInputSchema)
     )

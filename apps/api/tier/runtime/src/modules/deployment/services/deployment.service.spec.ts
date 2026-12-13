@@ -10,6 +10,7 @@ import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { DockerEngine } from '@deployer/docker'
 import { deploymentTriggerInputSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import {
     runtimeConfigurationContextSchema,
     meshRuntimeConfigSchema,
@@ -569,6 +570,13 @@ describe('DeploymentService', () => {
             run: (effect: Effect.Effect<unknown>) =>
                 runEffect(
                     effect.pipe(
+                        // The workflow mints the workload runtime token through
+                        // the host; this suite never asserts the token itself.
+                        Effect.provideService(PlatformSecret, {
+                            get: () => Effect.succeed('test-platform-secret'),
+                            accepted: () =>
+                                Effect.succeed(['test-platform-secret']),
+                        }),
                         Effect.provideService(
                             RuntimeRunnerRegistry,
                             new RuntimeRunnerRegistry.live()

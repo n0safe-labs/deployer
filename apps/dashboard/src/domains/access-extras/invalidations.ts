@@ -4,10 +4,7 @@ import type { QueryKey } from '@tanstack/react-query'
 
 import { defineInvalidations } from '@/lib/invalidation'
 
-import {
-    accessExtrasEndpoints,
-    type AccessExtrasEndpoints,
-} from './endpoints'
+import { accessExtrasEndpoints, type AccessExtrasEndpoints } from './endpoints'
 
 /**
  * The review list and the open detail. The old scope was

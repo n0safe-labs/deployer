@@ -40,10 +40,7 @@ import {
     servicePatches,
     projects,
 } from '@deployer/schema/global/project/deployment'
-import {
-    groupSettings,
-    groups,
-} from '@deployer/schema/global/project/group'
+import { groupSettings, groups } from '@deployer/schema/global/project/group'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'

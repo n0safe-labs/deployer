@@ -256,7 +256,9 @@ function groupMetadata(
 ): Map<string, Map<string, MatrixMetadataFacts>> {
     const byEnvironment = new Map<string, Map<string, MatrixMetadataFacts>>()
     for (const row of metadata) {
-        const rows = byEnvironment.get(row.environmentId) ?? new Map<string, MatrixMetadataFacts>()
+        const rows =
+            byEnvironment.get(row.environmentId) ??
+            new Map<string, MatrixMetadataFacts>()
         rows.set(row.key, row)
         byEnvironment.set(row.environmentId, rows)
     }
@@ -409,7 +411,7 @@ export function buildMatrixView(input: MatrixViewInput): MatrixView {
                 new Map<string, MatrixMetadataFacts>()
             const variables =
                 variablesByEnvironment.get(environment.id) ??
-            new Map<string, MatrixVariableFacts>()
+                new Map<string, MatrixVariableFacts>()
             const isDesired = environment.id === desiredEnvironmentId
             const desired = isDesired ? desiredByKey.get(key) : undefined
             const metadata = desired ?? declared.get(key)

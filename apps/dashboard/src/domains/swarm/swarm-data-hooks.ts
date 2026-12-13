@@ -35,7 +35,9 @@ export function useCreateSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataCreate.mutationOptions(),
-        onSuccess: enhanced.swarmDataCreate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.swarmDataCreate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         label: 'Create swarm data',
         success: (row: NetworkSwarmData) => `Created ${row.kind} ${row.name}`,
     })
@@ -50,7 +52,9 @@ export function useRotateSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataRotate.mutationOptions(),
-        onSuccess: enhanced.swarmDataRotate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.swarmDataRotate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         label: 'Rotate swarm data',
         success: (result) =>
             result.updatedServices.length === 0
@@ -68,7 +72,9 @@ export function useRemoveSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataRemove.mutationOptions(),
-        onSuccess: enhanced.swarmDataRemove.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.swarmDataRemove.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         label: 'Remove swarm data',
         success: 'Removed',
     })
@@ -83,7 +89,9 @@ export function useMountSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataMount.mutationOptions(),
-        onSuccess: enhanced.swarmDataMount.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.swarmDataMount.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         label: 'Mount swarm data',
         success: (result) => `Mounted on ${result.serviceName}`,
     })
@@ -98,7 +106,9 @@ export function useUnmountSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataUnmount.mutationOptions(),
-        onSuccess: enhanced.swarmDataUnmount.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.swarmDataUnmount.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         label: 'Unmount swarm data',
         success: (result) => `Unmounted from ${result.serviceName}`,
     })

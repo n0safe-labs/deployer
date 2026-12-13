@@ -117,9 +117,7 @@ function harness(
             { status: number; bodyText: string },
             'network' | 'timeout'
         >
-        readonly findForActor?: () => Effect.Effect<
-            AiSuggestionRow | null
-        >
+        readonly findForActor?: () => Effect.Effect<AiSuggestionRow | null>
     } = {}
 ): Harness {
     const created: NewAiSuggestion[] = []

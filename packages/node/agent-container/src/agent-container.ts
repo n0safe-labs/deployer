@@ -38,6 +38,10 @@ export const NODE_AGENT_ADMIN_VOLUME = 'deployer-node-agent-admin'
 export const NODE_AGENT_ADMIN_RUN_DIR = '/run/deployer-node-admin'
 /** The admin door inside its volume. */
 export const NODE_AGENT_ADMIN_SOCKET_PATH = `${NODE_AGENT_ADMIN_RUN_DIR}/admin.sock`
+/** Named volume holding the agent's runtime files. */
+export const NODE_AGENT_RUNTIME_VOLUME = 'deployer-node-runtime'
+/** Where the runtime volume is mounted in the agent. */
+export const NODE_AGENT_RUNTIME_DIR = '/run/deployer-runtime'
 /** Label marking the container as the agent the platform manages. */
 export const NODE_AGENT_ROLE_LABEL = 'deployer.platform.role'
 export const NODE_AGENT_ROLE = 'node-agent'
@@ -413,7 +417,7 @@ export function nodeAgentContainerSpec(
             // `seccomp=<value>` as a profile JSON (or `unconfined`), so `seccomp=default` fails the container start with
             // "Decoding seccomp profile failed". Omitting it keeps the daemon's default profile, i.e. the syscall filter on.
             SecurityOpt: ['no-new-privileges=true'],
-            // The image and its code are immutable at runtime; only /tmp and the three volumes are writable.
+            // The image and its code are immutable at runtime; only /tmp and the four volumes are writable.
             ReadonlyRootfs: true,
             Tmpfs: {
                 [NODE_AGENT_TMPFS_DIR]: `rw,noexec,nosuid,nodev,size=${String(NODE_AGENT_TMPFS_SIZE_BYTES / 1024 / 1024)}m,mode=${NODE_AGENT_TMPFS_MODE.toString(8)}`,
@@ -437,6 +441,7 @@ export function nodeAgentContainerSpec(
                 `${NODE_AGENT_DATA_VOLUME}:${dataDir}`,
                 `${NODE_AGENT_RUN_VOLUME}:${NODE_AGENT_RUN_DIR}`,
                 `${NODE_AGENT_ADMIN_VOLUME}:${NODE_AGENT_ADMIN_RUN_DIR}`,
+                `${NODE_AGENT_RUNTIME_VOLUME}:${NODE_AGENT_RUNTIME_DIR}`,
                 `${socket}:${NODE_AGENT_DOCKER_SOCKET}`,
             ],
             // The socket is root:docker 0660 on the host; a non-root agent opens it through this supplementary group.

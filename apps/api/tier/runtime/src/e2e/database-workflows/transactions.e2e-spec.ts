@@ -5,10 +5,7 @@ import { Effect, Exit, Fiber } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {

@@ -1,5 +1,14 @@
-import { Module } from '@nestjs/common'
+import { Controller, Module, UseInterceptors } from '@nestjs/common'
+import { oc } from '@orpc/contract'
+import { ImplementInterceptor } from '@orpc/nest'
+import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
+import z from 'zod/v4'
+
+import {
+    procedure,
+    type AuthenticatedContext,
+} from '@deployer/nest-effect'
 
 import {
     DEPENDENCIES,
@@ -39,6 +48,42 @@ class NoDepsModule {}
     ],
 })
 class MissingDepsModule {}
+
+/**
+ * A procedure with NO access declaration — the fixture `access-audit.spec.ts` uses, booted for real.
+ *
+ * The modules above mount no `@Implement` procedure, so a `report` and a `strict` boot look identical on
+ * them; this is the module that separates the two. The method carries only the `ImplementInterceptor`
+ * metadata the audit reads (applied by hand, as in `access-audit.spec.ts`) and no HTTP route.
+ */
+const sneakyContract = oc.input(z.object({}))
+
+@Controller('sneaky-fixture')
+class SneakyController {
+    sneaky() {
+        return procedure<typeof sneakyContract, AuthenticatedContext>(
+            sneakyContract
+        ).effect(function* () {
+            yield* Effect.void
+            return 1
+        })
+    }
+}
+UseInterceptors(ImplementInterceptor)(
+    SneakyController.prototype,
+    'sneaky',
+    Object.getOwnPropertyDescriptor(SneakyController.prototype, 'sneaky') ??
+        {}
+)
+
+@Module({
+    imports: [
+        ServiceHealthModule,
+        PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
+    ],
+    controllers: [SneakyController],
+})
+class SneakyModule {}
 
 /** Boot on an ephemeral port and return where it landed. */
 async function bootAndWhere(
@@ -109,5 +154,33 @@ describe('bootstrapApiServer', () => {
             report.results.some((result) => result.outcome === 'failed')
         ).toBe(true)
         expect((error as Error).message).toContain('database')
+    })
+
+    it('refuses to boot by default when a procedure declares no access (strict default)', async () => {
+        // No `accessAudit` passed: `createApiServerApp` defaults to `strict`, so the undeclared
+        // procedure must refuse the boot — the same refusal `access-audit.spec.ts` asserts for
+        // `enforceAccessAudit(modules, { mode: 'strict' })`.
+        await expect(
+            bootstrapApiServer({
+                rootModule: SneakyModule,
+                port: 0,
+                name: 'test-app',
+            })
+        ).rejects.toThrow('SneakyController.sneaky')
+    })
+
+    it('boots despite the undeclared procedure with an explicit report opt-out', async () => {
+        const app = await bootstrapApiServer({
+            rootModule: SneakyModule,
+            port: 0,
+            name: 'test-app',
+            accessAudit: 'report',
+        })
+        started = { app }
+        const address = app.getHttpServer().address() as { port: number }
+        const liveness = await fetch(
+            `http://127.0.0.1:${String(address.port)}/health`
+        )
+        expect(liveness.status).toBe(200)
     })
 })

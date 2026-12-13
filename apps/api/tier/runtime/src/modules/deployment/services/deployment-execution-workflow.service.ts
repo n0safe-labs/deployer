@@ -13,6 +13,7 @@ import type {
 import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
 import { imageDigestFromReference } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type {
     DomainRoutingService,
     RouteSyncResult,
@@ -22,6 +23,7 @@ import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
+import { NODE_AGENT_RUNTIME_SOCKET } from '@/modules/runners/node-agent-runtime.consts'
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
 import type {
     BuildArtifactResult,
@@ -60,6 +62,7 @@ import {
     resolveSecurityScanPolicy,
     skippedSecurityScan,
 } from './deployment-security-scan.policy'
+import { mintWorkloadToken } from './workload-token'
 
 import type {
     DeploymentImageScanPortShape,
@@ -2018,11 +2021,17 @@ export class DeploymentExecutionWorkflowImpl {
                 ),
                 convergenceConfig: convergenceResolution.config,
                 runtimeRunnerOptions: runtimeRunnerOptions ?? undefined,
-                executorOptions: this.resolveExecutorOptions(
+                executorOptions: await this.resolveExecutorOptions(
                     runtimeRunnerOptions,
                     customRunCommand,
                     runtimeEnvironmentVariables,
-                    this.resolveSwarmSecretRefs(deployment.releaseManifest)
+                    this.resolveSwarmSecretRefs(deployment.releaseManifest),
+                    {
+                        deploymentId,
+                        serviceId: deployment.serviceId,
+                        projectId,
+                        environment: deployment.environment,
+                    }
                 ),
                 storageBinding,
                 observability,
@@ -3155,30 +3164,69 @@ export class DeploymentExecutionWorkflowImpl {
         return names.length > 0 ? names : null
     }
 
-    private resolveExecutorOptions(
+    private async resolveExecutorOptions(
         runtimeRunnerOptions: RuntimeRunnerExecutionOptions | null,
         customRunCommand: string | null,
         runtimeEnvironmentVariables: Record<string, string> | null,
-        secretRefs: readonly string[] | null = null
+        secretRefs: readonly string[] | null = null,
+        identity: {
+            deploymentId: string
+            serviceId: string
+            projectId: string | null
+            environment: string | null
+        }
     ) {
         const startupCommand =
             customRunCommand ?? runtimeRunnerOptions?.startupCommand
-        const hasEnvironmentVariables =
-            runtimeEnvironmentVariables !== null &&
-            Object.keys(runtimeEnvironmentVariables).length > 0
         const hasSecretRefs = secretRefs !== null && secretRefs.length > 0
 
-        if (!startupCommand && !hasEnvironmentVariables && !hasSecretRefs) {
-            return undefined
+        // The workload's runtime-door identity is minted and injected HERE, on
+        // the executorOptions copy only — the runner-only path. The secret is
+        // read through the host (`PlatformSecret`, provided by the node's own
+        // state module): no constructor/DI change, the workflow already runs
+        // Effect work this way (the pre-deploy snapshot above). A missing
+        // secret throws out of the mint (fail-closed, see `workload-token.ts`):
+        // this attempt is inside the lifecycle try, so it fails loudly instead
+        // of launching a workload with no scoped runtime identity.
+        const platformSecret = await this.host.run(
+            Effect.gen(function* () {
+                const secrets = yield* PlatformSecret
+                return yield* secrets.get()
+            })
+        )
+        const token = mintWorkloadToken(platformSecret, {
+            serviceId: identity.serviceId,
+            deploymentId: identity.deploymentId,
+            projectId: identity.projectId,
+            environment: identity.environment ?? '',
+        })
+
+        // ALWAYS mint, even when the workload configured no env/command/secret
+        // refs of its own: the node-agent door is disabled by default, so an
+        // unused scoped token is low-risk, while skipping the mint would leave
+        // a workload that later enables the door holding no identity.
+        //
+        // Precedence: the injected DEPLOYER_* vars spread LAST over a COPY of
+        // the user's env map, so they win over any user-supplied values for
+        // the same keys in that base map (both runners receive this map as
+        // their base user env). The shared upstream map
+        // (`runtimeEnvironmentVariables`, also fed to the pre/post-deploy
+        // lifecycle containers) is never mutated — lifecycle/migration
+        // containers must not receive the workload token.
+        const environmentVariables: Record<string, string> = {
+            ...(runtimeEnvironmentVariables ?? {}),
+            DEPLOYER_RUNTIME_TOKEN: token,
+            DEPLOYER_RUNTIME_SOCKET: NODE_AGENT_RUNTIME_SOCKET,
+            DEPLOYER_PLATFORM: 'deployer',
+            DEPLOYER_RUNTIME_PROTOCOL: '1',
+            DEPLOYER_SERVICE_ID: identity.serviceId,
+            DEPLOYER_PROJECT_ID: identity.projectId ?? '',
+            DEPLOYER_ENVIRONMENT: identity.environment ?? '',
         }
 
         return {
             ...(startupCommand ? { startupCommand } : {}),
-            ...(hasEnvironmentVariables
-                ? {
-                      environmentVariables: runtimeEnvironmentVariables,
-                  }
-                : {}),
+            environmentVariables,
             ...(hasSecretRefs ? { secretRefs: [...secretRefs] } : {}),
         }
     }

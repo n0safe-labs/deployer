@@ -32,7 +32,6 @@ import {
     type PreviewStatusChecksStoreShape,
 } from '../repositories/preview-status-checks.repository'
 
-
 /** The one check name the console and the provider both show. */
 export const PREVIEW_STATUS_CONTEXT = 'deployer/preview'
 

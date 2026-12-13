@@ -25,6 +25,12 @@ void bootstrapApiServer({
     rootModule,
     port: PORT,
     name: NAME,
+    // Explicit exception to the strict-by-default access audit: none of this
+    // app's procedures declare access yet (setup/onboarding flows are
+    // token- and envelope-gated by design), and strict mode would refuse
+    // this boot — stalling the platform gate every other app waits on.
+    // Declarations are an owner decision tracked with the P0-5 follow-up.
+    accessAudit: 'report',
     // No dependencies to wait for, but `PreflightModule` IS imported: omitting
     // the key runs its (empty) check suite and binds readiness. Passing `[]`
     // would skip that lookup, leaving `/health/ready` on "checks have not run"

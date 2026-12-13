@@ -852,6 +852,12 @@ describe('SwarmRuntimeRunner', () => {
                                 Target: '/data',
                                 ReadOnly: false,
                             },
+                            {
+                                Type: 'volume',
+                                Source: 'deployer-node-runtime',
+                                Target: '/run/deployer-runtime',
+                                ReadOnly: false,
+                            },
                         ],
                     }),
                 }),
@@ -944,6 +950,44 @@ describe('SwarmRuntimeRunner', () => {
         expect(spec.TaskTemplate.ContainerSpec.Configs).toEqual([
             { ConfigName: 'app-conf', File: { Name: 'app-conf' } },
         ])
+    })
+
+    it('always mounts the node-agent runtime volume and carries the runtime token env', async () => {
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                executorOptions: {
+                    environmentVariables: {
+                        NODE_ENV: 'production',
+                        DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                    },
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: {
+                ContainerSpec: {
+                    Mounts: unknown
+                    Env: string[]
+                }
+            }
+        }
+        expect(spec.TaskTemplate.ContainerSpec.Mounts).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    Type: 'volume',
+                    Source: 'deployer-node-runtime',
+                    Target: '/run/deployer-runtime',
+                }),
+            ])
+        )
+        expect(spec.TaskTemplate.ContainerSpec.Env).toEqual(
+            expect.arrayContaining([
+                'NODE_ENV=production',
+                'DEPLOYER_RUNTIME_TOKEN=minted-token',
+            ])
+        )
     })
 
     it('refuses a missing swarm secret before creating the service', async () => {

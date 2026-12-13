@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { meshEnrollmentContract } from '@deployer/fleet-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, procedure } from '@deployer/nest-effect'
 
 import { Enrollment } from './enrollment.service'
 
@@ -14,21 +14,29 @@ import { Enrollment } from './enrollment.service'
 export class EnrollmentController {
     @Implement(meshEnrollmentContract.describe)
     describe() {
-        return procedure(meshEnrollmentContract.describe).effect(function* ({
-            input,
-        }) {
-            const enrollment = yield* Enrollment
-            return yield* enrollment.describe(input.token)
-        })
+        return procedure(meshEnrollmentContract.describe)
+            .use(
+                accessPublic(
+                    'join-token bootstrap: the caller is a node not yet in the fleet'
+                )
+            )
+            .effect(function* ({ input }) {
+                const enrollment = yield* Enrollment
+                return yield* enrollment.describe(input.token)
+            })
     }
 
     @Implement(meshEnrollmentContract.enroll)
     enroll() {
-        return procedure(meshEnrollmentContract.enroll).effect(function* ({
-            input,
-        }) {
-            const enrollment = yield* Enrollment
-            return yield* enrollment.enroll(input)
-        })
+        return procedure(meshEnrollmentContract.enroll)
+            .use(
+                accessPublic(
+                    'join-token bootstrap: the caller is a node not yet in the fleet'
+                )
+            )
+            .effect(function* ({ input }) {
+                const enrollment = yield* Enrollment
+                return yield* enrollment.enroll(input)
+            })
     }
 }

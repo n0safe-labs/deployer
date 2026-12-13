@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+
 import { DatabasePreDeploySnapshotService } from '../../database/services/database-pre-deploy-snapshot.service'
 
 import {
@@ -238,10 +240,17 @@ describe('DeploymentExecutionWorkflow', () => {
             {
                 run: (effect) =>
                     Effect.runPromise(
-                        Effect.provideService(
-                            effect as Effect.Effect<never>,
-                            DatabasePreDeploySnapshotService,
-                            preDeploySnapshot as never
+                        (effect as Effect.Effect<never>).pipe(
+                            Effect.provideService(
+                                DatabasePreDeploySnapshotService,
+                                preDeploySnapshot as never
+                            ),
+                            Effect.provideService(PlatformSecret, {
+                                get: () =>
+                                    Effect.succeed('test-platform-secret'),
+                                accepted: () =>
+                                    Effect.succeed(['test-platform-secret']),
+                            })
                         )
                     ),
                 runUnwrapped: (effect) =>
@@ -968,12 +977,74 @@ describe('DeploymentExecutionWorkflow', () => {
         expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
             'docker',
             expect.objectContaining({
-                executorOptions: {
+                executorOptions: expect.objectContaining({
                     startupCommand: 'node server.js',
-                    environmentVariables: {
+                    environmentVariables: expect.objectContaining({
                         NODE_ENV: 'production',
                         API_URL: 'https://api.example.test',
-                    },
+                    }),
+                }),
+            })
+        )
+    })
+
+    it('injects the minted workload runtime identity into executorOptions only', async () => {
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+            runtimeEnvironmentVariables: {
+                NODE_ENV: 'production',
+                // User-supplied values for the injected keys must lose.
+                DEPLOYER_RUNTIME_TOKEN: 'spoofed',
+                DEPLOYER_SERVICE_ID: 'spoofed',
+            },
+            lifecycleCommands: {
+                preDeployCommand: 'npm run migrate',
+            },
+        })
+
+        const executedInput = runtimeRunnerRegistryService.execute.mock
+            .calls[0]?.[1] as {
+            executorOptions: {
+                environmentVariables: Record<string, string>
+            }
+        }
+        const env = executedInput.executorOptions.environmentVariables
+
+        expect(env).toMatchObject({
+            NODE_ENV: 'production',
+            DEPLOYER_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            DEPLOYER_PLATFORM: 'deployer',
+            DEPLOYER_RUNTIME_PROTOCOL: '1',
+            DEPLOYER_SERVICE_ID: 'service-1',
+            DEPLOYER_PROJECT_ID: 'project-1',
+            DEPLOYER_ENVIRONMENT: 'production',
+        })
+        expect(env.DEPLOYER_RUNTIME_TOKEN).not.toBe('spoofed')
+        expect(env.DEPLOYER_RUNTIME_TOKEN?.split('.')).toHaveLength(3)
+        const payload = JSON.parse(
+            Buffer.from(
+                env.DEPLOYER_RUNTIME_TOKEN?.split('.')[1] as string,
+                'base64url'
+            ).toString('utf8')
+        ) as Record<string, unknown>
+        expect(payload).toMatchObject({
+            aud: 'deployer-runtime',
+            sub: 'service-1',
+            deployment: 'deployment-1',
+            project: 'project-1',
+            environment: 'production',
+            scopes: ['identity', 'discovery'],
+        })
+
+        // The lifecycle (migration) container receives the shared user env
+        // map UNCHANGED — no minted token, no injected identity keys.
+        expect(deploymentCommand.run).toHaveBeenCalledWith(
+            expect.objectContaining({
+                environmentVariables: {
+                    NODE_ENV: 'production',
+                    DEPLOYER_RUNTIME_TOKEN: 'spoofed',
+                    DEPLOYER_SERVICE_ID: 'spoofed',
                 },
             })
         )
@@ -1005,7 +1076,9 @@ describe('DeploymentExecutionWorkflow', () => {
         expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
             'swarm',
             expect.objectContaining({
-                executorOptions: { secretRefs: ['db-password'] },
+                executorOptions: expect.objectContaining({
+                    secretRefs: ['db-password'],
+                }),
             })
         )
     })
@@ -1415,7 +1488,9 @@ describe('DeploymentExecutionWorkflow', () => {
                         containerImage: 'ghcr.io/acme/app:v3',
                     }),
                     executorOptions: expect.objectContaining({
-                        environmentVariables: { FOO: 'bar' },
+                        environmentVariables: expect.objectContaining({
+                            FOO: 'bar',
+                        }),
                     }),
                 })
             )

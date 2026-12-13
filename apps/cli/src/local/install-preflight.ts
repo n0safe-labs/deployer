@@ -333,7 +333,10 @@ async function withTimeout<A>(
                         )
                     }
                     if (signal.aborted) onAbort()
-                    else signal.addEventListener('abort', onAbort, { once: true })
+                    else
+                        signal.addEventListener('abort', onAbort, {
+                            once: true,
+                        })
                 })
             )
         }

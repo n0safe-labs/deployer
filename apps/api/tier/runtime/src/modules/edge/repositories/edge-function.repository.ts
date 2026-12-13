@@ -2,10 +2,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     edgeFunctionDeployments,
     edgeFunctionVersions,

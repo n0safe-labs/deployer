@@ -72,9 +72,7 @@ let markProvisioning = vi.fn()
 let transition = vi.fn()
 
 const previewStore = {
-    findByDeploymentId: vi.fn(() =>
-        Effect.succeed(preview)
-    ),
+    findByDeploymentId: vi.fn(() => Effect.succeed(preview)),
     markProvisioning: (...args: unknown[]) => markProvisioning(...args),
 }
 

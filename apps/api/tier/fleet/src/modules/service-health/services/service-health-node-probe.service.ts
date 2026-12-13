@@ -8,7 +8,6 @@ import { nodeAgentLink } from '@deployer/mesh-client'
 import type { ServiceHealthContainerProbe } from '../service-health.model'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-
 /**
  * The fleet's one door to an in-container probe.
  *

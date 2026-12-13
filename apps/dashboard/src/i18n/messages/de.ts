@@ -83,8 +83,7 @@ export const de: Record<MessageKey, string> = {
     'nav.kubernetes.description':
         'Cluster, in die die Runtime deployt, und ihr Standard',
     'nav.approvals': 'Freigaben',
-    'nav.approvals.description':
-        'Anfragen, die auf eine zweite Person warten',
+    'nav.approvals.description': 'Anfragen, die auf eine zweite Person warten',
     'nav.assistant': 'Assistent',
     'nav.assistant.description':
         'Frag die Plattform und bereite Vorschläge vor',

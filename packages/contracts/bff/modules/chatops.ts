@@ -228,7 +228,9 @@ export const chatopsConnectionDisableContract = connectionOps
     .create()
     .path('/chatops/connections/{id}/disable')
     .input((b) =>
-        b.params(z.object({ id: z.string().min(1) })).body(z.object({}).optional())
+        b
+            .params(z.object({ id: z.string().min(1) }))
+            .body(z.object({}).optional())
     )
     .output(chatopsConnectionSchema)
     .summary('Disable a ChatOps connection')

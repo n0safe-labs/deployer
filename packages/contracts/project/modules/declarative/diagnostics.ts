@@ -16,9 +16,7 @@ export const declarativeDiagnosticSchema = z.object({
     message: z.string(),
     severity: z.enum(['error', 'warning', 'info']),
 })
-export type DeclarativeDiagnostic = z.infer<
-    typeof declarativeDiagnosticSchema
->
+export type DeclarativeDiagnostic = z.infer<typeof declarativeDiagnosticSchema>
 
 export const declarativeDiagnosticListSchema = z.array(
     declarativeDiagnosticSchema

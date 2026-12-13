@@ -53,8 +53,7 @@ const RULES: readonly Rule[] = [
     {
         kind: 'url-credentials',
         pattern: /(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s:@<>]+):([^/\s@<>]+)@/gi,
-        replace: (_match, scheme) =>
-            `${scheme}${marker('url-credentials')}@`,
+        replace: (_match, scheme) => `${scheme}${marker('url-credentials')}@`,
     },
     {
         kind: 'bearer-token',

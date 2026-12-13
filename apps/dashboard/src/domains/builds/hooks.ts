@@ -365,10 +365,9 @@ export function useRemoveRegistryCredential() {
                 params: { id: input.id },
                 query: { projectId: input.projectId },
             }),
-        onSuccess:
-            enhanced.removeRegistryCredential.withInvalidationOnSuccess(
-                () => undefined
-            ),
+        onSuccess: enhanced.removeRegistryCredential.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 

@@ -952,7 +952,11 @@ class InstallerImpl implements InstallerShape {
                 const outcome = yield* Effect.result(
                     Effect.tryPromise({
                         try: (signal) =>
-                            httpGet(candidate.url, candidate.hostHeader, signal),
+                            httpGet(
+                                candidate.url,
+                                candidate.hostHeader,
+                                signal
+                            ),
                         catch: (cause) =>
                             cause instanceof Error
                                 ? cause.message

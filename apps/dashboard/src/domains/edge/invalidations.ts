@@ -15,9 +15,5 @@ export const edgeInvalidations = defineInvalidations(edgeEndpoints, {
     update: ({ keys }) => [keys.list()],
     delete: ({ keys }) => [keys.list()],
     deploy: ({ keys }) => [keys.list(), keys.deployments(), keys.versions()],
-    rollback: ({ keys }) => [
-        keys.list(),
-        keys.deployments(),
-        keys.versions(),
-    ],
+    rollback: ({ keys }) => [keys.list(), keys.deployments(), keys.versions()],
 })

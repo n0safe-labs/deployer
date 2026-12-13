@@ -17,7 +17,6 @@ import {
 
 import type { PushInvalid } from '../domain/push.errors'
 
-
 vi.mock('web-push', () => ({
     generateRequestDetails: vi.fn(() => ({
         method: 'POST',

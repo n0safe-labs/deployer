@@ -7,7 +7,6 @@ import {
     sendSmtpMail,
 } from '../../core/modules/notifications/channels/smtp'
 
-
 const logger = new Logger('AuthMail')
 
 /** A plain, dependency-free HTML body for a message the auth package wrote as text. */

@@ -355,8 +355,7 @@ async function realOps(pool: import('pg').Pool): Promise<InstallOps> {
         },
         runMigrations: async (dir) => {
             const migrationsFolder =
-                dir ??
-                (await import('@deployer/schema')).GLOBAL_MIGRATIONS_DIR
+                dir ?? (await import('@deployer/schema')).GLOBAL_MIGRATIONS_DIR
             const db = drizzle({
                 client: pool,
                 relations: defineRelations(globalSchema),

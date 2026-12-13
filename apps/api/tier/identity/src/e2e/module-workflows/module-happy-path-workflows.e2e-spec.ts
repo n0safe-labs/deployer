@@ -20,10 +20,7 @@ import {
 
 import { user } from '@deployer/schema/global/identity/auth'
 import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
-import {
-    projects,
-    services,
-} from '@deployer/schema/global/project/deployment'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
