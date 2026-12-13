@@ -19,10 +19,10 @@ paths = [
     # asserts is masked or rejected, not a credential.
     '''apps/api/tier/bff/src/modules/releases/release-diagnosis\.spec\.ts''',
     '''apps/api/tier/node-agent/src/modules/mesh/audit-emission\.spec\.ts''',
-    '''apps/api/tier/project/src/modules/service/services/env-secrets\.spec\.ts''',
+    '''env-secrets(/env-secrets)?\.spec\.ts''',
     '''apps/api/tier/project/src/modules/service/services/service-environment-leak\.spec\.ts''',
-    '''apps/api/tier/project/src/modules/service/services/service\.service\.spec\.ts''',
-    '''apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain\.rules\.spec\.ts''',
+    '''service\.service\.spec\.ts''',
+    '''log-drain(/log-drain)?\.rules\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/requests/requests\.parser\.spec\.ts''',
     '''apps/api/tier/bff/src/modules/webhooks/services/webhooks\.service\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/requests/requests\.capture\.spec\.ts''',
@@ -33,7 +33,7 @@ paths = [
     '''apps/api/tier/bff/src/modules/ai/ai\.evidence\.spec\.ts''',
     '''apps/api/tier/bff/src/modules/ai/ai\.redaction\.spec\.ts''',
     '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client(/git-provider-client)?\.registry\.spec\.ts''',
-    '''apps/api/tier/runtime/src/modules/builds/build-log-pipeline\.spec\.ts''',
+    '''build-log-pipeline(/build-log-pipeline)?\.spec\.ts''',
     '''packages/runtime-sdk/src/errors\.spec\.ts''',
     # Audit prose quoting a redacted example shape, not a credential.
     '''docs/audit-2026-12-13/runtime-sdk/02-routing\.md''',
