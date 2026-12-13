@@ -1,3 +1,5 @@
 export * from './account'
 export * from './cost-allocation'
 export * from './invoice'
+export * from './plan-change'
+export * from './invoice-artifact'

@@ -72,6 +72,7 @@ import * as OrganizationsSettingsRoute from "@/app/(app)/organizations/settings/
 import * as PlatformHealthRoute from "@/app/(app)/platform-health/route.info";
 import * as PreviewsRoute from "@/app/(app)/previews/route.info";
 import * as PreviewsPreviewIdRoute from "@/app/(app)/previews/[previewId]/route.info";
+import * as ProjectsProjectIdRoute from "@/app/(app)/projects/[projectId]/route.info";
 import * as ReleasesRoute from "@/app/(app)/releases/route.info";
 import * as ReleasesReleaseIdRoute from "@/app/(app)/releases/[releaseId]/route.info";
 import * as ReleasesInsightsRoute from "@/app/(app)/releases/insights/route.info";
@@ -101,6 +102,7 @@ import * as SettingsAlertsRoute from "@/app/(app)/settings/alerts/route.info";
 import * as SettingsAuthenticationRoute from "@/app/(app)/settings/authentication/route.info";
 import * as SettingsBuildServersRoute from "@/app/(app)/settings/build-servers/route.info";
 import * as SettingsCompanyRoute from "@/app/(app)/settings/company/route.info";
+import * as SettingsDiagnosticsRoute from "@/app/(app)/settings/diagnostics/route.info";
 import * as SettingsEmailRoute from "@/app/(app)/settings/email/route.info";
 import * as AppSettingsEnvironmentsRoute from "@/app/(app)/settings/environments/route.info";
 import * as SettingsFlagsRoute from "@/app/(app)/settings/flags/route.info";
@@ -676,6 +678,14 @@ export const PreviewsPreviewId = makeRoute(
   },
   { page: PreviewsPreviewIdRoute.page, layout: PreviewsPreviewIdRoute.layout }
 );
+export const ProjectsProjectId = makeRoute(
+  "/projects/[projectId]",
+  {
+    ...defaultInfo,
+    ...ProjectsProjectIdRoute.Route
+  },
+  { page: ProjectsProjectIdRoute.page, layout: ProjectsProjectIdRoute.layout }
+);
 export const Releases = makeRoute(
   "/releases",
   {
@@ -907,6 +917,14 @@ export const SettingsCompany = makeRoute(
     ...SettingsCompanyRoute.Route
   },
   { page: SettingsCompanyRoute.page, layout: SettingsCompanyRoute.layout }
+);
+export const SettingsDiagnostics = makeRoute(
+  "/settings/diagnostics",
+  {
+    ...defaultInfo,
+    ...SettingsDiagnosticsRoute.Route
+  },
+  { page: SettingsDiagnosticsRoute.page, layout: SettingsDiagnosticsRoute.layout }
 );
 export const SettingsEmail = makeRoute(
   "/settings/email",

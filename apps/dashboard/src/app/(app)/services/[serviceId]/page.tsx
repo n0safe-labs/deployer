@@ -43,6 +43,8 @@ import {
 import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
 import { GraphLink } from '@/domains/infra/components/graph-link'
 import { nodeIds } from '@/domains/infra/types'
+import { WatchButton } from '@/domains/activity/components/watch-button'
+import { CommentPanel } from '@/domains/comments/components/comment-panel'
 import { useServiceHealth } from '@/domains/service-config/hooks/service-health-hooks'
 import { useRestartService } from '@/domains/service-config/hooks/runtime-hooks'
 import { useApplyEnvironmentChanges } from '@/domains/service-runtime/hooks'
@@ -72,7 +74,10 @@ import { useProjectTopology } from '@/domains/topology/core/store'
 import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
 import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
-import { instancesOf, visibleEnvironments } from '@/domains/tree/environments/environments'
+import {
+    instancesOf,
+    visibleEnvironments,
+} from '@/domains/tree/environments/environments'
 import { groupById, internalName, pathOfNode } from '@/domains/tree/core/path'
 import { resolveSetting } from '@/domains/tree/settings-previews/settings'
 import { useTree } from '@/domains/tree/core/store'
@@ -799,6 +804,12 @@ export default function ServicePage() {
                                 Resume service
                             </Button>
                         )}
+                        <WatchButton
+                            projectId={projectId}
+                            resourceKind="service"
+                            resourceId={serviceId}
+                            resourceLabel={service.name}
+                        />
                         <GraphLink
                             nodeId={nodeIds.treeGroup(groupPath)}
                             label="Show group in graph"
@@ -1052,6 +1063,14 @@ export default function ServicePage() {
             </div>
 
             <DevSessionPanel serviceId={serviceId} />
+
+            <div id="comments" className="scroll-mt-4">
+                <CommentPanel
+                    projectId={projectId}
+                    resourceKind="service"
+                    resourceId={serviceId}
+                />
+            </div>
 
             <Panel
                 title={`Latest deployment${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}

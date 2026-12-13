@@ -29,7 +29,11 @@ import { AccessReviewModule } from './modules/access-review/access-review.module
 import { AiModule } from './modules/ai/ai.module'
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
+import { BffActivityModule } from './modules/activity/activity.module'
 import { BackupsModule } from './modules/backups/backups.module'
+import { BffCommentsModule } from './modules/comments/comments.module'
+import { DevSessionsModule } from './modules/dev-sessions/dev-sessions.module'
+import { DiagnosticsModule } from './modules/diagnostics/diagnostics.module'
 import { BillingModule } from './modules/billing/billing.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
@@ -63,6 +67,7 @@ import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
+import { OnboardingModule } from './modules/onboarding/onboarding.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
 import { OrganizationsModule } from './modules/organizations/organizations.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
@@ -74,7 +79,9 @@ import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
 import { ReleasesModule } from './modules/releases/releases.module'
 import { RequestsModule } from './modules/requests/requests.module'
+import { SavedViewsModule } from './modules/saved-views/saved-views.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
+import { SearchModule } from './modules/search/search.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
@@ -201,7 +208,11 @@ export class BffModule extends createModuleContext({
 
         // ── SCREENS ─────────────────────────────────────────────────────────
         BoardModule,
+        BffActivityModule,
         BackupsModule,
+        BffCommentsModule,
+        DiagnosticsModule,
+        DevSessionsModule,
         AiModule,
         BitbucketIntegrationsModule,
         BuildServersModule,
@@ -241,6 +252,8 @@ export class BffModule extends createModuleContext({
         RequestsModule,
         WebhooksModule,
         SecretsProvidersModule,
+        SavedViewsModule,
+        SearchModule,
         ContainersModule,
         StorageBucketsModule,
         DatabasesModule,
@@ -248,6 +261,7 @@ export class BffModule extends createModuleContext({
         DockerCleanupModule,
         TemplateModule,
         StatusPageModule,
+        OnboardingModule,
         ChatopsModule,
         WorkloadIdentityModule,
         InboxModule,

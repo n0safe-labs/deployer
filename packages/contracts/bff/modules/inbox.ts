@@ -69,6 +69,7 @@ export const inboxAttentionKindSchema = z.enum([
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ])
 export type InboxAttentionKind = z.output<typeof inboxAttentionKindSchema>
 

@@ -52,6 +52,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useCan } from '@/domains/access/hooks/use-can'
+import { CommentPanel } from '@/domains/comments/components/comment-panel'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
 import {
@@ -1061,6 +1062,14 @@ function ReleaseView({
                 inFlight={release.inFlight}
                 revision={revision}
             />
+
+            <div id="comments" className="scroll-mt-4">
+                <CommentPanel
+                    projectId={release.projectId}
+                    resourceKind="release"
+                    resourceId={release.id}
+                />
+            </div>
 
             <div id="rollbacks" className="scroll-mt-4">
                 <Panel

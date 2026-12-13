@@ -32,6 +32,7 @@ export const attentionItemKinds = [
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ] as const
 
 export type AttentionItemKind = (typeof attentionItemKinds)[number]
@@ -57,6 +58,7 @@ export const attentionItemSourceTypes = [
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ] as const
 
 export type AttentionItemSourceType = (typeof attentionItemSourceTypes)[number]

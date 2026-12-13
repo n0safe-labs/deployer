@@ -5,6 +5,10 @@ import { aiContract } from './modules/ai'
 import { alertsContract } from './modules/alerts'
 import { authContract } from './modules/auth'
 import { backupsContract } from './modules/backups'
+import { bffActivityContract } from './modules/activity'
+import { bffCommentsContract } from './modules/comments'
+import { devSessionsBffContract } from './modules/dev-sessions'
+import { diagnosticsContract } from './modules/diagnostics'
 import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
 import { buildServersContract } from './modules/build-servers'
@@ -34,6 +38,7 @@ import { bffMeshContract } from './modules/mesh'
 import { bffMeteringContract } from './modules/metering'
 import { networkContract } from './modules/network'
 import { notificationsContract } from './modules/notifications'
+import { onboardingContract } from './modules/onboarding'
 import { onCallContract } from './modules/on-call'
 import { organizationsContract } from './modules/organizations'
 import { platformAuditContract } from './modules/platform-audit'
@@ -45,6 +50,8 @@ import { provisioningContract } from './modules/provisioning'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
 import { bffRequestsContract } from './modules/requests'
+import { savedViewsContract } from './modules/saved-views'
+import { searchContract } from './modules/search'
 import { secretsProvidersContract } from './modules/secrets-providers'
 import { serviceBuildContract } from './modules/service-build'
 import { serviceHealthContract } from './modules/service-health'
@@ -102,9 +109,14 @@ type BffContractShape = {
     ai: typeof aiContract
     identitySso: typeof identitySsoContract
     notifications: typeof notificationsContract
+    onboarding: typeof onboardingContract
     alerts: typeof alertsContract
     audit: typeof platformAuditContract
     backups: typeof backupsContract
+    diagnostics: typeof diagnosticsContract
+    devSessions: typeof devSessionsBffContract
+    comments: typeof bffCommentsContract
+    activity: typeof bffActivityContract
     billing: typeof billingContract
     flags: typeof flagsContract
     edge: typeof edgeContract
@@ -123,6 +135,8 @@ type BffContractShape = {
     requests: typeof bffRequestsContract
     webhooks: typeof webhooksContract
     secretsProviders: typeof secretsProvidersContract
+    savedViews: typeof savedViewsContract
+    search: typeof searchContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
     metering: typeof bffMeteringContract
@@ -167,9 +181,14 @@ export const bffContract: BffContractShape = oc.router({
     ai: aiContract,
     identitySso: identitySsoContract,
     notifications: notificationsContract,
+    onboarding: onboardingContract,
     alerts: alertsContract,
     audit: platformAuditContract,
     backups: backupsContract,
+    diagnostics: diagnosticsContract,
+    devSessions: devSessionsBffContract,
+    comments: bffCommentsContract,
+    activity: bffActivityContract,
     billing: billingContract,
     flags: flagsContract,
     edge: edgeContract,
@@ -188,6 +207,8 @@ export const bffContract: BffContractShape = oc.router({
     requests: bffRequestsContract,
     webhooks: webhooksContract,
     secretsProviders: secretsProvidersContract,
+    savedViews: savedViewsContract,
+    search: searchContract,
     uploads: uploadsContract,
     usage: usageContract,
     metering: bffMeteringContract,
@@ -239,8 +260,13 @@ export * from './modules/access'
 export * from './modules/ai'
 export * from './modules/identity-sso'
 export * from './modules/notifications'
+export * from './modules/onboarding'
 export * from './modules/alerts'
 export * from './modules/backups'
+export * from './modules/dev-sessions'
+export * from './modules/comments'
+export * from './modules/activity'
+export * from './modules/diagnostics'
 export * from './modules/billing'
 export * from './modules/flags'
 export * from './modules/edge'
@@ -257,6 +283,8 @@ export * from './modules/projects'
 export * from './modules/requests'
 export * from './modules/webhooks'
 export * from './modules/secrets-providers'
+export * from './modules/saved-views'
+export * from './modules/search'
 export * from './modules/uploads'
 export * from './modules/provisioning'
 // The setup module is the BFF's own (the wizard's client surface and the preflight report it

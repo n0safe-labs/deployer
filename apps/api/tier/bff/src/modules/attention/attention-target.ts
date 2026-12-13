@@ -24,6 +24,7 @@ const SOURCE_OF_KIND: Record<string, InboxAttentionSource> = {
     access_review: 'access_reviews',
     delivery_failure: 'deliveries',
     service: 'events',
+    watch: 'attention',
 }
 
 export function attentionSourceOfKind(kind: string): InboxAttentionSource {

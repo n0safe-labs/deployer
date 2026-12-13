@@ -52,6 +52,7 @@ export const KINDS = [
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ] as const
 export type KindFilter = (typeof KINDS)[number]
 
@@ -66,6 +67,7 @@ const KIND_WORDS: Record<InboxAttentionKind, string> = {
     access_review: 'Access review',
     delivery_failure: 'Notification delivery',
     service: 'Service',
+    watch: 'Watch',
 }
 
 export function kindWord(kind: InboxAttentionKind): string {

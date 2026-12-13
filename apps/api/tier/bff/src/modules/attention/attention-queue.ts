@@ -148,6 +148,19 @@ export function selectAttentionRows(
         }
     }
 
+    // Per-user rows that no shared condition owns — today the watch deliveries.
+    // They are written with the user's own fingerprint and never as shared rows
+    // (a personal watch must not leak to every operator), so the shared loop can
+    // never see them; render them with themselves as their own override.
+    if (filter.state === 'open') {
+        for (const row of input.userRows) {
+            if (sharedFingerprints.has(row.fingerprint)) continue
+            if (row.dismissedAt !== null) continue
+            const item = toQueueItem(row, row, now)
+            if (matchesFilter(item, filter)) items.push(item)
+        }
+    }
+
     return items.sort(
         (a, b) =>
             SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||

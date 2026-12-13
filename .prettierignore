@@ -4,3 +4,6 @@ dist
 out
 coverage
 .turbo
+
+# A generated 826-operation document: checked in for the SDK generator, never hand-edited.
+apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json

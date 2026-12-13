@@ -1,4 +1,5 @@
 import './globals.css'
+import { DirProvider, dirForLocale } from '@deployer/ui/dashboard'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
 import { Providers } from '@/components/providers/providers'
@@ -67,7 +68,7 @@ export default async function RootLayout({
     return (
         <html
             lang={locale}
-            dir="ltr"
+            dir={dirForLocale(locale)}
             suppressHydrationWarning
             className={cn(
                 barlow.variable,
@@ -77,7 +78,11 @@ export default async function RootLayout({
         >
             <body className="bg-background text-foreground min-h-dvh antialiased">
                 <Providers>
-                    <LocaleProvider locale={locale}>{children}</LocaleProvider>
+                    <LocaleProvider locale={locale}>
+                        <DirProvider locale={locale}>
+                            {children}
+                        </DirProvider>
+                    </LocaleProvider>
                 </Providers>
             </body>
         </html>

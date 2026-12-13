@@ -29,8 +29,9 @@ import { appContract } from './app-contract'
  * the contract" stays a decision instead of an accident.
  */
 const NON_CONTRACT_ROUTES: readonly string[] = [
-    // The spec itself, and its browser.
+    // The spec itself (version 1 is the pinned document), and its browser.
     'GET /openapi.json',
+    'GET /openapi/v1.json',
     'GET /reference',
 
     // The setup wizard's backend (`modules/setup`). SERVICE-TO-SERVICE WIRE ROUTES, not part of the

@@ -23,6 +23,8 @@ import {
 
 import { DatabasePortModule } from '@project/core/database/database.module'
 
+import { ActivityDomainModule } from './modules/activity/activity.module'
+import { CommentsDomainModule } from './modules/comments/comments.module'
 import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
 import { DeclarativeDomainModule } from './modules/declarative/declarative.module'
@@ -104,6 +106,8 @@ export class ProjectServiceModule extends createModuleContext({
         EffectRuntimeModule,
 
         ProjectDomainModule,
+        ActivityDomainModule,
+        CommentsDomainModule,
         ConfigRepoModule,
         ComposeReviewModule,
         ServiceDomainModule,

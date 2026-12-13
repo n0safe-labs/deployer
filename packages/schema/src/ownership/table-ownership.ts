@@ -168,6 +168,14 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_compose_reviews: 'project',
     secret_scan_findings: 'project',
     project_collaborators: 'project',
+
+    // D05: comments, the project activity ledger and watch subscriptions. The
+    // project tier owns all five; the BFF only reads them for its panels.
+    resource_comments: 'project',
+    resource_comment_mentions: 'project',
+    resource_comment_revisions: 'project',
+    project_activity_events: 'project',
+    watch_subscriptions: 'project',
     project_domains: 'project',
     domain_certificates: 'project',
     service_domain_mappings: 'project',
@@ -198,6 +206,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     deployment_templates: 'project',
     template_catalogue_state: 'project',
     template_installations: 'project',
+    // D03: the install-shape verification runs, one row per exact version.
+    template_verifications: 'project',
 
     // ── fleet: the node's network and ingress reality ──────────────────────
     ingress_lane_publications: 'fleet',
@@ -419,6 +429,11 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     status_page_deliveries: 'bff',
     chatops_connections: 'bff',
     chatops_invocations: 'bff',
+
+    // D09: first-run onboarding progress and the post-setup health sweeps. The
+    // BFF owns both; the checklist itself is derived, never stored.
+    onboarding_progress: 'bff',
+    health_sweep_runs: 'bff',
     // C09: OIDC workload-identity federations. The BFF module is the writer
     // (registrations, exchange bookkeeping, revocations); subject/claim
     // mapping can never exceed the granting role.
@@ -429,6 +444,13 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     platform_backup_schedules: 'bff',
     platform_backup_runs: 'bff',
     upgrade_runs: 'bff',
+
+    // D08: support diagnostic bundles and their upload-attempt ledger. The
+    // BFF collects, stores and uploads them; no domain service owns them.
+    diagnostic_bundles: 'bff',
+    // D02: the served OpenAPI documents, pinned by version and content hash.
+    openapi_snapshots: 'bff',
+    diagnostic_bundle_uploads: 'bff',
     attention_items: 'bff',
     notification_route_acks: 'bff',
     notification_route_alert_rules: 'bff',
@@ -456,12 +478,23 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     billing_invoice_line: 'bff',
     billing_invoice_event: 'bff',
     billing_dunning_attempt: 'bff',
+
+    // D07: self-serve plan changes and the stored invoice PDF artifacts. The
+    // BFF writes both from the same billing service that owns the account.
+    billing_plan_change: 'bff',
+    billing_invoice_artifact: 'bff',
     // B09: incident postmortems (the RCA document + its follow-ups) and the
     // generated SLO/incident reports. The BFF is the editor and renderer; the
     // incident ledger and the SLO evidence stay with their owners.
     incident_postmortems: 'bff',
     incident_postmortem_actions: 'bff',
     operational_reports: 'bff',
+
+    // D06: saved views and the caller's recent/favourite resource shortcuts.
+    // The BFF module is the sole writer of all three.
+    saved_views: 'bff',
+    recent_resources: 'bff',
+    favourite_resources: 'bff',
 
     // ── runtime-local bookkeeping (SQLite side of the runtime) ──────────────
     local_runtime_processes: 'runtime',

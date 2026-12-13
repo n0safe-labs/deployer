@@ -270,7 +270,7 @@
         "test:watch": "turbo test:watch",
         "test:ui": "bun --bun vitest --ui",
         "test:coverage": "bun --bun vitest run --coverage",
-        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n📊 Merged coverage report generated at: coverage/report/index.html\"",
+        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n\ud83d\udcca Merged coverage report generated at: coverage/report/index.html\"",
         "type-check": "turbo type-check",
         "lint": "turbo lint",
         "lint:fix": "turbo lint:fix",
@@ -349,7 +349,8 @@
         "check:self-contained": "check-product",
         "check:test-ratchet": "bun --bun scripts/check-test-ratchet.ts",
         "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write",
-        "docs:api:check": "bun run --cwd packages/sdk docs:api:check"
+        "docs:api:check": "bun run --cwd packages/sdk docs:api:check",
+        "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check"
     },
     "devDependencies": {
         "@deployer/env": "*",
