@@ -54,8 +54,6 @@ const TEST_FILE = /\.(?:spec|test)\.ts$/
  * anonymous by design) when the check landed.
  */
 export const LEGACY_UNDECLARED: Readonly<Record<string, string>> = {
-    'apps/api/tier/fleet/src/modules/enrollment/enrollment.controller.ts':
-        'anonymous by design: the caller is a node that is not in the fleet yet, and its join token is the authorization the service verifies',
     'apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.controller.ts':
         'internal control-plane surface driven by the CLI and system actors; it predates the access middleware and declares nothing yet',
     'apps/api/tier/orchestrator/src/modules/setup-engine/controllers/setup-session.controller.ts':

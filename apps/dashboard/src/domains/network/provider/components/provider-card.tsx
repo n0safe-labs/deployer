@@ -84,7 +84,7 @@ export function ProviderCard({
                     <p className="text-muted-foreground text-sm">
                         {kind.label}
                     </p>
-                    <h2 className="font-display text-xl leading-[26px] font-semibold break-words">
+                    <h2 className="font-display text-xl heading-tight font-semibold break-words">
                         <AppLink
                             href={providerHref(provider.id)}
                             className="hover:underline underline-offset-2 rounded-md"

@@ -292,3 +292,9 @@
         opacity: 0.4;
     }
 }
+
+/* The display face's fixed heading leading (26px). A token, not an arbitrary
+   value: the same line-height is used by every display heading in the console. */
+@utility heading-tight {
+    line-height: 26px;
+}

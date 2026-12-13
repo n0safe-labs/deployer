@@ -62,7 +62,7 @@ export function TunnelCard({
                 <div className="min-w-0 space-y-2">
                     <h3
                         id={headingId}
-                        className="font-display text-xl leading-[26px] font-semibold break-words"
+                        className="font-display text-xl heading-tight font-semibold break-words"
                     >
                         {label}
                     </h3>

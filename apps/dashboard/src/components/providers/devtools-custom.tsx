@@ -24,7 +24,7 @@ const panel: CSSProperties = {
 }
 
 const card: CSSProperties = {
-    border: '1px solid rgba(127,127,127,0.35)',
+    border: '1px solid var(--border)',
     borderRadius: 8,
     padding: '8px 10px',
     marginBottom: 8,

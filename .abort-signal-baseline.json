@@ -24,7 +24,7 @@
         {
             "file": "apps/api/shared/src/core/modules/database/services/control-plane-leader.service.ts",
             "hash": "b30b7d38298ceabf59f88a9257e7b860e04b7fe21bc72c31483ecc1dc027e1e8",
-            "line": 386
+            "line": 389
         },
         {
             "file": "apps/api/shared/src/core/modules/database/services/database-startup-guard.service.ts",
@@ -197,67 +197,67 @@
             "line": 138
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "2ffe31367e39023fe05f6b5e50e8b4dee0828d032a68f0f577ec50160467458c",
             "line": 145
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "c481358ca3d0c399b528f9cba51ca5136a2e3cdf90035f2f3e2b955b3128ca4d",
             "line": 171
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "4f4edbb79c7966b7148e8ab25e90099051433c565509a1506495380f3663ee1a",
             "line": 191
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "2ee4cb5e5fe87634419370b7e1a7c1eb5c88b082ea8b66cf703472091cc9dd79",
             "line": 216
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "ca169dfb077894083df2c1c488d98eb3ff93f5cb61502c83d1fb153cb004c172",
             "line": 244
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
             "hash": "a3400de1aa16b15b24c17e59e89ec40ffe20ed3cb9f9329d1fbebbeb7375f2ee",
             "line": 269
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter/bitbucket-preview-reporter.service.ts",
             "hash": "4e889d884090acbc537e6759be44d4bb42ef49ad2a2128215540c1d2a824dddd",
             "line": 414
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.service.ts",
             "hash": "e3b26f2b91e41bce05f5dbd4316cf8f37505ded303668a0d7c40106db22bff8d",
             "line": 116
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.service.ts",
             "hash": "57d81b9bfbb259453f7cc182771fc801fb4e4bbdad47e46cbeeec5bab3935c9e",
             "line": 132
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.service.ts",
             "hash": "048d0f3b85292c903233c00e5bd6af4515609373b513e71108c7f63c0ae2d378",
             "line": 154
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.service.ts",
             "hash": "c886c3339ea814f6ae7fca088fcd74209469d9d66e6e785a49822c0384618ae0",
             "line": 180
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service.ts",
             "hash": "935d1a850bd40052985495fd6ae32ee20056c708da620c975cfe0a6795672e1f",
             "line": 361
         },
         {
-            "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.ts",
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service.ts",
             "hash": "a1895782701b0acdd6b607ce47d3052ed866173e9d24202394a1de1aa8379826",
             "line": 345
         },
@@ -284,7 +284,7 @@
         {
             "file": "apps/api/tier/identity/src/modules/analytics/repositories/analytics.repository.ts",
             "hash": "aeb9116e27b9f1572d27980f93fa4f22048be4bee2ce831de2146d4c86d6d318",
-            "line": 757
+            "line": 754
         },
         {
             "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
@@ -322,37 +322,37 @@
             "line": 9
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.ts",
             "hash": "48b5626e81b9ab2855008850be24843700ed33398db540bcda73c5542a8c69ad",
             "line": 127
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.ts",
             "hash": "f176acf333bfa3a4e40be7b6f00b83dc7c39c7970d5ec7fb0a0005ab6168665e",
             "line": 151
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.ts",
             "hash": "ece9fba241a5febdbf0774a5398494b9f58ac529614c1f050b22725be0900b33",
             "line": 171
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.ts",
             "hash": "ae528abf0c16d6267e7c62320a928ab8848a36ea47fad4a3fcb0f8721db6f2e4",
             "line": 398
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.ts",
             "hash": "01072f65344abdf11f0a1428d6b2be4017c64e0f9c04d50e920532590cbb2627",
             "line": 648
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.ts",
             "hash": "eced8a792297678fbd271f1fbcd1b3763a83e521d4c35e2ebdf201bbf62282b2",
             "line": 684
         },
         {
-            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.ts",
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.ts",
             "hash": "bd7692082dc6b87a38bea770b29c6c13869ddf17ecb93686d2d0d4d25f4ce56f",
             "line": 85
         },
@@ -372,12 +372,12 @@
             "line": 204
         },
         {
-            "file": "apps/api/tier/node-agent/src/network/doors/docker-engine.ts",
+            "file": "apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.ts",
             "hash": "01e2571cc9f99ee1d4d2f4c08a6a523a1de49f9e4516a99b62f22f532bbe2b74",
             "line": 310
         },
         {
-            "file": "apps/api/tier/node-agent/src/network/wireguard.service.ts",
+            "file": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.ts",
             "hash": "88af887b0384094b8dea508acb89a67f1b3a861fcd9cd52c8cc0dcf3284c98a5",
             "line": 140
         },
@@ -447,37 +447,37 @@
             "line": 52
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "8ee70bcb1d76153c05d2bf47b7a56ca3af0f6d65efa7ac726bb3eedebc124fc5",
             "line": 130
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "999926d51dac54f788949a5268dda90e62dcc010ebd4e5069dba8e0a6ac0d29f",
             "line": 169
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "7f4ab2825f4fbdfde6ec4e3014f09ba72b1e9bf48df3621691538e5cf4ff0f20",
             "line": 185
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "5adeee7e1587e517e77a26294233742710a9a8ae44f12f512fd7f47838aee713",
             "line": 213
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "3c4dfdf96cab855f766f450e9fd68ee20d7704595bd2c3d28db8d7b34ca29586",
             "line": 229
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "1fe874c95da405868613a7554fbc4bc95cc9609a791d2fc7b47d862823192974",
             "line": 245
         },
         {
-            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "d606f74a3396e9f3814754f85ee4bc9ba7b0e29a6ca9af303b10808594426282",
             "line": 261
         },
@@ -492,92 +492,92 @@
             "line": 184
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
             "hash": "e4c4e5806ba68ee68842e6c9bb97dab9ce29a0c1ed1d177db4c14554ca2779e5",
             "line": 1582
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
             "hash": "8ece6cfd3c23a4ccce72ca33d4a78125cb431d57106568cca168174407c0efbd",
             "line": 1607
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
             "hash": "2a740a19cbf8bf7c54c5c708e7a4e1dacae70002caba5f30057b934e8aa97a70",
             "line": 1742
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher/registry-publisher.ts",
             "hash": "6a4a4caef8948fb9fddefebd26c23d99a5c9b851a1016f598014d0249bc1ce3d",
             "line": 313
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder.strategy.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder/static-site-builder.strategy.ts",
             "hash": "14e75abdb07d28adc6ff15e14178144cab5cb3c587d2ba89544c4c1fc9799db6",
             "line": 308
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "69800022cc78ea03d45f1d2b4731131a06b9e6d417c39da3434ba2df6eafc425",
             "line": 240
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "84bde53c5fa55664b160a2e248c16481f074ec49c46dc8e2e5dfca53a309ddc5",
             "line": 285
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "8e68bf865b248b677db62b9b72d648b07ad379838ffd7faeebebf6f48a3afb7e",
             "line": 344
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "23076df56ab862d0e1c3a3d8f9149f6d72e48d3832f81c5f4bad931b3aae7cf0",
             "line": 359
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "4d438642e8d31968819958abccfff058dc4c78f78a652a25d7059e5449afd348",
             "line": 508
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "2f2258a958014c9053fe545247153887fb04b85457fb7c7b4ac152b80ea8de55",
             "line": 558
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "9758e7b4bec6524924bbe37ad44c38e7cbb754dbbeff7c3cc86a13cbd1d36402",
             "line": 600
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "f7999bf5b7dd4b9905b0152493df35a986517cb0c59cb5ccfff2d61257ac3e38",
             "line": 633
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/preview-run.database.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/preview-run/preview-run.database.ts",
             "hash": "0744f00cd101df195f4dd2477d83979184c66eb14a23c339ec271488e3f0535b",
             "line": 235
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest/registry-image-digest.service.ts",
             "hash": "f122864084f76f23197d6a9f945de408ac4b1cab4bfd886b7230abf399b4a8c8",
             "line": 257
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.service.ts",
             "hash": "1a795833dd20f2092118cae34b30a17a5b4bf21333e249918a6042cfb748dd66",
             "line": 1794
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.service.ts",
             "hash": "8ece6cfd3c23a4ccce72ca33d4a78125cb431d57106568cca168174407c0efbd",
             "line": 1814
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.service.ts",
             "hash": "2a740a19cbf8bf7c54c5c708e7a4e1dacae70002caba5f30057b934e8aa97a70",
             "line": 1960
         },
@@ -617,7 +617,7 @@
             "line": 92
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback.ts",
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback/mesh-fallback.ts",
             "hash": "f0fa3d3dd76eb89af0d38d0dc30aea06bd3887497046be88a13da61da668e757",
             "line": 67
         },
@@ -657,12 +657,12 @@
             "line": 287
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.ts",
+            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.ts",
             "hash": "3f63addc0730ba88d78f2a461ee6a7c825bd14622ccafb7678b5eff6cf3b51ee",
             "line": 66
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.ts",
+            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.ts",
             "hash": "a17c89c9af483aa9bebfb26a570ec0b15b4ccadd3aeca4d19b18e17573a2fd28",
             "line": 135
         },
@@ -889,7 +889,7 @@
         {
             "file": "packages/nest/effect/src/authz.ts",
             "hash": "db6bbe1991542929bd513dd5049b3d2d5cb06612c68ab4456aa70c5806963e6d",
-            "line": 248
+            "line": 249
         },
         {
             "file": "packages/release/src/resolver.ts",
