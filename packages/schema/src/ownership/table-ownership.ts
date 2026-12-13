@@ -204,6 +204,13 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     traffic_policy_reports: 'fleet',
 
     // ── runtime: what is running, and where it came from ────────────────────
+    // D04: development sessions. Runtime is the single writer: it allocates the
+    // isolated workload, owns the heartbeat lease and reaps expired sessions; the
+    // capability row is the project's per-environment permission, the event row an
+    // append-only ledger.
+    dev_sessions: 'runtime',
+    service_environment_capabilities: 'runtime',
+    dev_session_events: 'runtime',
     deployments: 'runtime',
     deployment_logs: 'runtime',
     deployment_trigger_events: 'runtime',
