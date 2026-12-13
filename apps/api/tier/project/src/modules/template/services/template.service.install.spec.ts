@@ -147,12 +147,10 @@ function harness(
     // (key, version) query. A version the row is not at resolves to null.
     if (options.store?.findByKeyAndVersion === undefined) {
         store.findByKeyAndVersion = vi.fn((key: string, version: string) =>
-            Effect.flatMap(
-                store.findById(templateId) as Effect.Effect<DeploymentTemplate>,
-                (row) =>
-                    Effect.succeed(
-                        row.key === key && row.version === version ? row : null
-                    )
+            Effect.flatMap(store.findById(templateId), (row) =>
+                Effect.succeed(
+                    row.key === key && row.version === version ? row : null
+                )
             )
         ) as typeof store.findByKeyAndVersion
     }

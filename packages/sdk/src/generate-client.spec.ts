@@ -294,9 +294,7 @@ describe('generateSdk', () => {
             'export interface WidgetsCreateRequest'
         )
         expect(generated.typesSource).toContain('"small" | "large"')
-        expect(generated.typesSource).toContain(
-            'meta?: { [key: string]: string }'
-        )
+        expect(generated.typesSource).toContain('meta?: Record<string, string>')
         expect(generated.typesSource).toContain('note?: string | null')
         expect(generated.typesSource).toContain('parentId?: string | null')
         expect(generated.typesSource).toContain('pair?: [string, number]')

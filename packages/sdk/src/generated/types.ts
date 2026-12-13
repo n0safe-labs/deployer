@@ -27,8 +27,7 @@ export type Schema0 =
           key: string
           op: 'eq' | 'ne'
           scope: 'self' | 'ancestors' | 'descendants'
-          value:
-              string | number | boolean | string[] | { [key: string]: string }
+          value: string | number | boolean | string[] | Record<string, string>
       }
     | {
           key: string
@@ -71,7 +70,7 @@ export interface Schema02 {
         targetConfig: {
             environment: string | null
             lifecycle: 'destroy' | 'keep'
-            link: { [key: string]: string }
+            link: Record<string, string>
             mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
             seed: 'none' | 'schema' | 'latest-backup'
         }
@@ -2274,7 +2273,7 @@ export interface AlertsCreateRuleRequest {
         enabled?: boolean
         environmentId?: string | null
         escalationPolicyId?: string | null
-        labels?: { [key: string]: string }
+        labels?: Record<string, string>
         name: string
         projectId?: string | null
         routing: {
@@ -2315,7 +2314,7 @@ export type AlertsCreateRuleResponse = {
     escalationPolicyId: string | null
     firing: boolean
     id: string
-    labels: { [key: string]: string }
+    labels: Record<string, string>
     name: string
     projectId: string | null
     routing: {
@@ -2496,7 +2495,7 @@ export type AlertsRulesResponse = {
         escalationPolicyId: string | null
         firing: boolean
         id: string
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         name: string
         projectId: string | null
         routing: {
@@ -2603,7 +2602,7 @@ export interface AlertsUpdateRuleRequest {
         enabled?: boolean
         environmentId?: string | null
         escalationPolicyId?: string | null
-        labels?: { [key: string]: string }
+        labels?: Record<string, string>
         name?: string
         projectId?: string | null
         routing?: {
@@ -2644,7 +2643,7 @@ export type AlertsUpdateRuleResponse = {
     escalationPolicyId: string | null
     firing: boolean
     id: string
-    labels: { [key: string]: string }
+    labels: Record<string, string>
     name: string
     projectId: string | null
     routing: {
@@ -6342,12 +6341,13 @@ export interface ChatopsConnectionCreateRequest {
         publicKey?: string | null
         scope?: 'platform' | 'project'
         signingSecret?: string
-        userMappings?: {
-            [key: string]: {
+        userMappings?: Record<
+            string,
+            {
                 role: string
                 userId: string
             }
-        }
+        >
         workspaceId: string
     }
 }
@@ -6370,12 +6370,13 @@ export type ChatopsConnectionCreateResponse = {
     status:
         'not_configured' | 'unauthorized' | 'connected' | 'error' | 'disabled'
     updatedAt: string
-    userMappings: {
-        [key: string]: {
+    userMappings: Record<
+        string,
+        {
             role: string
             userId: string
         }
-    }
+    >
     workspaceId: string
 }
 
@@ -6403,12 +6404,13 @@ export type ChatopsConnectionDisableResponse = {
     status:
         'not_configured' | 'unauthorized' | 'connected' | 'error' | 'disabled'
     updatedAt: string
-    userMappings: {
-        [key: string]: {
+    userMappings: Record<
+        string,
+        {
             role: string
             userId: string
         }
-    }
+    >
     workspaceId: string
 }
 
@@ -6435,12 +6437,13 @@ export type ChatopsConnectionsListResponse = {
             | 'error'
             | 'disabled'
         updatedAt: string
-        userMappings: {
-            [key: string]: {
+        userMappings: Record<
+            string,
+            {
                 role: string
                 userId: string
             }
-        }
+        >
         workspaceId: string
     }[]
 }
@@ -6463,12 +6466,13 @@ export interface ChatopsConnectionUpdateRequest {
             | 'connected'
             | 'error'
             | 'disabled'
-        userMappings?: {
-            [key: string]: {
+        userMappings?: Record<
+            string,
+            {
                 role: string
                 userId: string
             }
-        }
+        >
         workspaceId?: string
     }
 }
@@ -6491,12 +6495,13 @@ export type ChatopsConnectionUpdateResponse = {
     status:
         'not_configured' | 'unauthorized' | 'connected' | 'error' | 'disabled'
     updatedAt: string
-    userMappings: {
-        [key: string]: {
+    userMappings: Record<
+        string,
+        {
             role: string
             userId: string
         }
-    }
+    >
     workspaceId: string
 }
 
@@ -6682,7 +6687,7 @@ export type ContainersDetailResponse = {
     config: {
         command: string[]
         entrypoint: string[]
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         mounts: {
             mode: string | null
             readOnly: boolean
@@ -7148,7 +7153,7 @@ export type DatabasesBranchesCloneResponse = {
     expiresAt: string | null
     id: string
     lastError: string | null
-    metadata: { [key: string]: string | number | boolean | null } | null
+    metadata: Record<string, string | number | boolean | null> | null
     mode: 'live' | 'backup' | 'pitr'
     name: string
     pitrTargetAt: string | null
@@ -7198,7 +7203,7 @@ export type DatabasesBranchesCreateResponse = {
     expiresAt: string | null
     id: string
     lastError: string | null
-    metadata: { [key: string]: string | number | boolean | null } | null
+    metadata: Record<string, string | number | boolean | null> | null
     mode: 'live' | 'backup' | 'pitr'
     name: string
     pitrTargetAt: string | null
@@ -7265,7 +7270,7 @@ export type DatabasesBranchesGetResponse = {
     expiresAt: string | null
     id: string
     lastError: string | null
-    metadata: { [key: string]: string | number | boolean | null } | null
+    metadata: Record<string, string | number | boolean | null> | null
     mode: 'live' | 'backup' | 'pitr'
     name: string
     pitrTargetAt: string | null
@@ -7320,7 +7325,7 @@ export type DatabasesBranchesListResponse = {
         expiresAt: string | null
         id: string
         lastError: string | null
-        metadata: { [key: string]: string | number | boolean | null } | null
+        metadata: Record<string, string | number | boolean | null> | null
         mode: 'live' | 'backup' | 'pitr'
         name: string
         pitrTargetAt: string | null
@@ -7376,7 +7381,7 @@ export type DatabasesBranchesListForSourceResponse = {
         expiresAt: string | null
         id: string
         lastError: string | null
-        metadata: { [key: string]: string | number | boolean | null } | null
+        metadata: Record<string, string | number | boolean | null> | null
         mode: 'live' | 'backup' | 'pitr'
         name: string
         pitrTargetAt: string | null
@@ -8855,7 +8860,7 @@ export interface DeclarativeApplyRequest {
         branch?: string
         document: unknown
         environment?: string
-        environmentVariables?: { [key: string]: string }
+        environmentVariables?: Record<string, string>
         expectedPlanHash: string
         pullRequestNumber?: number
     }
@@ -9354,7 +9359,7 @@ export interface DeclarativePlanRequest {
         branch?: string
         document: unknown
         environment?: string
-        environmentVariables?: { [key: string]: string }
+        environmentVariables?: Record<string, string>
         pullRequestNumber?: number
     }
 }
@@ -9426,10 +9431,11 @@ export type DeclarativePlanResponse = {
     } | null
     projectId: string
     resolvedConfig: {
-        project: { [key: string]: string | number | boolean | null }
-        services: {
-            [key: string]: { [key: string]: string | number | boolean | null }
-        }
+        project: Record<string, string | number | boolean | null>
+        services: Record<
+            string,
+            Record<string, string | number | boolean | null>
+        >
     }
     secretReferences: {
         hash: string | null
@@ -11601,7 +11607,7 @@ export type FleetNodeResponse = {
         id: string
         isIngress: boolean
         isMaster: boolean
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         lastSeenAt: string | null
         memoryUsage: number | null
         name: string
@@ -11713,7 +11719,7 @@ export type FleetOverviewResponse = {
         id: string
         isIngress: boolean
         isMaster: boolean
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         lastSeenAt: string | null
         memoryUsage: number | null
         name: string
@@ -12049,7 +12055,7 @@ export type FleetSwarmEventsResponse = {
         actorId: string | null
         actorName: string | null
         at: string
-        attributes: { [key: string]: string }
+        attributes: Record<string, string>
         id: string
         message: string | null
         severity: 'info' | 'warning' | 'error'
@@ -12225,7 +12231,7 @@ export type FleetTriggerNodeEvacuationResponse = {
 export interface FleetUpdateNodeRequest {
     body: {
         ingress?: boolean
-        labels?: { [key: string]: string | null }
+        labels?: Record<string, string | null>
         nodeId: string
         platformRole?: 'both' | 'control' | 'worker'
     }
@@ -12616,8 +12622,7 @@ export interface GroupsSaveRequest {
             groupId: string
             id: string
             key: string
-            value:
-                string | number | boolean | string[] | { [key: string]: string }
+            value: string | number | boolean | string[] | Record<string, string>
         }[]
     }
 }
@@ -12731,7 +12736,7 @@ export type GroupsSaveResponse = {
         groupId: string
         id: string
         key: string
-        value: string | number | boolean | string[] | { [key: string]: string }
+        value: string | number | boolean | string[] | Record<string, string>
     }[]
 }
 
@@ -12876,8 +12881,7 @@ export type GroupsSchemaResponse = {
                   type: 'map'
                   valueKind: 'text' | 'secret-ref'
               }
-        default?:
-            string | number | boolean | string[] | { [key: string]: string }
+        default?: string | number | boolean | string[] | Record<string, string>
         hideWhen?: Schema0
         hint: string
         key: string
@@ -12940,7 +12944,7 @@ export interface GroupsSetSettingRequest {
         envKind?: 'production' | 'staging' | 'development' | 'custom' | null
         groupId: string
         key: string
-        value: string | number | boolean | string[] | { [key: string]: string }
+        value: string | number | boolean | string[] | Record<string, string>
     }
 }
 
@@ -12950,7 +12954,7 @@ export type GroupsSetSettingResponse = {
     groupId: string
     id: string
     key: string
-    value: string | number | boolean | string[] | { [key: string]: string }
+    value: string | number | boolean | string[] | Record<string, string>
 }
 
 export interface GroupsSettingsExplainRequest {
@@ -12982,7 +12986,7 @@ export interface GroupsSettingsPatchRequest {
         enforced?: boolean
         envKind?: string | null
         expectedEtag?: string
-        set?: { [key: string]: Schema0Output }
+        set?: Record<string, Schema0Output>
         unset?: string[]
     }
 }
@@ -13161,7 +13165,7 @@ export type GroupsSyncResponse = {
         groupId: string
         id: string
         key: string
-        value: string | number | boolean | string[] | { [key: string]: string }
+        value: string | number | boolean | string[] | Record<string, string>
     }[]
 }
 
@@ -13278,7 +13282,7 @@ export type GroupsTreeResponse = {
         groupId: string
         id: string
         key: string
-        value: string | number | boolean | string[] | { [key: string]: string }
+        value: string | number | boolean | string[] | Record<string, string>
     }[]
 }
 
@@ -13693,7 +13697,7 @@ export type InboxAttentionListResponse = {
 export type InboxBellResponse = {
     action: number
     blocking: number
-    byKind: { [key: string]: number }
+    byKind: Record<string, number>
     generatedAt: string
     notChecked: (
         | 'approvals'
@@ -14641,7 +14645,7 @@ export type IngressPreviewResponse = {
         kind: string
         name: string
         rendered: Record<string, unknown> | null
-        sources: { [key: string]: string }
+        sources: Record<string, string>
         suppressed: {
             by: string
             key: string
@@ -14697,7 +14701,7 @@ export interface IngressRoutesCreateRequest {
         enabled?: boolean
         externalUrl?: string | null
         matcher: {
-            headers?: { [key: string]: string }
+            headers?: Record<string, string>
             hosts: string[]
             methods?: (
                 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -14728,7 +14732,7 @@ export type IngressRoutesCreateResponse = {
     externalUrl: string | null
     id: string
     matcher: {
-        headers: { [key: string]: string }
+        headers: Record<string, string>
         hosts: string[]
         methods: (
             'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -14770,7 +14774,7 @@ export type IngressRoutesGetResponse = {
     externalUrl: string | null
     id: string
     matcher: {
-        headers: { [key: string]: string }
+        headers: Record<string, string>
         hosts: string[]
         methods: (
             'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -14807,7 +14811,7 @@ export type IngressRoutesListResponse = {
         externalUrl: string | null
         id: string
         matcher: {
-            headers: { [key: string]: string }
+            headers: Record<string, string>
             hosts: string[]
             methods: (
                 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -14856,7 +14860,7 @@ export interface IngressRoutesUpdateRequest {
         enabled?: boolean
         externalUrl?: string | null
         matcher?: {
-            headers?: { [key: string]: string }
+            headers?: Record<string, string>
             hosts: string[]
             methods?: (
                 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -14887,7 +14891,7 @@ export type IngressRoutesUpdateResponse = {
     externalUrl: string | null
     id: string
     matcher: {
-        headers: { [key: string]: string }
+        headers: Record<string, string>
         hosts: string[]
         methods: (
             'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS'
@@ -15212,12 +15216,13 @@ export interface IntegrationsChannelCreateRequest {
             username?: string
         }
         enabled?: boolean
-        eventRules?: {
-            [key: string]: {
+        eventRules?: Record<
+            string,
+            {
                 enabled: boolean
                 minSeverity: 'critical' | 'warning' | 'info' | 'resolved' | null
             }
-        }
+        >
         events: string[]
         kind:
             | 'slack'
@@ -15371,12 +15376,13 @@ export interface IntegrationsChannelUpdateRequest {
             username?: string
         }
         enabled?: boolean
-        eventRules?: {
-            [key: string]: {
+        eventRules?: Record<
+            string,
+            {
                 enabled: boolean
                 minSeverity: 'critical' | 'warning' | 'info' | 'resolved' | null
             }
-        }
+        >
         events?: string[]
         kind?:
             | 'slack'
@@ -15642,14 +15648,14 @@ export type IntegrationsGithubDetectResponse = {
             composeFile?: string
             composeServices?: {
                 build?: {
-                    args?: { [key: string]: string }
+                    args?: Record<string, string>
                     context?: string
                     dockerfile?: string
                 }
                 command?: string
                 dependsOn?: string[]
                 entrypoint?: string
-                environment?: { [key: string]: string }
+                environment?: Record<string, string>
                 healthCheck?: {
                     interval?: number
                     retries?: number
@@ -15658,7 +15664,7 @@ export type IntegrationsGithubDetectResponse = {
                     timeout?: number
                 }
                 image: string
-                labels?: { [key: string]: string }
+                labels?: Record<string, string>
                 name: string
                 networks?: string[]
                 ports?: number[]
@@ -16193,7 +16199,7 @@ export interface LogDrainsCreateRequest {
             textPattern?: string | null
         }
         flushIntervalMs?: number
-        headers?: { [key: string]: string }
+        headers?: Record<string, string>
         kind: 'webhook' | 'loki' | 'otlp'
         name: string
         token?: string | null
@@ -16369,7 +16375,7 @@ export interface LogDrainsUpdateRequest {
             textPattern?: string | null
         } | null
         flushIntervalMs?: number
-        headers?: { [key: string]: string } | null
+        headers?: Record<string, string> | null
         kind?: 'webhook' | 'loki' | 'otlp'
         name?: string
         token?: string | null
@@ -16910,7 +16916,7 @@ export type MetricsTraceGetResponse = {
     durationMs: number | null
     services: string[]
     spans: {
-        attributes: { [key: string]: string }
+        attributes: Record<string, string>
         durationMs: number
         kind:
             | 'internal'
@@ -17083,7 +17089,7 @@ export interface NetworkCreateSwarmDataRequest {
     body: {
         data: string
         kind: 'secret' | 'config'
-        labels?: { [key: string]: string }
+        labels?: Record<string, string>
         name: string
     }
 }
@@ -17092,7 +17098,7 @@ export type NetworkCreateSwarmDataResponse = {
     createdAt: string
     id: string
     kind: 'secret' | 'config'
-    labels: { [key: string]: string }
+    labels: Record<string, string>
     name: string
     updatedAt: string
 }
@@ -17911,7 +17917,7 @@ export interface NetworkServePublicLaneRequest {
     body: {
         acknowledgedInboundPorts: boolean
         domain: string
-        options: { [key: string]: string | number | boolean | null }
+        options: Record<string, string | number | boolean | null>
         provider: string
         surfaces?: {
             api?: {
@@ -18407,7 +18413,7 @@ export type NetworkSwarmDataResponse = {
         createdAt: string
         id: string
         kind: 'secret' | 'config'
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         name: string
         updatedAt: string
     }[]
@@ -18418,7 +18424,7 @@ export type NetworkSwarmDataResponse = {
         createdAt: string
         id: string
         kind: 'secret' | 'config'
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         name: string
         updatedAt: string
     }[]
@@ -19950,7 +19956,7 @@ export type PlatformSummaryResponse = {
         | 'slo'
     )[]
     deployments: {
-        byStatus: { [key: string]: number }
+        byStatus: Record<string, number>
         total: number
     } | null
     fleet: {
@@ -21073,7 +21079,7 @@ export interface ProvisioningCreateServerRequest {
     body: {
         accountId: string
         image: string
-        labels?: { [key: string]: string }
+        labels?: Record<string, string>
         name: string
         region: string
         size: string
@@ -21090,7 +21096,7 @@ export type ProvisioningCreateServerResponse = {
     image: string
     ipv4: string | null
     ipv6: string | null
-    labels: { [key: string]: string }
+    labels: Record<string, string>
     lastError: string | null
     name: string
     provider: 'hetzner' | 'digitalocean'
@@ -21190,7 +21196,7 @@ export type ProvisioningOverviewResponse = {
         image: string
         ipv4: string | null
         ipv6: string | null
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         lastError: string | null
         name: string
         provider: 'hetzner' | 'digitalocean'
@@ -21228,7 +21234,7 @@ export type ProvisioningReconcileResponse = {
         image: string
         ipv4: string | null
         ipv6: string | null
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         lastError: string | null
         name: string
         provider: 'hetzner' | 'digitalocean'
@@ -23206,9 +23212,9 @@ export type RequestsDetailResponse = {
         capturedAt: string
         eventId: string
         requestBody: string | null
-        requestHeaders: { [key: string]: string } | null
+        requestHeaders: Record<string, string> | null
         responseBody: string | null
-        responseHeaders: { [key: string]: string } | null
+        responseHeaders: Record<string, string> | null
         truncated: boolean
     } | null
     event: {
@@ -23388,7 +23394,7 @@ export type RequestsStreamEvent =
 
 export interface SavedViewsCreateRequest {
     body: {
-        filters: { [key: string]: string | string[] | number | boolean | null }
+        filters: Record<string, string | string[] | number | boolean | null>
         name: string
         projectId?: string | null
         scope: 'user' | 'project'
@@ -23398,7 +23404,7 @@ export interface SavedViewsCreateRequest {
 
 export type SavedViewsCreateResponse = {
     createdAt: string
-    filters: { [key: string]: string | string[] | number | boolean | null }
+    filters: Record<string, string | string[] | number | boolean | null>
     id: string
     name: string
     projectId: string | null
@@ -23479,7 +23485,7 @@ export interface SavedViewsListRequest {
 export type SavedViewsListResponse = {
     items: {
         createdAt: string
-        filters: { [key: string]: string | string[] | number | boolean | null }
+        filters: Record<string, string | string[] | number | boolean | null>
         id: string
         name: string
         projectId: string | null
@@ -23553,14 +23559,14 @@ export interface SavedViewsUpdateRequest {
         id: string
     }
     body?: {
-        filters?: { [key: string]: string | string[] | number | boolean | null }
+        filters?: Record<string, string | string[] | number | boolean | null>
         name?: string
     }
 }
 
 export type SavedViewsUpdateResponse = {
     createdAt: string
-    filters: { [key: string]: string | string[] | number | boolean | null }
+    filters: Record<string, string | string[] | number | boolean | null>
     id: string
     name: string
     projectId: string | null
@@ -23579,7 +23585,7 @@ export interface SearchGetRequest {
 }
 
 export type SearchGetResponse = {
-    counts: { [key: string]: number }
+    counts: Record<string, number>
     items: {
         id: string
         kind:
@@ -23930,7 +23936,7 @@ export interface ServiceBuildOverviewRequest {
 export type ServiceBuildOverviewResponse = {
     build: {
         autoDeploy: boolean | null
-        buildArgs: { [key: string]: string }
+        buildArgs: Record<string, string>
         buildCpu: number | null
         buildMemoryMiB: number | null
         dockerfilePath: string | null
@@ -24014,7 +24020,7 @@ export interface ServiceBuildSaveRequest {
     }
     body?: {
         autoDeploy?: boolean
-        buildArgs?: { [key: string]: string }
+        buildArgs?: Record<string, string>
         dockerfilePath?: string
         rootDirectory?: string
         watchPaths?: string[]
@@ -24853,8 +24859,9 @@ export interface ServiceRuntimeOverviewRequest {
 
 export type ServiceRuntimeOverviewResponse = {
     autoSleep: {
-        perEnvironment: {
-            [key: string]: {
+        perEnvironment: Record<
+            string,
+            {
                 applyTo: 'previews' | 'all' | null
                 enabled: boolean
                 idleSeconds: number | null
@@ -24865,7 +24872,7 @@ export type ServiceRuntimeOverviewResponse = {
                     timezone: string
                 } | null
             }
-        }
+        >
         policy: {
             applyTo: 'previews' | 'all'
             enabled: boolean
@@ -24897,9 +24904,10 @@ export type ServiceRuntimeOverviewResponse = {
             maxUnavailable: number | null
             progressDeadlineSeconds: number | null
         }
-        perEnvironment: {
-            [key: string]: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-        }
+        perEnvironment: Record<
+            string,
+            'rolling' | 'recreate' | 'blue-green' | 'canary'
+        >
     }
     generatedAt: string
     healthCheck: {
@@ -24944,7 +24952,7 @@ export type ServiceRuntimeOverviewResponse = {
     }
     processes: {
         command: string | null
-        environmentVariables: { [key: string]: string }
+        environmentVariables: Record<string, string>
         healthCheck: {
             command: string
             intervalSeconds: number | null
@@ -25022,7 +25030,7 @@ export type ServiceRuntimePlacementResponse = {
     nodes: {
         eligible: boolean | null
         id: string
-        labels: { [key: string]: string }
+        labels: Record<string, string>
         name: string
         role: 'manager' | 'worker' | 'none'
         schedulable: boolean
@@ -25096,8 +25104,9 @@ export interface ServiceRuntimeSaveRequest {
                 targetCpuPercent: number | null
                 targetMemoryPercent: number | null
             }
-            environmentAutoSleep?: {
-                [key: string]: {
+            environmentAutoSleep?: Record<
+                string,
+                {
                     applyTo?: 'previews' | 'all'
                     enabled: boolean
                     idleSeconds?: number | null
@@ -25108,10 +25117,11 @@ export interface ServiceRuntimeSaveRequest {
                         timezone: string
                     } | null
                 }
-            }
-            environmentStrategies?: {
-                [key: string]: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-            }
+            >
+            environmentStrategies?: Record<
+                string,
+                'rolling' | 'recreate' | 'blue-green' | 'canary'
+            >
             gracefulShutdownSeconds?: number
             imageAutoUpdate?: {
                 enabled?: boolean
@@ -25146,7 +25156,7 @@ export interface ServiceRuntimeSaveRequest {
         port?: number | null
         processes?: {
             command: string | null
-            environmentVariables?: { [key: string]: string }
+            environmentVariables?: Record<string, string>
             healthCheck: {
                 command: string
                 intervalSeconds: number | null
@@ -25267,7 +25277,7 @@ export interface ServicesAddDependencyRequest {
         targetConfig?: {
             environment?: string | null
             lifecycle?: 'destroy' | 'keep'
-            link?: { [key: string]: string }
+            link?: Record<string, string>
             mode?: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
             seed?: 'none' | 'schema' | 'latest-backup'
         }
@@ -25283,7 +25293,7 @@ export type ServicesAddDependencyResponse = {
     targetConfig: {
         environment: string | null
         lifecycle: 'destroy' | 'keep'
-        link: { [key: string]: string }
+        link: Record<string, string>
         mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
         seed: 'none' | 'schema' | 'latest-backup'
     }
@@ -25724,9 +25734,10 @@ export interface ServicesCreateRequest {
             maxSurge?: number
             maxUnavailable?: number
             mode: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-            perEnvironment?: {
-                [key: string]: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-            }
+            perEnvironment?: Record<
+                string,
+                'rolling' | 'recreate' | 'blue-green' | 'canary'
+            >
             progressDeadlineSeconds?: number
         }
         description?: string
@@ -25753,7 +25764,7 @@ export interface ServicesCreateRequest {
         }[]
         processes?: {
             command?: string
-            environmentVariables?: { [key: string]: string }
+            environmentVariables?: Record<string, string>
             healthCheck?: {
                 command: string
                 intervalSeconds?: number
@@ -25776,7 +25787,7 @@ export interface ServicesCreateRequest {
             args?: string[]
             command?: string[]
             cpu?: string
-            env?: { [key: string]: string }
+            env?: Record<string, string>
             envSecretKeys?: string[]
             image: string
             memory?: string
@@ -25850,7 +25861,7 @@ export type ServicesDependenciesResponse = {
         targetConfig: {
             environment: string | null
             lifecycle: 'destroy' | 'keep'
-            link: { [key: string]: string }
+            link: Record<string, string>
             mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
             seed: 'none' | 'schema' | 'latest-backup'
         }
@@ -25875,7 +25886,7 @@ export type ServicesDependencyGraphResponse = {
         targetConfig: {
             environment: string | null
             lifecycle: 'destroy' | 'keep'
-            link: { [key: string]: string }
+            link: Record<string, string>
             mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
             seed: 'none' | 'schema' | 'latest-backup'
         }
@@ -26071,7 +26082,7 @@ export type ServicesGetResponse = {
         processes?:
             | {
                   command?: string
-                  environmentVariables?: { [key: string]: string }
+                  environmentVariables?: Record<string, string>
                   healthCheck?: {
                       command: string
                       intervalSeconds?: number
@@ -26110,7 +26121,7 @@ export type ServicesGetResponse = {
                   args?: string[]
                   command?: string[]
                   cpu?: string
-                  env?: { [key: string]: string }
+                  env?: Record<string, string>
                   envSecretKeys?: string[]
                   image: string
                   memory?: string
@@ -26714,7 +26725,7 @@ export interface ServicesSchedulesCreateRequest {
         retryBackoffSeconds?: number
         steps?: {
             command?: string | null
-            env?: { [key: string]: string } | null
+            env?: Record<string, string> | null
             image?: string | null
             name: string
             timeoutSeconds?: number | null
@@ -26746,7 +26757,7 @@ export type ServicesSchedulesCreateResponse = {
     steps:
         | {
               command?: string | null
-              env?: { [key: string]: string } | null
+              env?: Record<string, string> | null
               image?: string | null
               name: string
               timeoutSeconds?: number | null
@@ -26816,7 +26827,7 @@ export type ServicesSchedulesListResponse = {
         steps:
             | {
                   command?: string | null
-                  env?: { [key: string]: string } | null
+                  env?: Record<string, string> | null
                   image?: string | null
                   name: string
                   timeoutSeconds?: number | null
@@ -26860,7 +26871,7 @@ export type ServicesSchedulesPauseResponse = {
     steps:
         | {
               command?: string | null
-              env?: { [key: string]: string } | null
+              env?: Record<string, string> | null
               image?: string | null
               name: string
               timeoutSeconds?: number | null
@@ -26911,7 +26922,7 @@ export type ServicesSchedulesResumeResponse = {
     steps:
         | {
               command?: string | null
-              env?: { [key: string]: string } | null
+              env?: Record<string, string> | null
               image?: string | null
               name: string
               timeoutSeconds?: number | null
@@ -27099,7 +27110,7 @@ export interface ServicesSchedulesUpdateRequest {
         retryBackoffSeconds?: number
         steps?: {
             command?: string | null
-            env?: { [key: string]: string } | null
+            env?: Record<string, string> | null
             image?: string | null
             name: string
             timeoutSeconds?: number | null
@@ -27131,7 +27142,7 @@ export type ServicesSchedulesUpdateResponse = {
     steps:
         | {
               command?: string | null
-              env?: { [key: string]: string } | null
+              env?: Record<string, string> | null
               image?: string | null
               name: string
               timeoutSeconds?: number | null
@@ -27370,9 +27381,10 @@ export interface ServicesUpdateRequest {
             maxSurge?: number
             maxUnavailable?: number
             mode: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-            perEnvironment?: {
-                [key: string]: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-            }
+            perEnvironment?: Record<
+                string,
+                'rolling' | 'recreate' | 'blue-green' | 'canary'
+            >
             progressDeadlineSeconds?: number
         } | null
         description?: string | null
@@ -27408,7 +27420,7 @@ export interface ServicesUpdateRequest {
         processes?:
             | {
                   command?: string
-                  environmentVariables?: { [key: string]: string }
+                  environmentVariables?: Record<string, string>
                   healthCheck?: {
                       command: string
                       intervalSeconds?: number
@@ -27438,7 +27450,7 @@ export interface ServicesUpdateRequest {
                   args?: string[]
                   command?: string[]
                   cpu?: string
-                  env?: { [key: string]: string }
+                  env?: Record<string, string>
                   envSecretKeys?: string[]
                   image: string
                   memory?: string
@@ -27467,7 +27479,7 @@ export interface ServicesUpdateDependencyRequest {
         targetConfig?: {
             environment?: string | null
             lifecycle?: 'destroy' | 'keep'
-            link?: { [key: string]: string }
+            link?: Record<string, string>
             mode?: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
             seed?: 'none' | 'schema' | 'latest-backup'
         }
@@ -27483,7 +27495,7 @@ export type ServicesUpdateDependencyResponse = {
     targetConfig: {
         environment: string | null
         lifecycle: 'destroy' | 'keep'
-        link: { [key: string]: string }
+        link: Record<string, string>
         mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
         seed: 'none' | 'schema' | 'latest-backup'
     }
@@ -28805,7 +28817,7 @@ export interface StorageBucketsPresignGetRequest {
 
 export type StorageBucketsPresignGetResponse = {
     expiresAt: string
-    headers: { [key: string]: string }
+    headers: Record<string, string>
     method: 'GET' | 'PUT'
     url: string
 }
@@ -28823,7 +28835,7 @@ export interface StorageBucketsPresignPutRequest {
 
 export type StorageBucketsPresignPutResponse = {
     expiresAt: string
-    headers: { [key: string]: string }
+    headers: Record<string, string>
     method: 'GET' | 'PUT'
     url: string
 }
@@ -28958,10 +28970,11 @@ export interface TemplateApplyVersionMigrationRequest {
                   args?: string[]
                   command?: string[]
                   docsUrl?: string
-                  env?: { [key: string]: string }
-                  generatedSecrets?: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env?: Record<string, string>
+                  generatedSecrets?: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs?: number
                       retries?: number
@@ -29104,8 +29117,8 @@ export type TemplateApplyVersionMigrationResponse = {
               args: string[]
               command: string[]
               docsUrl?: string
-              env: { [key: string]: string }
-              generatedSecrets: { [key: string]: 'password' | 'hex32' | 'uuid' }
+              env: Record<string, string>
+              generatedSecrets: Record<string, 'password' | 'hex32' | 'uuid'>
               healthcheck?: {
                   intervalMs: number
                   retries: number
@@ -29355,10 +29368,11 @@ export type TemplateBrowseCatalogueResponse = {
                       args: string[]
                       command: string[]
                       docsUrl?: string
-                      env: { [key: string]: string }
-                      generatedSecrets: {
-                          [key: string]: 'password' | 'hex32' | 'uuid'
-                      }
+                      env: Record<string, string>
+                      generatedSecrets: Record<
+                          string,
+                          'password' | 'hex32' | 'uuid'
+                      >
                       healthcheck?: {
                           intervalMs: number
                           retries: number
@@ -29502,10 +29516,11 @@ export type TemplateCatalogueResponse = {
                   args: string[]
                   command: string[]
                   docsUrl?: string
-                  env: { [key: string]: string }
-                  generatedSecrets: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env: Record<string, string>
+                  generatedSecrets: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs: number
                       retries: number
@@ -29641,10 +29656,11 @@ export type TemplateCatalogueResponse = {
                       args: string[]
                       command: string[]
                       docsUrl?: string
-                      env: { [key: string]: string }
-                      generatedSecrets: {
-                          [key: string]: 'password' | 'hex32' | 'uuid'
-                      }
+                      env: Record<string, string>
+                      generatedSecrets: Record<
+                          string,
+                          'password' | 'hex32' | 'uuid'
+                      >
                       healthcheck?: {
                           intervalMs: number
                           retries: number
@@ -29836,10 +29852,11 @@ export interface TemplateCreateRequest {
                   args?: string[]
                   command?: string[]
                   docsUrl?: string
-                  env?: { [key: string]: string }
-                  generatedSecrets?: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env?: Record<string, string>
+                  generatedSecrets?: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs?: number
                       retries?: number
@@ -29983,8 +30000,8 @@ export type TemplateCreateResponse = {
               args: string[]
               command: string[]
               docsUrl?: string
-              env: { [key: string]: string }
-              generatedSecrets: { [key: string]: 'password' | 'hex32' | 'uuid' }
+              env: Record<string, string>
+              generatedSecrets: Record<string, 'password' | 'hex32' | 'uuid'>
               healthcheck?: {
                   intervalMs: number
                   retries: number
@@ -30100,7 +30117,7 @@ export type TemplateDetailResponse = {
     } | null
     compatibilitySource: 'server-facts' | 'operator-what-if' | 'none'
     config: {
-        defaults: { [key: string]: string }
+        defaults: Record<string, string>
         editable: string[]
         generated: string[]
         groups: {
@@ -30339,10 +30356,11 @@ export type TemplateDetailResponse = {
                   args: string[]
                   command: string[]
                   docsUrl?: string
-                  env: { [key: string]: string }
-                  generatedSecrets: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env: Record<string, string>
+                  generatedSecrets: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs: number
                       retries: number
@@ -30543,10 +30561,11 @@ export type TemplateDetailResponse = {
                       args: string[]
                       command: string[]
                       docsUrl?: string
-                      env: { [key: string]: string }
-                      generatedSecrets: {
-                          [key: string]: 'password' | 'hex32' | 'uuid'
-                      }
+                      env: Record<string, string>
+                      generatedSecrets: Record<
+                          string,
+                          'password' | 'hex32' | 'uuid'
+                      >
                       healthcheck?: {
                           intervalMs: number
                           retries: number
@@ -30737,10 +30756,11 @@ export type TemplateDetailResponse = {
                   args: string[]
                   command: string[]
                   docsUrl?: string
-                  env: { [key: string]: string }
-                  generatedSecrets: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env: Record<string, string>
+                  generatedSecrets: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs: number
                       retries: number
@@ -30917,10 +30937,11 @@ export interface TemplateImportRegistryManifestRequest {
                               args?: string[]
                               command?: string[]
                               docsUrl?: string
-                              env?: { [key: string]: string }
-                              generatedSecrets?: {
-                                  [key: string]: 'password' | 'hex32' | 'uuid'
-                              }
+                              env?: Record<string, string>
+                              generatedSecrets?: Record<
+                                  string,
+                                  'password' | 'hex32' | 'uuid'
+                              >
                               healthcheck?: {
                                   intervalMs?: number
                                   retries?: number
@@ -31005,11 +31026,11 @@ export type TemplateImportRegistryManifestResponse = {
 export interface TemplateInstallRequest {
     body: {
         deploy?: boolean
-        env?: { [key: string]: string }
+        env?: Record<string, string>
         environment: 'development' | 'preview' | 'staging' | 'production'
         idempotencyKey?: string
         name?: string
-        parameters?: { [key: string]: string }
+        parameters?: Record<string, string>
         projectId?: string
         projectName?: string
         publicPortTimeoutSeconds?: number
@@ -31129,10 +31150,11 @@ export interface TemplatePreviewVersionMigrationRequest {
                   args?: string[]
                   command?: string[]
                   docsUrl?: string
-                  env?: { [key: string]: string }
-                  generatedSecrets?: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env?: Record<string, string>
+                  generatedSecrets?: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs?: number
                       retries?: number
@@ -31273,8 +31295,8 @@ export type TemplatePreviewVersionMigrationResponse = {
               args: string[]
               command: string[]
               docsUrl?: string
-              env: { [key: string]: string }
-              generatedSecrets: { [key: string]: 'password' | 'hex32' | 'uuid' }
+              env: Record<string, string>
+              generatedSecrets: Record<string, 'password' | 'hex32' | 'uuid'>
               healthcheck?: {
                   intervalMs: number
                   retries: number
@@ -31478,10 +31500,11 @@ export interface TemplateUpdateRequest {
                   args?: string[]
                   command?: string[]
                   docsUrl?: string
-                  env?: { [key: string]: string }
-                  generatedSecrets?: {
-                      [key: string]: 'password' | 'hex32' | 'uuid'
-                  }
+                  env?: Record<string, string>
+                  generatedSecrets?: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
                   healthcheck?: {
                       intervalMs?: number
                       retries?: number
@@ -31595,8 +31618,8 @@ export type TemplateUpdateResponse = {
               args: string[]
               command: string[]
               docsUrl?: string
-              env: { [key: string]: string }
-              generatedSecrets: { [key: string]: 'password' | 'hex32' | 'uuid' }
+              env: Record<string, string>
+              generatedSecrets: Record<string, 'password' | 'hex32' | 'uuid'>
               healthcheck?: {
                   intervalMs: number
                   retries: number
@@ -31645,7 +31668,7 @@ export type TemplateUpdateResponse = {
 export interface TemplateValidateParametersRequest {
     body: {
         templateId: string
-        values: { [key: string]: string }
+        values: Record<string, string>
         version?: string
     }
 }
@@ -31665,7 +31688,7 @@ export type TemplateValidateParametersResponse = {
         field: string
         message: string
     }[]
-    normalizedValues: { [key: string]: string }
+    normalizedValues: Record<string, string>
     parameters: {
         defaultValue: string | null
         generated: boolean
@@ -32286,7 +32309,7 @@ export interface WebhooksCreateRequest {
             | 'backup.failed'
             | 'backup.succeeded'
         )[]
-        headers?: { [key: string]: string }
+        headers?: Record<string, string>
         name: string
         retry?: {
             backoffBaseMs?: number
@@ -32719,7 +32742,7 @@ export interface WebhooksUpdateRequest {
             | 'backup.failed'
             | 'backup.succeeded'
         )[]
-        headers?: { [key: string]: string } | null
+        headers?: Record<string, string> | null
         name?: string
         retry?: {
             backoffBaseMs?: number

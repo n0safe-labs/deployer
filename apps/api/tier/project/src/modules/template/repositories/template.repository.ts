@@ -1210,10 +1210,7 @@ export class TemplateStoreImpl {
                         templateKey: input.key,
                         version: input.version,
                         status: input.status,
-                        evidence: input.evidence as unknown as Record<
-                            string,
-                            unknown
-                        >,
+                        evidence: input.evidence,
                         checkedBy: input.checkedBy,
                         checkedAt: new Date(),
                     })

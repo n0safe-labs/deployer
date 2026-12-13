@@ -644,7 +644,7 @@ export function validateTemplateParameterValues(
                     )
                 }
                 if (parameter.pattern !== null) {
-                    let regex: RegExp | null = null
+                    let regex: RegExp | null
                     try {
                         regex = new RegExp(parameter.pattern)
                     } catch {

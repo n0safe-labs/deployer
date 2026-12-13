@@ -97,6 +97,15 @@ const refuse = (reason: string): never => {
     throw new RefusalError(reason)
 }
 
+/**
+ * Narrow a model field that is optional only because another operation shape
+ * leaves it unset. Every emitting path knows the shape it is in, so a missing
+ * name here is a generator bug: refuse loudly instead of writing `undefined`
+ * into generated source.
+ */
+const requireName = (value: string | undefined, what: string): string =>
+    value ?? refuse(`internal: generator model is missing its ${what}`)
+
 /* ------------------------------------------------------------------ */
 /* Deterministic hashing                                               */
 /* ------------------------------------------------------------------ */
@@ -111,7 +120,11 @@ function canonicalJson(value: unknown): string {
             .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
             .join(',')}}`
     }
-    return JSON.stringify(value) ?? 'null'
+    // `JSON.stringify` is typed as returning `string`, but returns `undefined`
+    // for values outside JSON (`undefined` itself, functions), so widen before
+    // falling back to the JSON `null` literal.
+    const text = JSON.stringify(value) as string | undefined
+    return text ?? 'null'
 }
 
 function fnv1a64(text: string): string {
@@ -149,8 +162,8 @@ function pascalCase(raw: string): string {
 
 function camelCase(raw: string): string {
     const parts = raw.split(/[^A-Za-z0-9]+/u).filter((part) => part !== '')
-    if (parts.length === 0) return 'operation'
-    const firstPart = parts[0] as string
+    const firstPart = parts[0]
+    if (firstPart === undefined) return 'operation'
     const first = firstPart.charAt(0).toLowerCase() + firstPart.slice(1)
     return first + parts.slice(1).map(pascalPart).join('')
 }
@@ -267,6 +280,11 @@ type ConvertContext = {
     readonly components: ReadonlyMap<string, unknown>
     readonly refTypeNames: ReadonlyMap<string, string>
     readonly badComponents: ReadonlySet<string>
+    /**
+     * Component alias currently being rendered, when converting one. Used to
+     * detect a self-referential map (see `convertObject`).
+     */
+    readonly currentTypeName?: string
 }
 
 function refNameOf(ref: string): string | undefined {
@@ -288,9 +306,9 @@ function assertUsableRootSchema(schema: unknown, what: string): JsonRecord {
         return refuse(`${what} schema is typeless (empty schema)`)
     }
     if (
-        schema['additionalProperties'] === true &&
-        !isRecord(schema['properties']) &&
-        typeof schema['$ref'] !== 'string'
+        schema.additionalProperties === true &&
+        !isRecord(schema.properties) &&
+        typeof schema.$ref !== 'string'
     ) {
         return refuse(
             `${what} schema is free-form (additionalProperties: true with no properties)`
@@ -314,8 +332,7 @@ function dedupeUnion(parts: readonly string[]): readonly string[] {
 }
 
 function unionText(parts: readonly string[]): string {
-    const unique = dedupeUnion(parts)
-    return unique.length === 1 ? (unique[0] as string) : unique.join(' | ')
+    return dedupeUnion(parts).join(' | ')
 }
 
 function wrapUnion(text: string): string {
@@ -330,15 +347,19 @@ const PRIMITIVE_TYPES: Readonly<Record<string, string>> = {
     null: 'null',
 }
 
+/** Escape a literal string for embedding in a `RegExp` source. */
+const escapeRegExp = (text: string): string =>
+    text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
 function convertObject(
     schema: JsonRecord,
     ctx: ConvertContext,
     indent: number
 ): string {
-    const properties = isRecord(schema['properties'])
-        ? schema['properties']
+    const properties = isRecord(schema.properties)
+        ? schema.properties
         : undefined
-    const additional = schema['additionalProperties']
+    const additional = schema.additionalProperties
 
     if (additional === true) {
         // Free-form bag on a typed object: refusing beats a wrong type.
@@ -364,17 +385,30 @@ function convertObject(
         if (Object.keys(additional).length === 0) {
             return 'Record<string, unknown>'
         }
-        // Index-signature form, not `Record<...>`: a mapped type breaks the
-        // deferral TS needs for a recursive component alias (`Schema0Output`
-        // mentioning itself), while an object-literal index member defers.
-        return `{ [key: string]: ${wrapUnion(convertSchema(additional, ctx, indent))} }`
+        const value = wrapUnion(convertSchema(additional, ctx, indent))
+        const selfReferential =
+            ctx.currentTypeName !== undefined &&
+            new RegExp(`\\b${escapeRegExp(ctx.currentTypeName)}\\b`, 'u').test(
+                value
+            )
+        // `Record<string, T>` is emitted for every map:
+        // `@typescript-eslint/consistent-indexed-object-style` requires it.
+        // The sole exception is a self-referential component alias
+        // (`type Schema0Output = … | Record<string, Schema0Output>`), where TS
+        // eagerly expands the mapped type and rejects the alias with TS2456
+        // ("Type alias 'Schema0Output' circularly references itself"); an
+        // object-literal index member defers instead.
+        if (selfReferential) {
+            return `{ [key: string]: ${value} }`
+        }
+        return `Record<string, ${value}>`
     }
 
     if (properties === undefined || Object.keys(properties).length === 0) {
         return 'Record<string, never>'
     }
 
-    const requiredRaw = schema['required']
+    const requiredRaw = schema.required
     const required = new Set(
         Array.isArray(requiredRaw)
             ? requiredRaw.filter(
@@ -400,8 +434,8 @@ function convertArray(
     ctx: ConvertContext,
     indent: number
 ): string {
-    const prefixItems = schema['prefixItems']
-    const items = schema['items']
+    const prefixItems = schema.prefixItems
+    const items = schema.items
 
     if (Array.isArray(prefixItems) && prefixItems.length > 0) {
         const parts = prefixItems.map((item) =>
@@ -445,7 +479,7 @@ function convertSchema(
         }
     }
 
-    const ref = schema['$ref']
+    const ref = schema.$ref
     if (typeof ref === 'string') {
         const name = refNameOf(ref)
         if (name === undefined || !ctx.components.has(name)) {
@@ -454,16 +488,19 @@ function convertSchema(
         if (ctx.badComponents.has(name)) {
             return refuse(`$ref "${ref}" points at a refused component schema`)
         }
-        return ctx.refTypeNames.get(name) as string
+        return requireName(
+            ctx.refTypeNames.get(name),
+            `type name for $ref "${ref}"`
+        )
     }
 
-    if (Array.isArray(schema['enum'])) {
-        const values = schema['enum']
+    if (Array.isArray(schema.enum)) {
+        const values = schema.enum
         if (values.length === 0) return refuse('empty enum')
         return unionText(values.map((value) => literalOf(value)))
     }
     if ('const' in schema) {
-        return literalOf(schema['const'])
+        return literalOf(schema.const)
     }
 
     for (const combinator of ['oneOf', 'anyOf'] as const) {
@@ -476,7 +513,7 @@ function convertSchema(
         }
     }
 
-    const allOf = schema['allOf']
+    const allOf = schema.allOf
     if (Array.isArray(allOf)) {
         if (allOf.length === 0) return refuse('empty allOf')
         return allOf
@@ -484,7 +521,7 @@ function convertSchema(
             .join(' & ')
     }
 
-    const typeRaw = schema['type']
+    const typeRaw = schema.type
     const types: readonly string[] =
         typeof typeRaw === 'string'
             ? [typeRaw]
@@ -494,14 +531,11 @@ function convertSchema(
                 )
               : []
 
-    const nullable = schema['nullable'] === true
+    const nullable = schema.nullable === true
 
     if (types.length === 0) {
         // Typeless but structured: properties/items still mean something.
-        if (
-            isRecord(schema['properties']) ||
-            'additionalProperties' in schema
-        ) {
+        if (isRecord(schema.properties) || 'additionalProperties' in schema) {
             const text = convertObject(schema, ctx, indent)
             return nullable ? `${wrapUnion(text)} | null` : text
         }
@@ -526,7 +560,7 @@ function convertSchema(
         return unionText(prims)
     }
 
-    const only = types[0] as string
+    const only = requireName(types[0], 'schema type')
     const primitive = PRIMITIVE_TYPES[only]
     if (primitive !== undefined) {
         if (only === 'null') return 'null'
@@ -553,7 +587,9 @@ function fallbackOperationId(method: string, path: string): string {
         .map((segment) => segment.replace(/^\{|\}$/gu, ''))
         .filter((segment) => segment !== '')
     const namespace =
-        segments.length > 0 ? camelCase(segments[0] as string) : 'root'
+        segments.length > 0
+            ? camelCase(requireName(segments[0], 'path segment'))
+            : 'root'
     const rest = segments.slice(1).map(pascalCase).join('')
     const operation = segments.length > 1 ? `${method}${rest}` : method
     return `${namespace}.${camelCase(operation)}`
@@ -566,7 +602,7 @@ type SuccessResponse = {
 }
 
 function successResponse(operation: JsonRecord): SuccessResponse | undefined {
-    const responses = operation['responses']
+    const responses = operation.responses
     if (!isRecord(responses)) return undefined
     const codes = Object.keys(responses)
         .filter((code) => /^2\d\d$/u.test(code))
@@ -574,15 +610,15 @@ function successResponse(operation: JsonRecord): SuccessResponse | undefined {
     for (const code of codes) {
         const response = responses[code]
         if (!isRecord(response)) continue
-        const content = response['content']
+        const content = response.content
         if (!isRecord(content)) continue
         const stream = content['text/event-stream']
         if (isRecord(stream) && 'schema' in stream) {
-            return { status: code, schema: stream['schema'], streaming: true }
+            return { status: code, schema: stream.schema, streaming: true }
         }
         const json = content['application/json']
         if (isRecord(json) && 'schema' in json) {
-            return { status: code, schema: json['schema'], streaming: false }
+            return { status: code, schema: json.schema, streaming: false }
         }
     }
     return undefined
@@ -602,14 +638,13 @@ function groupParameters(
 ): ParamGroups {
     const merged = new Map<string, JsonRecord>()
     const collect = (source: JsonRecord): void => {
-        const parameters = source['parameters']
+        const parameters = source.parameters
         if (!Array.isArray(parameters)) return
         for (const parameter of parameters) {
             if (!isRecord(parameter)) continue
-            const where =
-                typeof parameter['in'] === 'string' ? parameter['in'] : ''
+            const where = typeof parameter.in === 'string' ? parameter.in : ''
             const name =
-                typeof parameter['name'] === 'string' ? parameter['name'] : ''
+                typeof parameter.name === 'string' ? parameter.name : ''
             if (where === '' || name === '') continue
             merged.set(`${where}:${name}`, parameter)
         }
@@ -628,8 +663,8 @@ function groupParameters(
     let anyRequired = false
 
     for (const parameter of merged.values()) {
-        const where = parameter['in'] as string
-        const name = parameter['name'] as string
+        const where = parameter.in as string
+        const name = parameter.name as string
         const bucket = groups[where]
         if (bucket === undefined) {
             if (where === 'cookie') {
@@ -640,11 +675,11 @@ function groupParameters(
             continue
         }
         const schema = assertUsableRootSchema(
-            parameter['schema'],
+            parameter.schema,
             `${label} parameter "${name}"`
         )
         bucket.properties[name] = schema
-        const required = where === 'path' || parameter['required'] === true
+        const required = where === 'path' || parameter.required === true
         if (required) {
             bucket.required.push(name)
             anyRequired = true
@@ -668,9 +703,9 @@ function groupParameters(
     }
 
     return {
-        params: toSchema(groups['path']),
-        query: toSchema(groups['query']),
-        headers: toSchema(groups['header']),
+        params: toSchema(groups.path),
+        query: toSchema(groups.query),
+        headers: toSchema(groups.header),
         anyRequired,
     }
 }
@@ -960,23 +995,30 @@ function emitMethod(method: OperationModel, indent: number): string {
     const pad = '    '.repeat(indent)
     const name = propertyName(method.methodName)
     const spec = method.specLiteral
+    const requestTypeName = method.hasInput
+        ? requireName(method.requestTypeName, 'request type name')
+        : undefined
     if (method.streaming) {
-        if (method.hasInput) {
+        const eventTypeName = requireName(
+            method.eventTypeName,
+            'stream event type name'
+        )
+        if (requestTypeName !== undefined) {
             const optional = method.inputRequired ? '' : '?'
             return [
-                `${name}: (input${optional}: ${method.requestTypeName}, options?: GeneratedCallOptions) =>`,
-                `${pad}    this.stream<${method.eventTypeName}>(${spec}, input, options),`,
+                `${name}: (input${optional}: ${requestTypeName}, options?: GeneratedCallOptions) =>`,
+                `${pad}    this.stream<${eventTypeName}>(${spec}, input, options),`,
             ].join('\n')
         }
         return [
             `${name}: (options?: GeneratedCallOptions) =>`,
-            `${pad}    this.stream<${method.eventTypeName}>(${spec}, undefined, options),`,
+            `${pad}    this.stream<${eventTypeName}>(${spec}, undefined, options),`,
         ].join('\n')
     }
-    if (method.hasInput) {
+    if (requestTypeName !== undefined) {
         const optional = method.inputRequired ? '' : '?'
         return [
-            `${name}: (input${optional}: ${method.requestTypeName}, options?: GeneratedCallOptions) =>`,
+            `${name}: (input${optional}: ${requestTypeName}, options?: GeneratedCallOptions) =>`,
             `${pad}    this.request<${method.responseTypeName}>(${spec}, input, options),`,
         ].join('\n')
     }
@@ -1019,15 +1061,23 @@ function namespaceInterfaces(tree: NamespaceNode): string {
 
 function methodSignature(method: OperationModel): string {
     const name = propertyName(method.methodName)
+    const requestTypeName = method.hasInput
+        ? requireName(method.requestTypeName, 'request type name')
+        : undefined
     if (method.streaming) {
-        const input = method.hasInput
-            ? `input${method.inputRequired ? '' : '?'}: ${method.requestTypeName}, `
-            : ''
-        return `${name}(${input}options?: GeneratedCallOptions): AsyncIterable<${method.eventTypeName}>`
+        const eventTypeName = requireName(
+            method.eventTypeName,
+            'stream event type name'
+        )
+        const input =
+            requestTypeName !== undefined
+                ? `input${method.inputRequired ? '' : '?'}: ${requestTypeName}, `
+                : ''
+        return `${name}(${input}options?: GeneratedCallOptions): AsyncIterable<${eventTypeName}>`
     }
-    if (method.hasInput) {
+    if (requestTypeName !== undefined) {
         const optional = method.inputRequired ? '' : '?'
-        return `${name}(input${optional}: ${method.requestTypeName}, options?: GeneratedCallOptions): Promise<${method.responseTypeName}>`
+        return `${name}(input${optional}: ${requestTypeName}, options?: GeneratedCallOptions): Promise<${method.responseTypeName}>`
     }
     return `${name}(options?: GeneratedCallOptions): Promise<${method.responseTypeName}>`
 }
@@ -1052,15 +1102,15 @@ export function generateSdk(
     doc: unknown,
     options: GenerateSdkOptions = {}
 ): GeneratedSdk {
-    if (!isRecord(doc) || !isRecord(doc['paths'])) {
+    if (!isRecord(doc) || !isRecord(doc.paths)) {
         throw new TypeError(
             'generateSdk: expected a parsed OpenAPI document object with a `paths` record.'
         )
     }
-    const paths = doc['paths']
-    const componentsRaw = doc['components']
+    const paths = doc.paths
+    const componentsRaw = doc.components
     const componentSchemas: JsonRecord = isRecord(componentsRaw)
-        ? ((componentsRaw['schemas'] as JsonRecord | undefined) ?? {})
+        ? ((componentsRaw.schemas as JsonRecord | undefined) ?? {})
         : {}
     const componentEntries = Object.entries(componentSchemas).sort(([a], [b]) =>
         a.localeCompare(b)
@@ -1076,8 +1126,8 @@ export function generateSdk(
     for (const [refName, schema] of componentEntries) {
         try {
             assertUsableRootSchema(schema, `component "${refName}"`)
-            if (isRecord(schema) && typeof schema['$ref'] === 'string') {
-                const target = refNameOf(schema['$ref'])
+            if (isRecord(schema) && typeof schema.$ref === 'string') {
+                const target = refNameOf(schema.$ref)
                 if (target === undefined || !componentSchemas[target]) {
                     refuse(`component "${refName}" has an unresolvable $ref`)
                 }
@@ -1108,12 +1158,12 @@ export function generateSdk(
     for (const pathTemplate of sortedPaths) {
         const pathItem = paths[pathTemplate]
         if (!isRecord(pathItem)) continue
-        if (typeof pathItem['$ref'] === 'string') {
+        if (typeof pathItem.$ref === 'string') {
             refused.push({
                 operationId: '(unresolved path $ref)',
                 method: 'GET',
                 path: pathTemplate,
-                reason: `path item is a $ref ("${pathItem['$ref']}") this generator does not resolve`,
+                reason: `path item is a $ref ("${pathItem.$ref}") this generator does not resolve`,
             })
             continue
         }
@@ -1122,8 +1172,8 @@ export function generateSdk(
             const operation = pathItem[method]
             if (!isRecord(operation)) continue
             const label =
-                typeof operation['operationId'] === 'string'
-                    ? operation['operationId']
+                typeof operation.operationId === 'string'
+                    ? operation.operationId
                     : fallbackOperationId(method, pathTemplate)
             try {
                 operations.push(
@@ -1247,13 +1297,11 @@ function buildOperation(args: {
         if (group !== undefined) convertSchema(group, ctx, 0)
     }
 
-    const requestBody = operation['requestBody']
+    const requestBody = operation.requestBody
     let bodySchema: JsonRecord | undefined
     let bodyRequired = false
     if (isRecord(requestBody)) {
-        const content = isRecord(requestBody['content'])
-            ? requestBody['content']
-            : {}
+        const content = isRecord(requestBody.content) ? requestBody.content : {}
         const json = content['application/json']
         if (!isRecord(json) || !('schema' in json)) {
             const others = Object.keys(content).join(', ')
@@ -1263,11 +1311,11 @@ function buildOperation(args: {
             )
         }
         bodySchema = assertUsableRootSchema(
-            (json as JsonRecord)['schema'],
+            (json as JsonRecord).schema,
             `${label} (${methodUpper} ${pathTemplate}) request body`
         )
         convertSchema(bodySchema, ctx, 0)
-        bodyRequired = requestBody['required'] === true
+        bodyRequired = requestBody.required === true
     }
 
     const hasBody = bodySchema !== undefined
@@ -1280,8 +1328,8 @@ function buildOperation(args: {
         groups.anyRequired ||
         bodyRequired ||
         (bodySchema !== undefined &&
-            Array.isArray(bodySchema['required']) &&
-            (bodySchema['required'] as unknown[]).length > 0)
+            Array.isArray(bodySchema.required) &&
+            (bodySchema.required as unknown[]).length > 0)
 
     const flat = label.split('.').map(pascalCase).join('')
     const requestTypeName = hasInput
@@ -1290,14 +1338,15 @@ function buildOperation(args: {
     const eventTypeName = streaming
         ? args.names.claim(`${flat}Event`)
         : undefined
-    const responseTypeName = streaming
-        ? (eventTypeName as string)
-        : args.names.claim(`${flat}Response`)
+    const responseTypeName =
+        eventTypeName ?? args.names.claim(`${flat}Response`)
 
     const parts = label.split('.')
     const rawMethod = parts.at(-1) ?? method
     const namespacePath = (
-        parts.length > 1 ? parts.slice(0, -1) : [camelCase(parts[0] as string)]
+        parts.length > 1
+            ? parts.slice(0, -1)
+            : [camelCase(requireName(parts[0], 'label segment'))]
     ).map(asIdentifier)
     if (
         namespacePath[0] !== undefined &&
@@ -1313,7 +1362,7 @@ function buildOperation(args: {
     args.usedMethodNames.set(methodKey, seen)
     if (seen > 1) methodName = `${methodName}${String(seen)}`
 
-    const specLiteral = `{ method: '${methodUpper}', pathTemplate: ${JSON.stringify(pathTemplate)}, procedure: ${JSON.stringify(label)}, hasBody: ${hasBody} }`
+    const specLiteral = `{ method: '${methodUpper}', pathTemplate: ${JSON.stringify(pathTemplate)}, procedure: ${JSON.stringify(label)}, hasBody: ${String(hasBody)} }`
 
     const model: OperationModel = {
         operationId: label,
@@ -1322,7 +1371,7 @@ function buildOperation(args: {
         pathTemplate,
         namespacePath,
         methodName,
-        summary: sanitizeSummary(operation['summary']),
+        summary: sanitizeSummary(operation.summary),
         streaming,
         hasInput,
         inputRequired: hasInput && inputRequired,
@@ -1357,16 +1406,16 @@ function requestTypeText(model: OperationModel, ctx: ConvertContext): string {
     }
     const paramsRequired =
         schemas.params !== undefined &&
-        Array.isArray(schemas.params['required']) &&
-        (schemas.params['required'] as unknown[]).length > 0
+        Array.isArray(schemas.params.required) &&
+        (schemas.params.required as unknown[]).length > 0
     const queryRequired =
         schemas.query !== undefined &&
-        Array.isArray(schemas.query['required']) &&
-        (schemas.query['required'] as unknown[]).length > 0
+        Array.isArray(schemas.query.required) &&
+        (schemas.query.required as unknown[]).length > 0
     const headersRequired =
         schemas.headers !== undefined &&
-        Array.isArray(schemas.headers['required']) &&
-        (schemas.headers['required'] as unknown[]).length > 0
+        Array.isArray(schemas.headers.required) &&
+        (schemas.headers.required as unknown[]).length > 0
     group('params', schemas.params, paramsRequired)
     group('query', schemas.query, queryRequired)
     group('headers', schemas.headers, headersRequired)
@@ -1408,9 +1457,16 @@ function renderTypes(
     const lines: string[] = [header]
     for (const [refName, schema] of componentEntries) {
         if (ctx.badComponents.has(refName)) continue
-        const typeName = ctx.refTypeNames.get(refName) as string
+        const typeName = requireName(
+            ctx.refTypeNames.get(refName),
+            `type name for "${refName}"`
+        )
         const record = schema as JsonRecord
-        const converted = convertSchema(record, ctx, 0)
+        const converted = convertSchema(
+            record,
+            { ...ctx, currentTypeName: typeName },
+            0
+        )
         if (isSingleObjectLiteral(converted)) {
             lines.push(`export interface ${typeName} ${converted}`, '')
         } else {
@@ -1431,7 +1487,7 @@ function renderTypes(
         const response = convertSchema(model.schemas.response, ctx, 0)
         if (model.streaming) {
             lines.push(
-                `export type ${model.eventTypeName as string} = ${response}`,
+                `export type ${requireName(model.eventTypeName, 'stream event type name')} = ${response}`,
                 ''
             )
         } else {
@@ -1452,10 +1508,8 @@ function renderClient(
     const requestImports = operations
         .map((model) => model.requestTypeName)
         .filter((name): name is string => name !== undefined)
-    const responseImports = operations.map((model) =>
-        model.streaming
-            ? (model.eventTypeName as string)
-            : model.responseTypeName
+    const responseImports = operations.map(
+        (model) => model.eventTypeName ?? model.responseTypeName
     )
     const typeNames = [
         ...new Set([...requestImports, ...responseImports]),

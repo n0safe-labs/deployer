@@ -44,7 +44,6 @@ import {
     templateVersionDescriptorOf,
     validateTemplateParameterValues,
     type TemplateBrowseCatalogueInput,
-    type TemplateBrowseCatalogueOutput,
     type TemplateInstallInput,
     type TemplateListInput,
     type TemplateMarketplaceCard,
@@ -91,7 +90,6 @@ import {
     TemplateMigrationKindMismatch,
     TemplateMigrationSourceMismatch,
 } from '../../template.errors'
-
 import {
     TEMPLATE_CATALOGUE_BY_KEY,
     TEMPLATE_CATALOGUE_REVISION,
@@ -301,7 +299,7 @@ function verificationSummaryOf(
         state: record.status === 'passed' ? 'verified' : 'failed',
         version: record.version,
         checkedAt: record.checkedAt,
-        evidence: record.evidence as unknown as Record<string, unknown>,
+        evidence: record.evidence,
     }
 }
 
@@ -1448,7 +1446,7 @@ export class TemplateServiceImpl {
             // Secrets are validated here and nowhere persisted as values —
             // `parameterOverrides` below records them as `null`.
             const suppliedValues: Record<string, string> = {
-                ...(input.env ?? {}),
+                ...input.env,
                 ...(input.parameters ?? {}),
             }
             const parameterDeclarations = templateParametersOf(selected)
@@ -1636,10 +1634,15 @@ export class TemplateServiceImpl {
                                 createdBy: requesterId,
                             }))
 
-                        const service = yield* serviceService.createService(
+                        // `ServiceServiceImpl.createService` is typed `any` here:
+                        // its inferred return cycles through `ServiceStore`, which
+                        // itself refers back to the service type. Pin the only
+                        // member this transaction reads so `serviceId` below is a
+                        // string (and the runtime calls stay typed).
+                        const service = (yield* serviceService.createService(
                             create,
                             requesterId
-                        )
+                        )) as { readonly id: string }
                         yield* projects.upsertServiceEnvironmentLink({
                             serviceId: service.id,
                             environmentId: environment.id,

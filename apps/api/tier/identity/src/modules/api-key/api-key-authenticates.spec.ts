@@ -65,7 +65,7 @@ const store = new Map<string, FakeKeyRow>()
 let counter = 0
 
 const createApiKey = vi.fn(
-    async (input: {
+    (input: {
         body: {
             name: string
             userId: string
@@ -89,7 +89,7 @@ const createApiKey = vi.fn(
             metadata: input.body.metadata,
             statement: input.body.permissions,
         })
-        return {
+        return Promise.resolve({
             id,
             name: input.body.name,
             start: rawKey.slice(0, 10),
@@ -97,7 +97,7 @@ const createApiKey = vi.fn(
             createdAt: new Date(),
             enabled: true,
             key: rawKey,
-        }
+        })
     }
 )
 
@@ -123,7 +123,7 @@ const repo = {
             }
         ) => {
             const row = store.get(id)
-            if (row === undefined || row.userId !== ownerId) {
+            if (row?.userId !== ownerId) {
                 return Effect.succeed('missing' as const)
             }
             if (patch.name !== undefined) row.name = patch.name
@@ -152,6 +152,7 @@ const run = <A, E>(
         | ApiKeyRepository
         | AuditService
         | AuthCoreService
+        | DatabasePort
         | StepUpService
     >
 ): Effect.Effect<A, E> =>
@@ -206,9 +207,7 @@ const resolve = (token: string): Promise<ApiTokenRecord | null> => {
         owner: {
             id: row.userId,
             role: 'admin',
-            permissions: [
-                ...OWNER_PERMISSIONS,
-            ] as unknown as ApiTokenRecord['owner']['permissions'],
+            permissions: [...OWNER_PERMISSIONS],
         },
         constraints: {
             kind: 'pat',
@@ -340,7 +339,7 @@ describe('a minted key authenticates', () => {
 
         const actor = await verifier().verify({
             headers: new Headers({ 'x-api-key': issued.key }),
-            now: new Date((expiresAt as Date).getTime() + 1000),
+            now: new Date(expiresAt!.getTime() + 1000),
         })
         expect(actor).toBeNull()
     })

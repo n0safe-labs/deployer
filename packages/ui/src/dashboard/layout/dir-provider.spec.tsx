@@ -7,6 +7,7 @@ import { SearchInput } from '../input/search-input'
 import { Switch } from '../input/switch'
 import { Disclosure } from '../misc/disclosure'
 import { normalizeSheetSide, SHEET_SIDE_CLASS } from '../overlay/sheet'
+
 import { Breadcrumbs } from './breadcrumbs'
 import { DirProvider, dirForLocale } from './dir-provider'
 
@@ -162,7 +163,7 @@ describe('primitives rendered under dir="rtl"', () => {
         )
         const separator = document.querySelector('nav svg')
         expect(separator).not.toBeNull()
-        expect(classTokens(separator as Element)).toContain('rtl:rotate-180')
+        expect(classTokens(separator!)).toContain('rtl:rotate-180')
     })
 
     it('pagination previous/next chevrons flip in rtl', () => {
@@ -280,12 +281,12 @@ describe('primitives rendered under dir="rtl"', () => {
 
         const cells = Array.from(table.querySelectorAll('tbody td'))
         expect(cells[1]).toBeTruthy()
-        expect(classTokens(cells[1] as Element)).toContain('text-end')
+        expect(classTokens(cells[1]!)).toContain('text-end')
         for (const head of Array.from(table.querySelectorAll('th'))) {
             expectNoPhysical(head)
         }
         for (const cell of cells) {
-            expectNoPhysical(cell as Element)
+            expectNoPhysical(cell)
         }
     })
 })
