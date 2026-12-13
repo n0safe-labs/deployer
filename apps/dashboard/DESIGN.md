@@ -1,7 +1,6 @@
 # Dashboard — design plan
 
-The new operator dashboard for Deployer. It replaces `apps/web` page by page; the
-two coexist until every route is ported. Same libraries (Next 16, Tailwind 4,
+The operator dashboard for Deployer. Same libraries (Next 16, Tailwind 4,
 `@n0safe-labs/ui`, TanStack Query, oRPC, better-auth) and the same contracts —
 `@deployer/*-contracts` are the only API this app knows.
 
@@ -64,7 +63,7 @@ Left-aligned everywhere; numbers right-aligned in tables.
 │ Deployer│  Board                          [ New release ]      │
 │ ─────── │ ┌──────────────────────────────────────────────────┐ │
 │ Board   │ │ Rolling out now                                  │ │
-│ Projects│ │  api       prod     v2.14.0   ████████░░  80%    │ │
+│ Groups  │ │  api       prod     v2.14.0   ████████░░  80%    │ │
 │ Releases│ │  web       staging  v5.2.1    ██░░░░░░░░  20%    │ │
 │ Fleet   │ ├──────────────────────────────────────────────────┤ │
 │ Network │ │ Just left                                        │ │
@@ -75,21 +74,17 @@ Left-aligned everywhere; numbers right-aligned in tables.
 └────────┴──────────────────────────────────────────────────────┘
 ```
 
-## Information architecture — 14 sections become 7
+The sketch is schematic: the rail is not a fixed list. `src/lib/nav.ts` builds
+`WORK`/`ADMIN`/`INBOX` from builders in `@/routes`, and that module is the
+source for what the rail and palette offer.
 
-| Dashboard | Replaces                                 |
-| --------- | ---------------------------------------- |
-| Board     | Command center, Operations, Analytics    |
-| Projects  | Projects, Services, project detail       |
-| Releases  | Deployments, previews, approvals         |
-| Fleet     | Nodes, Docker, mesh                      |
-| Network   | Lanes, DNS, reachability                 |
-| Access    | Users, roles, invitations, API keys      |
-| Settings  | Account, secrets, integrations, platform |
+## Information architecture
 
-A service lives inside its project (`/projects/:p/services/:s`) with tabs
-Releases · Logs · Config. No page is reachable only through a sidebar entry that
-duplicates another.
+Navigation is builder-generated (`src/lib/nav.ts`: `WORK`, `ADMIN`, `INBOX`,
+`DEEP_LINKS`, every href a call to a builder from `@/routes`), not a fixed
+section list. A group or service tree lives at `/groups/[...path]`; a service's
+own screens live under `/services/[serviceId]/...`. No page is reachable only
+through a sidebar entry that duplicates another.
 
 ## Principles
 
@@ -103,8 +98,9 @@ duplicates another.
 4. **Motion only for change.** The one orchestrated moment is the Board's rows
    settling when data arrives. Hover and focus are instant. Reduced motion is
    respected.
-5. **Keyboard first.** Visible focus everywhere, `⌘K` palette, `g b` / `g p` style
-   go-to keys.
+5. **Keyboard first.** Visible focus everywhere, `⌘K` palette (`WORK`/`ADMIN`/
+   `INBOX` plus `DEEP_LINKS` entries), and per-item `g <key>` go-to keys defined
+   on each nav item in `src/lib/nav.ts`.
 
 ## Review against the brief (and what changed)
 
@@ -128,14 +124,15 @@ tracked uppercase labels, mono for every small label, Inter/Geist.
 ## Build order
 
 1. Foundation — tokens, fonts, shell (rail, header, palette), providers, auth gate.
-2. Data layer — oRPC client + TanStack hooks per domain, with the "Not checked"
-   state built in.
+2. Data layer — oRPC client + TanStack hooks per domain (the domain trio for
+   mutations: `endpoints.ts` + `invalidations.ts` + `hooks.ts`), with the "Not
+   checked" state built in.
 3. Board.
-4. Projects → Project → Service (Releases, Logs, Config).
+4. Groups (`/groups/[...path]`) → service screens (`/services/[serviceId]/...`).
 5. Releases (+ roll back, approvals).
 6. Fleet, then Network.
 7. Access, then Settings.
-8. Retire `apps/web` routes as each dashboard route reaches parity.
 
-Verification per step: `bun run type-check` (from `apps/dashboard`), the page in the browser
-pane at 1440 and 375 wide, keyboard-only pass.
+Verification per step: `bun run type-check`, `bun run test`,
+`bun run test:component` and `bun run format:check` (from `apps/dashboard`), the
+page in the browser pane at 1440 and 375 wide, keyboard-only pass.

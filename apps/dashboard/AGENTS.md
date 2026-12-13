@@ -18,20 +18,42 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   archive upload: ORPC's JSON link cannot carry `FormData`, so it goes through the
   typed helper in `domains/source/upload/` (the `/uploads/archives` path is the
   contract's). Do not add a second raw fetch wrapper.
-- **URL is state.** Filters, tabs and selection live in the URL through the
-  existing nuqs/Zod helpers (`useQueryState`, `_models/` schemas); do not add a
-  second React store for the same state.
+- **URL is state, in two layers.** Route-bound search lives in the builder
+  search schema in the route's `route.info.ts`, read/written through
+  `@/routes/hooks` (`useSearchParams` — typed, coercing int/bool/array, throws
+  on genuinely invalid values; `useSearchParamState`, `usePush`, `useParams`).
+  Generic/component URL state uses the param DSL in
+  `@/lib/query/search-params` with `useUrlState`/`useListQuery` from
+  `@/lib/query/use-search-param`. Bare `@/lib/query` is the TanStack wrappers
+  in `src/lib/query.ts`, so URL-state imports use those deep folder paths. Do
+  not import `useQueryState` directly in app code, and there is no `_models/`
+  pattern. Do not add a second React store for the same state.
+- **Internal navigation is built, never typed.** Use the typed builders from
+  `@/routes` for every internal navigation — no hardcoded internal
+  `href="/..."` or template hrefs. A builder is callable as an href
+  (`builder(...)`) or as `builder.Link`; imperatively use `usePush(builder)`
+  or `router.push(builder(...))`. External, `mailto:`/`tel:`, hash-only and
+  asset paths stay strings.
+- **Mutations use the domain trio.** For new/changed mutations:
+  `domains/<d>/endpoints.ts` + `invalidations.ts` (`defineInvalidations`) +
+  `hooks.ts` (`enhanced.<op>.mutationOptions(...)` /
+  `withInvalidationOnSuccess`). Do not add new `useMutationToast`
+  `invalidate:` lists — the trio owns invalidation; documented error-path
+  manual invalidations are the exception.
 - **Design is the contract.** Use the tokens and primitives in
   `@deployer/ui/dashboard`; status is a word plus a glyph, never colour alone.
   Orange means work in flight. Sentence case, no uppercase eyebrows, no second
   design system.
-- **Capability gates.** Ask `useCan`/`useCapabilities` or the contract's access
-  metadata; never compare role names in a component.
+- **Capability gates.** Ask `useCan` or the contract's access metadata; never
+  compare role names in a component.
+- **Proxy and middleware.** `src/proxy.ts` composes the stack in
+  `src/middlewares/`; route protection and redirects have their home there.
 - **One domain, one folder.** Hooks in `domains/<domain>/`, route-only components
   under `app/<route>/_components/`, shared presentational components in
   `packages/ui`. A component never fetches.
 - **Tests and gates.** Colocate `*.spec.ts` with pure logic; `bun run lint`,
-  `bun run type-check`, `bun run test` and `bun run format:check` must stay green.
+  `bun run type-check`, `bun run test`, `bun run test:component` and
+  `bun run format:check` must stay green.
 - **Browser tests.** `packages/e2e-dashboard` drives the built dashboard in Chromium
   with the BFF stubbed at `**/api/**` (sign-in → services → releases, drawer focus).
   Component tests use `vitest.component.mts` (jsdom + Testing Library); the node-only
@@ -41,4 +63,6 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
 - **Accessibility.** jsx-a11y enforced rules fail lint; the backlog warns and may only
   shrink by moving a rule to the enforced list in `tooling/config-eslint-org/src/nextjs.ts`.
 - **No `process.env` in business code** except build-time `NODE_ENV`; read the
-  app config module. No `console.*`; use the logger.
+  app config module. No `console.*` except the documented `global-error` case;
+  use the logger facade in `src/lib/logger.ts`. Formatters live in
+  `src/lib/format/*`.

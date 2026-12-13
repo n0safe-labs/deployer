@@ -5,18 +5,40 @@ App-level helpers. Anything that needs `next/*` or TanStack Query lives here; th
 
 ## app-link.tsx
 
+`AppLink`, `NavLink` and `isActivePath` still exist as compatibility wrappers. Canonical hrefs are
+builder calls from `@/routes`, never typed internal paths:
+
+```tsx
+import { Groups } from '@/routes'
+
+;<Button asChild variant="primary">
+    <AppLink href={Groups()}>Groups</AppLink>
+</Button>
+```
+
 - **`AppLink`**: `next/link` typed as the design system's `LinkComponent`. Pass it to every `link` prop
   (`<SectionTabs link={AppLink} />`, `<DataTable link={AppLink} />`, `<Breadcrumbs link={AppLink} />`) and use it as
-  the child of `asChild` slots: `<Button asChild variant="primary"><AppLink href="/projects">Projects</AppLink></Button>`.
+  the child of `asChild` slots (above).
 - **`NavLink({ href, className, children })`**: a link that sets `aria-current="page"` when `href` is the current
   section; `className` and `children` may be functions of `active`.
 - **`isActivePath(pathname, href)`**: `/` matches only itself, everything else by prefix on a segment boundary.
 
-## url-state.ts and use-url-state.ts
+## lib/query/ — URL state (canonical)
 
 Filters, sort and page of a list live in the URL, so a view can be shared, bookmarked and survives a reload.
+The canonical home is the `src/lib/query/` folder: the `param` DSL and pure helpers in
+`@/lib/query/search-params`, and `useUrlState` / `useListQuery` in `@/lib/query/use-search-param`.
+
+> **Collision warning:** bare `@/lib/query` is `src/lib/query.ts` — the TanStack Query wrappers
+> (`useQuery`, `useInfiniteQuery`, `useQueries`) — not this folder. URL-state imports use the deep
+> folder paths (`@/lib/query/search-params`, `@/lib/query/use-search-param`); `NuqsProvider` is
+> deep-imported from `@/lib/query/NuqsProvider` and mounted by `Providers`
+> (`src/components/providers.tsx`).
 
 ```tsx
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+
 const LIST = {
     q: param.string(),
     status: param.oneOf(['all', 'live', 'failed'] as const, 'all'),
@@ -33,14 +55,23 @@ set({ limit: 50, offset: 0 }) // several params in ONE call
 - `param.string(default)`, `param.int(default, { min, max })`, `param.oneOf(values, default)`, `param.bool(default)`,
   `param.list()` (comma separated, no commas inside values), `param.sort(default)` (`id:asc` / `id:desc`, same as
   `SortState` in `DataTable`). Garbage in the URL falls back to the default; it never throws.
-- Defaults are removed from the URL. Params outside the schema are preserved.
+- Defaults are stripped from the URL. Params outside the schema are preserved.
 - `resetKeys`: params that return to their default when another param actually changes (use `['offset']`).
   A reset key you set in the same patch is respected.
-- `set` uses `router.replace(..., { scroll: false })`: no history spam, scroll position kept. Two `set` calls in the
-  same tick overwrite each other (each reads the current URL), so pass one patch.
+- Writes go through nuqs (`useQueryStates` over parsers built from the DSL): `scroll: false` keeps the
+  scroll position, and the `history` option picks `'replace'` (the default, one history entry) or
+  `'push'` (an entry per change, so back/forward walks them). Pass one patch per change.
+- `reset()` clears only the schema's own keys (via nuqs `setState(null)`); params outside the schema —
+  including ones owned by other hooks or features — are preserved.
+- `useListQuery()` (same module) is the shared list-grammar hook: filter/sort changes replace and reset
+  the page to 1, page/view changes push, and `clearFilters()` / `activeFilters` / `reset()` operate on
+  the grammar params only.
 - Needs a Suspense boundary above the page for static rendering; `AppShell` already wraps page content in one.
-- Pure functions for tests and non-React code: `readUrlState(schema, searchParams)`,
+- Pure functions for tests and non-React code (from `@/lib/query/search-params`): `readUrlState(schema, searchParams)`,
   `buildSearch(schema, currentSearch, patch, options)`, `withSearch(pathname, search)`.
+- `@/lib/url-state` and `@/lib/use-url-state` were thin re-export shims and have been removed.
+  Import from the deep `@/lib/query/...` paths above (`@/lib/query/search-params`,
+  `@/lib/query/use-search-param`).
 
 ## use-mutation-toast.ts
 
@@ -50,6 +81,10 @@ set({ limit: 50, offset: 0 }) // several params in ONE call
   the reason the API gave. `success` is the same verb in the past tense ("Project renamed"), or a function of
   `(data, variables)`.
 - `invalidate`: query keys to refetch on success (`orpc.projects.key()`, or `queryKeys.list('projects')`).
+  The option exists, but for new/changed mutations the domain trio is canonical — `endpoints.ts` +
+  `invalidations.ts` (`defineInvalidations`) + `hooks.ts` (`enhanced.<op>.mutationOptions(...)` /
+  `withInvalidationOnSuccess`) owns invalidation. Do not add new `invalidate:` lists; documented
+  error-path manual invalidations are the exception.
 - Returns the normal mutation result plus `pending` (= `isPending`) for `<Button loading={pending}>`.
 - Your own `onSuccess` / `onError` still run, after the toast. Prefer `mutate`; use `mutateAsync` only when something
   awaits it (a `ConfirmDialog`'s `onConfirm`), since failures are already reported.
@@ -93,9 +128,14 @@ row; `domains/releases` and `domains/fleet/activity-model` wrap it for their own
 
 ## nav.ts
 
-`WORK` and `ADMIN` are the rail sections (Board, Groups, Infrastructure, Shared services, Databases,
-Releases, Fleet, Network; then Access, Audit, Metrics, Backups, Upgrade, Settings) plus the inbox.
-`INBOX` is reached from the Board's "Needs you" panel and the header bell; it is not a rail entry. `isActive(pathname, href)`.
+Exports `WORK`, `ADMIN`, `INBOX`, `DEEP_LINKS` and `activeNavHref(pathname, items)` (there is no
+`isActive` here; `isActivePath` lives in `./active-path`). Every href is builder-based — a call to a
+builder from `@/routes` (`App()`, `Groups()`, `Releases()`, …), never a typed internal path — and each
+item may carry the `key` pressed after `g` to go there.
+
+`WORK` and `ADMIN` are the rail sections. `INBOX` is reached from the Board's "Needs you" panel and the
+header bell; it is not a rail entry. `DEEP_LINKS` are the extra destinations the command palette offers
+below the sections.
 
 ## Shell (components/shell)
 
@@ -106,5 +146,8 @@ the Board from every page.
 
 ## Specs
 
-`url-state.spec.ts` is a plain vitest spec. `apps/dashboard` has no vitest config or `test` script yet; add one (same
-shape as `packages/ui/vitest.config.mts`, `environment: 'node'`) or run the spec from a workspace-level vitest.
+`apps/dashboard` has both vitest configs and scripts: `vitest.config.mts` (node-only, for
+`src/**/*.spec.ts` and `perf/**/*.spec.ts`) behind `bun run test`, and `vitest.component.mts`
+(jsdom + Testing Library) behind `bun run test:component`. URL-state specs live beside the code in
+`src/lib/query/` (`search-params.spec.ts`, `list-query.spec.ts`, `nuqs-parsers.spec.ts`,
+`NuqsProvider.spec.ts`), alongside the legacy `url-state.spec.ts` in this folder.
