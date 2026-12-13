@@ -15,8 +15,8 @@ import { templateCatalogueContract } from './catalogue'
 import { templateDetailContract } from './detail'
 import {
     templateMarketplaceBrowseContract,
-    templateRunVerificationContract,
-    templateValidateParametersContract,
+    bffTemplateRunVerificationContract,
+    bffTemplateValidateParametersContract,
 } from './marketplace'
 
 /**
@@ -55,8 +55,8 @@ export const bffTemplateContract = oc
         install: templateInstallContract,
         importRegistryManifest: templateImportRegistryManifestContract,
         browseCatalogue: templateMarketplaceBrowseContract,
-        validateParameters: templateValidateParametersContract,
-        runVerification: templateRunVerificationContract,
+        validateParameters: bffTemplateValidateParametersContract,
+        runVerification: bffTemplateRunVerificationContract,
     })
 
 export type BffTemplateContract = typeof bffTemplateContract

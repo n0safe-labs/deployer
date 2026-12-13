@@ -56,7 +56,7 @@ const templateParametersValidationOps = standard.zod(
  * edge strips secret/generated values from the normalized result before it
  * reaches the browser (see the BFF template service).
  */
-export const templateValidateParametersContract =
+export const bffTemplateValidateParametersContract =
     templateParametersValidationOps
         .create()
         .path('/parameters/validate')
@@ -84,7 +84,7 @@ const templateVerificationOps = standard.zod(
  * one template version and return the fresh record. The owner asserts the
  * operator; the edge only authenticates and delegates.
  */
-export const templateRunVerificationContract = templateVerificationOps
+export const bffTemplateRunVerificationContract = templateVerificationOps
     .create()
     .path('/verification/run')
     .input((b) => b.body(templateRunVerificationInputSchema))
