@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react'
+import { withNuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import ReleasesPage from '@/app/(app)/releases/page'
@@ -99,13 +100,13 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/domains/services-index/hooks', () => ({
     useAllServices: () => ({
         entries: [fixtures.service],
-        unreadProjects: [],
-        unreadReleases: new Set<string>(),
+        unread: [],
         loading: false,
         failed: false,
         remaining: 0,
         totalProjects: 1,
-        truncated: false,
+        truncatedProjects: false,
+        truncatedServices: false,
         refetch: vi.fn(),
     }),
     useServiceFacts: () => ({ facts: new Map(), pending: false }),
@@ -152,7 +153,11 @@ vi.mock('@/app/(app)/releases/_components/new-release-sheet', () => ({
 
 describe('services to releases', () => {
     it('renders the seeded service and the release ledger row', () => {
-        render(<ServicesPage />)
+        // Both pages read list state through nuqs (`useUrlState`); the testing
+        // adapter supplies empty search params — matching the `next/navigation`
+        // stub above — with no Next router.
+        const wrapper = withNuqsTestingAdapter({ searchParams: '' })
+        render(<ServicesPage />, { wrapper })
         expect(
             screen
                 .getByRole('link', { name: 'api-gateway' })
@@ -161,7 +166,7 @@ describe('services to releases', () => {
         expect(screen.getByText('Platform')).not.toBeNull()
 
         cleanup()
-        render(<ReleasesPage />)
+        render(<ReleasesPage />, { wrapper })
         expect(
             screen
                 .getByRole('link', { name: 'api-gateway' })
