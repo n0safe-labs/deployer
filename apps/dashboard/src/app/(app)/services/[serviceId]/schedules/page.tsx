@@ -27,9 +27,12 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { ScheduleRunsPanel } from '@/domains/schedules/components/schedule-runs-panel'
 import {
     useCreateServiceSchedule,
     useDeleteServiceSchedule,
+    usePauseServiceSchedule,
+    useResumeServiceSchedule,
     useRunServiceScheduleNow,
     useServiceScheduleRuns,
     useServiceSchedules,
@@ -65,6 +68,11 @@ const OVERLAP_OPTIONS = [
 const MODE_OPTIONS = [
     { value: 'command', label: 'One command' },
     { value: 'steps', label: 'Ordered steps' },
+]
+
+const MISSED_RUN_OPTIONS = [
+    { value: 'run_once', label: 'Run the latest missed occurrence once' },
+    { value: 'skip', label: 'Skip missed occurrences' },
 ]
 
 function stepCount(schedule: ServiceScheduleListRow): number {
@@ -212,6 +220,9 @@ function SchedulesView({ serviceId }: { serviceId: string }) {
                                     {schedule.enabled ? null : (
                                         <Badge>Off</Badge>
                                     )}
+                                    {schedule.paused ? (
+                                        <Badge>Paused</Badge>
+                                    ) : null}
                                     {schedule.enabled &&
                                     schedule.nextRunAt !== null ? (
                                         <span className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -271,6 +282,10 @@ function SchedulesView({ serviceId }: { serviceId: string }) {
             {selected === undefined ? null : (
                 <RunsPanel serviceId={serviceId} schedule={selected} />
             )}
+
+            {selected === undefined ? null : (
+                <ScheduleRunsPanel serviceId={serviceId} schedule={selected} />
+            )}
         </div>
     )
 }
@@ -293,10 +308,16 @@ function ScheduleEditor({
     const [expression, setExpression] = useState(initial.expression)
     const [timezone, setTimezone] = useState(initial.timezone)
     const [overlap, setOverlap] = useState(initial.overlap)
+    const [missedRunPolicy, setMissedRunPolicy] = useState(
+        initial.missedRunPolicy
+    )
     const [mode, setMode] = useState<ScheduleMode>(initial.mode)
     const [command, setCommand] = useState(initial.command)
     const [steps, setSteps] = useState<ScheduleStepForm[]>(initial.steps)
     const [retries, setRetries] = useState(initial.retries)
+    const [retryBackoffSeconds, setRetryBackoffSeconds] = useState(
+        initial.retryBackoffSeconds
+    )
     const [timeoutSeconds, setTimeoutSeconds] = useState(initial.timeoutSeconds)
     const [ttlSeconds, setTtlSeconds] = useState(initial.ttlSeconds)
     const [enabled, setEnabled] = useState(initial.enabled)
@@ -312,10 +333,12 @@ function ScheduleEditor({
         expression,
         timezone,
         overlap,
+        missedRunPolicy,
         mode,
         command,
         steps,
         retries,
+        retryBackoffSeconds,
         timeoutSeconds,
         ttlSeconds,
         enabled,
@@ -480,6 +503,33 @@ function ScheduleEditor({
                             onChange={(event) => {
                                 setTtlSeconds(event.target.value)
                             }}
+                        />
+                    </Field>
+                    <Field
+                        label="Retry backoff (seconds)"
+                        hint="Doubled per attempt, capped at 300 seconds."
+                    >
+                        <TextInput
+                            type="number"
+                            inputMode="numeric"
+                            value={retryBackoffSeconds}
+                            onChange={(event) => {
+                                setRetryBackoffSeconds(event.target.value)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Missed runs"
+                        hint="When the clock misses an occurrence by more than its grace window."
+                    >
+                        <Select
+                            value={missedRunPolicy}
+                            onValueChange={(next) => {
+                                setMissedRunPolicy(
+                                    next as ScheduleForm['missedRunPolicy']
+                                )
+                            }}
+                            options={MISSED_RUN_OPTIONS}
                         />
                     </Field>
                 </div>
@@ -651,6 +701,12 @@ function RunsPanel({
     const runNow = useRunServiceScheduleNow(serviceId, {
         onDone: () => void runs.refetch(),
     })
+    const pause = usePauseServiceSchedule(serviceId, {
+        onDone: () => void runs.refetch(),
+    })
+    const resume = useResumeServiceSchedule(serviceId, {
+        onDone: () => void runs.refetch(),
+    })
     const [outcome, setOutcome] = useState<ServiceScheduleRun | null>(null)
 
     const columns: DataTableColumn<ServiceScheduleRun>[] = [
@@ -725,18 +781,45 @@ function RunsPanel({
             meta={runs.data?.data.length}
             description="The last 50 runs. A manual run goes through the same executor and overlap policy as a clock tick."
             actions={
-                <Button
-                    loading={runNow.isPending}
-                    onClick={() => {
-                        runNow.mutate(schedule.id, {
-                            onSuccess: (run) => {
-                                setOutcome(run)
-                            },
-                        })
-                    }}
-                >
-                    Run now
-                </Button>
+                <span className="flex items-center gap-2">
+                    {schedule.paused ? (
+                        <Button
+                            variant="secondary"
+                            loading={resume.isPending}
+                            onClick={() => resume.mutate(schedule.id)}
+                        >
+                            Resume
+                        </Button>
+                    ) : (
+                        <Button
+                            variant="secondary"
+                            loading={pause.isPending}
+                            onClick={() =>
+                                pause.mutate({ scheduleId: schedule.id })
+                            }
+                        >
+                            Pause
+                        </Button>
+                    )}
+                    <Button
+                        loading={runNow.isPending}
+                        disabled={schedule.paused}
+                        title={
+                            schedule.paused
+                                ? 'Resume the schedule before running it'
+                                : undefined
+                        }
+                        onClick={() => {
+                            runNow.mutate(schedule.id, {
+                                onSuccess: (run) => {
+                                    setOutcome(run)
+                                },
+                            })
+                        }}
+                    >
+                        Run now
+                    </Button>
+                </span>
             }
         >
             <div className="space-y-3 px-4 pt-4 empty:hidden">

@@ -25,6 +25,10 @@ export type BuildImageOptions = {
      * must never travel here — use `secrets` instead.
      */
     readonly buildArgs?: Record<string, string>
+    /** Target platform (`os/arch[/variant]`), forwarded to the daemon's `platform`. */
+    readonly platform?: string
+    /** Dockerfile stage to build, forwarded to the daemon's `target`. */
+    readonly target?: string
     /**
      * BuildKit secrets, name → value, consumed by `RUN --mount=type=secret,id=<name>`. They are
      * sent as the Engine's `secrets` parameter (which is what `docker build --secret` does), so a
@@ -181,6 +185,8 @@ class BuildImpl implements BuildShape {
                     ...(options.buildArgs
                         ? { buildargs: options.buildArgs }
                         : {}),
+                    ...(options.platform ? { platform: options.platform } : {}),
+                    ...(options.target ? { target: options.target } : {}),
                     ...(options.cacheFrom && options.cacheFrom.length > 0
                         ? { cachefrom: JSON.stringify(options.cacheFrom) }
                         : {}),

@@ -13,8 +13,8 @@ import type {
 import {
     projectCollaborators,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
 
 import type { GlobalDatabase } from '../modules/database/global/global-database.service'
 

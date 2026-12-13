@@ -48,8 +48,8 @@ import {
     projectDomains,
     serviceDomainMappings,
     services,
-} from '@deployer/nest-schema/global'
-import { nodeNetworkConfig } from '@deployer/nest-schema/global'
+} from '@deployer/schema/global'
+import { nodeNetworkConfig } from '@deployer/schema/global'
 
 import {
     storage,

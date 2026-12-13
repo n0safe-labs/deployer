@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { ProvisioningOverview } from '@deployer/bff-contracts'
 import type {
@@ -11,16 +11,17 @@ import type {
     UpdateCloudAccountInput,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-const PROVISIONING = [orpc.provisioning.key()] as const
+import { fleetEndpoints } from './endpoints'
+import { fleetInvalidations } from './invalidations'
 
 /** The one read the Provision page renders: accounts, servers and join readiness. */
 export function useProvisioningOverview() {
     return useQuery({
-        ...orpc.provisioning.overview.queryOptions(),
+        ...fleetEndpoints.provisioningOverview.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -31,7 +32,7 @@ export function useProvisioningOptions(
     region: string | undefined
 ) {
     return useQuery({
-        ...orpc.provisioning.options.queryOptions({
+        ...fleetEndpoints.provisioningOptions.queryOptions({
             input: {
                 query: {
                     accountId: accountId ?? '',
@@ -47,15 +48,29 @@ export function useProvisioningOptions(
 }
 
 export function useCreateCloudAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast<CloudAccountView, Error, CreateCloudAccountInput>({
         label: 'Add cloud account',
         success: (account) => `${account.label} added`,
-        mutationFn: (input) => orpcClient.provisioning.createAccount(input),
-        invalidate: PROVISIONING,
+        mutationFn: (input) =>
+            fleetEndpoints.provisioningCreateAccount.call(input),
+        onSuccess:
+            enhanced.provisioningCreateAccount.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdateCloudAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast<
         CloudAccountView,
         Error,
@@ -63,18 +78,27 @@ export function useUpdateCloudAccount() {
     >({
         label: 'Save cloud account',
         success: (account) => `${account.label} saved`,
-        mutationFn: (input) => orpcClient.provisioning.updateAccount(input),
-        invalidate: PROVISIONING,
+        mutationFn: (input) =>
+            fleetEndpoints.provisioningUpdateAccount.call(input),
+        onSuccess:
+            enhanced.provisioningUpdateAccount.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteCloudAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete cloud account',
         success: 'Cloud account deleted',
         mutationFn: (id: string) =>
-            orpcClient.provisioning.deleteAccount({ id }),
-        invalidate: PROVISIONING,
+            fleetEndpoints.provisioningDeleteAccount.call({ id }),
+        onSuccess:
+            enhanced.provisioningDeleteAccount.withInvalidationOnSuccess(),
     })
 }
 
@@ -86,34 +110,55 @@ export function useValidateCloudAccount() {
                 ? 'The provider accepted the token'
                 : (result.detail ?? 'The provider refused the token'),
         mutationFn: (id: string) =>
-            orpcClient.provisioning.validateAccount({ id }),
+            fleetEndpoints.provisioningValidateAccount.call({ id }),
     })
 }
 
 export function useCreateCloudServer() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast<CloudServerView, Error, CreateCloudServerInput>({
         label: 'Create cloud server',
         success: (server) =>
             `${server.name} requested; ${server.status === 'running' ? 'it is running' : 'provisioning is in progress'}`,
-        mutationFn: (input) => orpcClient.provisioning.createServer(input),
-        invalidate: PROVISIONING,
+        mutationFn: (input) =>
+            fleetEndpoints.provisioningCreateServer.call(input),
+        onSuccess:
+            enhanced.provisioningCreateServer.withInvalidationOnSuccess(),
     })
 }
 
 export function useDestroyCloudServer() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Destroy cloud server',
         success: 'Cloud server destroyed',
         mutationFn: (serverId: string) =>
-            orpcClient.provisioning.destroyServer({
+            fleetEndpoints.provisioningDestroyServer.call({
                 serverId,
                 confirm: true,
             }),
-        invalidate: PROVISIONING,
+        onSuccess:
+            enhanced.provisioningDestroyServer.withInvalidationOnSuccess(),
     })
 }
 
 export function useReconcileCloudServers() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Reconcile cloud servers',
         success: (result: {
@@ -131,8 +176,8 @@ export function useReconcileCloudServers() {
                     ? ''
                     : `; ${String(result.failures.length)} account(s) could not be read`
             }`,
-        mutationFn: () => orpcClient.provisioning.reconcile({}),
-        invalidate: PROVISIONING,
+        mutationFn: () => fleetEndpoints.provisioningReconcile.call({}),
+        onSuccess: enhanced.provisioningReconcile.withInvalidationOnSuccess(),
     })
 }
 

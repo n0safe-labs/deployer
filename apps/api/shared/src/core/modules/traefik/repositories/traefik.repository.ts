@@ -15,7 +15,7 @@ import { Context, Effect } from 'effect'
 import {
     services,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     traefikServiceConfigs,
     traefikDomainRoutes,
@@ -34,7 +34,7 @@ import {
     type CreateTraefikPlugin,
     type CreateTraefikStaticFile,
     type CreateTraefikBackup,
-} from '@deployer/nest-schema/global/traefik/index'
+} from '@deployer/schema/global/traefik/index'
 
 import { DatabasePort, storage } from '../../database/storage'
 

@@ -9,7 +9,7 @@ import type {
     CdnPurgeOutcome,
     CdnPurgeReasonCode,
     CdnPurgeRow,
-} from '@deployer/nest-schema/global/runtime/cdn'
+} from '@deployer/schema/global/runtime/cdn'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'

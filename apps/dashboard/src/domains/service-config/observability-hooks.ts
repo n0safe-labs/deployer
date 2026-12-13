@@ -11,9 +11,9 @@ import type {
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
+import { serviceConfigEndpoints } from './endpoints'
 import { canLoadOlder, MAX_LOG_LINES } from './observability-logs.model'
 
 /**
@@ -351,7 +351,7 @@ export function useServiceLogStream(
     }, [])
 
     const query = useQuery({
-        ...orpc.serviceObservability.logs.queryOptions({
+        ...serviceConfigEndpoints.logs.queryOptions({
             input: {
                 params: { serviceId },
                 query: {
@@ -371,7 +371,7 @@ export function useServiceLogStream(
     // A service's retained history comes from the runtime store, not from the
     // engine's in-memory tail: a line survives the replica that wrote it.
     const history = useQuery({
-        ...orpc.serviceObservability.logsHistory.queryOptions({
+        ...serviceConfigEndpoints.logsHistory.queryOptions({
             input: {
                 params: { serviceId },
                 query: {
@@ -441,7 +441,7 @@ export function useServiceLogStream(
         return followStream<ServiceObservabilityLogLine>({
             quietMs: LOG_QUIET_MS,
             open: (signal) =>
-                orpcClient.serviceObservability.logsStream(
+                serviceConfigEndpoints.logsStream.call(
                     {
                         params: { serviceId },
                         query: {
@@ -507,8 +507,7 @@ export function useServiceLogStream(
             if (olderCursor === null || loadingOlder) return
             setLoadingOlder(true)
             setHistoryError(null)
-            void orpcClient.serviceObservability
-                .logsHistory({
+            void serviceConfigEndpoints.logsHistory.call({
                     params: { serviceId },
                     query: {
                         limit: 1_000,
@@ -653,7 +652,7 @@ export function useServiceMetrics(
     const [reconnectNonce, setReconnectNonce] = useState(0)
 
     const query = useQuery({
-        ...orpc.serviceObservability.metrics.queryOptions({
+        ...serviceConfigEndpoints.metrics.queryOptions({
             input: {
                 params: { serviceId },
                 query: {
@@ -687,7 +686,7 @@ export function useServiceMetrics(
             quietMs: METRIC_QUIET_MS,
             quietAfterFirstValue: true,
             open: (signal) =>
-                orpcClient.serviceObservability.metricsStream(
+                serviceConfigEndpoints.metricsStream.call(
                     {
                         params: { serviceId },
                         query: {

@@ -15,8 +15,8 @@ import type { DbError } from '@deployer/effect-infra'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     runbookActionRuns,
     runbookActions,
@@ -38,7 +38,7 @@ import {
     type RunbookRunSummary,
     type RunbookTriggerConfig,
     type RunbookTriggerKind,
-} from '@deployer/nest-schema/global/runtime/runbook'
+} from '@deployer/schema/global/runtime/runbook'
 
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 

@@ -1,7 +1,7 @@
 import type {
     projectDomains,
     serviceDomainMappings,
-} from '@deployer/nest-schema/global/project/domain'
+} from '@deployer/schema/global/project/domain'
 import type {
     projectDomainSchema,
     serviceDomainMappingSchema,

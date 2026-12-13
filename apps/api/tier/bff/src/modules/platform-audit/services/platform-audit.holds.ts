@@ -1,4 +1,4 @@
-import type { LegalHoldScope } from '@deployer/nest-schema/global/platform/retention'
+import type { LegalHoldScope } from '@deployer/schema/global/platform/retention'
 
 /**
  * The legal-hold predicate, as a pure function.

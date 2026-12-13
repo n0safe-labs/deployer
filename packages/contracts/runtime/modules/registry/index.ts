@@ -266,3 +266,85 @@ export const embeddedRegistryContract = oc
     })
 
 export type EmbeddedRegistryContract = typeof embeddedRegistryContract
+
+export {
+    projectRegistryCredentialContract,
+    projectRegistryCredentialListContract,
+    projectRegistryCredentialListSchema,
+    projectRegistryCredentialRemoveContract,
+    projectRegistryCredentialRemoveSchema,
+    projectRegistryCredentialSaveContract,
+    projectRegistryCredentialSaveSchema,
+    projectRegistryCredentialSchema,
+} from './credentials'
+export type {
+    ProjectRegistryCredential,
+    ProjectRegistryCredentialContract,
+    ProjectRegistryCredentialList,
+    ProjectRegistryCredentialRemove,
+    ProjectRegistryCredentialSave,
+} from './credentials'
+export {
+    projectRegistryDeleteTagContract,
+    projectRegistryDeleteTagQuerySchema,
+    projectRegistryDeleteTagResultSchema,
+    projectRegistryGcBodySchema,
+    projectRegistryGcContract,
+    projectRegistryGcResultSchema,
+    projectRegistryImageInspectContract,
+    projectRegistryImageInspectQuerySchema,
+    projectRegistryImageInspectSchema,
+    projectRegistryImageListContract,
+    projectRegistryImageListQuerySchema,
+    projectRegistryImageListSchema,
+    projectRegistryImageSchema,
+    projectRegistryImagesContract,
+    projectVulnerabilitiesContract,
+    projectVulnerabilitiesQuerySchema,
+    projectVulnerabilitySummarySchema,
+} from './images'
+export type {
+    ProjectRegistryDeleteTagQuery,
+    ProjectRegistryDeleteTagResult,
+    ProjectRegistryGcBody,
+    ProjectRegistryGcResult,
+    ProjectRegistryImage,
+    ProjectRegistryImageInspect,
+    ProjectRegistryImageInspectQuery,
+    ProjectRegistryImageList,
+    ProjectRegistryImageListQuery,
+    ProjectRegistryImagesContract,
+    ProjectVulnerabilitiesQuery,
+    ProjectVulnerabilitySummary,
+} from './images'
+
+import { projectRegistryCredentialContract } from './credentials'
+import {
+    projectRegistryDeleteTagContract,
+    projectRegistryGcContract,
+    projectRegistryImageInspectContract,
+    projectRegistryImageListContract,
+    projectVulnerabilitiesContract,
+} from './images'
+
+/**
+ * The project registry surface consumed by the builds screen's registry panel.
+ *
+ * Kept as a flat router so `ServiceClientRegistry.effectFor('runtime', …)`
+ * exposes each call at the root. It is deliberately separate from
+ * `embeddedRegistryContract` (the platform's own registry service): one is a
+ * platform operator surface, the other is project-scoped and forwards the
+ * caller's membership.
+ */
+export const projectRegistryContract = oc.router({
+    credentials: projectRegistryCredentialContract.list,
+    saveCredential: projectRegistryCredentialContract.save,
+    removeCredential: projectRegistryCredentialContract.remove,
+    images: projectRegistryImageListContract,
+    image: projectRegistryImageInspectContract,
+    deleteTag: projectRegistryDeleteTagContract,
+    gc: projectRegistryGcContract,
+    vulnerabilities: projectVulnerabilitiesContract,
+})
+
+export type ProjectRegistryContract = typeof projectRegistryContract

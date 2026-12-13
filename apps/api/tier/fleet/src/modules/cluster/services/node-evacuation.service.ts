@@ -17,7 +17,7 @@ import type {
     ClusterTriggerNodeEvacuationInput,
 } from '@deployer/fleet-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import type { ClusterNodesRow } from '@deployer/nest-schema/local'
+import type { ClusterNodesRow } from '@deployer/schema/local'
 
 import { describeFailure, recover } from '../../../core/effects'
 import {

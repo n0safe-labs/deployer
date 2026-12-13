@@ -9,7 +9,7 @@ import type {
     MiddlewareChainRow,
     MiddlewareDefinitionRow,
     MiddlewareValueRow,
-} from '@deployer/nest-schema/global/traefik/ingress'
+} from '@deployer/schema/global/traefik/ingress'
 
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'

@@ -7,7 +7,7 @@
  * @module domain/interfaces/service-mapping
  */
 
-import type { serviceDomainMappings } from '@deployer/nest-schema/global'
+import type { serviceDomainMappings } from '@deployer/schema/global'
 
 // ============================================================================
 // DATABASE TYPES (re-exports for convenience)

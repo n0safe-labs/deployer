@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect, Layer } from 'effect'
 
-import { nodeConfig } from '@deployer/nest-schema/local'
+import { nodeConfig } from '@deployer/schema/local'
 import {
     decryptSecret,
     encryptSecret,
     isSealedValue,
-} from '@deployer/nest-schema/codecs/codec-registry'
+} from '@deployer/schema/codecs/codec-registry'
 import { mergePlatformSecretRing } from '@deployer/node-agent-contracts'
 
 import {

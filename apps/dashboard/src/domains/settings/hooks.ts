@@ -8,12 +8,15 @@ import {
 import { useCallback, useState } from 'react'
 
 import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
+import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { settingsEndpoints } from './endpoints'
 import { exportFileName } from './format'
+import { settingsInvalidations } from './invalidations'
 
 /**
  * Everything the settings section reads and writes.
@@ -50,7 +53,7 @@ function unwrap(result: AuthResult | undefined, fallback: string): unknown {
 /** The profile and the step-up state in one call. */
 export function useAccount() {
     return useQuery({
-        ...orpc.settings.accountGet.queryOptions(),
+        ...settingsEndpoints.accountGet.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -58,7 +61,7 @@ export function useAccount() {
 /** The step-up state alone, for a screen that is not the account page. */
 export function useStepUp() {
     return useQuery({
-        ...orpc.settings.stepUpGet.queryOptions(),
+        ...settingsEndpoints.stepUpGet.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -69,7 +72,7 @@ export function useExportAccount() {
         label: 'Download your data',
         success: 'Data downloaded',
         mutationFn: async () => {
-            const document = await orpcClient.settings.accountExport()
+            const document = await settingsEndpoints.accountExport.call()
             const blob = new Blob([JSON.stringify(document, null, 2)], {
                 type: 'application/json',
             })
@@ -86,20 +89,26 @@ export function useExportAccount() {
 /** Delete this account. Identity needs a passkey proof from the last five minutes. */
 export function useDeleteAccount() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.settings.accountDelete.mutationOptions(),
+        ...enhanced.accountDelete.mutationOptions({
+            onSuccess: () => {
+                // The session is gone with the account: leave the app instead of failing every read.
+                window.location.assign('/signin')
+            },
+            onError: () => {
+                // A refusal can carry fresh owned-resource counts; reread them before retrying.
+                void queryClient.invalidateQueries({
+                    queryKey: settingsEndpoints.accountGet.key(),
+                })
+            },
+        }),
         label: 'Delete account',
         success: 'Account deleted',
-        onSuccess: () => {
-            // The session is gone with the account: leave the app instead of failing every read.
-            window.location.assign('/signin')
-        },
-        onError: () => {
-            // A refusal can carry fresh owned-resource counts; reread them before retrying.
-            void queryClient.invalidateQueries({
-                queryKey: orpc.settings.accountGet.key(),
-            })
-        },
     })
 }
 
@@ -435,90 +444,123 @@ export function useTwoFactor(): TwoFactor {
 
 // ─── Node (BFF) ─────────────────────────────────────────────────────────────
 
-const refreshNode = [orpc.settings.nodeGet.key()] as const
-
 /** The managed web app, the mesh agent, the app instances and the node configuration. */
 export function useNode() {
     return useQuery({
-        ...orpc.settings.nodeGet.queryOptions(),
+        ...settingsEndpoints.nodeGet.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 /** Turn the managed web app on or off: `mutate({})`. */
 export function useToggleManagedWeb() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.managedWebToggle.mutationOptions(),
+        ...enhanced.managedWebToggle.mutationOptions(),
         label: 'Switch the managed web app',
         success: (state) =>
             state.enabled
                 ? 'Managed web app turned on'
                 : 'Managed web app turned off',
-        invalidate: refreshNode,
     })
 }
 
 /** Restart the managed web container: `mutate({})`. */
 export function useRestartManagedWeb() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.managedWebRestart.mutationOptions(),
+        ...enhanced.managedWebRestart.mutationOptions(),
         label: 'Restart the managed web app',
         success: 'Managed web app restarting',
-        invalidate: refreshNode,
     })
 }
 
 /** Set or clear the custom origin: `mutate({ origin })`, `origin: null` clears. */
 export function useSetManagedWebOrigin() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.managedWebOrigin.mutationOptions(),
+        ...enhanced.managedWebOrigin.mutationOptions(),
         label: 'Save custom origin',
         success: (state) =>
             state.customOrigin === null
                 ? 'Custom origin cleared'
                 : 'Custom origin saved',
-        invalidate: refreshNode,
     })
 }
 
 /** Create the web app's own tunnel: `mutate({ hostname })`. */
 export function useEnableManagedWebTunnel() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.managedWebTunnelEnable.mutationOptions(),
+        ...enhanced.managedWebTunnelEnable.mutationOptions(),
         label: 'Create tunnel',
         success: 'Tunnel created',
-        invalidate: refreshNode,
     })
 }
 
 /** Remove the web app's own tunnel: `mutate({})`. */
 export function useDisableManagedWebTunnel() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.managedWebTunnelDisable.mutationOptions(),
+        ...enhanced.managedWebTunnelDisable.mutationOptions(),
         label: 'Remove tunnel',
         success: 'Tunnel removed',
-        invalidate: refreshNode,
     })
 }
 
 /** Revoke a registered web app instance: `mutate({ instanceId })`. */
 export function useRevokeAppInstance() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.appInstanceRevoke.mutationOptions(),
+        ...enhanced.appInstanceRevoke.mutationOptions(),
         label: 'Revoke instance',
         success: 'Instance revoked',
-        invalidate: refreshNode,
     })
 }
 
 /** Write the configuration file. The running service keeps its values until it restarts. */
 export function useUpdateNodeConfig() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.nodeConfigUpdate.mutationOptions(),
+        ...enhanced.nodeConfigUpdate.mutationOptions(),
         label: 'Save configuration',
         success:
             'Configuration saved. Restart the service from the host to apply it',
-        invalidate: refreshNode,
     })
 }
 
@@ -529,19 +571,23 @@ export function useUpdateNodeConfig() {
  * shows it next to the field. Only a failure of the test itself is reported.
  */
 export function useTestDatabase() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutation({
-        ...orpc.settings.databaseTest.mutationOptions(),
+        ...enhanced.databaseTest.mutationOptions(),
     })
 }
 
 // ─── Secrets (BFF) ──────────────────────────────────────────────────────────
 
-const refreshSecrets = [orpc.settings.secretsGet.key()] as const
-
 /** Which node holds which secret, by fingerprint. */
 export function useSecrets() {
     return useQuery({
-        ...orpc.settings.secretsGet.queryOptions(),
+        ...settingsEndpoints.secretsGet.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -549,7 +595,7 @@ export function useSecrets() {
 /** How many stored values sit under each generation. Counts every encrypted column: ask only when needed. */
 export function useStoredSecrets(enabled: boolean) {
     return useQuery({
-        ...orpc.settings.secretsStored.queryOptions(),
+        ...settingsEndpoints.secretsStored.queryOptions(),
         enabled,
         staleTime: 0,
     })
@@ -557,24 +603,34 @@ export function useStoredSecrets(enabled: boolean) {
 
 /** Make a new generation current: `mutate({})`. */
 export function useRotatePlatformSecret() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.secretsRotate.mutationOptions(),
+        ...enhanced.secretsRotate.mutationOptions(),
         label: 'Rotate platform secret',
         success: (result) =>
             `Generation ${String(result.generation)} is current. Nodes take it in on their next round`,
-        invalidate: refreshSecrets,
     })
 }
 
 /** Stop accepting an earlier generation: `mutate({ generation })`. */
 export function useRetirePlatformSecret() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        settingsEndpoints,
+        settingsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.settings.secretsRetire.mutationOptions(),
+        ...enhanced.secretsRetire.mutationOptions(),
         label: 'Retire generation',
         success: (result, variables) =>
             result.unreachable.length === 0
                 ? `Generation ${String(variables.generation)} retired on ${String(result.reached.length)} nodes`
                 : `Generation ${String(variables.generation)} retired. Not reached: ${result.unreachable.join(', ')}`,
-        invalidate: refreshSecrets,
     })
 }

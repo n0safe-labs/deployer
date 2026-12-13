@@ -88,7 +88,10 @@ class BffClientImpl implements BffClientShape {
                               // The wrapper also injects the credential: a
                               // second resolved SDK copy must never turn an
                               // authenticated command into an anonymous one.
-                              fetch: async (input, init) => {
+                              fetch: async (
+                                  input: string | URL | Request,
+                                  init: RequestInit = {}
+                              ) => {
                                   const current = new Headers(init.headers)
                                   const request = input as unknown as
                                       Request | string

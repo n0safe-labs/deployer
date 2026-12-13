@@ -149,6 +149,9 @@ export function toPublicIncident(
 export function deriveOverallState(input: {
     readonly services: readonly StatusPageComponentView[]
     readonly incidents: readonly InboxIncident[]
+    /** Persisted incidents' severities, counted beside the ledger's (C09). */
+    readonly persistedBlocking?: number
+    readonly persistedAction?: number
     readonly openTotal: number | null
     readonly checksUnread: boolean
     /** Components whose synthetic check produced a verdict (operational/degraded). */
@@ -157,12 +160,12 @@ export function deriveOverallState(input: {
     readonly degradedChecks: number
 }): StatusPageOverall {
     const paused = input.services.filter((service) => !service.active).length
-    const blocking = input.incidents.filter(
-        (incident) => incident.severity === 'blocking'
-    ).length
-    const action = input.incidents.filter(
-        (incident) => incident.severity === 'action'
-    ).length
+    const blocking =
+        input.incidents.filter((incident) => incident.severity === 'blocking')
+            .length + (input.persistedBlocking ?? 0)
+    const action =
+        input.incidents.filter((incident) => incident.severity === 'action')
+            .length + (input.persistedAction ?? 0)
     const openTotal = input.openTotal ?? input.incidents.length
     const incidentsUnread = input.openTotal === null
 
@@ -187,6 +190,20 @@ export type StatusPageCheckFacts = PublicCheckFacts & {
     readonly serviceId: string
 }
 
+/** One persisted incident as the public projection carries it (no ids, no author). */
+export type StatusPagePersistedIncident = {
+    readonly title: string
+    readonly severity: 'blocking' | 'action'
+    readonly openedAt: string
+    readonly status: 'investigating' | 'identified' | 'monitoring' | 'resolved'
+    readonly updates: readonly {
+        readonly kind:
+            'investigating' | 'identified' | 'monitoring' | 'resolved' | 'note'
+        readonly body: string
+        readonly at: string
+    }[]
+}
+
 /** The facts both the anonymous page and the console preview answer from. */
 export type StatusPageProjectionInput = {
     readonly title: string
@@ -195,6 +212,8 @@ export type StatusPageProjectionInput = {
     readonly settingsUpdatedAt: Date | null
     readonly services: readonly StatusPageComponentView[]
     readonly incidents: readonly InboxIncident[]
+    /** Persisted canonical incidents (C09), appended after the ledger's. */
+    readonly persistedIncidents?: readonly StatusPagePersistedIncident[]
     /** The ledger's own count; `null` means the incident read failed. */
     readonly openTotal: number | null
     readonly checks: readonly StatusPageCheckFacts[]
@@ -231,12 +250,26 @@ export function composeStatusPageView(
         message: input.message,
         generatedAt: generatedAtOf({
             settingsUpdatedAt: input.settingsUpdatedAt,
-            incidents: input.incidents,
+            incidents: [
+                ...input.incidents,
+                ...(input.persistedIncidents ?? []).flatMap((incident) => [
+                    { openedAt: incident.openedAt },
+                    ...incident.updates.map((update) => ({
+                        openedAt: update.at,
+                    })),
+                ]),
+            ],
             checksGeneratedAt: input.checksGeneratedAt,
         }),
         overall: deriveOverallState({
             services: input.services,
             incidents: input.incidents,
+            persistedBlocking: (input.persistedIncidents ?? []).filter(
+                (incident) => incident.severity === 'blocking'
+            ).length,
+            persistedAction: (input.persistedIncidents ?? []).filter(
+                (incident) => incident.severity === 'action'
+            ).length,
             openTotal: input.openTotal,
             checksUnread: input.checksUnread,
             checkedServices: checked.length,
@@ -247,9 +280,22 @@ export function composeStatusPageView(
         services: input.services.map((service) =>
             toPublicService(service, checkById.get(service.id))
         ),
-        incidents: input.incidents.map((incident) =>
-            toPublicIncident(incident, serviceNames)
-        ),
+        incidents: [
+            ...input.incidents.map((incident) =>
+                toPublicIncident(incident, serviceNames)
+            ),
+            ...(input.persistedIncidents ?? []).map((incident) => ({
+                title: incident.title,
+                severity: incident.severity,
+                openedAt: incident.openedAt,
+                status: incident.status,
+                updates: incident.updates.map((update) => ({
+                    kind: update.kind,
+                    body: update.body,
+                    at: update.at,
+                })),
+            })),
+        ],
         notChecked: [...input.notChecked],
     }
 }

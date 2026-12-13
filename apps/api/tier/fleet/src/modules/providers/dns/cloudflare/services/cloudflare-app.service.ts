@@ -39,11 +39,11 @@ import {
 import { toCloudflareErrorMessage } from './cloudflare.helpers'
 
 type DnsProviderRow =
-    typeof import('@deployer/nest-schema/global').dnsProviders.$inferSelect
+    typeof import('@deployer/schema/global').dnsProviders.$inferSelect
 export type DnsProviderRuntimeState =
-    import('@deployer/nest-schema/global').DnsProviderRuntimeState
+    import('@deployer/schema/global').DnsProviderRuntimeState
 export type DnsProviderFeatures =
-    import('@deployer/nest-schema/global').DnsProviderFeatures
+    import('@deployer/schema/global').DnsProviderFeatures
 
 const cloudflareCredentialsSchema = z.object({
     apiToken: z.string().min(1),

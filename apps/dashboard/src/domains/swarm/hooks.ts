@@ -12,8 +12,9 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
-import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { swarmEndpoints } from './endpoints'
 
 /**
  * Hooks for the one screen left in the swarm domain: the image security scan.
@@ -167,7 +168,7 @@ export function useImageScan(imageId: string) {
 
         void (async () => {
             try {
-                const stream = await orpcClient.fleet.imageScan(
+                const stream = await swarmEndpoints.imageScan.call(
                     {
                         query: {
                             imageId,
@@ -256,7 +257,7 @@ export function useImageScanHistory(
     limit = 25
 ) {
     return useQuery({
-        ...orpc.fleet.imageScanHistory.queryOptions({
+        ...swarmEndpoints.imageScanHistory.queryOptions({
             input: {
                 query: {
                     imageId,

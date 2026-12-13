@@ -1,4 +1,4 @@
-import type { SetupRunRow } from '@deployer/nest-schema/local'
+import type { SetupRunRow } from '@deployer/schema/local'
 import type { SetupRunStatus } from '@deployer/setup-contracts'
 import type { SetupRunPhase } from '@deployer/setup-contracts'
 

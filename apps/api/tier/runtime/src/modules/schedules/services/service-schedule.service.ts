@@ -5,7 +5,7 @@ import type { EffectHost } from '@deployer/nest-effect'
 import {
     type ScheduleStepDefinition,
     type ScheduleStepResult,
-} from '@deployer/nest-schema/global/runtime/schedule'
+} from '@deployer/schema/global/runtime/schedule'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
@@ -18,6 +18,8 @@ import {
     ServiceScheduleRepository,
     type ServiceSchedule,
     type ServiceScheduleRun,
+    type ServiceScheduleRunAttempt,
+    type ServiceScheduleRunLog,
     type ServiceScheduleRunStatus,
     type ServiceScheduleRunTrigger,
 } from '../repositories/service-schedule.repository'
@@ -42,10 +44,17 @@ export type ServiceScheduleView = {
     /** Ordered steps; null means the single `command` is the whole schedule. */
     readonly steps: ScheduleStepDefinition[] | null
     readonly retries: number
+    /** Set while an operator holds the schedule; a paused schedule never fires. */
+    readonly pausedAt: string | null
+    /** Who paused it, plus the optional reason; null while running. */
+    readonly pausedBy: string | null
+    readonly missedRunPolicy: 'skip' | 'run_once'
+    /** Delay before a retry, doubled per attempt and capped by the executor. */
+    readonly retryBackoffSeconds: number
     readonly timeoutSeconds: number
     readonly ttlSeconds: number
     readonly rowVersion: number
-    /** Kept for wire compatibility: schedules run on a lone engine and on Swarm alike, so nothing refuses them here. */
+    /** The parser's refusal sentence when the expression cannot be read; null otherwise. */
     readonly refusal: string | null
     readonly nextRunAt: string | null
     readonly createdAt: string
@@ -57,6 +66,12 @@ export type ServiceScheduleRunView = {
     readonly scheduleId: string
     readonly status: ServiceScheduleRunStatus
     readonly trigger: ServiceScheduleRunTrigger
+    /** The account that asked for a manual run; null for a clock/webhook run. */
+    readonly actor: string | null
+    /** The occurrence this run consumed; null for a manual/peer run. */
+    readonly scheduledFor: string | null
+    readonly attempt: number
+    readonly hasLogs: boolean
     readonly startedAt: string | null
     readonly finishedAt: string | null
     readonly exitCode: number | null
@@ -65,6 +80,47 @@ export type ServiceScheduleRunView = {
     /** Per-step outcomes in execution order; null for single-command runs. */
     readonly stepResults: ScheduleStepResult[] | null
     readonly createdAt: string
+}
+
+export type ServiceScheduleRunAttemptView = {
+    readonly id: string
+    readonly runId: string
+    readonly stepName: string
+    readonly attempt: number
+    readonly status: ServiceScheduleRunAttempt['status']
+    readonly exitCode: number | null
+    readonly containerId: string | null
+    readonly error: string | null
+    readonly startedAt: string | null
+    readonly finishedAt: string | null
+    readonly createdAt: string
+}
+
+export type ServiceScheduleRunDetailView = {
+    readonly run: ServiceScheduleRunView
+    readonly attempts: ServiceScheduleRunAttemptView[]
+}
+
+export type ServiceScheduleRunLogView = {
+    readonly sequence: number
+    readonly stepName: string
+    readonly attempt: number
+    readonly stream: ServiceScheduleRunLog['stream']
+    readonly chunk: string
+    readonly truncated: boolean
+    readonly createdAt: string
+}
+
+export type ServiceScheduleRunLogsView = {
+    readonly data: ServiceScheduleRunLogView[]
+    readonly nextSequence: number | null
+    readonly truncated: boolean
+}
+
+export type ServiceScheduleValidationView = {
+    readonly valid: boolean
+    readonly reason: string | null
+    readonly nextRuns: string[]
 }
 
 export type ScheduleWriteBody = {
@@ -77,6 +133,8 @@ export type ScheduleWriteBody = {
     readonly command?: string
     readonly steps?: readonly ScheduleStepDefinition[]
     readonly retries?: number
+    readonly missedRunPolicy?: 'skip' | 'run_once'
+    readonly retryBackoffSeconds?: number
     readonly timeoutSeconds?: number
     readonly ttlSeconds?: number
 }
@@ -107,6 +165,8 @@ export type ServiceScheduleServiceShape = {
             readonly timezone?: string
             readonly overlap?: 'skip' | 'allow' | 'replace'
             readonly retries?: number
+            readonly missedRunPolicy?: 'skip' | 'run_once'
+            readonly retryBackoffSeconds?: number
             readonly timeoutSeconds?: number
             readonly ttlSeconds?: number
         }
@@ -128,6 +188,35 @@ export type ServiceScheduleServiceShape = {
         readonly limit: number
         readonly requesterId: string
     }) => Effect.Effect<ServiceScheduleRunView[], unknown, Requirements>
+    /** One run with its attempt ledger; the run must belong to this schedule. */
+    readonly getRun: (input: {
+        readonly id: string
+        readonly runId: string
+        readonly requesterId: string
+    }) => Effect.Effect<ServiceScheduleRunDetailView, unknown, Requirements>
+    readonly listRunLogs: (input: {
+        readonly id: string
+        readonly runId: string
+        readonly afterSequence: number
+        readonly limit: number
+        readonly requesterId: string
+    }) => Effect.Effect<ServiceScheduleRunLogsView, unknown, Requirements>
+    /** Preview an expression with the same parser the clock uses. */
+    readonly validate: (input: {
+        readonly kind: 'cron' | 'interval'
+        readonly expression: string
+        readonly timezone?: string
+    }) => Effect.Effect<ServiceScheduleValidationView>
+    /** Hold the clock; a paused schedule refuses a manual run until it resumes. */
+    readonly pause: (input: {
+        readonly id: string
+        readonly reason?: string
+        readonly requesterId: string
+    }) => Effect.Effect<ServiceScheduleView, unknown, Requirements>
+    readonly resume: (input: {
+        readonly id: string
+        readonly requesterId: string
+    }) => Effect.Effect<ServiceScheduleView, unknown, Requirements>
     /**
      * Run once, now, on this replica. A manual run is not an occurrence: it does not move
      * the cron anchor, and the overlap policy still applies.
@@ -143,10 +232,7 @@ export type ServiceScheduleServiceShape = {
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
 const WRITE_ROLES = ['owner', 'maintainer', 'deployer'] as const
 
-function toView(
-    schedule: ServiceSchedule,
-    refusal: string | null
-): ServiceScheduleView {
+function toView(schedule: ServiceSchedule): ServiceScheduleView {
     const next = nextRunAt(
         {
             kind: schedule.kind,
@@ -167,10 +253,15 @@ function toView(
         command: schedule.command,
         steps: schedule.steps,
         retries: schedule.retries,
+        pausedAt: schedule.pausedAt?.toISOString() ?? null,
+        pausedBy: schedule.pausedBy,
+        missedRunPolicy: schedule.missedRunPolicy,
+        retryBackoffSeconds: schedule.retryBackoffSeconds,
         timeoutSeconds: schedule.timeoutSeconds,
         ttlSeconds: schedule.ttlSeconds,
         rowVersion: schedule.rowVersion,
-        refusal,
+        // The screen shows the parser's own sentence instead of guessing why it is null.
+        refusal: next.ok ? null : next.reason,
         nextRunAt: next.ok ? next.at.toISOString() : null,
         createdAt: schedule.createdAt.toISOString(),
         updatedAt: schedule.updatedAt.toISOString(),
@@ -183,6 +274,10 @@ function toRunView(run: ServiceScheduleRun): ServiceScheduleRunView {
         scheduleId: run.scheduleId,
         status: run.status,
         trigger: run.trigger,
+        actor: run.actor,
+        scheduledFor: run.scheduledFor?.toISOString() ?? null,
+        attempt: run.attempt,
+        hasLogs: run.hasLogs,
         startedAt: run.startedAt?.toISOString() ?? null,
         finishedAt: run.finishedAt?.toISOString() ?? null,
         exitCode: run.exitCode,
@@ -190,6 +285,36 @@ function toRunView(run: ServiceScheduleRun): ServiceScheduleRunView {
         error: run.error,
         stepResults: run.stepResults,
         createdAt: run.createdAt.toISOString(),
+    }
+}
+
+function toAttemptView(
+    attempt: ServiceScheduleRunAttempt
+): ServiceScheduleRunAttemptView {
+    return {
+        id: attempt.id,
+        runId: attempt.runId,
+        stepName: attempt.stepName,
+        attempt: attempt.attempt,
+        status: attempt.status,
+        exitCode: attempt.exitCode,
+        containerId: attempt.containerId,
+        error: attempt.error,
+        startedAt: attempt.startedAt?.toISOString() ?? null,
+        finishedAt: attempt.finishedAt?.toISOString() ?? null,
+        createdAt: attempt.createdAt.toISOString(),
+    }
+}
+
+function toLogView(log: ServiceScheduleRunLog): ServiceScheduleRunLogView {
+    return {
+        sequence: log.sequence,
+        stepName: log.stepName,
+        attempt: log.attempt,
+        stream: log.stream,
+        chunk: log.chunk,
+        truncated: log.truncated,
+        createdAt: log.createdAt.toISOString(),
     }
 }
 
@@ -325,7 +450,7 @@ export class ServiceScheduleService extends Context.Service<
                 const rows = yield* schedules
                     .list(input.serviceId)
                     .pipe(Effect.orDie)
-                return rows.map((row) => toView(row, null))
+                return rows.map((row) => toView(row))
             })
         }
 
@@ -379,6 +504,8 @@ export class ServiceScheduleService extends Context.Service<
                                       command: step.command ?? null,
                                   })),
                         retries: body.retries ?? 0,
+                        missedRunPolicy: body.missedRunPolicy ?? 'run_once',
+                        retryBackoffSeconds: body.retryBackoffSeconds ?? 0,
                         timeoutSeconds: body.timeoutSeconds ?? 600,
                         ttlSeconds: body.ttlSeconds ?? 3600,
                     })
@@ -388,7 +515,7 @@ export class ServiceScheduleService extends Context.Service<
                 // schedule's deadline.
                 const wakeup = yield* ServiceScheduleWakeup
                 yield* wakeup.publish()
-                return toView(created, null)
+                return toView(created)
             })
         }
 
@@ -447,7 +574,7 @@ export class ServiceScheduleService extends Context.Service<
                 }
                 const wakeup = yield* ServiceScheduleWakeup
                 yield* wakeup.publish()
-                return toView(updated, null)
+                return toView(updated)
             })
         }
 
@@ -473,6 +600,158 @@ export class ServiceScheduleService extends Context.Service<
                     .listRuns(input.id, input.limit)
                     .pipe(Effect.orDie)
                 return runs.map(toRunView)
+            })
+        }
+
+        getRun(
+            input: Parameters<ServiceScheduleServiceShape['getRun']>[0]
+        ): ReturnType<ServiceScheduleServiceShape['getRun']> {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.loadForRead(input.id, input.requesterId)
+                const schedules = yield* ServiceScheduleRepository
+                const run = yield* schedules
+                    .findRun(input.id, input.runId)
+                    .pipe(Effect.orDie)
+                if (run === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Run '${input.runId}' not found for schedule '${input.id}'`,
+                        })
+                    )
+                }
+                const attempts = yield* schedules
+                    .listRunAttempts(run.id)
+                    .pipe(Effect.orDie)
+                return {
+                    run: toRunView(run),
+                    attempts: attempts.map(toAttemptView),
+                }
+            })
+        }
+
+        listRunLogs(
+            input: Parameters<ServiceScheduleServiceShape['listRunLogs']>[0]
+        ): ReturnType<ServiceScheduleServiceShape['listRunLogs']> {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.loadForRead(input.id, input.requesterId)
+                const schedules = yield* ServiceScheduleRepository
+                // The run must belong to this schedule; listing by run id alone would
+                // let a caller read another schedule's output through a guessed id.
+                const run = yield* schedules
+                    .findRun(input.id, input.runId)
+                    .pipe(Effect.orDie)
+                if (run === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Run '${input.runId}' not found for schedule '${input.id}'`,
+                        })
+                    )
+                }
+                const logs = yield* schedules
+                    .listRunLogs(run.id, {
+                        afterSequence: input.afterSequence,
+                        limit: input.limit,
+                    })
+                    .pipe(Effect.orDie)
+                const data = logs.data.map(toLogView)
+                return {
+                    data,
+                    nextSequence:
+                        data.length === 0
+                            ? null
+                            : (data[data.length - 1]?.sequence ?? null),
+                    truncated: logs.truncated,
+                }
+            })
+        }
+
+        validate(
+            input: Parameters<ServiceScheduleServiceShape['validate']>[0]
+        ): ReturnType<ServiceScheduleServiceShape['validate']> {
+            const timezone = input.timezone ?? 'UTC'
+            const spec = {
+                kind: input.kind,
+                expression: input.expression,
+                timezone,
+            }
+            const nextRuns: string[] = []
+            let after = new Date()
+            for (let index = 0; index < 5; index += 1) {
+                const next = nextRunAt(spec, after)
+                if (!next.ok) {
+                    return Effect.succeed(
+                        index === 0
+                            ? {
+                                  valid: false,
+                                  reason: next.reason,
+                                  nextRuns: [],
+                              }
+                            : { valid: true, reason: null, nextRuns }
+                    )
+                }
+                nextRuns.push(next.at.toISOString())
+                after = next.at
+            }
+            return Effect.succeed({ valid: true, reason: null, nextRuns })
+        }
+
+        pause(
+            input: Parameters<ServiceScheduleServiceShape['pause']>[0]
+        ): ReturnType<ServiceScheduleServiceShape['pause']> {
+            return Effect.gen({ self: this }, function* () {
+                const current = yield* this.loadForWrite(
+                    input.id,
+                    input.requesterId
+                )
+                if (current.pausedAt !== null) return toView(current)
+
+                const schedules = yield* ServiceScheduleRepository
+                const paused = yield* schedules
+                    .pause(input.id, {
+                        actor: input.requesterId,
+                        reason: input.reason ?? null,
+                        now: new Date(),
+                    })
+                    .pipe(Effect.orDie)
+                if (paused === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Schedule '${input.id}' not found`,
+                        })
+                    )
+                }
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
+                return toView(paused)
+            })
+        }
+
+        resume(
+            input: Parameters<ServiceScheduleServiceShape['resume']>[0]
+        ): ReturnType<ServiceScheduleServiceShape['resume']> {
+            return Effect.gen({ self: this }, function* () {
+                const current = yield* this.loadForWrite(
+                    input.id,
+                    input.requesterId
+                )
+                if (current.pausedAt === null) return toView(current)
+
+                const schedules = yield* ServiceScheduleRepository
+                const resumed = yield* schedules
+                    .resume(input.id, new Date())
+                    .pipe(Effect.orDie)
+                if (resumed === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Schedule '${input.id}' not found`,
+                        })
+                    )
+                }
+                // The clock excluded this schedule while it was paused; wake it so the
+                // resumed occurrence is evaluated now rather than at the old deadline.
+                const wakeup = yield* ServiceScheduleWakeup
+                yield* wakeup.publish()
+                return toView(resumed)
             })
         }
 
@@ -509,6 +788,16 @@ export class ServiceScheduleService extends Context.Service<
                     )
                 }
 
+                if (found.pausedAt !== null) {
+                    // A paused schedule never fires: the clock excludes it and the
+                    // manual door refuses it rather than silently starting work.
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `schedule_paused: '${found.name}' is paused${found.pausedBy === null ? '' : ` by ${found.pausedBy}`}; resume it before running`,
+                        })
+                    )
+                }
+
                 const now = new Date()
                 const running = yield* schedules
                     .listRunning(found.id)
@@ -527,8 +816,19 @@ export class ServiceScheduleService extends Context.Service<
                             scheduleId: found.id,
                             trigger: input.trigger,
                             status: 'skipped',
+                            actor: input.requesterId,
+                            // A manual run is not an occurrence: it consumes no slot.
+                            scheduledFor: null,
+                            attempt: 1,
                         })
                         .pipe(Effect.orDie)
+                    if (skipped === null) {
+                        return yield* Effect.fail(
+                            new RuntimeConflict({
+                                reason: 'The run slot was already claimed; refresh and retry',
+                            })
+                        )
+                    }
                     // The run row is the schedule's anchor; a peer's clock must recompute.
                     const wakeup = yield* ServiceScheduleWakeup
                     yield* wakeup.publish()
@@ -539,10 +839,20 @@ export class ServiceScheduleService extends Context.Service<
                 const run = yield* runner.startRun({
                     scheduleId: found.id,
                     trigger: input.trigger,
+                    actor: input.requesterId,
+                    // A manual run is not an occurrence: it consumes no slot.
+                    scheduledFor: null,
                     ...(overlap.action === 'replace'
                         ? { replaceRunId: overlap.runId }
                         : {}),
                 })
+                if (run === null) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: 'The run slot was already claimed; refresh and retry',
+                        })
+                    )
+                }
                 const wakeup = yield* ServiceScheduleWakeup
                 yield* wakeup.publish()
                 return toRunView(run)

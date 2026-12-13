@@ -13,29 +13,29 @@ import {
     twoFactor,
     user,
     userVapidKeys,
-} from '@deployer/nest-schema/global/identity/auth'
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+} from '@deployer/schema/global/identity/auth'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     authzGrants,
     authzRoles,
-} from '@deployer/nest-schema/global/identity/authz'
-import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
+} from '@deployer/schema/global/identity/authz'
+import { authzEpoch } from '@deployer/schema/global/identity/index'
 import {
     organization,
     organizationMember,
-} from '@deployer/nest-schema/global/identity/organization'
-import { notificationPreferences } from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/identity/organization'
+import { notificationPreferences } from '@deployer/schema/global/platform/notifications'
 import {
     projects,
     projectCollaborators,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     environmentTemplates,
     environments,
     environmentVariables,
     variableTemplates,
-} from '@deployer/nest-schema/global/project/environment'
-import { groupGrants, groups } from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/environment'
+import { groupGrants, groups } from '@deployer/schema/global/project/group'
 import {
     buildFilterCondition,
     listBuilder,

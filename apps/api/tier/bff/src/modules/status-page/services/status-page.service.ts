@@ -1,9 +1,16 @@
-import { Context, Effect } from 'effect'
+import { randomUUID } from 'node:crypto'
+
+import { Context, Effect, Option } from 'effect'
 
 import type {
+    StatusPageIncidentAdmin,
+    StatusPageIncidentCreateInput,
+    StatusPageIncidentUpdateCreateInput,
+    StatusPageIncidentUpdateViewAdmin,
     StatusPageInvalidateInput,
     StatusPagePreview,
     StatusPagePreviewInput,
+    StatusPageSubscribeInput,
     StatusPageValidateInput,
     StatusPageView,
 } from '@deployer/bff-contracts'
@@ -15,6 +22,7 @@ import type {
 } from '@deployer/fleet-contracts'
 import type { GroupTreeView } from '@deployer/project-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
@@ -26,18 +34,36 @@ import {
     type Section,
 } from '../../shared/services/screen-read.service'
 import {
+    StatusPageIncidentNotFoundError,
     StatusPageNotFoundError,
     StatusPageRootNotFoundError,
     StatusPageSlugInvalidError,
     StatusPageSlugTakenError,
+    StatusPageSubscriptionAddressError,
+    StatusPageSubscriptionTokenError,
 } from '../status-page.errors'
-import { composeStatusPageView } from '../status-page.model'
+import {
+    composeStatusPageView,
+    type StatusPagePersistedIncident,
+} from '../status-page.model'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
+    StatusPageEmailPort,
     StatusPageProjectPort,
+    StatusPageStorePort,
+    StatusPageWebhookPort,
     type StatusPageComponentView,
+    type StatusPageIncidentRecord,
+    type StatusPageIncidentUpdateRecord,
+    type StatusPageRecord,
 } from '../status-page.port'
+import {
+    generateSubscriptionToken,
+    hashSubscriptionToken,
+    SUBSCRIPTION_CONFIRM_TTL_MS,
+    tokenMatchesHash,
+} from '../status-page.tokens'
 
 import type { AttentionClientsPort } from '../../attention/attention.ports'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -133,6 +159,87 @@ function rootOf(
     return groups.find((group) => group.parentId === null)
 }
 
+/** Every group at or below `roots` — the preview's component bound (C09). */
+function subtreeOfRoots(
+    groups: GroupTreeView['groups'],
+    roots: readonly string[]
+): Set<string> {
+    const children = new Map<string, string[]>()
+    for (const group of groups) {
+        if (group.parentId === null) continue
+        const holders = children.get(group.parentId)
+        if (holders === undefined) children.set(group.parentId, [group.id])
+        else holders.push(group.id)
+    }
+    const found = new Set(roots)
+    const queue = [...roots]
+    while (queue.length > 0) {
+        const id = queue.pop()
+        if (id === undefined) break
+        for (const child of children.get(id) ?? []) {
+            if (found.has(child)) continue
+            found.add(child)
+            queue.push(child)
+        }
+    }
+    return found
+}
+
+function toPersistedIncident(
+    incident: StatusPageIncidentRecord,
+    updates: readonly StatusPageIncidentUpdateRecord[]
+): StatusPagePersistedIncident {
+    return {
+        title: incident.title,
+        severity: incident.severity,
+        openedAt: incident.openedAt.toISOString(),
+        status: incident.status,
+        updates: updates.map((update) => ({
+            kind: update.kind,
+            body: update.body,
+            at: update.createdAt.toISOString(),
+        })),
+    }
+}
+
+function toAdminIncident(
+    incident: StatusPageIncidentRecord,
+    updates: readonly StatusPageIncidentUpdateRecord[]
+): StatusPageIncidentAdmin {
+    return {
+        id: incident.id,
+        incidentKey: incident.incidentKey,
+        title: incident.title,
+        status: incident.status,
+        severity: incident.severity,
+        openedAt: incident.openedAt.toISOString(),
+        updates: updates.map((update) => ({
+            id: update.id,
+            kind: update.kind,
+            body: update.body,
+            authorUserId: update.authorUserId,
+            at: update.createdAt.toISOString(),
+        })),
+    }
+}
+
+function toAdminUpdate(
+    update: StatusPageIncidentUpdateRecord
+): StatusPageIncidentUpdateViewAdmin {
+    return {
+        id: update.id,
+        kind: update.kind,
+        body: update.body,
+        authorUserId: update.authorUserId,
+        at: update.createdAt.toISOString(),
+    }
+}
+
+const SUBSCRIBER_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** The page row an incident/subscription write lands on. */
+type ResolvedPage = StatusPageRecord
+
 export type StatusPageServiceShape = {
     readonly get: (
         slug: string
@@ -171,7 +278,58 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { readonly ok: true },
         unknown,
-        StatusPageProjectPort | DatabasePort
+        StatusPageProjectPort | ProjectReadsPort | DatabasePort
+    >
+    /** Subscribe a visitor address to a published page; starts `pending`. */
+    readonly subscribe: (
+        slug: string,
+        input: StatusPageSubscribeInput
+    ) => Effect.Effect<
+        { readonly subscribed: true; readonly status: 'pending' },
+        unknown,
+        StatusPageProjectPort | StatusPageStorePort | DatabasePort
+    >
+    /** Spend a confirmation token inside its window. */
+    readonly confirmSubscription: (
+        token: string
+    ) => Effect.Effect<
+        { readonly confirmed: true },
+        unknown,
+        StatusPageStorePort | DatabasePort
+    >
+    /** Stop a subscription with its unsubscribe token. */
+    readonly unsubscribe: (
+        token: string
+    ) => Effect.Effect<
+        { readonly unsubscribed: true },
+        unknown,
+        StatusPageStorePort | DatabasePort
+    >
+    /** The operator's persisted incidents for one root (tree-verified). */
+    readonly listIncidents: (
+        rootId: string
+    ) => Effect.Effect<
+        { items: StatusPageIncidentAdmin[] },
+        unknown,
+        ProjectReadsPort | StatusPageStorePort | DatabasePort
+    >
+    /** Open a persisted incident on the caller's own root. */
+    readonly createIncident: (
+        input: StatusPageIncidentCreateInput,
+        actorUserId: string
+    ) => Effect.Effect<
+        StatusPageIncidentAdmin,
+        unknown,
+        ProjectReadsPort | StatusPageStorePort | DatabasePort
+    >
+    /** Append an update and notify confirmed subscribers. */
+    readonly createIncidentUpdate: (
+        input: StatusPageIncidentUpdateCreateInput,
+        actorUserId: string
+    ) => Effect.Effect<
+        StatusPageIncidentUpdateViewAdmin,
+        unknown,
+        ProjectReadsPort | StatusPageStorePort | DatabasePort
     >
     /** Clear the public cache for the saved/unpublished address and record the audit. */
     readonly invalidate: (
@@ -271,11 +429,104 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
      * sources are read in parallel instead of serially.
      */
     private compose(slug: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projectReads = yield* StatusPageProjectPort
             const project = yield* projectReads.read(slug)
-            if (project === null) {
+
+            // C09: the canonical `status_pages` row wins when it exists. The store
+            // is optional (`serviceOption`) so a deployment — or a spec — without
+            // the canonical wiring keeps answering from the legacy settings path.
+            const storeOption = yield* Effect.serviceOption(StatusPageStorePort)
+            const canonical = Option.isNone(storeOption)
+                ? null
+                : yield* storeOption.value.findPublishedBySlug(slug)
+
+            if (canonical === null && project === null) {
                 return yield* new StatusPageNotFoundError({ slug })
+            }
+
+            // Components: curated rows (shown, in `sort_order`) when present,
+            // else the legacy root-subtree services. Names/active flags come
+            // from the legacy read when it answered; a curated component with
+            // no live service row renders under its display name or "Service".
+            const legacyById = new Map(
+                (project?.services ?? []).map((service) => [
+                    service.id,
+                    service,
+                ])
+            )
+            let services: readonly StatusPageComponentView[]
+            let title: string
+            let message: string
+            let settingsUpdatedAt: Date | null
+            let pageId: string | null
+            if (canonical !== null) {
+                title =
+                    canonical.page.title || project?.settings.title || 'Status'
+                message = canonical.page.message
+                settingsUpdatedAt = canonical.page.updatedAt
+                pageId = canonical.page.id
+                if (canonical.components.length > 0) {
+                    services = canonical.components
+                        .filter((component) => component.isShown)
+                        .map((component) => {
+                            const live = legacyById.get(component.serviceId)
+                            return {
+                                id: component.serviceId,
+                                name:
+                                    component.displayName ??
+                                    live?.name ??
+                                    'Service',
+                                active: live?.active ?? true,
+                            }
+                        })
+                } else {
+                    services = project?.services ?? []
+                }
+            } else {
+                // `project` is non-null here (checked above).
+                title = project?.settings.title ?? 'Status'
+                message = project?.settings.message ?? ''
+                settingsUpdatedAt = project?.settingsUpdatedAt ?? null
+                pageId = null
+                services = project?.services ?? []
+            }
+
+            // Persisted incidents of the canonical page, beside the inbox ledger.
+            let persisted: StatusPagePersistedIncident[] = []
+            if (Option.isSome(storeOption)) {
+                const store = storeOption.value
+                const resolvedPageId =
+                    pageId ??
+                    (project?.rootGroupId !== undefined
+                        ? ((yield* store.findByRootGroupId(project.rootGroupId))
+                              ?.id ?? null)
+                        : null)
+                if (resolvedPageId !== null) {
+                    const openIncidents = yield* optional(
+                        [],
+                        'incidents',
+                        store.listOpenIncidents(resolvedPageId)
+                    )
+                    if (openIncidents !== null) {
+                        const updates = yield* optional(
+                            [],
+                            'incidents',
+                            store.listIncidentUpdates(resolvedPageId)
+                        )
+                        persisted = openIncidents.map((incident) =>
+                            toPersistedIncident(
+                                incident,
+                                (updates ?? []).filter(
+                                    (update) =>
+                                        update.incidentId === incident.id ||
+                                        update.incidentKey ===
+                                            incident.incidentKey
+                                )
+                            )
+                        )
+                    }
+                }
             }
 
             const incidents = yield* IncidentService
@@ -292,9 +543,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                             since: '1970-01-01T00:00:00.000Z',
                             // The page publishes its own services: an incident of any OTHER
                             // tenant service is not this page's to disclose.
-                            serviceIds: project.services.map(
-                                (service) => service.id
-                            ),
+                            serviceIds: services.map((service) => service.id),
                             limit: OPEN_INCIDENT_LIMIT,
                             offset: 0,
                         })
@@ -306,7 +555,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                         sections,
                         'checks',
                         checksPort.publicView(
-                            project.services.map((service) => service.id)
+                            services.map((service) => service.id)
                         )
                     ),
                 ] as const,
@@ -314,11 +563,12 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             )
 
             return composeStatusPageView({
-                title: project.settings.title,
-                message: project.settings.message,
-                settingsUpdatedAt: project.settingsUpdatedAt,
-                services: project.services,
+                title,
+                message,
+                settingsUpdatedAt,
+                services,
                 incidents: open?.items ?? [],
+                persistedIncidents: persisted,
                 openTotal: open?.meta.total ?? null,
                 checks: checkView?.services ?? [],
                 checksGeneratedAt: checkView?.generatedAt ?? null,
@@ -346,10 +596,14 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
 
             const stored = storedSettingsOf(tree, root.id)
             const excluded = reservedSubtree(tree.groups)
+            // C09: the preview shows the root's own subtree, like the public page —
+            // never every service the caller's tree happens to carry.
+            const rootSubtree = subtreeOfRoots(tree.groups, [root.id])
             const services: StatusPageComponentView[] = tree.services
                 .filter(
                     (service) =>
                         service.groupId !== null &&
+                        rootSubtree.has(service.groupId) &&
                         !excluded.has(service.groupId)
                 )
                 .map((service) => ({
@@ -451,6 +705,18 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
         input: StatusPageValidateInput
     ): ReturnType<StatusPageServiceShape['validate']> {
         return Effect.gen(function* () {
+            // C09: the caller must prove the root is in their own tree, exactly
+            // like `preview`/`invalidate`. Without this step any authenticated
+            // user could probe whether an arbitrary slug is already published
+            // (a cross-tenant existence oracle) by naming someone else's root.
+            const projectReads = yield* ProjectReadsPort
+            const tree = yield* projectReads.effect.group.tree({})
+            if (rootOf(tree.groups, input.rootId) === undefined) {
+                return yield* new StatusPageRootNotFoundError({
+                    rootId: input.rootId,
+                })
+            }
+
             // An unpublished draft reserves nothing: the address only matters when a
             // visitor could reach it. The format is still checked so a bad value cannot
             // be stored for a later publish to trip over.
@@ -472,6 +738,22 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                     slug: input.slug.trim(),
                 })
             }
+
+            // The canonical table reserves the same address per tenant.
+            const storeOption = yield* Effect.serviceOption(StatusPageStorePort)
+            if (Option.isSome(storeOption)) {
+                const claimed = yield* storeOption.value.findPublishedBySlug(
+                    input.slug.trim()
+                )
+                if (
+                    claimed !== null &&
+                    claimed.page.rootGroupId !== input.rootId
+                ) {
+                    return yield* new StatusPageSlugTakenError({
+                        slug: input.slug.trim(),
+                    })
+                }
+            }
             return { ok: true as const }
         })
     }
@@ -492,12 +774,19 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 })
             }
 
+            // C09: the stored settings are the truth. The input's slug/enabled are
+            // the panel's claim about what it just saved; trusting them let a
+            // caller audit a "publish" that never happened and clear a cache
+            // entry belonging to a different slug. Only the previous slug (a
+            // pure cache key, harmless to clear) still comes from the input.
+            const stored = storedSettingsOf(tree, root.id)
+            this.forget(stored.slug)
             this.forget(input.slug)
             if (input.previousSlug !== undefined) {
                 this.forget(input.previousSlug)
             }
 
-            const action = input.enabled
+            const action = stored.enabled
                 ? ('status-page.publish' as const)
                 : ('status-page.unpublish' as const)
             const audit = yield* PlatformAuditService
@@ -511,7 +800,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 resourceId: input.rootId,
                 summary:
                     action === 'status-page.publish'
-                        ? `Published the status page at /status/${input.slug.trim()}`
+                        ? `Published the status page at /status/${stored.slug}`
                         : 'Unpublished the status page',
                 metadata: {
                     method: 'POST',
@@ -521,6 +810,390 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             })
 
             return { invalidated: true as const, action }
+        })
+    }
+
+    /** The canonical page behind a public slug, or the typed 404. */
+    private resolvePublishedPage(
+        slug: string
+    ): Effect.Effect<
+        ResolvedPage | null,
+        unknown,
+        StatusPageStorePort | StatusPageProjectPort | DatabasePort
+    > {
+        return Effect.gen(function* () {
+            const store = yield* StatusPageStorePort
+            const canonical = yield* store.findPublishedBySlug(slug)
+            if (canonical !== null) return canonical.page
+            const projectReads = yield* StatusPageProjectPort
+            const project = yield* projectReads.read(slug)
+            if (project === null || project.rootGroupId === undefined) {
+                return null
+            }
+            return yield* store.findByRootGroupId(project.rootGroupId)
+        })
+    }
+
+    /** Prove `rootId` is a root in the caller's tree; answer the root row. */
+    private requireRoot(rootId: string): Effect.Effect<
+        {
+            readonly tree: GroupTreeView
+            readonly root: GroupTreeView['groups'][number]
+        },
+        unknown,
+        ProjectReadsPort
+    > {
+        return Effect.gen(function* () {
+            const projectReads = yield* ProjectReadsPort
+            const tree = yield* projectReads.effect.group.tree({})
+            const root = rootOf(tree.groups, rootId)
+            if (root === undefined) {
+                return yield* new StatusPageRootNotFoundError({ rootId })
+            }
+            return { tree, root }
+        })
+    }
+
+    /** The page an operator write lands on (created as a draft when absent). */
+    private requirePageForRoot(
+        rootId: string
+    ): Effect.Effect<
+        ResolvedPage,
+        unknown,
+        ProjectReadsPort | StatusPageStorePort | DatabasePort
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const { tree, root } = yield* this.requireRoot(rootId)
+            const store = yield* StatusPageStorePort
+            const existing = yield* store.findByRootGroupId(root.id)
+            if (existing !== null) return existing
+            const stored = storedSettingsOf(tree, root.id)
+            return yield* store.ensurePageForRoot({
+                organizationId: currentOrganizationId(),
+                rootGroupId: root.id,
+                slug: stored.slug === '' ? 'status' : stored.slug,
+                title: stored.title === '' ? root.name : stored.title,
+                message: stored.message,
+            })
+        })
+    }
+
+    subscribe(
+        slug: string,
+        input: StatusPageSubscribeInput
+    ): ReturnType<StatusPageServiceShape['subscribe']> {
+        return Effect.gen({ self: this }, function* () {
+            const address = input.address.trim()
+            if (input.channel === 'email') {
+                if (!SUBSCRIBER_EMAIL.test(address)) {
+                    return yield* new StatusPageSubscriptionAddressError({
+                        reason: 'Enter a valid email address.',
+                    })
+                }
+            } else {
+                let parsed: URL | null = null
+                try {
+                    parsed = new URL(address)
+                } catch {
+                    parsed = null
+                }
+                if (
+                    parsed === null ||
+                    parsed.protocol !== 'https:' ||
+                    parsed.username !== '' ||
+                    parsed.password !== ''
+                ) {
+                    return yield* new StatusPageSubscriptionAddressError({
+                        reason: 'Enter an https webhook URL without credentials.',
+                    })
+                }
+            }
+
+            const page: ResolvedPage | null =
+                yield* this.resolvePublishedPage(slug)
+            if (page === null) {
+                return yield* new StatusPageNotFoundError({ slug })
+            }
+
+            const store = yield* StatusPageStorePort
+            const confirmToken = generateSubscriptionToken()
+            const unsubscribeToken = generateSubscriptionToken()
+            const subscriber = yield* store.createSubscriber({
+                statusPageId: page.id,
+                channel: input.channel,
+                address,
+                confirmTokenHash: hashSubscriptionToken(confirmToken),
+                unsubscribeTokenHash: hashSubscriptionToken(unsubscribeToken),
+                confirmExpiresAt: new Date(
+                    Date.now() + SUBSCRIPTION_CONFIRM_TTL_MS
+                ),
+            })
+
+            // Best-effort confirmation delivery, recorded either way. A failed
+            // send never un-subscribes the row — it stays pending and visible.
+            const confirmUrl = `/status/subscriptions/confirm?token=${confirmToken}`
+            const unsubscribeUrl = `/status/subscriptions/unsubscribe?token=${unsubscribeToken}`
+            if (input.channel === 'email') {
+                const emailOption =
+                    yield* Effect.serviceOption(StatusPageEmailPort)
+                const outcome = Option.isNone(emailOption)
+                    ? { delivered: false, error: 'email delivery is not wired' }
+                    : yield* emailOption.value
+                          .send({
+                              to: address,
+                              subject: `Confirm your ${page.title || 'status page'} subscription`,
+                              text: `Confirm your subscription:\n${confirmUrl}\nThis link expires soon. Ignore this message if you did not subscribe.\nUnsubscribe anytime:\n${unsubscribeUrl}`,
+                          })
+                          .pipe(
+                              Effect.as({ delivered: true, error: null }),
+                              Effect.catch((error) =>
+                                  Effect.succeed({
+                                      delivered: false,
+                                      error:
+                                          error instanceof Error
+                                              ? error.message
+                                              : 'email delivery failed',
+                                  })
+                              )
+                          )
+                yield* store.recordDelivery({
+                    subscriberId: subscriber.id,
+                    incidentUpdateId: null,
+                    attempt: 1,
+                    responseStatus: null,
+                    error: outcome.error,
+                    deliveredAt: outcome.delivered ? new Date() : null,
+                })
+            } else {
+                const webhookOption = yield* Effect.serviceOption(
+                    StatusPageWebhookPort
+                )
+                if (Option.isSome(webhookOption)) {
+                    const outcome = yield* webhookOption.value.deliver({
+                        url: address,
+                        body: JSON.stringify({
+                            type: 'status-page.confirmation',
+                            page: page.title,
+                            confirmUrl,
+                        }),
+                    })
+                    yield* store.recordDelivery({
+                        subscriberId: subscriber.id,
+                        incidentUpdateId: null,
+                        attempt: 1,
+                        responseStatus: outcome.responseStatus,
+                        error: outcome.error,
+                        deliveredAt: outcome.delivered ? new Date() : null,
+                    })
+                }
+            }
+
+            return { subscribed: true as const, status: 'pending' as const }
+        })
+    }
+
+    confirmSubscription(
+        token: string
+    ): ReturnType<StatusPageServiceShape['confirmSubscription']> {
+        return Effect.gen(function* () {
+            const store = yield* StatusPageStorePort
+            const presentedHash = hashSubscriptionToken(token.trim())
+            const subscriber =
+                yield* store.findSubscriberByConfirmHash(presentedHash)
+            // One refusal for unknown, spent and lapsed alike: no oracle.
+            if (
+                subscriber === null ||
+                !tokenMatchesHash(token.trim(), subscriber.confirmTokenHash) ||
+                subscriber.status !== 'pending' ||
+                subscriber.confirmExpiresAt.getTime() <= Date.now()
+            ) {
+                return yield* new StatusPageSubscriptionTokenError({
+                    reason: 'invalid-or-expired',
+                })
+            }
+            yield* store.setSubscriberStatus(subscriber.id, {
+                status: 'confirmed',
+                confirmedAt: new Date(),
+            })
+            return { confirmed: true as const }
+        })
+    }
+
+    unsubscribe(
+        token: string
+    ): ReturnType<StatusPageServiceShape['unsubscribe']> {
+        return Effect.gen(function* () {
+            const store = yield* StatusPageStorePort
+            const presentedHash = hashSubscriptionToken(token.trim())
+            const subscriber =
+                yield* store.findSubscriberByUnsubscribeHash(presentedHash)
+            if (
+                subscriber === null ||
+                !tokenMatchesHash(token.trim(), subscriber.unsubscribeTokenHash)
+            ) {
+                return yield* new StatusPageSubscriptionTokenError({
+                    reason: 'invalid',
+                })
+            }
+            if (subscriber.status !== 'unsubscribed') {
+                yield* store.setSubscriberStatus(subscriber.id, {
+                    status: 'unsubscribed',
+                    unsubscribedAt: new Date(),
+                })
+            }
+            return { unsubscribed: true as const }
+        })
+    }
+
+    listIncidents(
+        rootId: string
+    ): ReturnType<StatusPageServiceShape['listIncidents']> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.requireRoot(rootId)
+            const store = yield* StatusPageStorePort
+            const page = yield* store.findByRootGroupId(rootId)
+            if (page === null) return { items: [] }
+            const incidents = yield* store.listIncidents(page.id)
+            return {
+                items: incidents.map((incident) =>
+                    toAdminIncident(incident, incident.updates)
+                ),
+            }
+        })
+    }
+
+    createIncident(
+        input: StatusPageIncidentCreateInput,
+        actorUserId: string
+    ): ReturnType<StatusPageServiceShape['createIncident']> {
+        return Effect.gen({ self: this }, function* () {
+            const page = yield* this.requirePageForRoot(input.rootId)
+            const store = yield* StatusPageStorePort
+            const incident = yield* store.createIncident({
+                statusPageId: page.id,
+                incidentKey: `manual:${randomUUID()}`,
+                title: input.title.trim(),
+                status: input.status,
+                severity: input.severity,
+            })
+            this.forget(page.slug)
+            void actorUserId
+            return toAdminIncident(incident, [])
+        })
+    }
+
+    createIncidentUpdate(
+        input: StatusPageIncidentUpdateCreateInput,
+        actorUserId: string
+    ): ReturnType<StatusPageServiceShape['createIncidentUpdate']> {
+        return Effect.gen({ self: this }, function* () {
+            const page = yield* this.requirePageForRoot(input.rootId)
+            const store = yield* StatusPageStorePort
+
+            let incident: StatusPageIncidentRecord | null = null
+            if (input.incidentId !== undefined) {
+                const byId = yield* store.findIncidentById(input.incidentId)
+                if (byId !== null && byId.statusPageId === page.id) {
+                    incident = byId
+                }
+            }
+            if (incident === null && input.incidentKey !== undefined) {
+                incident = yield* store.findIncidentByKey(
+                    page.id,
+                    input.incidentKey
+                )
+            }
+            if (incident === null) {
+                return yield* new StatusPageIncidentNotFoundError({
+                    incidentId: input.incidentId ?? null,
+                })
+            }
+
+            const update = yield* store.addIncidentUpdate({
+                statusPageId: page.id,
+                incidentId: incident.id,
+                incidentKey: incident.incidentKey,
+                kind: input.kind,
+                body: input.body.trim(),
+                authorUserId: actorUserId,
+            })
+            this.forget(page.slug)
+
+            // Notify confirmed subscribers. Every attempt is a delivery row;
+            // a failed attempt never fails the publish that precedes it.
+            const subscribers = yield* store.listConfirmedSubscribers(page.id)
+            const emailOption = yield* Effect.serviceOption(StatusPageEmailPort)
+            const webhookOption = yield* Effect.serviceOption(
+                StatusPageWebhookPort
+            )
+            for (const subscriber of subscribers) {
+                const attempt =
+                    (yield* store.countDeliveries(subscriber.id, update.id)) + 1
+                const body = JSON.stringify({
+                    type: 'status-page.incident-update',
+                    incident: incident.title,
+                    kind: update.kind,
+                    body: update.body,
+                    at: update.createdAt.toISOString(),
+                })
+                let outcome: {
+                    delivered: boolean
+                    responseStatus: number | null
+                    error: string | null
+                }
+                if (subscriber.channel === 'email') {
+                    outcome = Option.isNone(emailOption)
+                        ? {
+                              delivered: false,
+                              responseStatus: null,
+                              error: 'email delivery is not wired',
+                          }
+                        : yield* emailOption.value
+                              .send({
+                                  to: subscriber.address,
+                                  subject: incident.title,
+                                  text: `${incident.title}\n${update.body}`,
+                              })
+                              .pipe(
+                                  Effect.as({
+                                      delivered: true,
+                                      responseStatus: null,
+                                      error: null,
+                                  }),
+                                  Effect.catch((error) =>
+                                      Effect.succeed({
+                                          delivered: false,
+                                          responseStatus: null,
+                                          error:
+                                              error instanceof Error
+                                                  ? error.message
+                                                  : 'email delivery failed',
+                                      })
+                                  )
+                              )
+                } else {
+                    outcome = Option.isNone(webhookOption)
+                        ? {
+                              delivered: false,
+                              responseStatus: null,
+                              error: 'webhook delivery is not wired',
+                          }
+                        : yield* webhookOption.value.deliver({
+                              url: subscriber.address,
+                              body,
+                          })
+                }
+                yield* store.recordDelivery({
+                    subscriberId: subscriber.id,
+                    incidentUpdateId: update.id,
+                    attempt,
+                    responseStatus: outcome.responseStatus,
+                    error: outcome.error,
+                    deliveredAt: outcome.delivered ? new Date() : null,
+                })
+            }
+
+            return toAdminUpdate(update)
         })
     }
 

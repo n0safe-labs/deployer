@@ -33,7 +33,7 @@
     "dependencies": {
         "@deployer/contracts-entities": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
-        "@deployer/nest-schema": "*",
+        "@deployer/schema": "*",
         "@deployer/node-agent-contracts": "*",
         "drizzle-orm": "catalog:database",
         "effect": "catalog:effect"

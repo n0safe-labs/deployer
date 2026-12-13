@@ -1,11 +1,8 @@
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import {
-    groupSettings,
-    groups,
-} from '@deployer/nest-schema/global/project/group'
+import { services } from '@deployer/schema/global/project/deployment'
+import { groupSettings, groups } from '@deployer/schema/global/project/group'
 import {
     DatabasePort,
     storage,
@@ -205,6 +202,11 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                     .filter((group) => group.reserved)
                     .map((group) => group.id)
             )
+            // C09 fix: components are the published root's OWN subtree, never the
+            // whole organization. A sibling root's services must not appear on
+            // this page (the curated `status_page_components` rows, when present,
+            // narrow this further in the canonical path).
+            const rootSubtree = subtree(ownerGroups, [published.id])
 
             const serviceRows = yield* storage(database, (db) =>
                 db
@@ -215,16 +217,12 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                         isActive: services.isActive,
                     })
                     .from(services)
-                    .where(
-                        inArray(
-                            services.groupId,
-                            ownerGroups.map((group) => group.id)
-                        )
-                    )
+                    .where(inArray(services.groupId, [...rootSubtree]))
             )
 
             const settings = byGroup.get(published.id) ?? new Map()
             const view: StatusPageProjectView = {
+                rootGroupId: published.id,
                 settings: {
                     slug: requested,
                     title:

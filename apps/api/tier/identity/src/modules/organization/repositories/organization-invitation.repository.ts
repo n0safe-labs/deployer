@@ -14,7 +14,7 @@ import {
     organizationInvitation,
     organizationMember,
     user,
-} from '@deployer/nest-schema/global/identity/index'
+} from '@deployer/schema/global/identity/index'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

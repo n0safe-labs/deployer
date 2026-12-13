@@ -1,8 +1,8 @@
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { environmentVariables } from '@deployer/nest-schema/global/project/environment'
+import { services } from '@deployer/schema/global/project/deployment'
+import { environmentVariables } from '@deployer/schema/global/project/environment'
 import {
     parseExternalSecretReference,
     secretsProviderKindLabel,

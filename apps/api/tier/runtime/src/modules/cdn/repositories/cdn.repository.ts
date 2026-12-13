@@ -2,7 +2,7 @@ import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { projects } from '@deployer/nest-schema/global/project/deployment'
+import { projects } from '@deployer/schema/global/project/deployment'
 import {
     cdnConfigurations,
     cdnPurges,
@@ -13,8 +13,8 @@ import {
     type CdnPurgeOutcome,
     type CdnPurgeReasonCode,
     type CdnPurgeRow,
-} from '@deployer/nest-schema/global/runtime/cdn'
-import { ingressLanePublications } from '@deployer/nest-schema/global/traefik/index'
+} from '@deployer/schema/global/runtime/cdn'
+import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 import type { PublishedLaneDocument } from '@deployer/shared/core/modules/traefik/services/published-ingress'
 

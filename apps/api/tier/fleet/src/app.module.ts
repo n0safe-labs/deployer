@@ -30,6 +30,8 @@ import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { GitProvidersModule } from './modules/git-providers/git-providers.module'
+import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { PlatformModule } from './modules/platform/platform.module'
@@ -172,6 +174,8 @@ export class FleetServiceModule extends createModuleContext({
         PlatformModule,
         IngressModule,
         ProvidersModule,
+        GitProvidersModule,
+        PreviewsModule,
         ProviderSchemaModule,
         ReachabilityModule,
         StatusChecksModule,

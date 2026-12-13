@@ -78,6 +78,10 @@ export const managedDatabaseSchema = z.object({
     status: managedDatabaseStatusSchema,
     publicPort: z.number().int().nullable(),
     publicPortExpiresAt: z.date().nullable(),
+    /** CPU limit in millicores; `null` when no limit was recorded (pre-resize rows). */
+    cpuLimitMillicores: z.number().int().nullable(),
+    /** Memory limit in MiB; `null` when no limit was recorded (pre-resize rows). */
+    memoryLimitMb: z.number().int().nullable(),
     metadata: z.record(z.string(), z.unknown()).nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),

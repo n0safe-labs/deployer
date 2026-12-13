@@ -1,17 +1,17 @@
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { alertRuleEscalationBindings } from '@deployer/nest-schema/global/platform/alert-evaluator'
+import { alertRuleEscalationBindings } from '@deployer/schema/global/platform/alert-evaluator'
 import {
     notificationRoutes,
     notificationRouteAcks,
     notificationRouteAlertRules,
     notificationRouteDigests,
-} from '@deployer/nest-schema/global/platform/notification-route'
+} from '@deployer/schema/global/platform/notification-route'
 import {
     notificationEscalationPolicies,
     type NotificationSeverity,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import {
     DatabasePort,
     storage,

@@ -5,7 +5,7 @@ import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentTriggerEvents,
     type DeploymentTriggerEventRow,
-} from '@deployer/nest-schema/global/runtime/deployment-trigger-event'
+} from '@deployer/schema/global/runtime/deployment-trigger-event'
 
 import {
     RuntimeDatabasePort,

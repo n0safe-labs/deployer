@@ -2,7 +2,7 @@ import { Context, Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { SafeHttpShape } from '@deployer/effect-infra'
-import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 
 import { DeploymentProbePort } from '../deployment.ports'

@@ -164,6 +164,65 @@ class DatabasesServiceImpl {
         })
     }
 
+    operations(input: DatabaseInput<'operations'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.operations(input)
+        })
+    }
+
+    operation(input: DatabaseInput<'operation'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.operation(input)
+        })
+    }
+
+    /** The runtime probes the engine; `ready` is never derived from the row. */
+    health(input: DatabaseInput<'health'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.health(input)
+        })
+    }
+
+    resize(input: DatabaseInput<'resize'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.resize(input)
+        })
+    }
+
+    upgradeEngine(input: DatabaseInput<'upgradeEngine'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.upgradeEngine(input)
+        })
+    }
+
+    /** A manual rotation; the runtime never returns the password. */
+    rotateCredentials(input: DatabaseInput<'rotateCredentials'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.rotateCredentials(input)
+        })
+    }
+
+    restore(input: DatabaseInput<'restore'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.restore(input)
+        })
+    }
+
+    /** The plan carries the one-shot token; the BFF never caches or logs it. */
+    deletePlan(input: DatabaseInput<'deletePlan'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.deletePlan(input)
+        })
+    }
+
     backupScheduleList(input: DatabaseInput<'backupScheduleList'>) {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()

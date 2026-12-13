@@ -4,6 +4,11 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
+import {
+    builderUnavailable,
+    type BuilderUnavailable,
+} from './builder-unavailable.error'
+
 import type { BuilderStrategy } from './base/builder-strategy.interface'
 
 /**
@@ -50,7 +55,7 @@ export type BuilderRegistryShape = ServiceLifecycleShape & {
     readonly resolve: (
         builderType: string,
         options?: { readonly allowUnavailable?: boolean }
-    ) => Effect.Effect<BuilderStrategy, RuntimeInvalid>
+    ) => Effect.Effect<BuilderStrategy, RuntimeInvalid | BuilderUnavailable>
     /** True when a builder is both registered AND runnable. */
     readonly isSupported: (builderType: string) => Effect.Effect<boolean>
     readonly onModuleInit: () => Effect.Effect<void>
@@ -104,7 +109,13 @@ export class BuilderRegistryImpl implements BuilderRegistryShape {
                     )
                     return strategy
                 }
-                return yield* new RuntimeInvalid({
+                // Typed `builder_unavailable`: the builder is known, its tool is
+                // not on this node. Callers (and the attempt ledger) switch on
+                // `code`, and no image/digest is ever synthesised for it.
+                return yield* builderUnavailable({
+                    builderType: strategy.builderType,
+                    tool: strategy.toolName?.() ?? null,
+                    installHint: strategy.installHint?.() ?? null,
                     reason: `Builder '${builderType}' is registered but unavailable: ${strategy.unavailableReason()}`,
                 })
             }

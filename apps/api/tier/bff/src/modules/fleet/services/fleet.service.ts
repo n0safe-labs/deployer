@@ -345,8 +345,12 @@ class FleetServiceImpl {
                 allocation,
                 metrics,
                 metricsWindowMinutes: windowMinutes,
+                // Pending admissions are an overview fact; this page has no panel
+                // for them, so a failed admissions read is not a missing section.
                 notChecked: unread<FleetNodeDetail['notChecked'][number]>([
-                    ...core.sections,
+                    ...core.sections.filter(
+                        (section) => section.name !== 'admissions'
+                    ),
                     ...extra,
                 ]),
                 generatedAt: now(),

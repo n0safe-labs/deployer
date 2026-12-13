@@ -12,7 +12,7 @@ import {
     type IngressStoreShape,
     type RouteRow,
 } from '../repositories/ingress.repository'
-import type { IngressConfigSnapshotRow } from '@deployer/nest-schema/global/traefik/ingress'
+import type { IngressConfigSnapshotRow } from '@deployer/schema/global/traefik/ingress'
 import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 import type { BoundaryGroupPolicy } from '../repositories/ingress.repository'
 

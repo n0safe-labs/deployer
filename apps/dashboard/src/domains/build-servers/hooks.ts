@@ -1,16 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     BuildServerTestResult,
     BuildServerUpdate,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { buildServersEndpoints } from './endpoints'
+import { buildServersInvalidations } from './invalidations'
 import { buildServerTestSummary } from './model'
 
 /**
@@ -20,11 +22,9 @@ import { buildServerTestSummary } from './model'
  * every mutation invalidates the whole small scope so the form, the status and
  * the last test agree after a save or a test.
  */
-const SCOPE = [orpc.buildServers.key()] as const
-
 export function useBuildServer() {
     return useQuery({
-        ...orpc.buildServers.get.queryOptions({ input: {} }),
+        ...buildServersEndpoints.get.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         staleTime: 30_000,
         refetchOnWindowFocus: false,
@@ -34,7 +34,7 @@ export function useBuildServer() {
 
 export function useBuildServerStatus() {
     return useQuery({
-        ...orpc.buildServers.status.queryOptions({ input: {} }),
+        ...buildServersEndpoints.status.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         // The status is one live probe per page open / Test, never a poll.
         // Focus and reconnect must not turn that into a background probe.
@@ -44,28 +44,40 @@ export function useBuildServerStatus() {
 }
 
 export function useSaveBuildServer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        buildServersEndpoints,
+        buildServersInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save build server',
         success: (saved) => `${saved.name} saved`,
         mutationFn: (input: BuildServerUpdate) =>
-            orpcClient.buildServers.update(input),
-        invalidate: SCOPE,
+            buildServersEndpoints.update.call(input),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useTestBuildServer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        buildServersEndpoints,
+        buildServersInvalidations,
+        qc
+    )
     return useMutationToast<
         BuildServerTestResult,
         Error,
         Record<string, never>
     >({
-        ...orpc.buildServers.test.mutationOptions(),
+        ...buildServersEndpoints.test.mutationOptions(),
         label: 'Test build server',
         success: (result) => buildServerTestSummary(result),
         // An unreachable daemon is a result, not a failed request: report it
         // as a failure with the probe's own sentence.
         successWhen: (result) => result.reachable,
         failure: (result) => result.error ?? buildServerTestSummary(result),
-        invalidate: SCOPE,
+        onSuccess: enhanced.test.withInvalidationOnSuccess(() => undefined),
     })
 }

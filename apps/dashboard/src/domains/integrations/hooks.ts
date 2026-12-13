@@ -8,9 +8,12 @@ import {
 
 import { notify } from '@deployer/ui/dashboard'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { integrationsEndpoints } from './endpoints'
+import { integrationsInvalidations } from './invalidations'
 
 /**
  * Data hooks for Settings → Integrations.
@@ -20,22 +23,11 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * There is no polling: the delivery log is a durable ledger, read when opened.
  */
 
-const GIT = orpc.integrations.gitProviders.key()
-const CHANNELS = orpc.integrations.channels.key()
-const DELIVERIES = orpc.integrations.deliveries.key()
-const WEBHOOKS = orpc.integrations.webhooks.key()
-const PUSH = orpc.integrations.push.key()
-
-/** Writes to a GitHub app also change the app list the webhooks page shows. */
-const AFTER_GIT_WRITE = [GIT, WEBHOOKS] as const
-/** A channel write changes the list, the webhook channels and what the log can name. */
-const AFTER_CHANNEL_WRITE = [CHANNELS, WEBHOOKS, DELIVERIES] as const
-
 // ─── Git providers ──────────────────────────────────────────────────────────
 
 export function useGitProviders() {
     return useQuery({
-        ...orpc.integrations.gitProviders.list.queryOptions({ input: {} }),
+        ...integrationsEndpoints.gitProvidersList.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -47,7 +39,7 @@ export function useGitProviders() {
  */
 export function useGitProvider(id: string) {
     return useQuery({
-        ...orpc.integrations.gitProviders.get.queryOptions({
+        ...integrationsEndpoints.gitProvidersGet.queryOptions({
             input: { params: { id } },
         }),
         enabled: id !== '',
@@ -62,7 +54,7 @@ export function useGitProvider(id: string) {
  */
 export function useGithubAppCheck(id: string, enabled: boolean) {
     return useQuery({
-        ...orpc.integrations.githubAppCheck.queryOptions({
+        ...integrationsEndpoints.githubAppCheck.queryOptions({
             input: { params: { id } },
         }),
         enabled,
@@ -79,7 +71,7 @@ export function useGithubAppCheck(id: string, enabled: boolean) {
  */
 export function useGithubRepos(id: string | null, enabled: boolean) {
     return useQuery({
-        ...orpc.integrations.githubRepos.queryOptions({
+        ...integrationsEndpoints.githubRepos.queryOptions({
             input: { params: { id: id ?? '' } },
         }),
         enabled: enabled && id !== null && id !== '',
@@ -96,7 +88,7 @@ export function useGithubBranches(
     enabled: boolean
 ) {
     return useQuery({
-        ...orpc.integrations.githubBranches.queryOptions({
+        ...integrationsEndpoints.githubBranches.queryOptions({
             input: {
                 params: { id: id ?? '', owner, repo },
             },
@@ -119,7 +111,7 @@ export function useGithubDetect(
     options: { ref?: string; composeFile?: string } = {}
 ) {
     return useQuery({
-        ...orpc.integrations.githubDetect.queryOptions({
+        ...integrationsEndpoints.githubDetect.queryOptions({
             input: {
                 params: { id: id ?? '', owner, repo },
                 query: {
@@ -140,45 +132,69 @@ export function useGithubDetect(
 }
 
 export function useCreateGithubApp() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubAppCreate.mutationOptions(),
+        ...integrationsEndpoints.githubAppCreate.mutationOptions(),
         label: 'Add GitHub app',
         success: (app) => `GitHub app ${app.name} added`,
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubAppCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useCreateGithubToken() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubTokenCreate.mutationOptions(),
+        ...integrationsEndpoints.githubTokenCreate.mutationOptions(),
         label: 'Add GitHub token',
         success: (app) => `GitHub token ${app.name} added`,
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubTokenCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdateGithubApp() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubAppUpdate.mutationOptions(),
+        ...integrationsEndpoints.githubAppUpdate.mutationOptions(),
         label: 'Save GitHub app',
         success: (app) => `GitHub app ${app.name} saved`,
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubAppUpdate.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteGithubApp() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubAppDelete.mutationOptions(),
+        ...integrationsEndpoints.githubAppDelete.mutationOptions(),
         label: 'Delete GitHub app',
         success: 'GitHub app deleted',
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubAppDelete.withInvalidationOnSuccess(),
     })
 }
 
 /** Step 1 of "Create with GitHub". The page then posts the manifest to GitHub. */
 export function useStartGithubManifest() {
     return useMutationToast({
-        ...orpc.integrations.githubManifestStart.mutationOptions(),
+        ...integrationsEndpoints.githubManifestStart.mutationOptions(),
         label: 'Create GitHub app',
         success: 'Opening GitHub',
     })
@@ -186,39 +202,63 @@ export function useStartGithubManifest() {
 
 /** Step 2: GitHub sent the browser back with a code. */
 export function useFinishGithubManifest() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubManifestFinish.mutationOptions(),
+        ...integrationsEndpoints.githubManifestFinish.mutationOptions(),
         label: 'Save the GitHub app',
         success: 'GitHub app saved',
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubManifestFinish.withInvalidationOnSuccess(),
     })
 }
 
 /** Step 3: the app was installed on GitHub. */
 export function useFinishGithubInstall() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.githubInstallFinish.mutationOptions(),
+        ...integrationsEndpoints.githubInstallFinish.mutationOptions(),
         label: 'Record the installation',
         success: 'GitHub app installed',
-        invalidate: AFTER_GIT_WRITE,
+        onSuccess: enhanced.githubInstallFinish.withInvalidationOnSuccess(),
     })
 }
 
 export function useCreateGitlabAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.gitlabAccountCreate.mutationOptions(),
+        ...integrationsEndpoints.gitlabAccountCreate.mutationOptions(),
         label: 'Add GitLab account',
         success: (account) => `GitLab account ${account.name} added`,
-        invalidate: [GIT],
+        onSuccess: enhanced.gitlabAccountCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteGitlabAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.gitlabAccountDelete.mutationOptions(),
+        ...integrationsEndpoints.gitlabAccountDelete.mutationOptions(),
         label: 'Delete GitLab account',
         success: 'GitLab account deleted',
-        invalidate: [GIT],
+        onSuccess: enhanced.gitlabAccountDelete.withInvalidationOnSuccess(),
     })
 }
 
@@ -226,36 +266,54 @@ export function useDeleteGitlabAccount() {
 
 export function useChannels() {
     return useQuery({
-        ...orpc.integrations.channels.queryOptions({ input: {} }),
+        ...integrationsEndpoints.channels.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCreateChannel() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.channelCreate.mutationOptions(),
+        ...integrationsEndpoints.channelCreate.mutationOptions(),
         label: 'Add channel',
         success: (channel) => `Channel ${channel.name} added`,
-        invalidate: AFTER_CHANNEL_WRITE,
+        onSuccess: enhanced.channelCreate.withInvalidationOnSuccess(),
     })
 }
 
 /** The wording is the caller's: the same call saves a form and flips a switch. */
 export function useUpdateChannel(copy: { label: string; success: string }) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.channelUpdate.mutationOptions(),
+        ...integrationsEndpoints.channelUpdate.mutationOptions(),
         label: copy.label,
         success: copy.success,
-        invalidate: AFTER_CHANNEL_WRITE,
+        onSuccess: enhanced.channelUpdate.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteChannel() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.channelDelete.mutationOptions(),
+        ...integrationsEndpoints.channelDelete.mutationOptions(),
         label: 'Delete channel',
         success: 'Channel deleted',
-        invalidate: AFTER_CHANNEL_WRITE,
+        onSuccess: enhanced.channelDelete.withInvalidationOnSuccess(),
     })
 }
 
@@ -265,26 +323,35 @@ export function useDeleteChannel() {
  */
 export function useTestChannel() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutation({
-        ...orpc.integrations.channelTest.mutationOptions(),
-        onSuccess: (result) => {
-            for (const key of AFTER_CHANNEL_WRITE) {
-                void queryClient.invalidateQueries({ queryKey: key })
+        ...integrationsEndpoints.channelTest.mutationOptions(),
+        onSuccess: enhanced.channelTest.withInvalidationOnSuccess((result) => {
+            const testResult = result as {
+                delivered: boolean
+                statusCode: number | null
+                error?: string | null
             }
-            if (result.delivered) {
+            if (testResult.delivered) {
                 notify.success(
                     'Test delivered',
-                    result.statusCode === null
+                    testResult.statusCode === null
                         ? undefined
-                        : `The target answered HTTP ${String(result.statusCode)}.`
+                        : `The target answered HTTP ${String(testResult.statusCode)}.`
                 )
             } else {
                 notify.failure(
                     'deliver the test',
-                    new Error(result.error ?? 'The target did not accept it.')
+                    new Error(
+                        testResult.error ?? 'The target did not accept it.'
+                    )
                 )
             }
-        },
+        }),
         onError: (error) => {
             notify.failure('send the test', error)
         },
@@ -296,7 +363,7 @@ export function useTestChannel() {
 /** The log, newest first, paged by the cursor the server hands back. */
 export function useDeliveries(filter: { channelId: string }) {
     return useInfiniteQuery({
-        ...orpc.integrations.deliveries.infiniteOptions({
+        ...integrationsEndpoints.deliveries.infiniteOptions({
             input: (cursor: string | undefined) => ({
                 ...(filter.channelId === ''
                     ? {}
@@ -314,7 +381,7 @@ export function useDeliveries(filter: { channelId: string }) {
 
 export function useWebhooks() {
     return useQuery({
-        ...orpc.integrations.webhooks.queryOptions({ input: {} }),
+        ...integrationsEndpoints.webhooks.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -323,33 +390,45 @@ export function useWebhooks() {
 
 export function usePushDevices() {
     return useQuery({
-        ...orpc.integrations.push.queryOptions({ input: {} }),
+        ...integrationsEndpoints.push.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 /** Wording is the caller's: turning on is not the same sentence as removing another device. */
 export function usePushSubscribe() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.pushSubscribe.mutationOptions(),
+        ...integrationsEndpoints.pushSubscribe.mutationOptions(),
         label: 'Turn on notifications',
         success: 'Notifications are on for this browser',
-        invalidate: [PUSH],
+        onSuccess: enhanced.pushSubscribe.withInvalidationOnSuccess(),
     })
 }
 
 export function usePushUnsubscribe(copy: { label: string; success: string }) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.integrations.pushUnsubscribe.mutationOptions(),
+        ...integrationsEndpoints.pushUnsubscribe.mutationOptions(),
         label: copy.label,
         success: copy.success,
-        invalidate: [PUSH],
+        onSuccess: enhanced.pushUnsubscribe.withInvalidationOnSuccess(),
     })
 }
 
 export function usePushTest() {
     return useMutation({
-        ...orpc.integrations.pushTest.mutationOptions(),
+        ...integrationsEndpoints.pushTest.mutationOptions(),
         onError: (error) => {
             notify.failure('send the test notification', error)
         },

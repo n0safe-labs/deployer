@@ -21,7 +21,7 @@ import type {
     BillingPaymentMethodRow,
     BillingPlanPriceRow,
     BillingSubscriptionRow,
-} from '@deployer/nest-schema/global/billing/account'
+} from '@deployer/schema/global/billing/account'
 import type {
     BudgetAlertRow,
     BudgetRow,
@@ -29,13 +29,13 @@ import type {
     CostCentreRow,
     PriceSheetRateRow,
     PriceSheetRow,
-} from '@deployer/nest-schema/global/billing/cost-allocation'
+} from '@deployer/schema/global/billing/cost-allocation'
 import type {
     BillingDunningAttemptRow,
     BillingInvoiceEventRow,
     BillingInvoiceLineRow,
     BillingInvoiceRow,
-} from '@deployer/nest-schema/global/billing/invoice'
+} from '@deployer/schema/global/billing/invoice'
 
 /**
  * Row-to-payload mapping for the billing screens.

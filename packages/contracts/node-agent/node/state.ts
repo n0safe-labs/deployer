@@ -115,11 +115,24 @@ export const meshNodeStateSchema = z.object({
     config: meshNodeConfigSchema.nullable(),
 })
 
+export const meshNodeStatePublicSchema = z.object({
+    agentId: z.string().min(1),
+    configured: z.boolean(),
+    nodeId: z.uuid().nullable(),
+    setupState: meshNodeSetupStateSchema.nullable(),
+    strategy: z.enum(['local', 'remote']).nullable(),
+})
+
 export type MeshNodeConfig = z.infer<typeof meshNodeConfigSchema>
 export type MeshNodeMeshConfig = z.infer<typeof meshNodeMeshConfigSchema>
 export type MeshNodeState = z.infer<typeof meshNodeStateSchema>
+export type MeshNodeStatePublic = z.infer<typeof meshNodeStatePublicSchema>
 
 const meshNodeStateOps = standard.zod(meshNodeStateSchema, 'meshNodeState')
+const meshNodeStatePublicOps = standard.zod(
+    meshNodeStatePublicSchema,
+    'meshNodeStatePublic'
+)
 
 /** This node's own record, as its agent holds it. Read-only. */
 export const meshNodeStateContract = meshNodeStateOps
@@ -127,5 +140,14 @@ export const meshNodeStateContract = meshNodeStateOps
     .path('/state')
     .input(z.object({}))
     .output(meshNodeStateSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** This node's public facts, as its agent holds them. Read-only. */
+export const meshNodeStatePublicContract = meshNodeStatePublicOps
+    .list()
+    .path('/state-public')
+    .input(z.object({}))
+    .output(meshNodeStatePublicSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

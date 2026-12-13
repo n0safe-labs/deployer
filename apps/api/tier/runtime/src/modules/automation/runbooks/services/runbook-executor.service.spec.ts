@@ -8,7 +8,7 @@ import type {
     RunbookActionRunRow,
     RunbookRow,
     RunbookRunRow,
-} from '@deployer/nest-schema/global/runtime/runbook'
+} from '@deployer/schema/global/runtime/runbook'
 
 import {
     RunbookRepository,

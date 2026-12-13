@@ -4,8 +4,8 @@ import {
     configureSchemaCodecs,
     decryptSecret,
     isSealedValue,
-} from '@deployer/nest-schema/codecs/codec-registry'
-import type { PgQueryable } from '@deployer/nest-schema/codecs/reseal'
+} from '@deployer/schema/codecs/codec-registry'
+import type { PgQueryable } from '@deployer/schema/codecs/reseal'
 
 import {
     PROJECT_SETTINGS_SECRET_KEYS,

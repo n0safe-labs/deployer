@@ -4,7 +4,7 @@ import {
     clusterNodes,
     clusterServerAllocations,
     clusterAdmissionRequests,
-} from '@deployer/nest-schema/global/fleet/cluster'
+} from '@deployer/schema/global/fleet/cluster'
 
 import { FleetInvalid, FleetNotFound } from '../../../core/fleet.errors'
 

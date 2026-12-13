@@ -6,6 +6,7 @@ import {
     readFileSync,
     realpathSync,
     rmSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -608,6 +609,167 @@ describe('TurboRunner', () => {
                     'utf8'
                 )
             ).toContain('NEWER')
+        })
+    })
+
+    /**
+     * A Turbo cache hit restores `outputs` by replacing a symlinked `dist/`
+     * with a real directory, detaching the package from the volume. Measured on
+     * the dev stack: 40 of 40 packages were detached and the volume stopped
+     * changing while builds kept succeeding. These are the repairs.
+     */
+    describe('relinkOutputs', () => {
+        it('re-publishes a real dist and restores the symlink', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+
+            runner.linkOutputs(root, union, out)
+
+            // Replay the detach: the link is gone and a build wrote a fresh tree.
+            rmSync(link, { recursive: true, force: true })
+            mkdirSync(join(link, 'esm'), { recursive: true })
+            const built = join(link, 'esm', 'index.mjs')
+            writeFileSync(built, 'export const NEWER = 1\n')
+            // The adopted copy in the volume was written after the fixture; make
+            // the detached build unambiguously newer, as a real rebuild is.
+            const newer = new Date(Date.now() + 60_000)
+            utimesSync(built, newer, newer)
+            // And let the directory look settled, as a finished build does —
+            // the reconciliation skips one that may still be mid-write.
+            const settled = new Date(Date.now() - 5_000)
+            utimesSync(link, settled, settled)
+
+            const report = runner.relinkOutputs(root, union, out)
+
+            expect(report.relinked).toEqual(['@deployer/a'])
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+            expect(
+                readFileSync(
+                    join(out, 'packages/@deployer/a/dist/esm/index.mjs'),
+                    'utf8'
+                )
+            ).toContain('NEWER')
+        })
+
+        it('leaves a correct link alone', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            runner.linkOutputs(root, union, out)
+            const report = runner.relinkOutputs(root, union, out)
+
+            expect(report.relinked).toEqual([])
+            expect(report.unchanged).toBe(1)
+        })
+
+        it('creates the link when dist is missing', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            rmSync(join(root, 'packages/a/dist'), {
+                recursive: true,
+                force: true,
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+
+            const report = runner.relinkOutputs(
+                root,
+                [member('@deployer/a', 'packages/a')],
+                out
+            )
+
+            expect(report.created).toEqual(['@deployer/a'])
+            expect(
+                lstatSync(join(root, 'packages/a/dist')).isSymbolicLink()
+            ).toBe(true)
+        })
+
+        it('refreshes a manifest that changed after the link was created', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            runner.linkOutputs(root, union, out)
+            writeFileSync(
+                join(root, 'packages/a/package.json'),
+                JSON.stringify({
+                    name: '@deployer/a',
+                    version: '2.0.0',
+                    scripts: { build: 'echo built' },
+                })
+            )
+
+            runner.relinkOutputs(root, union, out)
+
+            // The exports map lives in this copy, so a build that adds a subpath
+            // must not leave the volume advertising the old one.
+            expect(
+                readFileSync(
+                    join(out, 'packages/@deployer/a/package.json'),
+                    'utf8'
+                )
+            ).toContain('2.0.0')
+        })
+    })
+
+    describe('assertFreshness', () => {
+        it('names a package whose sources are newer than the volume', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            mkdirSync(join(root, 'packages/a/src'), { recursive: true })
+            const source = join(root, 'packages/a/src/index.ts')
+            writeFileSync(source, 'export const a = 1\n')
+
+            runner.linkOutputs(root, union, out)
+
+            const newer = new Date(Date.now() + 60_000)
+            utimesSync(source, newer, newer)
+
+            const stale = runner.assertFreshness(root, union, out)
+
+            expect(stale.map((entry) => entry.name)).toEqual(['@deployer/a'])
+        })
+
+        it('reports nothing when the published output is current', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            mkdirSync(join(root, 'packages/a/src'), { recursive: true })
+            const source = join(root, 'packages/a/src/index.ts')
+            writeFileSync(source, 'export const a = 1\n')
+
+            runner.linkOutputs(root, union, out)
+
+            const future = new Date(Date.now() + 120_000)
+            utimesSync(
+                join(out, 'packages/@deployer/a/dist/index.mjs'),
+                future,
+                future
+            )
+
+            expect(runner.assertFreshness(root, union, out)).toEqual([])
         })
     })
 })

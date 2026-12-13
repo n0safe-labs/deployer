@@ -64,9 +64,7 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.download(
-                    (input).params.backupId
-                )
+                return yield* backups.download(input.params.backupId)
             })
     }
 
@@ -93,9 +91,7 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.copy(
-                    (input).params.backupId
-                )
+                return yield* backups.copy(input.params.backupId)
             })
     }
 
@@ -107,9 +103,7 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.drill(
-                    (input).params.backupId
-                )
+                return yield* backups.drill(input.params.backupId)
             })
     }
 
@@ -121,9 +115,7 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.delete(
-                    (input).params.backupId
-                )
+                return yield* backups.delete(input.params.backupId)
             })
     }
 

@@ -61,7 +61,19 @@ export type BuildServerDecision =
  * server without `DEPLOYER_REGISTRY` is a refusal, not a silent local build.
  */
 export type BuildServerSelectorShape = {
-    readonly select: () => Effect.Effect<
+    /**
+     * Chooses where the build runs.
+     *
+     * `label` names the build server a service asked for. A configured label
+     * that does not match the enabled server is a refusal under
+     * `fallbackPolicy: 'fail'` and a NAMED local fallback under `'local'`:
+     * local is never chosen silently when a server exists and the policy says
+     * fail. With no label the enabled/default server is used, exactly as
+     * before.
+     */
+    readonly select: (options?: {
+        readonly label?: string | null
+    }) => Effect.Effect<
         BuildServerDecision,
         RuntimeInvalid,
         BuildServerConfigStore | DbRequirements
@@ -101,7 +113,9 @@ export class BuildServerSelector extends Context.Service<
             return this.held
         }
 
-        select(): ReturnType<BuildServerSelectorShape['select']> {
+        select(options?: {
+            readonly label?: string | null
+        }): ReturnType<BuildServerSelectorShape['select']> {
             return Effect.gen({ self: this }, function* () {
                 const store = yield* BuildServerConfigStore
                 const read = yield* store.read()
@@ -126,6 +140,21 @@ export class BuildServerSelector extends Context.Service<
                         mode: 'local',
                         reason: 'The remote build server is disabled; building on the local Docker engine',
                     } as const
+                }
+
+                // C05: a service may pin its build to a labelled server. A label that
+                // matches neither the configured label nor its name is handled by the
+                // fallback policy, never by silently using a different server.
+                const requested = options?.label?.trim() ?? ''
+                if (
+                    requested !== '' &&
+                    requested !== (config.label ?? '').trim() &&
+                    requested !== config.name.trim()
+                ) {
+                    return yield* this.fallback(
+                        config,
+                        `no enabled build server is labelled '${requested}'`
+                    )
                 }
 
                 const registry = registryPushConfig()

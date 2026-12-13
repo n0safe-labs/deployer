@@ -4,8 +4,9 @@ import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
 
 import { useTree } from '@/domains/tree/store'
-import { orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { networkEndpoints } from '../endpoints'
 
 import {
     useNetworkDnsProviders,
@@ -118,7 +119,7 @@ export function useAllZoneRecords(
             let page = 1
             try {
                 for (;;) {
-                    const read = await orpcClient.network.dnsRecords({
+                    const read = await networkEndpoints.dnsRecords.call({
                         query: {
                             providerId,
                             zoneId,

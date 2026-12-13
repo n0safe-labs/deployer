@@ -1,4 +1,4 @@
-import type { MeshTransportOptions } from '@deployer/nest-mesh'
+import type { MeshRouterBuildOptions } from '@deployer/mesh-router'
 
 /**
  * What a service on this node may ask its agent, as `group.key` ids.
@@ -12,7 +12,7 @@ import type { MeshTransportOptions } from '@deployer/nest-mesh'
  * boot if an id here names nothing (`serviceProcedures` typo guard).
  */
 export const SERVICE_DOOR_PROCEDURES: NonNullable<
-    MeshTransportOptions['serviceProcedures']
+    MeshRouterBuildOptions['serviceProcedures']
 > = [
     // What a service asks about the replicas of its peers: announce itself, look one up, see the table.
     'directory.register',
@@ -27,16 +27,14 @@ export const SERVICE_DOOR_PROCEDURES: NonNullable<
     'probe.exec',
     // Whether a caller's credential is this swarm's: no secret is returned.
     'access.verify',
-    // The cluster's replicated settings: read them, publish one (the API's `node.doors`), see the roster.
+    // The cluster's replicated settings: read them, see the roster.
     'roster.check',
-    'roster.setting',
     'roster.view',
-    // This node's own facts: status, labels, settings, state. Read-only except labels.
+    // This node's own facts: status, labels, statePublic. Read-only except labels.
     // The secrets every node holds, by fingerprint and generation: a read, and never a value.
     'node.fleetSecrets',
     'node.labels',
-    'node.settings',
-    'node.state',
+    'node.statePublic',
     'node.status',
     // C10/B03: the local host executor. The runtime asks its agent to install and verify a
     // workload's egress chain; the nested router is allowlisted as one id.

@@ -78,6 +78,13 @@ export function createCommitImageTag(input: {
      */
     readonly patches?:
         readonly { readonly path: string; readonly sha256: string }[] | null
+    /**
+     * C05: the requested platform/target stage also change the image a commit
+     * produces, so they join the identity hash — reusing a host-platform image
+     * for an `linux/arm64` request (or the wrong stage) would run the wrong bytes.
+     */
+    readonly platform?: string | null
+    readonly targetStage?: string | null
 }): string {
     const inputsHash = createHash('sha256')
         .update(
@@ -93,6 +100,10 @@ export function createCommitImageTag(input: {
                               sha256: patch.sha256,
                           })),
                       }
+                    : {}),
+                ...(input.platform ? { platform: input.platform } : {}),
+                ...(input.targetStage
+                    ? { targetStage: input.targetStage }
                     : {}),
             })
         )

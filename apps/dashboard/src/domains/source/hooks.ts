@@ -1,15 +1,19 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import type { ReleasePolicyWriteInput } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { useRegistries } from '@/domains/registries/hooks'
+
+import { sourceEndpoints } from './endpoints'
+import { sourceInvalidations } from './invalidations'
 
 import type { SourceConnection } from './model'
 
@@ -79,7 +83,7 @@ export function useSourceConnections(): {
  */
 export function useServiceReleasePolicy(projectId: string, serviceId: string) {
     return useQuery({
-        ...orpc.releases.policy.read.queryOptions({
+        ...sourceEndpoints.policyRead.queryOptions({
             input: { params: { projectId, serviceId } },
         }),
         enabled: projectId !== '' && serviceId !== '',
@@ -99,15 +103,22 @@ export function useSaveServiceReleasePolicy(
     serviceId: string,
     options: { onDone?: () => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        sourceEndpoints,
+        sourceInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save release policy',
         success: 'Release policy saved',
         mutationFn: (body: ReleasePolicyWriteInput) =>
-            orpcClient.releases.policy.write({
+            sourceEndpoints.policyWrite.call({
                 params: { projectId, serviceId },
                 body,
             }),
-        invalidate: [orpc.releases.policy.key()],
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.policyWrite.withInvalidationOnSuccess?.(() =>
+            options.onDone?.()
+        ),
     })
 }

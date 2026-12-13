@@ -63,9 +63,13 @@ function snapshotOf(
 }
 
 /**
- * Samples the request and background pools and reports the two states that
- * predict a 500 for the caller: queued clients (`waitingCount > 0`) and a pool
- * with no headroom (`total >= max`).
+ * Samples the request and background pools and reports the state that predicts a
+ * 500 for the caller: queued clients (`waitingCount > 0`) or a pool at its
+ * ceiling with no idle connection left (`idleCount === 0`).
+ *
+ * Being AT `max` is not itself saturation: a pool that is full but has idle
+ * connections and no waiters is the steady state, and logging it at warn every
+ * tick is what made every service look saturated. That case goes to debug.
  *
  * It never throws and never queries: reading `pg.Pool`'s counters is
  * synchronous, so the observer cannot become the outage it is meant to detect.
@@ -79,13 +83,13 @@ export class DatabasePoolMetricsService extends Context.Service<
     static readonly live = class DatabasePoolMetricsServiceImpl implements DatabasePoolMetricsShape {
         private connects = 0
         private removes = 0
-        private readonly logger: Pick<Logger, 'warn'>
+        private readonly logger: Pick<Logger, 'warn' | 'debug'>
 
         constructor(
             private readonly pool: Pool | undefined,
             private readonly backgroundPool?: Pool,
             private readonly intervalMs: number = SAMPLE_INTERVAL_MS,
-            logger?: Pick<Logger, 'warn'>
+            logger?: Pick<Logger, 'warn' | 'debug'>
         ) {
             this.logger = logger ?? new Logger('DatabasePoolMetrics')
             this.pool?.on('connect', () => {
@@ -153,7 +157,15 @@ export class DatabasePoolMetricsService extends Context.Service<
                 )
             }
             if (pool.total >= pool.max) {
-                this.logger.warn(`[db-pool:${name}] saturated — ${counters}`)
+                if (pool.waiting > 0 || pool.idle === 0) {
+                    this.logger.warn(
+                        `[db-pool:${name}] saturated — ${counters}`
+                    )
+                } else {
+                    this.logger.debug(
+                        `[db-pool:${name}] at max size with idle connections — ${counters}`
+                    )
+                }
             }
         }
     }

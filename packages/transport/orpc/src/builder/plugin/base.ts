@@ -98,6 +98,27 @@ export type InferOf<P> = P extends { readonly $Infer: infer N } ? N : never
 export type IsPluginZod<P> = P extends ZodPluginTransformer ? true : false
 
 /**
+ * Type-only brand marking a part that was EXPLICITLY declared through a
+ * builder accessor (`.query(...)`, `.params(...)`, `.headers(...)`).
+ *
+ * Emptiness cannot be inferred from the schema shape alone: `z.object({})` is
+ * a deliberate declaration, and treating it as "not declared" either drops the
+ * part from the Zod envelope or falls back to the raw body (`z.undefined()` for
+ * a zero-input GET). The brand survives the type level so the plugin emptiness
+ * checks can short-circuit; the builder keeps a parallel runtime flag.
+ */
+export declare const DeclaredInputPartBrand: unique symbol
+
+/** A part schema explicitly declared through a builder accessor. */
+export type DeclaredInputPart<T> = T & {
+    readonly [DeclaredInputPartBrand]: true
+}
+
+/** True when a part carries the declared-part brand. */
+export type IsDeclaredInputPart<T> =
+    T extends { readonly [DeclaredInputPartBrand]: true } ? true : false
+
+/**
  * The per-plugin TYPE-OP DISPATCH lives in `./types` (`PluginField`, ...):
  * each plugin owns its concrete schema-type aliases (`Std*` / `Zod*`) in its
  * own module, and the dispatch branches on `IsPluginZod` to apply the right

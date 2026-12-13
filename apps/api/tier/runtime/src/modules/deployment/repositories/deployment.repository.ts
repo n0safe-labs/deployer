@@ -39,28 +39,28 @@ import {
 } from '@deployer/contracts-entities'
 import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
-import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/cluster'
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
-import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
+import { resourceOwnershipIndex } from '@deployer/schema/global/fleet/cluster'
+import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
+import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
     projects,
     projectCollaborators,
     serviceDependencies,
     servicePatches,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     environmentVariables,
     environments,
     serviceEnvironments,
-} from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/environment'
 import {
     groupEnvironments,
     groupServiceEnvironments,
     groupSettings,
     groups,
-} from '@deployer/nest-schema/global/project/group'
-import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
+} from '@deployer/schema/global/project/group'
+import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 import {
     deployments,
     deploymentApprovals,
@@ -69,12 +69,12 @@ import {
     deploymentRollbacks,
     deploymentStreams,
     environmentPromotions,
-} from '@deployer/nest-schema/global/runtime/deployment'
-import { deploymentManifests } from '@deployer/nest-schema/global/runtime/deployment-manifest'
-import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
-import { dockerImageSboms } from '@deployer/nest-schema/global/runtime/docker-security-scan'
-import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/runtime/deployment'
+import { deploymentManifests } from '@deployer/schema/global/runtime/deployment-manifest'
+import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
+import { dockerImageSboms } from '@deployer/schema/global/runtime/docker-security-scan'
+import { meteringRollups } from '@deployer/schema/global/runtime/metering'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import type {
     DeploymentApproval,
     DeploymentApprovalStatus,

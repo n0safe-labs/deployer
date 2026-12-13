@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { domainCertificates } from '@deployer/nest-schema/global/project/domain'
+import { domainCertificates } from '@deployer/schema/global/project/domain'
 
 import { DatabasePort, StorageFailure, storage } from '../../database/storage'
 

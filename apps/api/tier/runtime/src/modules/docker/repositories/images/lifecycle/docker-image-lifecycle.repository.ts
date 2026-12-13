@@ -2,7 +2,7 @@ import { eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { dockerImageSecurityLifecycle } from '@deployer/nest-schema/global/runtime/docker-security-scan'
+import { dockerImageSecurityLifecycle } from '@deployer/schema/global/runtime/docker-security-scan'
 
 import {
     RuntimeDatabasePort,

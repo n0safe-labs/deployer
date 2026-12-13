@@ -9,7 +9,7 @@ import {
     systemRequest,
 } from '@n0safe-labs/effect-core'
 
-import { authMfaPolicy } from '@deployer/nest-schema/global/identity/mfa-policy'
+import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

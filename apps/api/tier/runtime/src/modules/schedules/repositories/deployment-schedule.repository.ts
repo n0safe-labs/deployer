@@ -2,11 +2,11 @@ import { and, asc, desc, eq, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     deploymentScheduleStates,
     type DeploymentScheduleOutcome,
-} from '@deployer/nest-schema/global/runtime/deployment-schedule-state'
+} from '@deployer/schema/global/runtime/deployment-schedule-state'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {

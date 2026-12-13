@@ -167,7 +167,9 @@ export class SystemMeshConfigService extends Context.Service<
             this.meshConfigs = options.meshConfigs
             this.env = options.env
             this.agent = options.agent ?? {
-                read: () => readNodeRecord(),
+                // The full record (the mesh section, the urls snapshot, the node id) is admin-door only
+                // now; the write already forces the admin door.
+                read: () => readNodeRecord({ door: 'admin' }),
                 write: (patch) => writeNodeRecord(patch),
             }
         }

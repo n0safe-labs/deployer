@@ -1,5 +1,7 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import type {
     ProjectTransferCloneInput,
     ProjectTransferConflictPolicy,
@@ -10,9 +12,11 @@ import type {
     ProjectTransferReport,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { projectTransferEndpoints } from './endpoints'
+import { projectTransferInvalidations } from './invalidations'
 import { downloadTransferBundle, transferSummary } from './model'
 
 /**
@@ -22,12 +26,6 @@ import { downloadTransferBundle, transferSummary } from './model'
  * explicit button presses. A successful write invalidates the tree, the project
  * list and the services index because a move or import changes all three.
  */
-const INVALIDATE = [
-    orpc.projects.key(),
-    orpc.groups.key(),
-    orpc.services.key(),
-] as const
-
 export function useExportProjectTransfer() {
     return useMutationToast<
         ProjectTransferExportBundle,
@@ -37,7 +35,7 @@ export function useExportProjectTransfer() {
         label: 'Export project',
         success: (bundle) => `${bundle.filename} downloaded`,
         mutationFn: (input) =>
-            orpcClient.projects.transfer.export({
+            projectTransferEndpoints.transferExport.call({
                 params: { projectId: input.projectId },
                 query: { format: input.format },
             }),
@@ -61,7 +59,7 @@ export function usePreviewProjectTransfer() {
         label: 'Preview import',
         success: (report) => transferSummary(report),
         mutationFn: (input) =>
-            orpcClient.projects.transfer.previewImport({
+            projectTransferEndpoints.transferPreviewImport.call({
                 content: input.content,
                 conflictPolicy: input.conflictPolicy,
                 ...(input.targetProjectId === undefined
@@ -75,6 +73,12 @@ export function usePreviewProjectTransfer() {
 }
 
 export function useImportProjectTransfer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        projectTransferEndpoints,
+        projectTransferInvalidations,
+        qc
+    )
     return useMutationToast<
         ProjectTransferReport,
         Error,
@@ -89,7 +93,7 @@ export function useImportProjectTransfer() {
         label: 'Import project',
         success: (report) => transferSummary(report),
         mutationFn: (input) =>
-            orpcClient.projects.transfer.import({
+            projectTransferEndpoints.transferImport.call({
                 content: input.content,
                 conflictPolicy: input.conflictPolicy,
                 ...(input.targetProjectId === undefined
@@ -102,11 +106,19 @@ export function useImportProjectTransfer() {
                     ? {}
                     : { domainSuffix: input.domainSuffix }),
             }),
-        invalidate: INVALIDATE,
+        onSuccess: enhanced.transferImport.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useCloneProjectTransfer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        projectTransferEndpoints,
+        projectTransferInvalidations,
+        qc
+    )
     return useMutationToast<
         ProjectTransferReport,
         Error,
@@ -115,15 +127,23 @@ export function useCloneProjectTransfer() {
         label: 'Clone project',
         success: (report) => transferSummary(report),
         mutationFn: (input) =>
-            orpcClient.projects.transfer.clone({
+            projectTransferEndpoints.transferClone.call({
                 params: { projectId: input.projectId },
                 body: input.body,
             }),
-        invalidate: INVALIDATE,
+        onSuccess: enhanced.transferClone.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useMoveServiceProjectTransfer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        projectTransferEndpoints,
+        projectTransferInvalidations,
+        qc
+    )
     return useMutationToast<
         ProjectTransferReport,
         Error,
@@ -132,15 +152,23 @@ export function useMoveServiceProjectTransfer() {
         label: 'Move service',
         success: 'Service moved',
         mutationFn: (input) =>
-            orpcClient.projects.transfer.moveService({
+            projectTransferEndpoints.transferMoveService.call({
                 params: { serviceId: input.serviceId },
                 body: input.body,
             }),
-        invalidate: INVALIDATE,
+        onSuccess: enhanced.transferMoveService.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useMoveGroupProjectTransfer() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        projectTransferEndpoints,
+        projectTransferInvalidations,
+        qc
+    )
     return useMutationToast<
         ProjectTransferReport,
         Error,
@@ -149,10 +177,12 @@ export function useMoveGroupProjectTransfer() {
         label: 'Move group',
         success: 'Group moved',
         mutationFn: (input) =>
-            orpcClient.projects.transfer.moveGroup({
+            projectTransferEndpoints.transferMoveGroup.call({
                 params: { groupId: input.groupId },
                 body: input.body,
             }),
-        invalidate: INVALIDATE,
+        onSuccess: enhanced.transferMoveGroup.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }

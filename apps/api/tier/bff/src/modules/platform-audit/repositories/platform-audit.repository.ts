@@ -15,8 +15,8 @@ import {
 import { Context, Effect } from 'effect'
 
 import type { PlatformAuditListQuery } from '@deployer/bff-contracts'
-import { platformAuditEvents } from '@deployer/nest-schema/global/platform/platform-audit'
-import { platformAuditCheckpoints } from '@deployer/nest-schema/global/platform/platform-audit-checkpoint'
+import { platformAuditEvents } from '@deployer/schema/global/platform/platform-audit'
+import { platformAuditCheckpoints } from '@deployer/schema/global/platform/platform-audit-checkpoint'
 import {
     DatabasePort,
     storage,

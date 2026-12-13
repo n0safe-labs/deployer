@@ -384,7 +384,7 @@ class ServicesTierProvisionerImpl {
             args: [],
             labels: { 'deployer.platform.role': 'microservice' },
             containerLabels: {},
-            mounts: this.appMounts(app.name),
+            mounts: this.appMounts(app.bareName),
             networks: [{ target: overlay, aliases: [app.name] }],
             // ── LIVENESS OF THIS APP, NOT OF THE TIER ─────────────────────────────
             // `/health` is registered on Express BEFORE Nest boots (see `mountLiveness`), so it answers from the moment
@@ -493,7 +493,7 @@ class ServicesTierProvisionerImpl {
         // Only the apps that perform operator actions mount the admin volume below; the path is what those clients dial.
         // A service without the mount has no admin socket, which is the split: a compromised service cannot rotate the
         // swarm secret, issue a token, cut a member off or reconfigure the node.
-        if (ADMIN_DOOR_APPS.has(app.name)) {
+        if (ADMIN_DOOR_APPS.has(app.bareName)) {
             env.push(
                 `NODE_AGENT_ADMIN_SOCKET=${NODE_AGENT_ADMIN_RUN_DIR}/admin.sock`
             )
@@ -723,7 +723,7 @@ class ServicesTierProvisionerImpl {
      * decision, the mesh identity). A per-app copy would be a different database
      * per app — the split-brain that made `svc-identity` unable to find `session`.
      */
-    private appMounts(appName: string): {
+    private appMounts(bareAppName: string): {
         type: 'volume' | 'bind'
         source: string
         target: string
@@ -750,7 +750,7 @@ class ServicesTierProvisionerImpl {
             },
             // The admin door, on its own volume: only the apps in `ADMIN_DOOR_APPS` get it. The socket inside is 0600,
             // so the two agree about who may open it.
-            ...(ADMIN_DOOR_APPS.has(appName)
+            ...(ADMIN_DOOR_APPS.has(bareAppName)
                 ? [
                       {
                           type: 'volume' as const,
@@ -766,7 +766,7 @@ class ServicesTierProvisionerImpl {
             // swarm events and takes part in the leadership election. Every other service — identity, project, health —
             // answers HTTP and needs nothing from the engine, so an RCE there is not host root. The socket is a bind
             // mount, so a swarm task never inherits it from the node it lands on.
-            ...(this.dockerSocketApps().has(appName)
+            ...(this.dockerSocketApps().has(this.serviceName(bareAppName))
                 ? [
                       {
                           type: 'bind' as const,

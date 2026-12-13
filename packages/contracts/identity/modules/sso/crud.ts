@@ -22,6 +22,7 @@ const providerOps = standard.zod(ssoProviderSchema, 'ssoProvider')
 export const ssoProviderListContract = providerOps
     .list()
     .path('/sso/providers')
+    .input(z.object({}).optional())
     .output(
         z.object({
             items: z.array(ssoProviderSchema),
@@ -125,6 +126,7 @@ export const ssoProviderProbeContract = providerOps
 export const ssoPublicProvidersContract = providerOps
     .list()
     .path('/sso/public/providers')
+    .input(z.object({}).optional())
     .output(z.object({ items: z.array(ssoPublicProviderSchema) }))
     .tags('SSO')
     .errors(() => [])
@@ -141,6 +143,7 @@ const tokenOps = standard.zod(scimTokenSchema, 'scimToken')
 export const scimTokenListContract = tokenOps
     .list()
     .path('/sso/scim-tokens')
+    .input(z.object({}).optional())
     .output(z.object({ items: z.array(scimTokenSchema) }))
     .tags('SCIM')
     .errors((e) => [...standardDomainErrorContracts(e)])

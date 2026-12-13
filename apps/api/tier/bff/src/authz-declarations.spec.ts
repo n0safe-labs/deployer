@@ -56,10 +56,9 @@ describe('bff authz declarations', () => {
     })
 
     it('can audit every implemented procedure', () => {
-        expect(
-            unauditable,
-            'an @Implement method could not be read'
-        ).toEqual([])
+        expect(unauditable, 'an @Implement method could not be read').toEqual(
+            []
+        )
     })
 
     it('delegates the screens whose decision belongs to a service, with a reason', () => {

@@ -78,19 +78,19 @@ describe('global database pool sizing', () => {
         try {
             expect(pool.options.max).toBe(10)
             expect(pool.options.min).toBe(0)
-            expect(pool.options.connectionTimeoutMillis).toBe(5_000)
-            expect(pool.options.idleTimeoutMillis).toBe(30_000)
+            expect(pool.options.connectionTimeoutMillis).toBe(15_000)
+            expect(pool.options.idleTimeoutMillis).toBe(300_000)
             expect(connectionOptions(pool)).toBe('-c statement_timeout=15000')
         } finally {
             await pool.end()
         }
     })
 
-    it('builds the background pool with max 2 and a 10 s statement timeout', async () => {
+    it('builds the background pool with max 2, one warm connection and a 10 s statement timeout', async () => {
         const pool = resolveUrlPool(resolve, BACKGROUND_POOL_SIZING)
         try {
             expect(pool.options.max).toBe(2)
-            expect(pool.options.min).toBe(0)
+            expect(pool.options.min).toBe(1)
             expect(pool.options.connectionTimeoutMillis).toBe(5_000)
             expect(pool.options.idleTimeoutMillis).toBe(10_000)
             expect(connectionOptions(pool)).toBe('-c statement_timeout=10000')

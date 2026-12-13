@@ -39,7 +39,7 @@ import {
     effectHostProvider,
     serviceLifecycle,
 } from '@deployer/nest-effect'
-import * as globalSchema from '@deployer/nest-schema/global'
+import * as globalSchema from '@deployer/schema/global'
 
 import { EnvModule } from '../../../../config/env/env.module'
 import {
@@ -150,25 +150,30 @@ export function resolveUrlPool(
  * (BFF + five services + setup ≈ 8 pools) = 80 of 100, leaving ~20 for admin
  * work. `min` is 0 because most processes are idle most of the time.
  *
+ * A request that finds every connection busy waits up to 15 s for one, and an
+ * idle connection is kept for 5 minutes rather than re-opened every 30 s: the
+ * 5 s/30 s pair turned a burst of concurrent callers into connection churn.
+ *
  * Constants, not env: raising one process's ceiling without lowering every
  * other process's is how the fleet exhausts `max_connections`.
  */
 export const POOL_SIZING: PoolSizing = {
     max: 10,
     min: 0,
-    connectionTimeoutMillis: 5_000,
-    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 15_000,
+    idleTimeoutMillis: 300_000,
     statementTimeoutMs: 15_000,
 }
 
 /**
  * The background pool is deliberately tiny: its work is periodic and serial, so
  * two connections drain a backlog while leaving the other 98 of Postgres'
- * budget to request-serving pools.
+ * budget to request-serving pools. One is kept warm (`min: 1`), so a poller
+ * does not pay a connect on every tick.
  */
 export const BACKGROUND_POOL_SIZING: PoolSizing = {
     max: 2,
-    min: 0,
+    min: 1,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 10_000,
     statementTimeoutMs: 10_000,

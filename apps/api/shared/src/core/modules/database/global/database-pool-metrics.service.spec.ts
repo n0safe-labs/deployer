@@ -34,6 +34,7 @@ function fakePool(
 function logger() {
     return {
         warn: vi.fn<(message: string) => void>(),
+        debug: vi.fn<(message: string) => void>(),
     }
 }
 
@@ -127,6 +128,57 @@ describe('DatabasePoolMetricsService', () => {
         const messages = warn.warn.mock.calls.map(([message]) => message)
         expect(messages).toHaveLength(1)
         expect(messages[0]).toContain('[db-pool:background] saturated')
+    })
+
+    it('logs an at-max pool with idle connections at debug, not warn', async () => {
+        const log = logger()
+        const service = new DatabasePoolMetricsService.live(
+            fakePool({
+                totalCount: 10,
+                idleCount: 9,
+                waitingCount: 0,
+                options: { max: 10 },
+            }) as unknown as Pool,
+            fakePool() as unknown as Pool,
+            10_000,
+            log
+        )
+
+        await Effect.runPromise(service.sampleOnce())
+
+        expect(log.warn).not.toHaveBeenCalled()
+        const messages = log.debug.mock.calls.map(([message]) => message)
+        expect(
+            messages.some((message) =>
+                message.includes('at max size with idle connections')
+            )
+        ).toBe(true)
+    })
+
+    it('warns as soon as a client is waiting, below the ceiling too', async () => {
+        const log = logger()
+        const service = new DatabasePoolMetricsService.live(
+            fakePool({
+                totalCount: 5,
+                idleCount: 0,
+                waitingCount: 1,
+                options: { max: 10 },
+            }) as unknown as Pool,
+            fakePool() as unknown as Pool,
+            10_000,
+            log
+        )
+
+        await Effect.runPromise(service.sampleOnce())
+
+        const messages = log.warn.mock.calls.map(([message]) => message)
+        expect(
+            messages.some((message) => message.includes('1 client(s) waiting'))
+        ).toBe(true)
+        expect(
+            messages.some((message) => message.includes('saturated'))
+        ).toBe(false)
+        expect(log.debug).not.toHaveBeenCalled()
     })
 
     it('stays silent for a healthy pool', async () => {

@@ -2,8 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
-import { organizationMember } from '@deployer/nest-schema/global/identity/index'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { organizationMember } from '@deployer/schema/global/identity/index'
+import { services } from '@deployer/schema/global/project/deployment'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import {
     ProjectAccessDenied,

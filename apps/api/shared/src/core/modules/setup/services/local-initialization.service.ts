@@ -36,9 +36,9 @@ import {
 } from '@deployer/docker'
 import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 import { resolveManagedGlobalDbUrl } from '@deployer/env'
-import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
-import { catalogTables } from '@deployer/nest-schema/global/catalog'
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
+import { catalogTables } from '@deployer/schema/global/catalog'
+import { user } from '@deployer/schema/global/identity/auth'
 import { NodeConfigRepository } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 import {
@@ -421,7 +421,7 @@ const ensureDatabaseEmpty: (
 ) => Effect.Effect<readonly string[], unknown> = Effect.fn(
     'ensureDatabaseEmpty'
 )(function* (databaseUrl: string) {
-    // `information_schema.tables` is declared as a Drizzle table (`@deployer/nest-schema/global/
+    // `information_schema.tables` is declared as a Drizzle table (`@deployer/schema/global/
     // catalog`), so this is an ordinary `select().from().where()`: bound parameters, typed
     // columns, and no schema name interpolated into a string.
     //

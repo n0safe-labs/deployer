@@ -18,7 +18,7 @@ import type {
 import type {
     AccessReviewCampaignRow,
     AccessReviewItemRow,
-} from '@deployer/nest-schema/global/identity/access-review'
+} from '@deployer/schema/global/identity/access-review'
 import type {
     DatabasePort,
     StorageFailure,

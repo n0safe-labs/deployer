@@ -8,7 +8,7 @@ import {
     resolveGroupEffectiveAccess,
     type GroupRole,
 } from '@deployer/auth'
-import type { GroupGrantRow } from '@deployer/nest-schema/global/project/group'
+import type { GroupGrantRow } from '@deployer/schema/global/project/group'
 import type {
     GroupEffectiveAccessView,
     GroupGrantInput,

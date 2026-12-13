@@ -169,6 +169,79 @@ describe('static site builder', () => {
         expect(config).toContain('add_header Cache-Control "no-cache" always;')
     })
 
+    it('refuses a Dockerfile and build secrets instead of silently ignoring them', async () => {
+        const engine = {
+            build: { image: vi.fn(() => Effect.void) },
+        } as unknown as DockerEngineShape
+        const base = {
+            buildContextPath: '/tmp/nope',
+            deploymentId: 'dep-1',
+            serviceId: 'svc-1',
+            dockerfileName: null,
+            imageTag: 'tag',
+            staticSite: { buildCommand: 'npm run build', outputDir: 'dist' },
+        }
+        const withDockerfile = await Effect.runPromise(
+            Effect.flip(
+                new StaticSiteBuilderStrategy(engine).build({
+                    ...base,
+                    dockerfileName: 'Dockerfile.custom',
+                })
+            )
+        )
+        expect((withDockerfile as { reason: string }).reason).toMatch(
+            /cannot combine with a Dockerfile/
+        )
+
+        const withSecret = await Effect.runPromise(
+            Effect.flip(
+                new StaticSiteBuilderStrategy(engine).build({
+                    ...base,
+                    buildSecrets: { NPM_TOKEN: 's3cret-value' },
+                })
+            )
+        )
+        expect((withSecret as { reason: string }).reason).toMatch(
+            /build secrets are only supported by the dockerfile builder/
+        )
+        expect((withSecret as { reason: string }).reason).not.toContain(
+            's3cret-value'
+        )
+
+        const dir = await mkdtemp(path.join(tmpdir(), 'static-builder-'))
+        contexts.push(dir)
+        const image = vi.fn(() => Effect.void)
+        const platformEngine = {
+            build: { image },
+        } as unknown as DockerEngineShape
+        const withPlatform = await Effect.runPromise(
+            new StaticSiteBuilderStrategy(platformEngine).build({
+                ...base,
+                buildContextPath: dir,
+                platform: 'linux/arm64',
+                targetStage: 'build',
+            })
+        )
+        expect(withPlatform).toEqual({ image: 'tag' })
+        expect(image).toHaveBeenCalledWith(
+            dir,
+            'tag',
+            expect.objectContaining({
+                platform: 'linux/arm64',
+                target: 'build',
+            })
+        )
+    })
+
+    it('turns build args into ARG/ENV lines in the generated Dockerfile', () => {
+        const dockerfile = renderStaticSiteDockerfile({
+            buildCommand: 'npm run build',
+            buildArgs: { PUBLIC_FLAG: '1' },
+        })
+        expect(dockerfile).toContain('ARG PUBLIC_FLAG')
+        expect(dockerfile).toContain('ENV PUBLIC_FLAG=$PUBLIC_FLAG')
+    })
+
     it('refuses to run without static inputs', async () => {
         const engine = {
             build: { image: vi.fn(() => Effect.void) },

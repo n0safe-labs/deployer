@@ -48,7 +48,41 @@ export const JSX_A11Y_ENFORCED = [
     'tabindex-no-positive',
 ] as const
 
-/** Known violations: warn now, promote to {@link JSX_A11Y_ENFORCED} once the sites are fixed. */
+/**
+ * The frozen ceiling for {@link JSX_A11Y_BACKLOG}: the exact set of rules that may still
+ * warn. It exists so the backlog cannot grow by accident — adding a rule here is a
+ * deliberate review decision, not a line in a feature branch.
+ *
+ * The ratchet is shrink-only:
+ *
+ * 1. Fix every site of a rule in the workspaces that opted in (`strictA11y`).
+ * 2. Run `bun run lint` in `apps/dashboard` (not a regex search: `no-autofocus` still has
+ *    `autoFocus` sites, so a static search is not a lint baseline).
+ * 3. With lint green, move the rule into {@link JSX_A11Y_ENFORCED}, delete it from
+ *    `JSX_A11Y_BACKLOG`, and delete it here — all in one change.
+ *
+ * `nextjs.test.ts` asserts that `JSX_A11Y_BACKLOG` and this array are the same set, so a
+ * rule cannot leave the backlog without becoming enforced, and cannot be added without a
+ * human editing this ceiling. Never promote a rule just because it looks unused.
+ */
+export const JSX_A11Y_BACKLOG_FROZEN = [
+    'click-events-have-key-events',
+    'interactive-supports-focus',
+    'label-has-associated-control',
+    'no-autofocus',
+    'no-noninteractive-element-interactions',
+    'no-noninteractive-element-to-interactive-role',
+    'no-noninteractive-tabindex',
+    'no-static-element-interactions',
+    'role-has-required-aria-props',
+] as const
+
+/**
+ * Known violations: warn now, promote to {@link JSX_A11Y_ENFORCED} once the sites are fixed.
+ *
+ * This is the runtime list. It must stay equal to {@link JSX_A11Y_BACKLOG_FROZEN}; the
+ * test fails on either direction, which is what makes the ceiling binding.
+ */
 export const JSX_A11Y_BACKLOG = [
     'click-events-have-key-events',
     'interactive-supports-focus',

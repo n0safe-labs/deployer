@@ -124,9 +124,7 @@ export class UpgradeController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const upgrade = yield* UpgradeService
-                return yield* upgrade.runs(
-                    (input).query.limit
-                )
+                return yield* upgrade.runs(input.query.limit)
             })
     }
 }

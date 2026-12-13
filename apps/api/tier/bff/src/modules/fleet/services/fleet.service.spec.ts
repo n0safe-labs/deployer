@@ -586,3 +586,78 @@ describe('the fleet guest admissions', () => {
         expect(issueAdmission).not.toHaveBeenCalled()
     })
 })
+
+describe('the fleet node detail read', () => {
+    function makeNodeService() {
+        const listAdmissionRequests = vi.fn(() =>
+            Effect.fail(new Error('admissions unavailable'))
+        )
+        const fleet = {
+            listServers: vi.fn(() =>
+                Effect.succeed({
+                    items: [
+                        {
+                            nodeId: 'node-a',
+                            swarmNodeId: 'node-a',
+                            serverUrl: 'http://node-a:9000',
+                            displayName: 'Alpha',
+                            status: 'active',
+                            lastSeenAt: null,
+                            maxCpuMillicores: null,
+                            maxMemoryMb: null,
+                            metrics: null,
+                            allocationSummary: {
+                                services: 0,
+                                cpuMillicores: 0,
+                                memoryMb: 0,
+                            },
+                        },
+                    ],
+                })
+            ),
+            listNodes: vi.fn(() =>
+                Effect.succeed([
+                    {
+                        nodeId: 'node-a',
+                        hostname: 'alpha',
+                        swarmRole: 'manager',
+                        platformRole: 'both',
+                        isMaster: true,
+                        isIngress: false,
+                        availability: 'active',
+                        labels: {},
+                        state: 'active',
+                        lastSeenAt: null,
+                    },
+                ])
+            ),
+            getMaster: vi.fn(() => Effect.succeed({ nodeId: 'node-a' })),
+            membershipSnapshot: vi.fn(() =>
+                Effect.succeed({
+                    nodes: [],
+                    replicas: [],
+                    available: true,
+                    error: null,
+                })
+            ),
+            listAdmissionRequests,
+            listTasks: vi.fn(() => Effect.succeed([])),
+            listAllocations: vi.fn(() => Effect.succeed({ items: [] })),
+            metricsHistory: vi.fn(() => Effect.succeed({ points: [] })),
+        }
+        return { ...makeService(fleet), listAdmissionRequests }
+    }
+
+    it('does not report the admissions read, which this page does not carry', async () => {
+        const { service, listAdmissionRequests } = makeNodeService()
+
+        const result = await Effect.runPromise(service.node('node-a'))
+
+        expect(result.node?.id).toBe('node-a')
+        // The read still happened; only the projection leaves it out.
+        expect(listAdmissionRequests).toHaveBeenCalled()
+        expect(result.notChecked).not.toContain('admissions')
+        // Every section this page does carry answered, so nothing else is missing.
+        expect(result.notChecked).toEqual([])
+    })
+})

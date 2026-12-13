@@ -3,14 +3,14 @@ import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     retentionEnforcementRuns,
     retentionPolicies,
     type RetentionEnforcementRunRow,
     type RetentionEnforcementStatus,
     type RetentionEnforcementTrigger,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

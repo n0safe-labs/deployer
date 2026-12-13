@@ -25,6 +25,21 @@ function isForbidden(error: unknown): boolean {
 }
 
 /**
+ * Record a source this snapshot deliberately did not read.
+ *
+ * A known missing credential is not a failed read: the caller explains it once
+ * (see `BACKGROUND_CREDENTIAL_MISSING`) and this only names the source in the
+ * payload, so the console can say "not checked" without a warning per tick.
+ */
+export function skippedSource(
+    outcomes: PlatformMetricOutcomes,
+    name: PlatformMetricSource
+): Effect.Effect<null> {
+    if (!outcomes.notChecked.includes(name)) outcomes.notChecked.push(name)
+    return Effect.succeed(null)
+}
+
+/**
  * Read one source, or `null` when it fails.
  *
  * A failed source is `null`, never a default: an unreadable count and a true

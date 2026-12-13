@@ -4,8 +4,9 @@ import { keepPreviousData } from '@tanstack/react-query'
 
 import type { ServicePortProtocol } from '@deployer/bff-contracts'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { topologyEndpoints } from './endpoints'
 
 /**
  * The real reads of the service Ports tab.
@@ -21,7 +22,7 @@ export function useServicePorts(
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.services.servicePorts.queryOptions({
+        ...topologyEndpoints.servicePorts.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -36,7 +37,7 @@ export function useServicePortProcesses(
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.services.servicePortProcesses.queryOptions({
+        ...topologyEndpoints.servicePortProcesses.queryOptions({
             input: {
                 params: { serviceId },
                 query: { containerPort: containerPort ?? 1, protocol },

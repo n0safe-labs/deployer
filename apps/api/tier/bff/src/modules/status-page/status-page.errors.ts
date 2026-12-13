@@ -56,3 +56,38 @@ export class StatusPageSlugTakenError extends domainError(
         return `The address '${this.slug}' is already published by another status page.`
     }
 }
+
+/**
+ * A subscription token that matches nothing, matched a spent row, or has lapsed.
+ *
+ * One refusal for every case on purpose: the public confirm/unsubscribe surface
+ * must not become an oracle that tells a caller whether an address is subscribed.
+ */
+export class StatusPageSubscriptionTokenError extends domainError(
+    'StatusPageSubscriptionTokenError',
+    'not_found'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return 'That link is no longer valid.'
+    }
+}
+
+/** The subscribe address itself is unusable for its channel (400). */
+export class StatusPageSubscriptionAddressError extends domainError(
+    'StatusPageSubscriptionAddressError',
+    'validation'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+/** An incident update named neither a persisted incident nor a known key (404). */
+export class StatusPageIncidentNotFoundError extends domainError(
+    'StatusPageIncidentNotFoundError',
+    'not_found'
+)<{ readonly incidentId: string | null }>() {
+    override publicMessage() {
+        return 'That incident is not one of this status page’s incidents.'
+    }
+}

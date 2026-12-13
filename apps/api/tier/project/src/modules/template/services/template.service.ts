@@ -1397,12 +1397,26 @@ export class TemplateServiceImpl {
                 const found = lookup.value
                 if (found !== null) {
                     const removed = yield* Effect.exit(
-                        callRuntime((options) =>
-                            runtime.delete(
+                        callRuntime(async (options) => {
+                            // C08: a delete needs the one-shot plan token first;
+                            // a refused plan (dependents) fails the compensation
+                            // honestly instead of deleting around it.
+                            const plan = await runtime.deletePlan(
                                 { params: { id: found.id } },
                                 options
                             )
-                        ).pipe(
+                            return runtime.delete(
+                                {
+                                    params: { id: found.id },
+                                    body: {
+                                        confirmationToken:
+                                            plan.confirmationToken,
+                                        keepVolume: true,
+                                    },
+                                },
+                                options
+                            )
+                        }).pipe(
                             Effect.timeoutOrElse({
                                 duration: this.compensationTimeoutMs,
                                 orElse: () =>

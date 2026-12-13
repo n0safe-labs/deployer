@@ -94,14 +94,28 @@ describe('readNodeRecord', () => {
         const unconfigured = {
             agentId: 'node-agent-a',
             configured: false,
-            config: null,
+            nodeId: null,
+            setupState: null,
+            strategy: null,
+        }
+        const publicState = {
+            agentId: 'node-agent-a',
+            configured: true,
+            nodeId: RECORD.config.nodeId,
+            setupState: 'setup_done',
+            strategy: 'local',
         }
 
         expect(
             await readPlatformNodeId({ link: answering(unconfigured) })
         ).toBeNull()
-        expect(await readPlatformNodeId({ link: answering(RECORD) })).toBe(
-            RECORD.config.nodeId
+
+        const link = answering(publicState)
+        expect(await readPlatformNodeId({ link })).toBe(RECORD.config.nodeId)
+        expect(link.call).toHaveBeenCalledWith(
+            ['node', 'statePublic'],
+            expect.anything(),
+            expect.anything()
         )
     })
 })

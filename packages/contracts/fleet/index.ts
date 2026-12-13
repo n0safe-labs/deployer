@@ -7,6 +7,7 @@
 export * from './modules/cloud'
 export * from './modules/cluster'
 export * from './modules/events'
+export * from './modules/git-providers'
 export * from './modules/ingress'
 export * from './modules/mesh'
 export * from './modules/nodes'
@@ -22,6 +23,7 @@ import { oc } from '@orpc/contract'
 
 import { cloudContract } from './modules/cloud'
 import { clusterContract } from './modules/cluster'
+import { gitProvidersContract } from './modules/git-providers'
 import { ingressContract } from './modules/ingress'
 import { nodesContract } from './modules/nodes'
 import { platformContract } from './modules/platform'
@@ -47,6 +49,7 @@ import { statusChecksContract } from './modules/status-checks'
 export const fleetServiceContract = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
+    gitProviders: gitProvidersContract,
     ingress: ingressContract,
     nodes: nodesContract,
     platform: platformContract,

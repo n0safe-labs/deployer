@@ -1,18 +1,23 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import {
     toReleasePolicyWrite,
     type ReleasePolicy,
 } from '@/domains/source/rules'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { sourceEndpoints } from '@/domains/source/endpoints'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { volumesForCreate } from '../../create-volumes'
+import { topologyEndpoints } from '../../endpoints'
+import { topologyInvalidations } from '../../invalidations'
 
 import type { PlannedVolume } from '../../compose'
 
 export type CreateServiceBody = Omit<
-    Parameters<typeof orpcClient.services.create>[0],
+    Parameters<typeof topologyEndpoints.servicesCreate.call>[0],
     'groupId'
 >
 
@@ -45,20 +50,20 @@ async function createService(
     groupId: string,
     request: CreateServiceRequest
 ): Promise<CreatedService> {
-    const created = await orpcClient.services.create({
+    const created = await topologyEndpoints.servicesCreate.call({
         ...request.body,
         groupId,
     })
     const rows = volumesForCreate(request.volumes ?? [], created.id)
     if (rows.length > 0) {
-        await orpcClient.services.patchSettings({
+        await topologyEndpoints.servicesPatchSettings.call({
             params: { serviceId: created.id },
             body: { set: { 'runtime.volumes': rows }, unset: [] },
         })
     }
     if (request.releasePolicy !== undefined) {
         try {
-            await orpcClient.releases.policy.write({
+            await sourceEndpoints.policyWrite.call({
                 params: {
                     projectId: request.projectId,
                     serviceId: created.id,
@@ -81,16 +86,21 @@ export function useCreateServiceWithVolumes(
     groupId: string,
     options: { onSuccess?: (created: CreatedService) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        topologyEndpoints,
+        topologyInvalidations,
+        qc
+    )
     return useMutationToast<CreatedService, Error, CreateServiceRequest>({
         label: 'Add service',
         success: (created) => `Service ${created.name} added`,
-        invalidate: [
-            orpc.services.key(),
-            orpc.groups.key(),
-            orpc.releases.policy.key(),
-        ],
         mutationFn: (request) => createService(groupId, request),
-        ...options,
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+            (created) => {
+                options.onSuccess?.(created as CreatedService)
+            }
+        ),
     })
 }
 
@@ -99,6 +109,12 @@ export function useCreateComposeServicesWithVolumes(
     groupId: string,
     options: { onSuccess?: (created: CreatedService[]) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        topologyEndpoints,
+        topologyInvalidations,
+        qc
+    )
     return useMutationToast<
         CreatedService[],
         Error,
@@ -107,17 +123,16 @@ export function useCreateComposeServicesWithVolumes(
         label: 'Import compose services',
         success: (created) =>
             `${String(created.length)} compose ${created.length === 1 ? 'service' : 'services'} imported`,
-        invalidate: [
-            orpc.services.key(),
-            orpc.groups.key(),
-            orpc.releases.policy.key(),
-        ],
         mutationFn: async (requests) => {
             const created: CreatedService[] = []
             for (const request of requests)
                 created.push(await createService(groupId, request))
             return created
         },
-        ...options,
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+            (created) => {
+                options.onSuccess?.(created as CreatedService[])
+            }
+        ),
     })
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { NetworkCertificate } from '@deployer/bff-contracts'
 
@@ -8,9 +8,12 @@ import { useNetworkPublicIp } from '@/domains/network/hooks'
 import { pathOfGroup } from '@/domains/tree/path'
 import { useTree } from '@/domains/tree/store'
 import { useProjectGroups } from '@/domains/tree/use-project-groups'
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { certificatesEndpoints } from './endpoints'
+import { certificatesInvalidations } from './invalidations'
 
 import type { CertificateRow, DomainRef } from './model'
 
@@ -23,8 +26,6 @@ import type { CertificateRow, DomainRef } from './model'
  * those actions; the page says so instead of drawing controls that cannot work.
  */
 
-const NETWORK = [orpc.network.key()] as const
-
 // ─── Domains (real) ───────────────────────────────────────────────────────
 
 /** The domains of one project, read from the group behind it. */
@@ -32,7 +33,7 @@ export function useProjectDomains(projectId: string) {
     const { state } = useTree()
     const group = state.groups.find((entry) => entry.projectId === projectId)
     const query = useQuery({
-        ...orpc.groups.domains.queryOptions({
+        ...certificatesEndpoints.groupDomains.queryOptions({
             input: { params: { groupId: group?.id ?? '' } },
         }),
         enabled: group !== undefined,
@@ -62,7 +63,7 @@ export function useNodeDomains() {
     const projects = useProjectGroups()
     const details = useQueries({
         queries: projects.items.map((project) => ({
-            ...orpc.groups.domains.queryOptions({
+            ...certificatesEndpoints.groupDomains.queryOptions({
                 input: { params: { groupId: project.groupId } },
             }),
             placeholderData: keepPreviousData,
@@ -120,7 +121,7 @@ export function useNodeAddress() {
  */
 export function useCertificates(enabled = true) {
     const query = useQuery({
-        ...orpc.network.certificates.queryOptions(),
+        ...certificatesEndpoints.certificates.queryOptions(),
         enabled,
         placeholderData: keepPreviousData,
     })
@@ -147,11 +148,19 @@ export function useCertificates(enabled = true) {
 
 /** Probe every verified domain now; the answer is the fresh inventory, so the table updates in place. */
 export function useRefreshCertificates() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.refreshCertificates.mutationOptions(),
+        ...certificatesEndpoints.refreshCertificates.mutationOptions(),
         label: 'Check certificates',
         success: 'Certificate inventory refreshed',
-        invalidate: NETWORK,
+        onSuccess: enhanced.refreshCertificates.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 

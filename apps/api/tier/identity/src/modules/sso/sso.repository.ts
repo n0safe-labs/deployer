@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import {
     ssoProviders,
     type SsoProviderRow,
-} from '@deployer/nest-schema/global/identity/sso'
+} from '@deployer/schema/global/identity/sso'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

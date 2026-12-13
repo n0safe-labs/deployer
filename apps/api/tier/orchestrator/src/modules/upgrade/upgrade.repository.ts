@@ -5,7 +5,7 @@ import {
     upgradeRun,
     type UpgradeRunRow,
     type UpgradeRunStatus,
-} from '@deployer/nest-schema/local'
+} from '@deployer/schema/local'
 import type { LocalDatabaseShape } from '@deployer/node-state'
 
 export type NewUpgradeRun = typeof upgradeRun.$inferInsert

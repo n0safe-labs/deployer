@@ -52,6 +52,13 @@ import {
     DatabasesStopCommand,
 } from './databases.command'
 import {
+    DeclarativeApplyCommand,
+    DeclarativeCommand,
+    DeclarativeDriftCommand,
+    DeclarativeHistoryCommand,
+    DeclarativePlanCommand,
+} from './declarative.command'
+import {
     DeployConfigApplyCommand,
     DeployConfigPlanCommand,
 } from './deploy-config.command'
@@ -208,6 +215,11 @@ export class ClientCommandsModule extends createModuleContext({
         DatabasesRestartCommand,
         DatabasesConnectionCommand,
         DatabasesBackupsCommand,
+        DeclarativeCommand,
+        DeclarativePlanCommand,
+        DeclarativeApplyCommand,
+        DeclarativeDriftCommand,
+        DeclarativeHistoryCommand,
         BackupsCommand,
         BackupsListCommand,
         BackupsCreateCommand,

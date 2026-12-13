@@ -25,6 +25,7 @@ import { DatabaseModule } from '@/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'
+import { AiModule } from './modules/ai/ai.module'
 import { AccessReviewModule } from './modules/access-review/access-review.module'
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
@@ -37,9 +38,11 @@ import { I18nModule } from './modules/i18n/i18n.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
+import { BuildsModule } from './modules/builds/builds.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ContainersModule } from './modules/containers/containers.module'
 import { DatabasesModule } from './modules/databases/databases.module'
+import { DeclarativeModule } from './modules/declarative/declarative.module'
 import { DockerCleanupModule } from './modules/docker-cleanup/docker-cleanup.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { EmailModule } from './modules/email/email.module'
@@ -59,6 +62,7 @@ import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
+import { PreviewsModule } from './modules/previews/previews.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
 import { OrganizationsModule } from './modules/organizations/organizations.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
@@ -79,6 +83,8 @@ import { ServicesModule } from './modules/services/services.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { SetupModule } from './modules/setup/setup.module'
 import { StatusPageModule } from './modules/status-page/status-page.module'
+import { ChatopsModule } from './modules/chatops/chatops.module'
+import { WorkloadIdentityModule } from './modules/workload-identity/workload-identity.module'
 import { StorageBucketsModule } from './modules/storage-buckets/storage-buckets.module'
 import { SystemModule } from './modules/system/system.module'
 import { TemplateModule } from './modules/template/template.module'
@@ -196,8 +202,10 @@ export class BffModule extends createModuleContext({
         // ── SCREENS ─────────────────────────────────────────────────────────
         BoardModule,
         BackupsModule,
+        AiModule,
         BitbucketIntegrationsModule,
         BuildServersModule,
+        BuildsModule,
         GroupAccessModule,
         GroupsModule,
         ServicesModule,
@@ -236,13 +244,17 @@ export class BffModule extends createModuleContext({
         ContainersModule,
         StorageBucketsModule,
         DatabasesModule,
+        DeclarativeModule,
         DockerCleanupModule,
         TemplateModule,
         StatusPageModule,
+        ChatopsModule,
+        WorkloadIdentityModule,
         InboxModule,
         I18nModule,
         OrganizationsModule,
         IntegrationsModule,
+        PreviewsModule,
         OnCallModule,
         LogDrainsModule,
         LogsModule,

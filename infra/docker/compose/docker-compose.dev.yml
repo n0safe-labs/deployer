@@ -48,6 +48,11 @@ services:
       APP_PORT: ${BFF_PORT:-3007}
       BFF_PORT: ${BFF_PORT:-3007}
       OTEL_SERVICE_NAME: bff
+      SERVICE_NAME: bff
+      # The background alert evaluator has no request session; this key is its
+      # only identity. Empty means the evaluator degrades to "not checked"
+      # instead of fanning out anonymously (and logging a 401 every minute).
+      OBSERVABILITY_BACKGROUND_API_KEY: ${OBSERVABILITY_BACKGROUND_API_KEY:-}
       # Session/auth: the SAME values as the old BFF, so a session is valid on both.
       # Dev-only defaults: a fresh compose stack has no .env, and an empty
       # secret makes Better Auth refuse every session (login-as answers

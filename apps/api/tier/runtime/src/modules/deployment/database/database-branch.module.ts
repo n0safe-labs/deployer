@@ -8,6 +8,7 @@ import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-s
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
+import { DatabaseOperationStore } from '../../database/repositories/database-operation.repository'
 import { HaStore } from '../../database/repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../database/repositories/managed-database.repository'
 import { PitrStore } from '../../database/repositories/pitr.repository'
@@ -43,6 +44,10 @@ export class DatabaseBranchModule extends createModuleContext({
         {
             provide: ManagedDatabaseStore,
             useValue: ManagedDatabaseStore.live,
+        },
+        {
+            provide: DatabaseOperationStore,
+            useValue: DatabaseOperationStore.live,
         },
         {
             provide: PitrStore,
@@ -87,6 +92,7 @@ export class DatabaseBranchModule extends createModuleContext({
         DatabaseBranchStore,
         ManagedDatabaseStore,
         ManagedDatabaseService,
+        DatabaseOperationStore,
         PitrStore,
         PitrService,
         HaStore,

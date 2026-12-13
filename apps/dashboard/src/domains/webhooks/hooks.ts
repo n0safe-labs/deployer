@@ -11,11 +11,12 @@ import type {
     WebhookUpdateBody,
 } from '@deployer/bff-contracts/modules/webhooks'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-const SCOPE = [orpc.webhooks.key()] as const
+import { webhooksEndpoints } from './endpoints'
+import { webhooksInvalidations } from './invalidations'
 
 /**
  * Data hooks for Settings → Webhooks.
@@ -27,7 +28,7 @@ const SCOPE = [orpc.webhooks.key()] as const
  */
 export function useWebhooks() {
     return useQuery({
-        ...orpc.webhooks.list.queryOptions({ input: {} }),
+        ...webhooksEndpoints.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -45,7 +46,7 @@ export function useWebhookDeliveries(input: {
     limit?: number
 }) {
     return useInfiniteQuery({
-        ...orpc.webhooks.deliveries.infiniteOptions({
+        ...webhooksEndpoints.deliveries.infiniteOptions({
             input: (cursor: string | undefined) => ({
                 query: {
                     ...(input.subscriptionId === undefined
@@ -70,7 +71,7 @@ export function useWebhookDeliveries(input: {
 
 export function useWebhookDelivery(id: string | null) {
     return useQuery({
-        ...orpc.webhooks.delivery.queryOptions({
+        ...webhooksEndpoints.delivery.queryOptions({
             input: { params: { id: id ?? '' } },
         }),
         enabled: id !== null,
@@ -81,7 +82,12 @@ export function useSaveWebhook(
     editing: Webhook | null,
     onSaved?: (saved: WebhookSecretReveal | Webhook) => void
 ) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast<
         WebhookSecretReveal | Webhook,
         Error,
@@ -92,32 +98,39 @@ export function useSaveWebhook(
             `${'webhook' in saved ? saved.webhook.name : saved.name} saved`,
         mutationFn: (values) => {
             if (editing === null)
-                return orpcClient.webhooks.create(values as WebhookCreateBody)
-            return orpcClient.webhooks.update({
+                return webhooksEndpoints.create.call(
+                    values as WebhookCreateBody
+                )
+            return webhooksEndpoints.update.call({
                 params: { id: editing.id },
                 body: values,
             })
         },
-        invalidate: SCOPE,
-        onSuccess: (saved) => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.webhooks.key(),
-            })
-            onSaved?.(saved)
-        },
+        // Both branches invalidate the same webhooks scope (see
+        // invalidations.ts); the create op's wrapper carries that scope, so
+        // the redundant manual invalidateQueries this hook used to repeat is
+        // gone and only the caller's callback remains.
+        onSuccess: enhanced.create.withInvalidationOnSuccess?.((saved) => {
+            onSaved?.(saved as WebhookSecretReveal | Webhook)
+        }),
     })
 }
 
 export function useDeleteWebhook(onDeleted?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete webhook',
         success: 'Webhook deleted',
         mutationFn: (id: string) =>
-            orpcClient.webhooks.delete({ params: { id } }),
-        invalidate: SCOPE,
-        onSuccess: () => {
+            webhooksEndpoints.delete.call({ params: { id } }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
@@ -127,8 +140,15 @@ export function useDeleteWebhook(onDeleted?: () => void) {
  * own reason instead of a green "the endpoint refused" success.
  */
 export function useTestWebhook() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.webhooks.test.mutationOptions(),
+        ...webhooksEndpoints.test.mutationOptions(),
+        onSuccess: enhanced.test.withInvalidationOnSuccess?.(() => {}),
         label: 'Send test event',
         success: (result) =>
             `The endpoint accepted the test event${
@@ -142,7 +162,6 @@ export function useTestWebhook() {
             (result.statusCode === null
                 ? 'The endpoint did not accept the test event.'
                 : `The endpoint answered HTTP ${String(result.statusCode)}.`),
-        invalidate: SCOPE,
     })
 }
 
@@ -154,11 +173,17 @@ export function useTestWebhook() {
 export function useRotateWebhookSecret(
     onRotated?: (result: WebhookSecretReveal) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Rotate signing secret',
         success: 'Signing secret rotated',
         mutationFn: (input: { id: string; secret?: string }) =>
-            orpcClient.webhooks.rotateSecret({
+            webhooksEndpoints.rotateSecret.call({
                 params: { id: input.id },
                 body: {
                     ...(input.secret === undefined
@@ -166,10 +191,11 @@ export function useRotateWebhookSecret(
                         : { secret: input.secret }),
                 },
             }),
-        invalidate: SCOPE,
-        onSuccess: (result) => {
-            onRotated?.(result)
-        },
+        onSuccess: enhanced.rotateSecret.withInvalidationOnSuccess?.(
+            (result) => {
+                onRotated?.(result as WebhookSecretReveal)
+            }
+        ),
     })
 }
 
@@ -180,6 +206,12 @@ export function useRotateWebhookSecret(
 export function useRedeliverWebhook(
     onRedelivered?: (delivery: WebhookDelivery) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Redeliver event',
         success: (delivery) =>
@@ -190,15 +222,22 @@ export function useRedeliverWebhook(
         failure: (delivery) =>
             delivery.lastError ?? 'The redelivery was dead-lettered.',
         mutationFn: (id: string) =>
-            orpcClient.webhooks.redeliver({ params: { id } }),
-        invalidate: SCOPE,
-        onSuccess: (delivery) => {
-            onRedelivered?.(delivery)
-        },
+            webhooksEndpoints.redeliver.call({ params: { id } }),
+        onSuccess: enhanced.redeliver.withInvalidationOnSuccess?.(
+            (delivery) => {
+                onRedelivered?.(delivery as WebhookDelivery)
+            }
+        ),
     })
 }
 
 export function useToggleWebhook() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        webhooksEndpoints,
+        webhooksInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Change webhook',
         // The row toggles `active` (the platform switch), not `enabled` (the
@@ -212,7 +251,7 @@ export function useToggleWebhook() {
             enabled?: boolean
             active?: boolean
         }) =>
-            orpcClient.webhooks.update({
+            webhooksEndpoints.update.call({
                 params: { id: input.id },
                 body: {
                     ...(input.enabled === undefined
@@ -223,6 +262,6 @@ export function useToggleWebhook() {
                         : { active: input.active }),
                 },
             }),
-        invalidate: SCOPE,
+        onSuccess: enhanced.update.withInvalidationOnSuccess?.(() => {}),
     })
 }

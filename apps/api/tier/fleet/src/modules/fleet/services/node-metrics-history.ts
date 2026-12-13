@@ -1,4 +1,4 @@
-import type { ClusterNodeResourceSample } from '@deployer/nest-schema/global/fleet/cluster'
+import type { ClusterNodeResourceSample } from '@deployer/schema/global/fleet/cluster'
 
 export type NodeMetricPoint = {
     /** Bucket start, ISO 8601. */

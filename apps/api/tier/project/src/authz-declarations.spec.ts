@@ -12,6 +12,7 @@ import {
 } from '@deployer/shared/core/authz/declaration-rules'
 
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
+import { DeclarativeController } from './modules/declarative/controllers/declarative.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from './modules/domain/controllers/service-domain.controller'
 import { GroupAccessController } from './modules/group/controllers/group-access.controller'
@@ -39,6 +40,7 @@ const projectTransfer = auditController(
     'projectTransfer'
 )
 const service = auditController(new ServiceController(), 'service')
+const declarative = auditController(new DeclarativeController(), 'declarative')
 const manifest = auditController(new ManifestController(), 'manifest')
 // The template catalogue is served from `@deployer/bff-contracts`, so it is not a key of `projectServiceContract`; it is
 // still this service's surface and must declare like the rest.
@@ -51,6 +53,7 @@ const domain: AccessAudit = (() => {
     return {
         declared: audits.flatMap((audit) => audit.declared),
         undeclared: audits.flatMap((audit) => audit.undeclared),
+        ambiguous: audits.flatMap((audit) => audit.ambiguous),
         publicSurface: audits.flatMap((audit) => audit.publicSurface),
         deferred: audits.flatMap((audit) => audit.deferred),
         delegated: audits.flatMap((audit) => audit.delegated),
@@ -59,6 +62,7 @@ const domain: AccessAudit = (() => {
 
 const audited = new Map<string, AccessAudit>([
     ['configRepo', configRepo],
+    ['declarative', declarative],
     ['domain', domain],
     ['group', group],
     ['groupAccess', groupAccess],
@@ -87,6 +91,7 @@ describe('project authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['configRepo', 13],
+            ['declarative', 13],
             ['domain', 13],
             ['group', 21],
             ['groupAccess', 5],

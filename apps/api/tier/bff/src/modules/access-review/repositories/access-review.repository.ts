@@ -9,7 +9,7 @@ import {
     type AccessReviewCampaignRow,
     type AccessReviewEventRow,
     type AccessReviewItemRow,
-} from '@deployer/nest-schema/global/identity/access-review'
+} from '@deployer/schema/global/identity/access-review'
 import {
     DatabasePort,
     storage,

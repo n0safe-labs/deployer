@@ -1,15 +1,25 @@
 import { Deferred, Effect, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import type {
+    DockerImageScannerResult,
+    DockerImageSecurityScanEvent,
+} from '@deployer/contracts-entities'
 import { DockerNotFound, DockerUnavailable } from '@deployer/docker'
 
-import { DockerImageScannerService } from './docker-image-scanner.service'
+import {
+    buildDiveCommand,
+    DockerImageScannerService,
+    scannerCacheBind,
+    scannerCacheEnvironment,
+} from './docker-image-scanner.service'
 import { parseTrivyVulnerabilities } from './scanner-output'
 
 import type {
     ScannerExecutionConfig,
     ScannerExecutionProgressOptions,
     ScannerExecutionResult,
+    ScannerRunResult,
 } from './docker-image-scanner.types'
 
 type ScannerKind = 'trivy' | 'grype' | 'dive'
@@ -105,10 +115,13 @@ function createExecutionHarness(params: {
 }) {
     const remove = vi.fn(() => Effect.void)
     const removeIfExists = vi.fn(() => Effect.void)
+    const create = vi.fn((_input: unknown) =>
+        Effect.succeed({ id: 'scanner-ctr-streaming' })
+    )
     const engine = {
         images: { exists: () => Effect.succeed(true) },
         containers: {
-            create: () => Effect.succeed({ id: 'scanner-ctr-streaming' }),
+            create,
             start: () => Effect.void,
             wait: () => params.wait ?? Effect.succeed(0),
             inspect: () =>
@@ -143,7 +156,7 @@ function createExecutionHarness(params: {
         }
     ).executeScannerContainer.bind(service)
 
-    return { engine, execute, remove, removeIfExists }
+    return { engine, execute, remove, removeIfExists, create }
 }
 
 /** A pretty-printed Trivy report whose two entries repeat structural lines (`{`, `},`). */
@@ -353,6 +366,183 @@ describe('DockerImageScannerService scanner log stream', () => {
 
         expect(released).toBe(true)
         expect(harness.remove).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('DockerImageScannerService scan outcome', () => {
+    function scannerRun(
+        scanner: DockerImageScannerResult['scanner'],
+        status: DockerImageScannerResult['status'],
+        error: string | null = null
+    ): ScannerRunResult {
+        return {
+            vulnerabilities: [],
+            layerEfficiency: null,
+            scannerResult: {
+                scanner,
+                status,
+                findingsCount: 0,
+                durationMs: 1,
+                executedAt: '2026-01-01T00:00:00.000Z',
+                error,
+            },
+        }
+    }
+
+    function createProgressHarness(results: {
+        trivy: ScannerRunResult
+        grype: ScannerRunResult
+        dive: ScannerRunResult
+    }) {
+        const scannerPool = {
+            ensureRunning: vi.fn(() => Effect.succeed(true)),
+            exec: vi.fn(() =>
+                Effect.succeed({ exitCode: 0, output: '', durationMs: 0 })
+            ),
+            stop: vi.fn(() => Effect.void),
+            stopAll: Effect.void,
+            cleanStaleImages: Effect.void,
+        }
+        const service = new DockerImageScannerService(
+            {} as never,
+            scannerPool,
+            {} as never,
+            {} as never
+        )
+        const internals = service as unknown as {
+            scanUsingTrivy: () => Promise<ScannerRunResult>
+            scanUsingGrype: () => Promise<ScannerRunResult>
+            scanUsingDive: () => Promise<ScannerRunResult>
+        }
+        internals.scanUsingTrivy = () => Promise.resolve(results.trivy)
+        internals.scanUsingGrype = () => Promise.resolve(results.grype)
+        internals.scanUsingDive = () => Promise.resolve(results.dive)
+        return service
+    }
+
+    it('emits a failure event when every vulnerability scanner failed', async () => {
+        const service = createProgressHarness({
+            trivy: scannerRun('trivy', 'failed', 'exit_code_1'),
+            grype: scannerRun('grype', 'failed', 'exit_code_1'),
+            dive: scannerRun('dive', 'failed', 'exit_code_1'),
+        })
+        const events: DockerImageSecurityScanEvent[] = []
+
+        const scan = await service.scanImageVulnerabilitiesWithProgress(
+            'image-1',
+            ['registry/image:latest'],
+            { onEvent: (event) => events.push(event) }
+        )
+
+        const last = events[events.length - 1]
+        expect(last?.type).toBe('error')
+        expect(last?.stage).toBe('error')
+        expect(events.some((event) => event.type === 'complete')).toBe(false)
+        expect(scan.scanSummary.scanners).toHaveLength(3)
+    })
+
+    it('completes when one vulnerability scanner succeeded', async () => {
+        const service = createProgressHarness({
+            trivy: scannerRun('trivy', 'failed', 'exit_code_1'),
+            grype: scannerRun('grype', 'completed'),
+            dive: scannerRun('dive', 'completed'),
+        })
+        const events: DockerImageSecurityScanEvent[] = []
+
+        await service.scanImageVulnerabilitiesWithProgress(
+            'image-1',
+            ['registry/image:latest'],
+            { onEvent: (event) => events.push(event) }
+        )
+
+        const last = events[events.length - 1]
+        expect(last?.type).toBe('complete')
+        expect(last?.stage).toBe('completed')
+        expect(events.some((event) => event.type === 'error')).toBe(false)
+    })
+
+    it('completes without targets and marks every scanner skipped', async () => {
+        const service = createProgressHarness({
+            trivy: scannerRun('trivy', 'failed', 'exit_code_1'),
+            grype: scannerRun('grype', 'failed', 'exit_code_1'),
+            dive: scannerRun('dive', 'failed', 'exit_code_1'),
+        })
+        const events: DockerImageSecurityScanEvent[] = []
+
+        await service.scanImageVulnerabilitiesWithProgress('image-1', [], {
+            onEvent: (event) => events.push(event),
+        })
+
+        expect(events[events.length - 1]?.type).toBe('complete')
+    })
+})
+
+describe('DockerImageScannerService scanner cache configuration', () => {
+    it('defaults the cache directories and the shared volume', () => {
+        expect(scannerCacheEnvironment({})).toEqual([
+            'TRIVY_CACHE_DIR=/root/.cache/trivy',
+            'GRYPE_DB_CACHE_DIR=/root/.cache/grype',
+        ])
+        expect(scannerCacheBind({})).toBe(
+            'deployer-scanner-cache:/root/.cache'
+        )
+    })
+
+    it('honours the environment overrides and ignores blank values', () => {
+        expect(
+            scannerCacheEnvironment({
+                TRIVY_CACHE_DIR: '/cache/trivy',
+                GRYPE_DB_CACHE_DIR: '  ',
+            })
+        ).toEqual([
+            'TRIVY_CACHE_DIR=/cache/trivy',
+            'GRYPE_DB_CACHE_DIR=/root/.cache/grype',
+        ])
+        expect(scannerCacheBind({ SCANNER_CACHE_VOLUME: 'scan-cache' })).toBe(
+            'scan-cache:/root/.cache'
+        )
+    })
+
+    it('mounts the cache volume and points the spawned scanner at it', async () => {
+        const harness = createExecutionHarness({ lines: Stream.make('') })
+
+        await harness.execute(
+            {
+                scanner: 'trivy',
+                image: 'aquasec/trivy:test',
+                command: ['image', '--format', 'json'],
+            },
+            {}
+        )
+
+        const created = harness.create.mock.calls[0]?.[0] as {
+            Env?: string[]
+            HostConfig?: { Binds?: string[] }
+        }
+        expect(created.Env).toEqual(
+            expect.arrayContaining([
+                expect.stringMatching(/^TRIVY_CACHE_DIR=\/.+/),
+                expect.stringMatching(/^GRYPE_DB_CACHE_DIR=\/.+/),
+            ])
+        )
+        expect(created.HostConfig?.Binds).toEqual(
+            expect.arrayContaining([
+                expect.stringMatching(/:\/root\/\.cache$/),
+            ])
+        )
+    })
+})
+
+describe('buildDiveCommand', () => {
+    it('disables the wasted-space gate so Dive reports instead of failing', () => {
+        expect(buildDiveCommand('registry/image:latest')).toEqual([
+            '--ci',
+            '--lowestEfficiency',
+            '0',
+            '--highestUserWastedPercent',
+            '1',
+            'registry/image:latest',
+        ])
     })
 })
 

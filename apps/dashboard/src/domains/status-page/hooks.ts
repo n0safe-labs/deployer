@@ -1,16 +1,25 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
-import type { StatusPageDraft } from '@deployer/bff-contracts'
+import type {
+    StatusPageDraft,
+    StatusPageIncidentStatus,
+} from '@deployer/bff-contracts'
 
 import { useTree } from '@/domains/tree/store'
 import type { TreeState } from '@/domains/tree/types'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { activeByServiceId } from './model'
+import { statusPageEndpoints } from './endpoints'
+import { statusPageInvalidations } from './invalidations'
+import { activeByServiceId, type StatusIncidentUpdateKind } from './model'
 
 /**
  * The status page preview's service reads.
@@ -22,6 +31,9 @@ import { activeByServiceId } from './model'
  * checks panel uses, deduped by React Query, with no per-service focus storm. A
  * browser-only draft has no server row and is reported as a draft, never as active or
  * paused.
+ *
+ * Note: the public page read (`read.server.ts`, `statusPage.get`) is a
+ * server-only read and stays server-side; it is not part of this client trio.
  */
 
 export interface StatusServiceReads {
@@ -77,7 +89,7 @@ export function useStatusServiceReads(): StatusServiceReads {
 export function useStatusChecks(serviceIds: readonly string[]) {
     const ids = [...serviceIds].sort()
     return useQuery({
-        ...orpc.statusPage.checks.queryOptions({
+        ...statusPageEndpoints.checks.queryOptions({
             input: ids.length === 0 ? {} : { serviceIds: ids },
         }),
         // No stored service means there is no check to read. An empty input means
@@ -89,6 +101,12 @@ export function useStatusChecks(serviceIds: readonly string[]) {
 }
 
 export function useRefreshStatusChecks() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageEndpoints,
+        statusPageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Run status checks',
         success: (result) =>
@@ -98,14 +116,20 @@ export function useRefreshStatusChecks() {
                   ? 'Status checks are already running'
                   : 'Status checks did not start',
         mutationFn: (serviceIds: readonly string[]) =>
-            orpcClient.statusPage.refreshChecks(
+            statusPageEndpoints.refreshChecks.call(
                 serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }
             ),
-        invalidate: [orpc.statusPage.key()],
+        onSuccess: enhanced.refreshChecks.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useSetStatusCheck() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageEndpoints,
+        statusPageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save synthetic check',
         success: (row) =>
@@ -113,11 +137,11 @@ export function useSetStatusCheck() {
                 ? `Synthetic check enabled for ${row.serviceName}`
                 : `Synthetic check disabled for ${row.serviceName}`,
         mutationFn: (input: { serviceId: string; enabled: boolean }) =>
-            orpcClient.statusPage.setCheck({
+            statusPageEndpoints.setCheck.call({
                 params: { serviceId: input.serviceId },
                 body: { enabled: input.enabled },
             }),
-        invalidate: [orpc.statusPage.key()],
+        onSuccess: enhanced.setCheck.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -136,7 +160,7 @@ export function useStatusPagePreview(input: {
     enabled: boolean
 }) {
     return useQuery({
-        ...orpc.statusPage.preview.queryOptions({
+        ...statusPageEndpoints.preview.queryOptions({
             input: {
                 ...(input.rootId === undefined ? {} : { rootId: input.rootId }),
                 ...(input.draft === undefined ? {} : { draft: input.draft }),
@@ -154,13 +178,10 @@ export function useStatusPagePreview(input: {
 export function useValidateStatusPageSlug() {
     // No success toast: this runs as the first half of the publish the panel is
     // already reporting, and a second "available" toast would land above it.
-    return useMutation({
-        mutationFn: (input: {
-            rootId: string
-            slug: string
-            enabled: boolean
-        }) => orpcClient.statusPage.validate(input),
-    })
+    // `validate` has no invalidation entry, so the leaf's own (typed)
+    // mutationOptions are used directly — the enhanced entry for an
+    // unconfigured op is the spread leaf unchanged.
+    return useMutation(statusPageEndpoints.validate.mutationOptions())
 }
 
 /**
@@ -171,12 +192,105 @@ export function useValidateStatusPageSlug() {
  * expires on its own, and the tree is already stored.
  */
 export function useStatusPageSaved() {
+    // `invalidate` has no invalidation entry (see invalidations.ts), so the
+    // leaf's own mutationOptions are used directly, as for `validate` above.
+    return useMutation(statusPageEndpoints.invalidate.mutationOptions())
+}
+
+// ─── Subscriptions + operator incidents (Worker B surface, landed) ───────────
+
+export interface StatusSubscribeInput {
+    slug: string
+    channel: 'email' | 'webhook'
+    address: string
+}
+
+/** Public: subscribe an email address or webhook URL to a published page. */
+export function useSubscribeStatusPage() {
     return useMutation({
+        mutationFn: (input: StatusSubscribeInput) =>
+            statusPageEndpoints.subscribe.call({
+                params: { slug: input.slug },
+                body: { channel: input.channel, address: input.address },
+            }),
+    })
+}
+
+/** Public: confirm a subscription from the token in the confirmation link. */
+export function useConfirmStatusSubscription() {
+    return useMutation({
+        mutationFn: (token: string) =>
+            statusPageEndpoints.confirmSubscription.call({ token }),
+    })
+}
+
+/** Public: unsubscribe from the token in an update message. */
+export function useUnsubscribeStatusPage() {
+    return useMutation({
+        mutationFn: (token: string) =>
+            statusPageEndpoints.unsubscribe.call({ token }),
+    })
+}
+
+/** Operator: the persisted incidents of one root, with their updates. */
+export function useStatusIncidents(rootId: string | undefined) {
+    return useQuery({
+        ...statusPageEndpoints.incidentsList.queryOptions({
+            input: { rootId: rootId ?? '' },
+        }),
+        select: (data) => data.items,
+        enabled: rootId !== undefined,
+        placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+export function useCreateStatusIncident() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageEndpoints,
+        statusPageInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Create incident',
+        success: (incident) => `Incident “${incident.title}” created`,
         mutationFn: (input: {
             rootId: string
-            slug: string
-            previousSlug?: string
-            enabled: boolean
-        }) => orpcClient.statusPage.invalidate(input),
+            title: string
+            severity: 'blocking' | 'action'
+            status: StatusPageIncidentStatus
+        }) => statusPageEndpoints.incidentCreate.call(input),
+        onSuccess: enhanced.incidentCreate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
+    })
+}
+
+export function useAddStatusIncidentUpdate() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageEndpoints,
+        statusPageInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Add incident update',
+        success: 'Update posted',
+        mutationFn: (input: {
+            rootId: string
+            incidentId: string
+            kind: StatusIncidentUpdateKind
+            body: string
+        }) =>
+            statusPageEndpoints.incidentUpdateCreate.call({
+                rootId: input.rootId,
+                incidentId: input.incidentId,
+                kind: input.kind,
+                body: input.body,
+            }),
+        onSuccess: enhanced.incidentUpdateCreate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }

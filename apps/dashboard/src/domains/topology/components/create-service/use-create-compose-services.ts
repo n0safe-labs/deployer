@@ -1,10 +1,15 @@
 'use client'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { useQueryClient } from '@tanstack/react-query'
+
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { topologyEndpoints } from '../../endpoints'
+import { topologyInvalidations } from '../../invalidations'
+
 type CreateBody = Omit<
-    Parameters<typeof orpcClient.services.create>[0],
+    Parameters<typeof topologyEndpoints.servicesCreate.call>[0],
     'groupId'
 >
 
@@ -19,6 +24,12 @@ export function useCreateComposeServices(
         onSuccess?: (created: { id: string; name: string }[]) => void
     } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        topologyEndpoints,
+        topologyInvalidations,
+        qc
+    )
     return useMutationToast<
         { id: string; name: string }[],
         Error,
@@ -27,17 +38,23 @@ export function useCreateComposeServices(
         label: 'Import compose services',
         success: (created) =>
             `${String(created.length)} compose ${created.length === 1 ? 'service' : 'services'} imported`,
-        invalidate: [orpc.services.key(), orpc.groups.key()],
         mutationFn: async (bodies) => {
             const created: { id: string; name: string }[] = []
             for (const body of bodies)
                 created.push(
-                    await orpcClient.services.create({ ...body, groupId })
+                    await topologyEndpoints.servicesCreate.call({
+                        ...body,
+                        groupId,
+                    })
                 )
             return created
         },
-        ...(options.onSuccess === undefined
-            ? {}
-            : { onSuccess: options.onSuccess }),
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+            (created) => {
+                options.onSuccess?.(
+                    created as { id: string; name: string }[]
+                )
+            }
+        ),
     })
 }

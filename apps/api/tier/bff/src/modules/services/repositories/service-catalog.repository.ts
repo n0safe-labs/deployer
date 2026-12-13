@@ -1,7 +1,7 @@
 import { desc, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { healthChecks } from '@deployer/nest-schema/global/health/health'
+import { healthChecks } from '@deployer/schema/global/health/health'
 import {
     DatabasePort,
     storage,

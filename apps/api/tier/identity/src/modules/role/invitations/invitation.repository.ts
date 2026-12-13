@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { authEmailOutbox } from '@deployer/nest-schema/global/identity/auth-email'
+import { authEmailOutbox } from '@deployer/schema/global/identity/auth-email'
 import {
     account,
     invitations,
     user,
-} from '@deployer/nest-schema/global/identity/index'
+} from '@deployer/schema/global/identity/index'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

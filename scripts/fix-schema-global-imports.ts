@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Point pre-restructure `@deployer/nest-schema/global/<name>` imports at the
- * barrel, `@deployer/nest-schema/global`.
+ * Point pre-restructure `@deployer/schema/global/<name>` imports at the
+ * barrel, `@deployer/schema/global`.
  *
  * ── WHY THE FLAT PATHS BROKE ────────────────────────────────────────────────
  * `packages/nest/schema` was regrouped into `global/{fleet,health,identity,
@@ -45,14 +45,14 @@ const SUBDIRS = new Set([
 ])
 
 /**
- * `@deployer/nest-schema/global/<name>` — no subdirectory in the path.
+ * `@deployer/schema/global/<name>` — no subdirectory in the path.
  *
  * Two shapes come through here, distinguished by whether `<name>` is a real
  * FILE or a DIRECTORY in the built tree:
  *
  *   `global/deployment` -> no such file; the name exists under four
  *                          subdirectories, so it rewrites to the BARREL
- *                          (`@deployer/nest-schema/global`).
+ *                          (`@deployer/schema/global`).
  *
  *   `global/runtime`    -> a DIRECTORY holding `index.mjs`. The wildcard
  *                          expands to `global/runtime.mjs`, which is not a file,
@@ -61,7 +61,7 @@ const SUBDIRS = new Set([
  * Both are the same underlying mistake — naming a path that resolves to nothing
  * under a CLOSED export map — so one pass fixes both.
  */
-const FLAT_GLOBAL = /@deployer\/nest-schema\/global\/([a-z0-9-]+)(?=["'])/g
+const FLAT_GLOBAL = /@deployer\/schema\/global\/([a-z0-9-]+)(?=["'])/g
 
 /** Does the built tree contain `global/<segment>.mjs` as a FILE? */
 function isBuiltFile(segment: string): boolean {
@@ -101,11 +101,11 @@ for (const pattern of [
             if (isBuiltFile(segment)) return match
             // A subdirectory's own index: `global/runtime` -> `…/runtime/index`.
             if (SUBDIRS.has(segment) && isBuiltDir(segment)) {
-                return `@deployer/nest-schema/global/${segment}/index`
+                return `@deployer/schema/global/${segment}/index`
             }
             // Otherwise the flat name only exists somewhere inside a
             // subdirectory, so the barrel is the unambiguous target.
-            return '@deployer/nest-schema/global'
+            return '@deployer/schema/global'
         })
         if (updated === source) continue
 

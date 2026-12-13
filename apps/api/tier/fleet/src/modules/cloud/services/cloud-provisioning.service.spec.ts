@@ -8,7 +8,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     CloudAccountRow,
     CloudServerRow,
-} from '@deployer/nest-schema/global/fleet/cloud'
+} from '@deployer/schema/global/fleet/cloud'
 
 import {
     FleetConflict,

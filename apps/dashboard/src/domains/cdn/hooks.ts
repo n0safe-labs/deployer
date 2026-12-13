@@ -10,13 +10,13 @@ import type {
     CdnPurgeResult,
 } from '@deployer/bff-contracts/modules/cdn'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { cdnClient, cdnOrpc } from './client'
+import { cdnEndpoints } from './endpoints'
+import { cdnInvalidations } from './invalidations'
 import { purgeOutcomeText } from './model'
-
-const SCOPE = [cdnOrpc.list.key()] as const
 
 /**
  * Data hooks for `/edge` → CDN.
@@ -27,21 +27,21 @@ const SCOPE = [cdnOrpc.list.key()] as const
  */
 export function useCdnConfigurations() {
     return useQuery({
-        ...cdnOrpc.list.queryOptions({ input: { query: {} } }),
+        ...cdnEndpoints.list.queryOptions({ input: { query: {} } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCdnStatus() {
     return useQuery({
-        ...cdnOrpc.status.queryOptions({ input: {} }),
+        ...cdnEndpoints.status.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCdnPurges(configId: string | null) {
     return useQuery({
-        ...cdnOrpc.purges.queryOptions({
+        ...cdnEndpoints.purges.queryOptions({
             input: {
                 params: { id: configId ?? ZERO_UUID },
                 query: { limit: 50 },
@@ -57,6 +57,11 @@ export function useSaveCdnConfiguration(
     onSaved?: () => void
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        cdnEndpoints,
+        cdnInvalidations,
+        queryClient
+    )
     return useMutationToast<
         CdnConfiguration,
         Error,
@@ -66,35 +71,40 @@ export function useSaveCdnConfiguration(
         success: (saved) => `${saved.host} saved`,
         mutationFn: (values) => {
             if (editing === null) {
-                return cdnClient.create(values as CdnConfigurationCreateBody)
+                return cdnEndpoints.create.call(
+                    values as CdnConfigurationCreateBody
+                )
             }
-            return cdnClient.update({
+            return cdnEndpoints.update.call({
                 params: { id: editing.id },
                 body: values as CdnConfigurationUpdateBody,
             })
         },
-        invalidate: SCOPE,
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: cdnOrpc.list.key(),
-            })
-            void queryClient.invalidateQueries({
-                queryKey: cdnOrpc.status.key(),
-            })
-            onSaved?.()
-        },
+        onSuccess: editing
+            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              })
+            : enhanced.create.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              }),
     })
 }
 
 export function useDeleteCdnConfiguration(onDeleted?: () => void) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        cdnEndpoints,
+        cdnInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete CDN configuration',
         success: 'CDN configuration deleted',
-        mutationFn: (id: string) => cdnClient.delete({ params: { id } }),
-        invalidate: SCOPE,
-        onSuccess: () => {
+        mutationFn: (id: string) =>
+            cdnEndpoints.delete.call({ params: { id } }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
@@ -104,6 +114,11 @@ export function useDeleteCdnConfiguration(onDeleted?: () => void) {
  */
 export function usePurgeCdn(onSettled?: () => void) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        cdnEndpoints,
+        cdnInvalidations,
+        queryClient
+    )
     return useMutationToast<
         CdnPurgeResult,
         Error,
@@ -114,17 +129,22 @@ export function usePurgeCdn(onSettled?: () => void) {
         successWhen: (result) => result.outcome === 'purged',
         failure: (result) => purgeOutcomeText(result),
         mutationFn: (input) =>
-            cdnClient.purge({ params: { id: input.id }, body: input.body }),
-        invalidate: [cdnOrpc.list.key(), cdnOrpc.purges.key()],
-        onSuccess: () => {
+            cdnEndpoints.purge.call({
+                params: { id: input.id },
+                body: input.body,
+            }),
+        onSuccess: enhanced.purge.withInvalidationOnSuccess?.(() => {
             onSettled?.()
-        },
+        }),
         onError: () => {
             onSettled?.()
         },
+        // Preserved settle-path invalidation: a purge that throws still
+        // lands a ledger row, and only this path sees the error case. On
+        // success it repeats the declarative purges key, as before.
         onSettled: () => {
             void queryClient.invalidateQueries({
-                queryKey: cdnOrpc.purges.key(),
+                queryKey: cdnEndpoints.purges.key(),
             })
         },
     })

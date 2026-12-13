@@ -20,16 +20,16 @@ import { Context, Effect } from 'effect'
 import {
     accessReviewCampaign,
     accessReviewItem,
-} from '@deployer/nest-schema/global/identity/access-review'
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+} from '@deployer/schema/global/identity/access-review'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     authzGrants,
     authzRoles,
-} from '@deployer/nest-schema/global/identity/authz'
+} from '@deployer/schema/global/identity/authz'
 import {
     organization,
     organizationMember,
-} from '@deployer/nest-schema/global/identity/organization'
+} from '@deployer/schema/global/identity/organization'
 import {
     complianceEvidenceBundles,
     dsarRequests,
@@ -37,14 +37,14 @@ import {
     type DsarRequestRow,
     type NewComplianceEvidenceBundleRow,
     type NewDsarRequestRow,
-} from '@deployer/nest-schema/global/platform/compliance'
-import { platformAuditEvents } from '@deployer/nest-schema/global/platform/platform-audit'
-import { platformAuditCheckpoints } from '@deployer/nest-schema/global/platform/platform-audit-checkpoint'
+} from '@deployer/schema/global/platform/compliance'
+import { platformAuditEvents } from '@deployer/schema/global/platform/platform-audit'
+import { platformAuditCheckpoints } from '@deployer/schema/global/platform/platform-audit-checkpoint'
 import {
     auditLegalHolds as auditLegalHoldsTable,
     retentionEnforcementRuns as retentionEnforcementRunsTable,
     retentionPolicies as retentionPoliciesTable,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 import {
     DatabasePort,
     storage,

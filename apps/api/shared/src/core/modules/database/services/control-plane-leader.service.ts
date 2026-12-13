@@ -182,6 +182,17 @@ export class ControlPlaneLeaderService extends Context.Service<
          */
         private readonly epochs = new Map<ControlPlaneLease, number>()
 
+        /**
+         * Acquire records whose write failed (a transient database error, or a migration
+         * that had not created `control_plane_leases` yet). The advisory lock still made
+         * this process the leader; the record is retried on the next held tick, so a single
+         * failed INSERT does not leave a leader with no row and no renewal path.
+         */
+        private readonly pendingAcquisitions = new Map<
+            ControlPlaneLease,
+            ControlPlaneLeaseAcquired
+        >()
+
         readonly holderId: string
 
         constructor(
@@ -209,7 +220,7 @@ export class ControlPlaneLeaderService extends Context.Service<
         private persist(
             operation: string,
             write: () => void | Promise<void>
-        ): Effect.Effect<void> {
+        ): Effect.Effect<boolean> {
             return fromAbortable(
                 async (signal) => {
                     signal.throwIfAborted()
@@ -218,10 +229,11 @@ export class ControlPlaneLeaderService extends Context.Service<
                 },
                 (cause) => cause
             ).pipe(
+                Effect.as(true),
                 Effect.catch((cause: unknown) =>
                     Effect.logWarning(
                         `Control-plane lease recorder failed (${operation}): ${causeMessage(cause)}`
-                    )
+                    ).pipe(Effect.as(false))
                 )
             )
         }
@@ -237,6 +249,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                     if (client === undefined) continue
                     const epoch = this.epochs.get(key) ?? 0
                     this.holders.delete(key)
+                    this.pendingAcquisitions.delete(key)
                     yield* Effect.tryPromise(() =>
                         client.query('SELECT pg_advisory_unlock($1, $2)', [
                             CLASS_ID,
@@ -290,6 +303,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                     // The session is gone. Drop it so the next tryAcquire elects instead of trusting a
                     // connection the database already closed.
                     this.holders.delete(lease)
+                    this.pendingAcquisitions.delete(lease)
                     yield* Effect.sync(() => {
                         client.release()
                     })
@@ -330,7 +344,23 @@ export class ControlPlaneLeaderService extends Context.Service<
                         })
                     )
                     if (alive) {
-                        // A retry is also the renewal a long-lived leader needs; record the same heartbeat.
+                        // The tick that keeps this leader alive calls tryAcquire again, so the
+                        // held branch is where renewal happens. A pending acquire record (the
+                        // INSERT failed when this process won the lock) is retried first: the
+                        // renewal UPDATE cannot write a row that was never inserted.
+                        const pending = this.pendingAcquisitions.get(lease)
+                        if (pending !== undefined) {
+                            const recorded = yield* this.persist('acquire', () =>
+                                this.recorder?.recordAcquired({
+                                    ...pending,
+                                    expiresAt: new Date(
+                                        Date.now() + CONTROL_PLANE_LEASE_TTL_MS
+                                    ),
+                                })
+                            )
+                            if (recorded) this.pendingAcquisitions.delete(lease)
+                            return true
+                        }
                         const renewedAt = new Date()
                         yield* this.persist('renew', () =>
                             this.recorder?.recordRenewed({
@@ -347,6 +377,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                         return true
                     }
                     this.holders.delete(lease)
+                    this.pendingAcquisitions.delete(lease)
                     yield* Effect.sync(() => {
                         held.release()
                     })
@@ -381,20 +412,25 @@ export class ControlPlaneLeaderService extends Context.Service<
                     return false
                 }
                 this.holders.set(lease, client)
+                // A record pending from an earlier hold belongs to an older epoch; the fresh
+                // acquisition supersedes it, and a failed write below stores the new one.
+                this.pendingAcquisitions.delete(lease)
                 const epoch = (this.epochs.get(lease) ?? 0) + 1
                 this.epochs.set(lease, epoch)
                 const acquiredAt = new Date()
-                yield* this.persist('acquire', () =>
-                    this.recorder?.recordAcquired({
-                        lease,
-                        holderId: this.holderId,
-                        epoch,
-                        acquiredAt,
-                        expiresAt: new Date(
-                            acquiredAt.getTime() + CONTROL_PLANE_LEASE_TTL_MS
-                        ),
-                    })
+                const record: ControlPlaneLeaseAcquired = {
+                    lease,
+                    holderId: this.holderId,
+                    epoch,
+                    acquiredAt,
+                    expiresAt: new Date(
+                        acquiredAt.getTime() + CONTROL_PLANE_LEASE_TTL_MS
+                    ),
+                }
+                const recorded = yield* this.persist('acquire', () =>
+                    this.recorder?.recordAcquired(record)
                 )
+                if (!recorded) this.pendingAcquisitions.set(lease, record)
                 return true
             })
         }

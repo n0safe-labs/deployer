@@ -12,7 +12,7 @@ import {
     featureFlags,
     type FeatureFlagEventRow,
     type FeatureFlagRow,
-} from '@deployer/nest-schema/global/platform/feature-flag'
+} from '@deployer/schema/global/platform/feature-flag'
 import {
     DatabasePort,
     storage,

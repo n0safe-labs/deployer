@@ -19,10 +19,10 @@ const nestjs = bindDefaults(workspaceNestjs, '@deployer/config-eslint/nestjs')
  * the package would make the dependency `auth → identity → auth`. Until that is
  * resolved, the boundary is stated in `TABLE_OWNERSHIP` and enforced here.
  *
- * Ownership is PHYSICAL: `packages/nest/schema/src/global/<owner>/` holds exactly
+ * Ownership is PHYSICAL: `packages/schema/src/global/<owner>/` holds exactly
  * the tables that owner owns, so an illegal import is an illegal PATH and this rule
  * can see it without any generated barrel to keep in sync. The union barrel
- * (`@deployer/nest-schema/global`) is banned outright: it is what makes an unowned
+ * (`@deployer/schema/global`) is banned outright: it is what makes an unowned
  * table reachable regardless of ownership.
  *
  * To give a service access to a table you either claim the table for it, or add it

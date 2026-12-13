@@ -269,10 +269,31 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     reason: "Builder 'static' requires a build command and publish directory",
                 })
             }
+            // A generated custom-command Dockerfile (or a named one) arriving here
+            // would be silently ignored — this strategy builds its own nginx
+            // Dockerfile from `staticSite`. Refusing names the mismatch instead.
+            if (context.dockerfileName !== null) {
+                return yield* new RuntimeInvalid({
+                    reason: `Builder 'static' cannot combine with a Dockerfile ('${context.dockerfileName}'): it generates its own nginx Dockerfile from the static-site inputs. Use the dockerfile builder for custom commands, or drop them and configure the static build command and publish directory`,
+                })
+            }
+            // The generated Dockerfile has no secret-mount lines; a secret handed
+            // here would either leak into argv/layers or be dropped. Refuse it.
+            if (Object.keys(context.buildSecrets ?? {}).length > 0) {
+                return yield* new RuntimeInvalid({
+                    reason: `build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by 'static': the generated static Dockerfile has no secret mounts, so the secret cannot reach the build without leaking it`,
+                })
+            }
             const dockerfile = renderStaticSiteDockerfile({
                 buildCommand: staticSite.buildCommand ?? '',
                 outputDir: staticSite.outputDir,
                 buildImage: staticSite.buildImage,
+                // Build args are real inputs here: they become ARG/ENV lines in the
+                // build stage, matching the values handed to the engine below.
+                ...(context.buildArgs &&
+                Object.keys(context.buildArgs).length > 0
+                    ? { buildArgs: context.buildArgs }
+                    : {}),
             })
             const nginxConfig = renderStaticSiteNginxConfig({
                 indexFile: staticSite.indexFile,
@@ -334,6 +355,10 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     ...(context.buildArgs &&
                     Object.keys(context.buildArgs).length > 0
                         ? { buildArgs: context.buildArgs }
+                        : {}),
+                    ...(context.platform ? { platform: context.platform } : {}),
+                    ...(context.targetStage
+                        ? { target: context.targetStage }
                         : {}),
                 }
             )

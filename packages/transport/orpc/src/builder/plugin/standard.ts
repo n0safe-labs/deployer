@@ -10,6 +10,7 @@ import {
 } from '@deployer/orpc-utils/builder/core/route-builder'
 import {
     BasePluginTransformer,
+    type IsDeclaredInputPart,
     type PluginInfer,
 } from '@deployer/orpc-utils/builder/plugin/base'
 import type {
@@ -56,11 +57,13 @@ export type StdIsEmptyPart<T> =
 
 /** Empty-object detection for direct-body collapse. */
 export type StdIsEmptyObjectSchemaType<T extends AnySchema> =
-    T extends ObjectSchema<infer S extends SchemaShape>
-        ? keyof S extends never
-            ? true
-            : false
-        : false
+    IsDeclaredInputPart<T> extends true
+        ? false
+        : T extends ObjectSchema<infer S extends SchemaShape>
+          ? keyof S extends never
+              ? true
+              : false
+          : false
 
 /** Map a part schema to its Standard equivalent (identity — today's behavior). */
 export type StdField<T extends AnySchema> = T

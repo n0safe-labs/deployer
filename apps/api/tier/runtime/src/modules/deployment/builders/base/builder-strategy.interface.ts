@@ -6,8 +6,43 @@ import type {
 } from '@deployer/docker'
 
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
+import type { BuilderToolFailed } from '../builder-tool-failed.error'
+import type { BuilderUnavailable } from '../builder-unavailable.error'
 import type Docker from 'dockerode'
 import type { Effect } from 'effect'
+
+/**
+ * What the publisher did, reported back to the executor so the attempt ledger
+ * can record the same image + digest the deployment will run.
+ */
+export type BuildPublishedArtifact = {
+    readonly image: string
+    readonly digest: string
+}
+
+/**
+ * The supply-chain evidence the publisher collected. `cosign` is null when the
+ * evidence-only path ran (no signature policy), and `document` is the SBOM the
+ * generator produced, if any.
+ */
+export type BuildArtifactEvidence = {
+    readonly sbom: {
+        readonly status: string
+        readonly format: string
+        readonly digest: string | null
+        readonly generator: string
+        readonly packageCount: number
+        readonly reason: string | null
+    }
+    readonly cosign: {
+        readonly status: string
+        readonly detail: string | null
+    } | null
+    readonly document: Record<string, unknown> | null
+}
+
+/** The pipeline stages the publisher itself can attribute a failure to. */
+export type BuildPublisherStage = 'push' | 'sbom' | 'finalize'
 
 /**
  * BuilderStrategy — the public entry point for "how do we turn source into an artifact".
@@ -52,6 +87,17 @@ export type BuilderStrategy = {
     unavailableReason(): string
 
     /**
+     * The external tool this strategy needs (`nixpacks`, `docker compose`…), when
+     * one names the missing dependency precisely. Optional so an in-process
+     * strategy (a plain engine build) needs no answer; the registry copies it
+     * onto the typed `builder_unavailable` refusal.
+     */
+    toolName?(): string | null
+
+    /** How to obtain `toolName()`, for the same refusal. */
+    installHint?(): string | null
+
+    /**
      * Produce the artifact for an already-checked-out build context.
      *
      * The context (clone/extract, guards, custom-command Dockerfile) is prepared by
@@ -63,8 +109,15 @@ export type BuilderStrategy = {
     ): Effect.Effect<BuilderStrategyResult, BuilderStrategyFailure>
 }
 
-/** What a strategy can refuse with: a precondition of its own, or the Docker engine failing. */
-export type BuilderStrategyFailure = RuntimeInvalid | DockerError
+/**
+ * What a strategy can refuse with: a precondition of its own (`RuntimeInvalid`),
+ * the Docker engine failing (`DockerError`), its toolchain missing
+ * (`BuilderUnavailable`, `code: 'builder_unavailable'`), or its toolchain
+ * having run and failed (`BuilderToolFailed`, carrying the real exit code and
+ * the bounded redacted log tail). No member of this union is a fake success.
+ */
+export type BuilderStrategyFailure =
+    RuntimeInvalid | DockerError | BuilderUnavailable | BuilderToolFailed
 
 export type BuilderStrategyContext = {
     /** Absolute path to the checked-out/extracted build context. */
@@ -144,6 +197,19 @@ export type BuilderStrategyContext = {
      */
     readonly buildSecrets?: Readonly<Record<string, string>> | undefined
     /**
+     * C05: target platform (`linux/arm64`, optional `/variant`), validated by the
+     * caller. The toolchain builders pass it to the real tool (`--platform`);
+     * an engine build whose options cannot carry a platform must refuse the
+     * combination rather than silently building for the host platform.
+     */
+    readonly platform?: string | undefined
+    /**
+     * C05: Dockerfile stage to build (`--target`). Only a Dockerfile engine build
+     * has stages; every other strategy — and the engine build until its options
+     * carry a target — must refuse it rather than ignore it.
+     */
+    readonly targetStage?: string | undefined
+    /**
      * Static-site inputs: the strategy builds `buildCommand` and serves `outputDir`
      * through nginx. Present only for the `static` builder, which produces an nginx
      * image instead of running the repository's code.
@@ -155,6 +221,19 @@ export type BuilderStrategyContext = {
     readonly composeProfiles?: readonly string[] | undefined
     /** C10: the supply-chain policy the publisher applies after the build. */
     readonly supplyChain?: SupplyChainPolicy | undefined
+    /**
+     * C05: the executor's stage markers, so a push/evidence/digest failure is
+     * attributed to the right pipeline stage on the attempt ledger.
+     */
+    readonly onStage?: ((stage: BuildPublisherStage) => void) | undefined
+    /** C05: the image + digest the publisher recorded, for the attempt ledger. */
+    readonly onPublished?:
+        ((published: BuildPublishedArtifact) => void) | undefined
+    /** C05: SBOM/signature evidence for the artifact record. */
+    readonly onEvidence?:
+        ((evidence: BuildArtifactEvidence) => void) | undefined
+    /** C05: ask the publisher to collect evidence even when no policy is sealed. */
+    readonly collectEvidence?: boolean | undefined
 }
 
 export type StaticSiteBuildInput = {

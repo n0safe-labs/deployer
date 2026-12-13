@@ -13,7 +13,7 @@ import {
     clusterNodes,
     clusterSigningKeys,
     resourceOwnershipIndex,
-} from '@deployer/nest-schema/global'
+} from '@deployer/schema/global'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import {

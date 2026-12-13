@@ -9,8 +9,8 @@ import {
     betterAuthFactory,
     type SsoProviderConfig,
 } from '@deployer/auth/server'
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
-import * as authSchema from '@deployer/nest-schema/global/identity/auth'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
+import * as authSchema from '@deployer/schema/global/identity/auth'
 
 import { makeMailSink } from './mail-sink'
 import { drizzleStepUpSink, makeHasStepUp } from './step-up-sink'

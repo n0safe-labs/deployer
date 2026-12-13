@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type { MeshTopology } from '@deployer/bff-contracts'
 import type {
@@ -8,12 +12,13 @@ import type {
     NodeAgentLookupResult,
 } from '@deployer/contracts-entities'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { liveOrpc } from '@/lib/live-orpc'
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-const NETWORK = [orpc.network.key()] as const
+import { fleetEndpoints } from './endpoints'
+import { fleetInvalidations } from './invalidations'
 
 /**
  * Data hooks for the Mesh screen. Peers and this node are durable reads; the topology is
@@ -23,14 +28,14 @@ const NETWORK = [orpc.network.key()] as const
 
 export function useMeshPeers() {
     return useQuery({
-        ...orpc.mesh.peers.queryOptions({ input: { query: {} } }),
+        ...fleetEndpoints.meshPeers.queryOptions({ input: { query: {} } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useMeshLocal() {
     return useQuery({
-        ...orpc.mesh.local.queryOptions({ input: {} }),
+        ...fleetEndpoints.meshLocal.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -77,7 +82,7 @@ export function useMeshLookup(): {
         Error,
         NodeAgentLookupInput
     >({
-        ...orpc.mesh.lookup.mutationOptions(),
+        ...fleetEndpoints.meshLookup.mutationOptions(),
     })
 
     return {
@@ -103,25 +108,38 @@ export function useMeshLookup(): {
  */
 export function useFleetReachability() {
     return useQuery({
-        ...orpc.network.reachability.queryOptions(),
+        ...fleetEndpoints.networkReachability.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 /** Probe now: asks the fleet to re-check the public access point and returns the fresh state. */
 export function useProbeFleetReachability() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.network.probeReachability.mutationOptions(),
+        ...fleetEndpoints.networkProbeReachability.mutationOptions(),
         label: 'Probe reachability',
         success: 'Reachability probe finished',
-        invalidate: NETWORK,
+        onSuccess:
+            enhanced.networkProbeReachability.withInvalidationOnSuccess(),
     })
 }
 
 /** Set or clear the node's configured public address; the fleet verifies a new one first. */
 export function useSetReachabilityConfig() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.network.setReachabilityConfig.mutationOptions(),
+        ...fleetEndpoints.networkSetReachabilityConfig.mutationOptions(),
         label: 'Save public address',
         success: (state) => {
             const address = state.config?.publicAddress ?? null
@@ -129,6 +147,7 @@ export function useSetReachabilityConfig() {
                 ? 'Public address cleared'
                 : `Public address set to ${address}`
         },
-        invalidate: NETWORK,
+        onSuccess:
+            enhanced.networkSetReachabilityConfig.withInvalidationOnSuccess(),
     })
 }

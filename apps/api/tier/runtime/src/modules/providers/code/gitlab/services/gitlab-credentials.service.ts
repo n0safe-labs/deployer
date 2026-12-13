@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { gitlabApps } from '@deployer/nest-schema/global/fleet/gitlab-provider'
+import { gitlabApps } from '@deployer/schema/global/fleet/gitlab-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
 
 import {

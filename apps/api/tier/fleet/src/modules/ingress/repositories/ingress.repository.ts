@@ -4,16 +4,16 @@ import { Context, Effect } from 'effect'
 import {
     trafficPolicyReports,
     type TrafficPolicyReportInsert,
-} from '@deployer/nest-schema/global/fleet/index'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/fleet/index'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     groupSettings,
     groups,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 import {
     ingressLanePublications,
     type IngressLanePublicationRow,
-} from '@deployer/nest-schema/global/traefik/index'
+} from '@deployer/schema/global/traefik/index'
 import {
     ingressConfigSnapshots,
     ingressRoutes,
@@ -26,7 +26,7 @@ import {
     type MiddlewareChainRow,
     type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
-} from '@deployer/nest-schema/global/traefik/ingress'
+} from '@deployer/schema/global/traefik/ingress'
 import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
 
 import { FleetDb } from '@/core/database/fleet-db'

@@ -1,15 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     MetricSeriesQuery,
     TraceSearchQuery,
 } from '@deployer/bff-contracts'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { platformMetricsEndpoints } from './endpoints'
+import { platformMetricsInvalidations } from './invalidations'
 
 /**
  * The operational summary.
@@ -20,7 +23,7 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  */
 export function usePlatformMetrics() {
     return useQuery({
-        ...orpc.metrics.summary.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.summary.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         staleTime: 30_000,
@@ -36,7 +39,9 @@ export function usePlatformMetrics() {
  */
 export function usePlatformHealth() {
     return useQuery({
-        ...orpc.platform.health.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.platformHealth.queryOptions({
+            input: {},
+        }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         staleTime: 30_000,
@@ -51,7 +56,7 @@ export function usePlatformHealth() {
  */
 export function useMetricCatalog() {
     return useQuery({
-        ...orpc.metrics.catalog.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.catalog.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         staleTime: 30_000,
@@ -67,7 +72,7 @@ export function useMetricCatalog() {
  */
 export function useMetricSeries(input: MetricSeriesQuery | null) {
     return useQuery({
-        ...orpc.metrics.series.queryOptions({
+        ...platformMetricsEndpoints.series.queryOptions({
             input: input ?? noSeries,
         }),
         enabled: input !== null,
@@ -92,7 +97,7 @@ const noSeries: MetricSeriesQuery = {
  */
 export function useMetricStoreStatus() {
     return useQuery({
-        ...orpc.metrics.storeStatus.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.storeStatus.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
     })
@@ -100,45 +105,58 @@ export function useMetricStoreStatus() {
 
 // ─── Dashboards ───────────────────────────────────────────────────────────
 
-const dashboardsKey = () => [orpc.metrics.dashboards.key()]
-
+/**
+ * Writes refresh the whole dashboards list: a save changes both the row and the
+ * panel set, so a per-id cache would be a second answer to the same question.
+ */
 export function useObservabilityDashboards() {
     return useQuery({
-        ...orpc.metrics.dashboards.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.dashboards.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         staleTime: 30_000,
     })
 }
 
-/**
- * Writes refresh the whole dashboards list: a save changes both the row and the
- * panel set, so a per-id cache would be a second answer to the same question.
- */
 export function useCreateDashboard() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformMetricsEndpoints,
+        platformMetricsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.metrics.dashboardCreate.mutationOptions(),
+        ...enhanced.dashboardCreate.mutationOptions(),
         label: 'Create dashboard',
         success: 'Dashboard created',
-        invalidate: dashboardsKey(),
     })
 }
 
 export function useUpdateDashboard() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformMetricsEndpoints,
+        platformMetricsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.metrics.dashboardUpdate.mutationOptions(),
+        ...enhanced.dashboardUpdate.mutationOptions(),
         label: 'Save dashboard',
         success: 'Dashboard saved',
-        invalidate: dashboardsKey(),
     })
 }
 
 export function useDeleteDashboard() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformMetricsEndpoints,
+        platformMetricsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.metrics.dashboardDelete.mutationOptions(),
+        ...enhanced.dashboardDelete.mutationOptions(),
         label: 'Delete dashboard',
         success: 'Dashboard deleted',
-        invalidate: dashboardsKey(),
     })
 }
 
@@ -151,7 +169,7 @@ export function useDeleteDashboard() {
  */
 export function useTraceStatus() {
     return useQuery({
-        ...orpc.metrics.traceStatus.queryOptions({ input: {} }),
+        ...platformMetricsEndpoints.traceStatus.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
     })
@@ -160,7 +178,7 @@ export function useTraceStatus() {
 /** Tempo search. Disabled until the page knows the store is configured and reachable. */
 export function useTraceSearch(input: TraceSearchQuery | null) {
     return useQuery({
-        ...orpc.metrics.traceSearch.queryOptions({
+        ...platformMetricsEndpoints.traceSearch.queryOptions({
             input: input ?? noTraceSearch,
         }),
         enabled: input !== null,
@@ -180,7 +198,7 @@ const noTraceSearch: TraceSearchQuery = {
 /** One trace's spans; idle until a row is selected. */
 export function useTraceDetail(traceId: string | null) {
     return useQuery({
-        ...orpc.metrics.traceGet.queryOptions({
+        ...platformMetricsEndpoints.traceGet.queryOptions({
             input: { params: { traceId: traceId ?? '' } },
         }),
         enabled: traceId !== null && traceId !== '',

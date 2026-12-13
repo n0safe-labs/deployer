@@ -20,6 +20,11 @@
             "import": "./modules/docker/index.ts",
             "default": "./modules/docker/index.ts"
         },
+        "./modules/storage": {
+            "types": "./dist/types/modules/storage/index.d.ts",
+            "import": "./modules/storage/index.ts",
+            "default": "./modules/storage/index.ts"
+        },
         "./*": {
             "types": "./dist/types/*.d.ts",
             "import": "./*.ts",

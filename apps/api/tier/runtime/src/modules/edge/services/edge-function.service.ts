@@ -11,7 +11,7 @@ import type {
     EdgeFunctionRuntime,
     EdgeFunctionSourceKind,
     EdgeFunctionVersionRow,
-} from '@deployer/nest-schema/global/runtime/edge-function'
+} from '@deployer/schema/global/runtime/edge-function'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'

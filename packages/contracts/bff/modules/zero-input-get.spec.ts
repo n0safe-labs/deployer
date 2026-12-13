@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    templateListRegistryManifestsContract,
-} from '@deployer/project-contracts/modules/template/registry'
+import { templateListRegistryManifestsContract } from '@deployer/project-contracts/modules/template/registry'
 
 import {
     billingAccountGetContract,
@@ -47,8 +45,7 @@ interface BuiltContract {
 /** The schema the running handler validates with — not a local copy. */
 function contractInputSchema(contract: BuiltContract): StandardSchemaLike {
     const schema = contract['~orpc'].inputSchemas?.[0] as
-        | StandardSchemaLike
-        | undefined
+        StandardSchemaLike | undefined
     if (schema === undefined) {
         throw new Error('the contract declares no input schema')
     }
@@ -108,13 +105,10 @@ const zeroInputGets: { name: string; contract: BuiltContract }[] = [
 
 describe('zero-input GET contracts', () => {
     for (const { name, contract } of zeroInputGets) {
-        it(
-            `${name} accepts the empty query the OpenAPI codec sends`,
-            async () => {
-                const schema = contractInputSchema(contract)
-                const result = await schema['~standard'].validate({})
-                expect(result).not.toHaveProperty('issues')
-            }
-        )
+        it(`${name} accepts the empty query the OpenAPI codec sends`, async () => {
+            const schema = contractInputSchema(contract)
+            const result = await schema['~standard'].validate({})
+            expect(result).not.toHaveProperty('issues')
+        })
     }
 })

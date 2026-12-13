@@ -34,7 +34,7 @@
         "@deployer/mesh-client": "*",
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
-        "@deployer/nest-schema": "*",
+        "@deployer/schema": "*",
         "@deployer/node-state": "*",
         "@deployer/orchestrator": "*",
         "@deployer/orchestrator-contracts": "*",

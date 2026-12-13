@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { managedDatabases } from '@deployer/nest-schema/global/runtime/managed-database'
+import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 import {
     secretLeases,
     secretRotationPolicies,
@@ -24,7 +24,7 @@ import {
     type SecretRotationPolicyStatus,
     type SecretRotationRunStatus,
     type SecretRotationTargetKind,
-} from '@deployer/nest-schema/global/runtime/secret-rotation'
+} from '@deployer/schema/global/runtime/secret-rotation'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {

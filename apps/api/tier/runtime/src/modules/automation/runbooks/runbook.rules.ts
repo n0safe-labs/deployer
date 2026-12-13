@@ -4,7 +4,7 @@ import type {
     RunbookRunStatus,
     RunbookRunSummary,
     RunbookTriggerConfig,
-} from '@deployer/nest-schema/global/runtime/runbook'
+} from '@deployer/schema/global/runtime/runbook'
 
 /**
  * The runbook rules that need no collaborators.

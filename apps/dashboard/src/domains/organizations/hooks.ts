@@ -9,7 +9,7 @@ import type {
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
-import { organizations } from '@/lib/orpc/organizations'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
@@ -17,24 +17,24 @@ import {
     clearActiveOrganizationCookie,
     writeActiveOrganizationCookie,
 } from './active-organization'
+import { organizationsEndpoints } from './endpoints'
+import { organizationsInvalidations } from './invalidations'
 
 /**
  * The Organizations (tenancy) data, one hook per screen read and one per action.
  *
- * Every write refreshes the whole `organizations` scope: a role change moves the member list and
+ * Every write refreshes the whole organizations read set: a role change moves the member list and
  * the switcher's role at once. Switching is stronger than a refetch — the project/service data in
  * the cache belongs to the OLD tenant, so the cache is cleared and every visible query re-reads
  * under the new cookie.
  */
-
-const ORGANIZATIONS_SCOPE = () => [organizations.key()]
 
 // ── Reads ────────────────────────────────────────────────────────────────────
 
 /** The shell's answer: the active organization, the caller's memberships and powers. */
 export function useOrganizationsContext(options: { enabled?: boolean } = {}) {
     return useQuery({
-        ...organizations.context.queryOptions(),
+        ...organizationsEndpoints.context.queryOptions(),
         enabled: options.enabled ?? true,
         // The active organization changes on another device/tab; focus refetch keeps up without
         // polling. No interval: the console has one read per focus.
@@ -66,7 +66,7 @@ export function useActiveOrganization() {
 /** The full member list of one organization. */
 export function useOrganizationMembers(organizationId: string | null) {
     return useQuery({
-        ...organizations.members.queryOptions({
+        ...organizationsEndpoints.members.queryOptions({
             input: {
                 params: { organizationId: organizationId ?? '' },
             },
@@ -80,7 +80,7 @@ export function useOrganizationMembers(organizationId: string | null) {
 /** Every invitation of one organization, all states included. */
 export function useOrganizationInvitations(organizationId: string | null) {
     return useQuery({
-        ...organizations.invitations.queryOptions({
+        ...organizationsEndpoints.invitations.queryOptions({
             input: {
                 params: { organizationId: organizationId ?? '' },
             },
@@ -96,14 +96,20 @@ export function useOrganizationInvitations(organizationId: string | null) {
 export function useCreateOrganization(
     onCreated?: (organization: OrganizationSummary) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.create.mutationOptions(),
+        ...enhanced.create.mutationOptions({
+            onSuccess: (organization) => {
+                onCreated?.(organization)
+            },
+        }),
         label: 'Create organization',
         success: 'Organization created',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (organization) => {
-            onCreated?.(organization)
-        },
     })
 }
 
@@ -114,9 +120,25 @@ export function useCreateOrganization(
 export function useSwitchOrganization(
     onSwitched?: (context: OrganizationContext) => void
 ) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.switch.mutationOptions(),
+        ...enhanced.switch.mutationOptions({
+            onSuccess: (context) => {
+                if (context.activeOrganizationId === null) {
+                    clearActiveOrganizationCookie()
+                } else {
+                    writeActiveOrganizationCookie(context.activeOrganizationId)
+                }
+                // Project and service rows cached in the old tenant must not survive the switch.
+                qc.clear()
+                onSwitched?.(context)
+            },
+        }),
         label: 'Switch organization',
         success: (context) =>
             `Switched to ${
@@ -125,47 +147,47 @@ export function useSwitchOrganization(
                         organization.id === context.activeOrganizationId
                 )?.name ?? 'the organization'
             }`,
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (context) => {
-            if (context.activeOrganizationId === null) {
-                clearActiveOrganizationCookie()
-            } else {
-                writeActiveOrganizationCookie(context.activeOrganizationId)
-            }
-            // Project and service rows cached in the old tenant must not survive the switch.
-            queryClient.clear()
-            onSwitched?.(context)
-        },
     })
 }
 
 export function useUpdateOrganization(
     onSaved?: (organization: OrganizationSummary) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.update.mutationOptions(),
+        ...enhanced.update.mutationOptions({
+            onSuccess: (organization) => {
+                onSaved?.(organization)
+            },
+        }),
         label: 'Save organization',
         success: 'Organization saved',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (organization) => {
-            onSaved?.(organization)
-        },
     })
 }
 
 /** Delete the active organization. Its cached rows all belong to a tenant that no longer exists. */
 export function useRemoveOrganization(onRemoved?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.remove.mutationOptions(),
+        ...enhanced.remove.mutationOptions({
+            onSuccess: () => {
+                clearActiveOrganizationCookie()
+                qc.clear()
+                onRemoved?.()
+            },
+        }),
         label: 'Delete organization',
         success: 'Organization deleted',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            clearActiveOrganizationCookie()
-            queryClient.clear()
-            onRemoved?.()
-        },
     })
 }
 
@@ -174,54 +196,77 @@ export function useRemoveOrganization(onRemoved?: () => void) {
 export function useSetMemberRole(
     onChanged?: (member: OrganizationMember) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.memberSetRole.mutationOptions(),
+        ...enhanced.memberSetRole.mutationOptions({
+            onSuccess: (member) => {
+                onChanged?.(member)
+            },
+        }),
         label: 'Change role',
         success: 'Role changed',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (member) => {
-            onChanged?.(member)
-        },
     })
 }
 
 export function useRemoveMember(onRemoved?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.memberRemove.mutationOptions(),
+        ...enhanced.memberRemove.mutationOptions({
+            onSuccess: () => {
+                onRemoved?.()
+            },
+        }),
         label: 'Remove member',
         success: 'Member removed',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            onRemoved?.()
-        },
     })
 }
 
 /** Leave the active organization; the old tenant's cached rows are cleared with the cookie. */
 export function useLeaveOrganization(onLeft?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.memberLeave.mutationOptions(),
+        ...enhanced.memberLeave.mutationOptions({
+            onSuccess: () => {
+                clearActiveOrganizationCookie()
+                qc.clear()
+                onLeft?.()
+            },
+        }),
         label: 'Leave organization',
         success: 'You left the organization',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            clearActiveOrganizationCookie()
-            queryClient.clear()
-            onLeft?.()
-        },
     })
 }
 
 export function useTransferOwnership(onTransferred?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.transferOwnership.mutationOptions(),
+        ...enhanced.transferOwnership.mutationOptions({
+            onSuccess: () => {
+                onTransferred?.()
+            },
+        }),
         label: 'Transfer ownership',
         success: 'Ownership transferred',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            onTransferred?.()
-        },
     })
 }
 
@@ -230,26 +275,38 @@ export function useTransferOwnership(onTransferred?: () => void) {
 export function useInviteMember(
     onInvited?: (invitation: OrganizationInvitation) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.invitationCreate.mutationOptions(),
+        ...enhanced.invitationCreate.mutationOptions({
+            onSuccess: (invitation) => {
+                onInvited?.(invitation)
+            },
+        }),
         label: 'Invite member',
         success: 'Invitation created',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (invitation) => {
-            onInvited?.(invitation)
-        },
     })
 }
 
 export function useRevokeInvitation(onRevoked?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.invitationRevoke.mutationOptions(),
+        ...enhanced.invitationRevoke.mutationOptions({
+            onSuccess: () => {
+                onRevoked?.()
+            },
+        }),
         label: 'Revoke invitation',
         success: 'Invitation revoked',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            onRevoked?.()
-        },
     })
 }
 
@@ -259,25 +316,37 @@ export function useAcceptInvitation(
         organizationId: string | null
     }) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.invitationAccept.mutationOptions(),
+        ...enhanced.invitationAccept.mutationOptions({
+            onSuccess: (result) => {
+                onAccepted?.(result)
+            },
+        }),
         label: 'Accept invitation',
         success: 'Invitation accepted',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: (result) => {
-            onAccepted?.(result)
-        },
     })
 }
 
 export function useDeclineInvitation(onDeclined?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...organizations.invitationDecline.mutationOptions(),
+        ...enhanced.invitationDecline.mutationOptions({
+            onSuccess: () => {
+                onDeclined?.()
+            },
+        }),
         label: 'Decline invitation',
         success: 'Invitation declined',
-        invalidate: ORGANIZATIONS_SCOPE(),
-        onSuccess: () => {
-            onDeclined?.()
-        },
     })
 }

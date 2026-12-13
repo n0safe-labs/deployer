@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { Context, Duration, Effect } from 'effect'
+import { Cause, Context, Duration, Effect, Exit, Option } from 'effect'
 
 import type {
     DeploymentBuilderKind,
@@ -10,10 +10,11 @@ import type {
     ServicePatch,
     SupplyChainPolicy,
 } from '@deployer/contracts-entities'
-import { toRegistryConfig } from '@deployer/docker'
+import { imageDigestFromReference, toRegistryConfig } from '@deployer/docker'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
+import type { BuildStage } from '@deployer/runtime-contracts/modules/builds'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
@@ -22,6 +23,12 @@ import {
     type BuildServerDecision,
 } from '../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
+import {
+    buildProvenanceRecordOf,
+    buildSbomRecordOf,
+    buildSignatureRecordOf,
+} from '../../builds/build-provenance'
+import { buildArtifactDigestDecision } from '../../builds/build-artifact'
 import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
@@ -29,9 +36,16 @@ import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-c
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 
+import { BuildAttemptRecorder } from './build-attempt-recorder'
+import { BUILD_FAILURE_TAIL_LINES, classifyBuildFailure } from './build-failure'
 import { buildCacheRefs, createCommitImageTag } from './build-cache'
 import { scanBuildInputs } from './build-output.log'
 import { BuilderRegistry } from './builder-registry.service'
+import {
+    builderUnavailable,
+    isBuilderUnavailable,
+    type BuilderUnavailable,
+} from './builder-unavailable.error'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
@@ -41,13 +55,21 @@ import {
     detectBuilder,
     type BuilderSelection,
 } from './detect/builder-detection'
+import { BUILD_TOOLCHAIN_MANUAL_PATH } from './image-supply-chain'
+import {
+    mergeRegistryCredentials,
+    projectRegistryCredentialsForServiceFromModule,
+} from './project-registry-credentials.port'
 import { registryPushConfig } from './registry-config'
 import {
     applyServicePatches,
     type AppliedServicePatch,
 } from './service-patches'
+import { normalizeBuildPlatform } from './strategies/toolchain'
 
+import type { BuildArtifactEvidence } from './base/builder-strategy.interface'
 import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
+
 import type {
     RuntimeDatabasePort,
     RuntimeDb,
@@ -111,6 +133,14 @@ export type BuildArtifactInput = {
      * `RUN --mount=type=secret,id=<name>,env=<name>`; never a build arg and never logged.
      */
     buildSecrets?: Readonly<Record<string, string>> | null
+    /**
+     * C05: target platform (`linux/arm64`, optional `/variant`). Toolchain
+     * builders pass it to the real tool; a builder that cannot honour it
+     * refuses with its reason rather than building for the host platform.
+     */
+    platform?: string | null
+    /** C05: Dockerfile stage to build. Refused by every builder that has no such stage. */
+    targetStage?: string | null
     /** One line of build output; the caller persists it (DEPLOY-044). */
     onProgressLine?: ((line: string) => void) | undefined
     /**
@@ -199,7 +229,38 @@ export class DeploymentArtifactBuilder extends Context.Service<
         ): ReturnType<
             DeploymentArtifactBuilderShape['buildContainerizedArtifact']
         > {
+            // C05: mutable pipeline state shared with the terminal writer below.
+            // `stage` is the one piece the error channel cannot carry (the queue
+            // contract stays unchanged), so each step marks it as it starts.
+            const state: BuildPipelineState = {
+                stage: 'source',
+                builder: input.builder ?? 'pending',
+                image: null,
+                digest: null,
+                built: false,
+                executionMode: 'local',
+                runnerName: null,
+                unavailableReason: null,
+                evidence: null,
+                recorder: null,
+            }
             return Effect.gen(function* () {
+                const recorder = yield* BuildAttemptRecorder.open({
+                    deploymentId: input.deploymentId,
+                    serviceId: input.serviceId,
+                    builderRequested: input.builder,
+                    sourceRef: sourceRefOf(input.sourceCheckout),
+                    secrets: Object.values(input.buildSecrets ?? {}),
+                })
+                state.recorder = recorder
+                const progress = (line: string): void => {
+                    input.onProgressLine?.(line)
+                    recorder.log.push(line)
+                }
+                const stage = (next: BuildStage, marker?: string): void => {
+                    state.stage = next
+                    if (marker !== undefined) recorder.log.pushStage(marker)
+                }
                 const deploymentStateMachineService =
                     yield* BuilderStateMachinePort
                 const hasCustomCommands = hasCustomCommandsIn(
@@ -239,7 +300,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 })
                 if (inputScan.findings.length > 0) {
                     input.onSecretFindings?.(inputScan.findings)
-                    input.onProgressLine?.(
+                    progress(
                         `Secret guard: ${String(inputScan.findings.length)} credential-shaped value(s) in build inputs (${inputScan.redactedKeys.join(', ')}); the values were not logged.`
                     )
                 }
@@ -273,14 +334,25 @@ export class DeploymentArtifactBuilder extends Context.Service<
                             reason: "Builder 'external' requires an explicit prebuilt container image",
                         })
                     }
-                    yield* reportBuilderSelection(
+                    const externalSelection = selection ?? {
+                        builder: 'external',
+                        reason: 'The source is a prebuilt container image, so no build runs',
+                        source: 'plan',
+                    }
+                    yield* reportBuilderSelection(input, externalSelection)
+                    yield* recordSelection(state, input, externalSelection)
+                    state.image = input.fallbackContainerImage
+                    state.built = false
+                    yield* persistBuildArtifact({
+                        state,
                         input,
-                        selection ?? {
-                            builder: 'external',
-                            reason: 'The source is a prebuilt container image, so no build runs',
-                            source: 'plan',
-                        }
-                    )
+                        image: input.fallbackContainerImage,
+                        digest: imageDigestFromReference(
+                            input.fallbackContainerImage
+                        ),
+                        requireDigest: false,
+                        buildArgKeys: Object.keys(input.buildArgs ?? {}),
+                    })
                     return input.fallbackContainerImage
                 }
 
@@ -290,18 +362,30 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     effectiveBuilder === 'docker_compose' &&
                     input.fallbackContainerImage?.trim()
                 ) {
-                    yield* reportBuilderSelection(
+                    const composeSelection = selection ?? {
+                        builder: 'docker_compose',
+                        reason: 'The primary image is prebuilt and the sidecars run beside it, so no build runs',
+                        source: 'plan',
+                    }
+                    yield* reportBuilderSelection(input, composeSelection)
+                    yield* recordSelection(state, input, composeSelection)
+                    state.image = input.fallbackContainerImage
+                    state.built = false
+                    yield* persistBuildArtifact({
+                        state,
                         input,
-                        selection ?? {
-                            builder: 'docker_compose',
-                            reason: 'The primary image is prebuilt and the sidecars run beside it, so no build runs',
-                            source: 'plan',
-                        }
-                    )
+                        image: input.fallbackContainerImage,
+                        digest: imageDigestFromReference(
+                            input.fallbackContainerImage
+                        ),
+                        requireDigest: false,
+                        buildArgKeys: Object.keys(input.buildArgs ?? {}),
+                    })
                     return input.fallbackContainerImage
                 }
 
                 const sourceCheckout = input.sourceCheckout
+                stage('source')
 
                 // Resolve build context from source provider
                 let buildContextPath: string
@@ -400,7 +484,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                         })
                         if (composeScan.findings.length > 0) {
                             input.onSecretFindings?.(composeScan.findings)
-                            input.onProgressLine?.(
+                            progress(
                                 `Secret guard: compose file '${input.composeFile.trim()}' contains ${String(composeScan.findings.length)} credential-shaped value(s); the content was not logged.`
                             )
                         }
@@ -410,14 +494,38 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // No configured builder: the checkout decides, and the reason travels with the choice.
                 // Before this, the only signal was a root Dockerfile and a Node or static repository
                 // failed with a sentence that named nothing it had.
+                stage('detect')
                 if (!effectiveBuilder) {
                     const detected = detectBuilder(buildContextPath)
                     if (detected === null || detected.kind === 'unsupported') {
                         if (input.fallbackContainerImage?.trim()) {
-                            yield* reportBuilderSelection(input, {
+                            const fallbackSelection: BuilderSelection = {
                                 builder: 'external',
                                 reason: 'The checkout names no builder, so the prebuilt container image the deployment provided is used',
                                 source: 'plan',
+                            }
+                            yield* reportBuilderSelection(
+                                input,
+                                fallbackSelection
+                            )
+                            yield* recordSelection(
+                                state,
+                                input,
+                                fallbackSelection
+                            )
+                            state.image = input.fallbackContainerImage
+                            state.built = false
+                            yield* persistBuildArtifact({
+                                state,
+                                input,
+                                image: input.fallbackContainerImage,
+                                digest: imageDigestFromReference(
+                                    input.fallbackContainerImage
+                                ),
+                                requireDigest: false,
+                                buildArgKeys: Object.keys(
+                                    input.buildArgs ?? {}
+                                ),
                             })
                             return input.fallbackContainerImage
                         }
@@ -438,6 +546,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     reason: 'Custom build/run commands are compiled into a generated Dockerfile',
                     source: 'plan',
                 }
+                yield* recordSelection(state, input, builderSelection)
 
                 yield* assertBuilderContextGuards(
                     effectiveBuilder,
@@ -483,6 +592,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // buildpack/railpack to `buildImage` with no Dockerfile and threw "Dockerfile not found".
                 // Everything above is builder-independent (checkout, extraction, guard, custom-command
                 // Dockerfile); only artifact production lives in a strategy.
+                stage('build')
                 const builderRegistry = yield* BuilderRegistry
                 const strategy = yield* builderRegistry
                     .resolve(effectiveBuilder, {
@@ -491,33 +601,102 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     })
                     // The registry knows whether the toolchain is installed; the caller knows WHY this
                     // builder was picked. One message answers both ("detected Node… installed?").
+                    // C05: a missing toolchain is the typed `builder_unavailable`
+                    // refusal (the attempt records `unavailable` at detect, with the
+                    // install hint plus the manual path) — never a failed build and
+                    // never a synthetic image. An unknown builder is a caller bug:
+                    // it stays a plain refusal and classifies as failed at detect.
                     .pipe(
-                        Effect.mapError(
-                            (error) =>
-                                new RuntimeInvalid({
-                                    reason: `${builderSelection.reason}. ${error.reason}`,
-                                })
+                        Effect.catch(
+                            (
+                                error
+                            ): Effect.Effect<
+                                never,
+                                RuntimeInvalid | BuilderUnavailable
+                            > => {
+                                if (!isBuilderUnavailable(error)) {
+                                    state.stage = 'detect'
+                                    return Effect.fail(error)
+                                }
+                                const reason = `${builderSelection.reason}. ${error.reason} ${BUILD_TOOLCHAIN_MANUAL_PATH}`
+                                state.unavailableReason = reason
+                                return Effect.fail(
+                                    builderUnavailable({
+                                        builderType: error.builderType,
+                                        tool: error.tool,
+                                        installHint: error.installHint,
+                                        reason,
+                                    })
+                                )
+                            }
                         )
                     )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push
-                // picks the one serving the configured registry from the same rows.
+                // picks the one serving the configured registry from the same rows. Project
+                // credentials are narrower, so they win their host; platform rows fill the rest.
                 const credentialSource = yield* RegistryCredentials
-                const credentials = yield* credentialSource.list()
+                const platformCredentials = yield* credentialSource.list()
+                const projectCredentials =
+                    yield* projectRegistryCredentialsForServiceFromModule(
+                        input.serviceId
+                    )
+                const credentials = mergeRegistryCredentials(
+                    projectCredentials,
+                    platformCredentials
+                )
 
                 // DEPLOY-048: build inputs are validated once, here, where both the strategy and the
                 // saved config are known — never inline in a generated Dockerfile.
+                //
+                // C05: the toolchain builders now take build args as build-time env
+                // (`--env`, see strategies/toolchain.ts) and the static builder as
+                // ARG/ENV lines in its generated Dockerfile, so args are honoured
+                // there. Secrets still have no safe channel outside a Dockerfile
+                // build, and compose declares its own args in the file — both stay
+                // refused here, with the strategy refusing again on a direct call.
                 const dockerfileBuild =
                     effectiveBuilder === 'dockerfile' ||
                     customDockerfileName !== null
-                if (
-                    !dockerfileBuild &&
-                    (Object.keys(buildArgs).length > 0 ||
-                        Object.keys(buildSecrets).length > 0)
-                ) {
+                if (!dockerfileBuild) {
+                    if (Object.keys(buildSecrets).length > 0) {
+                        return yield* new RuntimeInvalid({
+                            reason: `build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${effectiveBuilder}'`,
+                        })
+                    }
+                    if (
+                        effectiveBuilder === 'docker_compose' &&
+                        Object.keys(buildArgs).length > 0
+                    ) {
+                        return yield* new RuntimeInvalid({
+                            reason: `build args and build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${effectiveBuilder}'`,
+                        })
+                    }
+                }
+
+                // C05: platform/target are validated before any of them can reach a
+                // tool argv or an engine option; a malformed platform is a refusal
+                // at detect, not a tool failure misattributed to the source.
+                const requestedPlatform = (input.platform ?? '').trim()
+                const platform =
+                    requestedPlatform === ''
+                        ? undefined
+                        : normalizeBuildPlatform(requestedPlatform)
+                if (platform === null) {
+                    stage('detect')
                     return yield* new RuntimeInvalid({
-                        reason: `build args and build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${effectiveBuilder}'`,
+                        reason: `platform '${requestedPlatform}' is not a valid target platform (expected os/arch[/variant], e.g. linux/arm64)`,
+                    })
+                }
+                const requestedTargetStage = (input.targetStage ?? '').trim()
+                if (
+                    requestedTargetStage !== '' &&
+                    !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(requestedTargetStage)
+                ) {
+                    stage('detect')
+                    return yield* new RuntimeInvalid({
+                        reason: `target stage '${requestedTargetStage}' is not a valid Dockerfile stage name`,
                     })
                 }
 
@@ -545,6 +724,10 @@ export class DeploymentArtifactBuilder extends Context.Service<
                               customCommands: input.customCommands ?? null,
                               buildArgs,
                               patches: appliedPatches,
+                              ...(platform ? { platform } : {}),
+                              ...(requestedTargetStage !== ''
+                                  ? { targetStage: requestedTargetStage }
+                                  : {}),
                           })
                         : null
                 // A registry deploy is pinned by digest, so it never skips: the digest must come from
@@ -560,9 +743,25 @@ export class DeploymentArtifactBuilder extends Context.Service<
                         yield* Effect.logInfo(
                             `Reusing ${commitTag}: this commit already produced that image`
                         )
-                        input.onProgressLine?.(
+                        progress(
                             `Reusing the image built for this commit; nothing to rebuild (${commitTag})`
                         )
+                        // C05: the digest is inherited from the artifact that produced
+                        // this exact image; a missing one is typed, never guessed, and
+                        // is not a build failure (nothing was built this run).
+                        const reusedDigest =
+                            yield* recorder.findRecordedDigest(commitTag)
+                        state.image = commitTag
+                        state.digest = reusedDigest
+                        state.built = false
+                        yield* persistBuildArtifact({
+                            state,
+                            input,
+                            image: commitTag,
+                            digest: reusedDigest,
+                            requireDigest: false,
+                            buildArgKeys: Object.keys(input.buildArgs ?? {}),
+                        })
                         return commitTag
                     }
                 }
@@ -593,8 +792,17 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 }
                 const ref = refOf()
                 const commit = commitOf()
+                // The same ref/commit stamps ride along on a toolchain build as
+                // build env (`--env`); a static build keeps only the saved args,
+                // which its generated Dockerfile turns into ARG/ENV lines.
+                const toolchainBuild =
+                    !dockerfileBuild &&
+                    (effectiveBuilder === 'nixpacks' ||
+                        effectiveBuilder === 'railpack' ||
+                        effectiveBuilder === 'buildpack')
                 const effectiveBuildArgs =
-                    dockerfileBuild && (ref !== null || commit !== null)
+                    (dockerfileBuild || toolchainBuild) &&
+                    (ref !== null || commit !== null)
                         ? {
                               ...(ref === null
                                   ? {}
@@ -617,26 +825,65 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     builder,
                     customDockerfileName
                 )
+                const requestedBuildServerLabel = recorder.buildServerLabel
                 const buildServerDecision: Effect.Effect<
                     BuildServerDecision,
                     RuntimeInvalid,
                     BuildServerConfigStore | RuntimeDb | RuntimeDatabasePort
                 > = remoteEligible
-                    ? (yield* BuildServerSelector).select()
+                    ? (yield* BuildServerSelector)
+                          .select(
+                              requestedBuildServerLabel === null
+                                  ? undefined
+                                  : { label: requestedBuildServerLabel }
+                          )
+                          // C05: under `fallbackPolicy: 'fail'` an unreachable/absent
+                          // labelled server is a typed REFUSAL: the attempt records
+                          // `unavailable` at detect and nothing is built locally.
+                          .pipe(
+                              Effect.catch((error) => {
+                                  state.unavailableReason = error.reason
+                                  return Effect.fail(error)
+                              })
+                          )
                     : Effect.succeed({
                           mode: 'local',
-                          reason: 'Compose and buildpack-toolchain builds stay on the local Docker engine',
+                          reason:
+                              requestedBuildServerLabel === null
+                                  ? 'Compose and buildpack-toolchain builds stay on the local Docker engine'
+                                  : `Build server '${requestedBuildServerLabel}' was requested, but builder '${builder}' builds with the local toolchain/engine and cannot use a remote build server; building locally`,
                       })
+                const recordedDecision = buildServerDecision.pipe(
+                    Effect.tap((decision) =>
+                        Effect.gen(function* () {
+                            state.executionMode =
+                                decision.mode === 'remote' ? 'remote' : 'local'
+                            state.runnerName =
+                                decision.mode === 'remote'
+                                    ? decision.serverName
+                                    : null
+                            yield* recorder.recordRunner({
+                                executionMode: decision.mode,
+                                runnerName:
+                                    decision.mode === 'remote'
+                                        ? decision.serverName
+                                        : null,
+                            })
+                            recorder.log.pushStage(
+                                decision.mode === 'remote'
+                                    ? `Building on remote build server ${decision.serverName}`
+                                    : `Building on the local Docker engine: ${decision.reason}`
+                            )
+                        })
+                    )
+                )
                 const result = yield* Effect.acquireUseRelease(
-                    buildServerDecision,
+                    recordedDecision,
                     (decision) =>
                         Effect.gen(function* () {
                             if (decision.mode === 'remote') {
                                 yield* Effect.logInfo(
                                     `Building on remote build server '${decision.serverName}'`
-                                )
-                                input.onProgressLine?.(
-                                    `Building on remote build server ${decision.serverName}`
                                 )
                             } else {
                                 yield* Effect.logInfo(
@@ -646,7 +893,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                     remoteEligible &&
                                     decision.fallback === true
                                 ) {
-                                    input.onProgressLine?.(decision.reason)
+                                    progress(decision.reason)
                                 }
                             }
                             return yield* Effect.acquireUseRelease(
@@ -699,6 +946,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                                 .length > 0
                                                 ? { buildSecrets }
                                                 : {}),
+                                            ...(platform ? { platform } : {}),
+                                            ...(requestedTargetStage !== ''
+                                                ? {
+                                                      targetStage:
+                                                          requestedTargetStage,
+                                                  }
+                                                : {}),
                                             ...(input.staticSite === null ||
                                             input.staticSite === undefined
                                                 ? {}
@@ -733,8 +987,33 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                             ...(decision.mode === 'remote'
                                                 ? { engine: decision.engine }
                                                 : {}),
+                                            // C05: the executor records the artifact's image +
+                                            // digest and the SBOM evidence on the attempt ledger.
+                                            onPublished: (published) => {
+                                                state.image = published.image
+                                                state.digest = published.digest
+                                            },
+                                            onEvidence: (evidence) => {
+                                                state.evidence = evidence
+                                            },
+                                            onStage: (publisherStage) => {
+                                                state.stage =
+                                                    publisherStage === 'push'
+                                                        ? 'push'
+                                                        : publisherStage ===
+                                                            'sbom'
+                                                          ? 'sbom'
+                                                          : 'finalize'
+                                            },
+                                            collectEvidence: true,
+                                            // With no attempt row there is nothing
+                                            // to mirror into; forwarding the caller's
+                                            // callback unchanged keeps the seam's
+                                            // identity for existing callers.
                                             onProgressLine:
-                                                input.onProgressLine,
+                                                recorder.attemptId === null
+                                                    ? input.onProgressLine
+                                                    : progress,
                                             signal: input.signal,
                                         })
                                         // DEPLOY-049: a build that never ends starves the node. The ceiling is
@@ -771,10 +1050,188 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 )
 
                 // `null` is a legitimate result for compose: the runtime is addressed by project name.
+                state.image = result.image
+                if (result.image !== null) {
+                    state.built = true
+                    state.digest =
+                        state.digest ?? imageDigestFromReference(result.image)
+                    state.stage = 'provenance'
+                    yield* persistBuildArtifact({
+                        state,
+                        input,
+                        image: result.image,
+                        digest: state.digest,
+                        requireDigest: true,
+                        buildArgKeys: Object.keys(input.buildArgs ?? {}),
+                    })
+                }
                 return result.image
-            })
+            }).pipe(
+                // C05: ONE terminal write per attempt. `onExit` sees success,
+                // failure, defect and interruption alike, so a cancelled build is
+                // `cancelled` (never resurrected by a later write) and a failed one
+                // carries its stage, exit code and redacted tail.
+                Effect.onExit((exit) => finishBuildAttemptFromExit(exit, state))
+            )
         }
     }
+}
+
+/**
+ * C05: mutable pipeline state shared by the build body and its terminal writer.
+ * Not part of the public shape: the failure channel stays unchanged so the
+ * queue's contract is untouched.
+ */
+type BuildPipelineState = {
+    stage: BuildStage
+    builder: string
+    image: string | null
+    digest: string | null
+    built: boolean
+    executionMode: 'local' | 'remote'
+    runnerName: string | null
+    unavailableReason: string | null
+    evidence: BuildArtifactEvidence | null
+    recorder: BuildAttemptRecorder | null
+}
+
+/** The commit a checkout resolved, else its branch; null for upload/custom sources. */
+function sourceRefOf(
+    checkout: DeploymentSourceCheckoutContext | null
+): string | null {
+    if (checkout === null) return null
+    if ('commitSha' in checkout && checkout.commitSha?.trim()) {
+        return checkout.commitSha.trim()
+    }
+    if ('branch' in checkout && checkout.branch?.trim()) {
+        return checkout.branch.trim()
+    }
+    return null
+}
+
+/** Records the builder choice (and its reason) the moment it is decided. */
+function recordSelection(
+    state: BuildPipelineState,
+    input: BuildArtifactInput,
+    selection: BuilderSelection
+): Effect.Effect<void> {
+    state.builder = selection.builder
+    if (state.recorder === null) return Effect.void
+    state.recorder.log.pushStage(
+        `Builder: ${selection.builder} (${selection.source}) — ${selection.reason}`
+    )
+    return state.recorder.recordDetection({
+        builder: selection.builder,
+        builderRequested: input.builder,
+        builderReason: selection.reason,
+    })
+}
+
+/**
+ * Writes the artifact row (and fails the pipeline at `finalize` when a built
+ * image has no digest). A build run cannot end `succeeded` without one.
+ */
+function persistBuildArtifact(args: {
+    state: BuildPipelineState
+    input: BuildArtifactInput
+    image: string
+    digest: string | null
+    requireDigest: boolean
+    buildArgKeys: readonly string[]
+}): Effect.Effect<void, RuntimeInvalid> {
+    const recorder = args.state.recorder
+    if (recorder === null || recorder.attemptId === null) {
+        return Effect.void
+    }
+    const decision = buildArtifactDigestDecision({
+        image: args.image,
+        digest: args.digest,
+        requireDigest: args.requireDigest,
+    })
+    return Effect.gen(function* () {
+        yield* recorder.persistArtifact({
+            deploymentId: args.input.deploymentId,
+            serviceId: args.input.serviceId,
+            projectId: recorder.projectId,
+            image: args.image,
+            digest: args.digest,
+            digestState: decision.digestState,
+            digestFailureReason: decision.digestFailureReason,
+            // B3: the ONE canonical evidence mapping (builds/build-provenance).
+            // `generated` requires a real generator document present to store;
+            // a lost document (or the `image-inspect` fallback) is the typed
+            // `unavailable` + manual command, never an invented inventory.
+            sbom: buildSbomRecordOf(
+                args.state.evidence?.sbom ?? null,
+                args.image,
+                args.state.evidence?.document ?? null
+            ),
+            provenance: buildProvenanceRecordOf({
+                image: args.image,
+                digest: args.digest,
+                builder: args.state.builder,
+                executionMode: args.state.executionMode,
+                runnerName: args.state.runnerName,
+                sourceRef: sourceRefOf(args.input.sourceCheckout),
+                buildArgKeys: args.buildArgKeys,
+                deploymentId: args.input.deploymentId,
+                serviceId: args.input.serviceId,
+                startedAt: recorder.startedAt ?? null,
+                completedAt: new Date().toISOString(),
+            }),
+            signature: buildSignatureRecordOf(
+                args.state.evidence?.cosign ?? null
+            ),
+        })
+        if (decision.refusal !== null) {
+            return yield* Effect.fail(decision.refusal)
+        }
+    })
+}
+
+/** The ONE terminal write, on success, failure, defect or interruption. */
+function finishBuildAttemptFromExit(
+    exit: Exit.Exit<unknown, unknown>,
+    state: BuildPipelineState
+): Effect.Effect<void> {
+    const recorder = state.recorder
+    if (recorder === null) return Effect.void
+    if (Exit.isSuccess(exit)) {
+        return recorder.finish({
+            state: 'succeeded',
+            image: state.image,
+            digest: state.digest,
+            failure: null,
+        })
+    }
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+        return recorder.finish({
+            state: 'cancelled',
+            image: state.image,
+            digest: state.digest,
+            failure: null,
+        })
+    }
+    const error =
+        Option.getOrNull(Cause.findErrorOption(exit.cause)) ??
+        Cause.squash(exit.cause)
+    const failure = classifyBuildFailure({
+        error,
+        stage: state.stage,
+        logTail: recorder.log.tail(BUILD_FAILURE_TAIL_LINES),
+        unavailableReason: state.unavailableReason,
+    })
+    return recorder.finish({
+        state: failure.state,
+        image: state.image,
+        digest: state.digest,
+        failure: {
+            stage: failure.stage,
+            exitCode: failure.exitCode,
+            reason: failure.reason,
+            logTail: failure.logTail,
+        },
+    })
 }
 
 /**

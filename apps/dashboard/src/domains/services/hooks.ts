@@ -1,14 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-/** Services by id: the group is resolved by the BFF, so no legacy project id is in the address. */
+import { treeEndpoints } from '@/domains/tree/endpoints'
+import { treeInvalidations } from '@/domains/tree/invalidations'
 
-const invalidate = [orpc.services.key(), orpc.groups.key()] as const
+import { servicesEndpoints } from './endpoints'
+import { servicesInvalidations } from './invalidations'
+
+/** Services by id: the group is resolved by the BFF, so no legacy project id is in the address. */
 
 interface Done<T> {
     onSuccess?: (data: T) => void
@@ -19,7 +23,9 @@ export function useService(
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.services.get.queryOptions({ input: { params: { serviceId } } }),
+        ...servicesEndpoints.get.queryOptions({
+            input: { params: { serviceId } },
+        }),
         placeholderData: keepPreviousData,
         enabled: options.enabled ?? serviceId !== '',
     })
@@ -30,16 +36,23 @@ export function useCreateServiceInGroup(
     done?: Done<{ id: string; name: string }>
 ) {
     type Body = Omit<
-        Parameters<typeof orpcClient.services.create>[0],
+        Parameters<typeof servicesEndpoints.create.call>[0],
         'groupId'
     >
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesEndpoints,
+        servicesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Add service',
         success: (data) => `Service ${data.name} added`,
         mutationFn: (body: Body) =>
-            orpcClient.services.create({ ...body, groupId }),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+            servicesEndpoints.create.call({ ...body, groupId }),
+        onSuccess: enhanced.create.withInvalidationOnSuccess((data) =>
+            done?.onSuccess?.(data as { id: string; name: string })
+        ),
     })
 }
 
@@ -48,14 +61,21 @@ export function useUpdateServiceById(
     label: { label: string; success: string },
     done?: Done<unknown>
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesEndpoints,
+        servicesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: label.label,
         success: label.success,
         mutationFn: (
-            body: Parameters<typeof orpcClient.services.update>[0]['body']
-        ) => orpcClient.services.update({ params: { serviceId }, body }),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+            body: Parameters<typeof servicesEndpoints.update.call>[0]['body']
+        ) => servicesEndpoints.update.call({ params: { serviceId }, body }),
+        onSuccess: enhanced.update.withInvalidationOnSuccess((data) =>
+            done?.onSuccess?.(data)
+        ),
     })
 }
 
@@ -65,23 +85,34 @@ export function useUpdateServiceById(
  * follow the move.
  */
 export function useMoveServiceToGroup(done?: Done<unknown>) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(treeEndpoints, treeInvalidations, qc)
     return useMutationToast({
         label: 'Move service',
         success: 'Service moved',
         mutationFn: (body: { serviceId: string; groupId: string }) =>
-            orpcClient.groups.moveService(body),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+            treeEndpoints.groupsMoveService.call(body),
+        onSuccess: enhanced.groupsMoveService.withInvalidationOnSuccess(
+            (data) => done?.onSuccess?.(data)
+        ),
     })
 }
 
 export function useRemoveServiceById(serviceId: string, done?: Done<unknown>) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesEndpoints,
+        servicesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete service',
         success: 'Service deleted',
-        mutationFn: () => orpcClient.services.remove({ params: { serviceId } }),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+        mutationFn: () =>
+            servicesEndpoints.remove.call({ params: { serviceId } }),
+        onSuccess: enhanced.remove.withInvalidationOnSuccess((data) =>
+            done?.onSuccess?.(data)
+        ),
     })
 }
 
@@ -90,7 +121,7 @@ export function useServiceEnvironments(
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.services.environments.queryOptions({
+        ...servicesEndpoints.environments.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -100,7 +131,7 @@ export function useServiceEnvironments(
 
 export function useServiceVariables(serviceId: string, environmentId: string) {
     return useQuery({
-        ...orpc.services.variables.queryOptions({
+        ...servicesEndpoints.variables.queryOptions({
             input: { params: { serviceId, environmentId } },
         }),
         placeholderData: keepPreviousData,
@@ -112,14 +143,27 @@ export function useAttachServiceDomain(
     serviceId: string,
     done?: Done<unknown>
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesEndpoints,
+        servicesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Add address',
         success: 'Address added',
         mutationFn: (
-            body: Parameters<typeof orpcClient.services.attachDomain>[0]['body']
-        ) => orpcClient.services.attachDomain({ params: { serviceId }, body }),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+            body: Parameters<
+                typeof servicesEndpoints.attachDomain.call
+            >[0]['body']
+        ) =>
+            servicesEndpoints.attachDomain.call({
+                params: { serviceId },
+                body,
+            }),
+        onSuccess: enhanced.attachDomain.withInvalidationOnSuccess((data) =>
+            done?.onSuccess?.(data)
+        ),
     })
 }
 
@@ -127,14 +171,21 @@ export function useDetachServiceDomain(
     serviceId: string,
     done?: Done<unknown>
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesEndpoints,
+        servicesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Remove address',
         success: 'Address removed',
         mutationFn: (mappingId: string) =>
-            orpcClient.services.detachDomain({
+            servicesEndpoints.detachDomain.call({
                 params: { serviceId, mappingId },
             }),
-        invalidate,
-        onSuccess: (data) => done?.onSuccess?.(data),
+        onSuccess: enhanced.detachDomain.withInvalidationOnSuccess((data) =>
+            done?.onSuccess?.(data)
+        ),
     })
 }

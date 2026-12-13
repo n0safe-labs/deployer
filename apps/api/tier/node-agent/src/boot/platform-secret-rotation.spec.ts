@@ -92,11 +92,11 @@ describe('platform secret rotation across two agents', () => {
 
         // B pulls it on its own gossip round, keeping generation 1 as an earlier one.
         await vi.waitFor(async () => {
-            const state = await Effect.runPromise(local(b).node.state({}))
+            const state = await Effect.runPromise(admin(b).node.state({}))
             expect(state.config?.platformSecretGeneration).toBe(2)
         })
-        const onA = (await Effect.runPromise(local(a).node.state({}))).config
-        const onB = (await Effect.runPromise(local(b).node.state({}))).config
+        const onA = (await Effect.runPromise(admin(a).node.state({}))).config
+        const onB = (await Effect.runPromise(admin(b).node.state({}))).config
         expect(onB?.platformSecret).toBe(onA?.platformSecret)
         expect(onB?.platformSecret).not.toBe(FIRST)
         expect(onB?.platformSecretPrevious).toEqual([
@@ -152,7 +152,7 @@ describe('platform secret rotation across two agents', () => {
         expect(retired.unreachable).toEqual([])
         for (const agent of [a, b]) {
             const config = (
-                await Effect.runPromise(local(agent).node.state({}))
+                await Effect.runPromise(admin(agent).node.state({}))
             ).config
             expect(config?.platformSecretPrevious).toEqual([])
             expect(config?.platformSecretGeneration).toBe(2)

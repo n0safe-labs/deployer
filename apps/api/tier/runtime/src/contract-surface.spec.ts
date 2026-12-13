@@ -31,6 +31,7 @@ import { databaseBranchContract } from '@deployer/runtime-contracts/modules/data
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
 import { storageBucketContract } from '@deployer/runtime-contracts/modules/storage-buckets'
+import { storageProductContract } from '@deployer/runtime-contracts/modules/storage'
 import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import {
     collectControllerRoutes,
@@ -71,6 +72,7 @@ const contract = oc.router({
     webhooks: webhookContract,
     secretsProviders: secretsProviderContract,
     storageBuckets: storageBucketContract,
+    storageProducts: storageProductContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

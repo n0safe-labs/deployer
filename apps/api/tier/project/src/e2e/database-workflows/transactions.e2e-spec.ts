@@ -5,8 +5,8 @@ import { sql } from 'drizzle-orm'
 import { Effect, Exit, Fiber } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { projects } from '@deployer/nest-schema/global/project/deployment'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+import { projects } from '@deployer/schema/global/project/deployment'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,

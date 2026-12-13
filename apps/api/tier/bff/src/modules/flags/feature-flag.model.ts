@@ -7,7 +7,7 @@ import type {
     FeatureFlagSnapshot,
     FeatureFlagValue,
 } from '@deployer/bff-contracts/modules/flags'
-import type { FeatureFlagCandidate } from '@deployer/nest-schema/global/platform/feature-flag'
+import type { FeatureFlagCandidate } from '@deployer/schema/global/platform/feature-flag'
 
 /**
  * The pure feature-flag rules the BFF service and its spec share.

@@ -4,6 +4,7 @@ import type {
     SwarmServiceSpecInput,
 } from '@deployer/contracts-entities'
 
+import { databaseResourceShape } from './database-lifecycle.rules'
 import {
     PITR_WAL_ARCHIVE_PATH,
     assertPitrArchiveVolume,
@@ -165,6 +166,11 @@ export function databaseHealthcheck(
  * `pitr` turns on WAL archiving for Postgres. The archive volume is ALWAYS a
  * different volume from the data volume: a caller cannot pass the data volume
  * name and silently put the timeline inside the directory it recovers.
+ *
+ * `resources` sets BOTH the task's limits and its reservations from one
+ * millicore/MiB pair (C08 resize). Limits alone would let the scheduler pack a
+ * node until the database is throttled before it starts; the reservation is
+ * what makes "this database has 2 CPUs" true at placement time.
  */
 export function buildManagedDatabaseSpec(input: {
     readonly engine: ManagedDatabaseEngine
@@ -177,11 +183,19 @@ export function buildManagedDatabaseSpec(input: {
     readonly password: string
     readonly publicPort?: number | null
     readonly labels?: Record<string, string>
+    readonly resources?: {
+        readonly cpuMillicores: number
+        readonly memoryMb: number
+    }
     readonly pitr?: {
         readonly archiveVolume: string
     }
 }): SwarmServiceSpecInput {
     const args = databaseArgs(input.engine, input.password)
+    const resources =
+        input.resources === undefined
+            ? null
+            : databaseResourceShape(input.resources)
     const mounts: SwarmServiceSpecInput['mounts'] = [
         {
             type: 'volume',
@@ -228,8 +242,8 @@ export function buildManagedDatabaseSpec(input: {
         mounts,
         placementPreferences: [],
         placementConstraints: [],
-        resourcesLimits: {},
-        resourcesReservations: {},
+        resourcesLimits: resources?.limits ?? {},
+        resourcesReservations: resources?.reservations ?? {},
         networks: [
             {
                 target: MANAGED_DATABASE_OVERLAY,

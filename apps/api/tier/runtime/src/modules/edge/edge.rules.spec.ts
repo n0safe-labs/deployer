@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { EdgeFunctionRow } from '@deployer/nest-schema/global/runtime/edge-function'
+import type { EdgeFunctionRow } from '@deployer/schema/global/runtime/edge-function'
 
 import {
     edgeSnapshotFrom,

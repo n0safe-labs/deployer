@@ -22,12 +22,12 @@ import type {
     PlatformAuditVerifyQuery,
     RetentionEnforcementRun,
 } from '@deployer/bff-contracts'
-import type { PlatformAuditMetadata } from '@deployer/nest-schema/global/platform/platform-audit'
+import type { PlatformAuditMetadata } from '@deployer/schema/global/platform/platform-audit'
 import type {
     AuditLegalHoldRow,
     RetentionEnforcementRunRow,
     RetentionPolicyRow,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 import type {
     DatabasePort,
     StorageFailure,

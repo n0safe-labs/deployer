@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation'
 import { StatusPageVisitorView } from '@/domains/status-page/visitor-view'
 import { readPublicStatusPage } from '@/domains/status-page/read.server'
 
+import { SubscribeForm } from './_components/subscribe-form'
+
 interface StatusPageProps {
     params: Promise<{ slug: string }>
 }
@@ -60,6 +62,7 @@ export default async function PublicStatusPage({ params }: StatusPageProps) {
     return (
         <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-14">
             <StatusPageVisitorView view={view} footer />
+            <SubscribeForm slug={decodeURIComponent(slug)} />
         </main>
     )
 }

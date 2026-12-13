@@ -22,7 +22,9 @@ import {
 
 import { RuntimeDatabaseModule } from './core/database/database.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
+import { BuildsModule } from './modules/builds/builds.module'
 import { DatabaseDomainModule } from './modules/database/database.module'
+import { StorageProductModule } from './modules/storage/storage-product.module'
 import { ContainerLinkModule } from './modules/deployment/container-link.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { AutomationModule } from './modules/automation/automation.module'
@@ -119,10 +121,12 @@ export class RuntimeServiceModule extends createModuleContext({
         ContainerLinkModule,
 
         BuildServersModule,
+        BuildsModule,
         DeploymentDomainModule,
         DockerDomainModule,
         MeteringModule,
         DatabaseDomainModule,
+        StorageProductModule,
         ObservabilityModule,
         RequestsModule,
         WebhooksModule,

@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import {
     registries,
     type RegistryRow,
-} from '@deployer/nest-schema/global/fleet/registries'
+} from '@deployer/schema/global/fleet/registries'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

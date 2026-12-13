@@ -4,3 +4,7 @@ dist
 out
 coverage
 .turbo
+# route.info.ts needs semicolons for declarative-routing CLI flag-sync regexes (fmt is semi:false); generated routes files are CLI output.
+src/app/**/route.info.ts
+src/routes/index.ts
+src/routes/openapi.ts

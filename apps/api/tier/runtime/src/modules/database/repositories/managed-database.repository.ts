@@ -9,12 +9,12 @@ import type {
     ManagedDatabase,
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     databaseBackupExecutions,
     databaseBackupSchedules,
     managedDatabases,
-} from '@deployer/nest-schema/global/runtime/managed-database'
+} from '@deployer/schema/global/runtime/managed-database'
 import {
     databaseBackupDrillResultSchema,
     type DatabaseBackupDrillResult,
@@ -48,6 +48,8 @@ export function toManagedDatabase(row: DatabaseRow): ManagedDatabase {
         status: row.status,
         publicPort: row.publicPort ?? null,
         publicPortExpiresAt: row.publicPortExpiresAt ?? null,
+        cpuLimitMillicores: row.cpuLimitMillicores ?? null,
+        memoryLimitMb: row.memoryLimitMb ?? null,
         metadata: row.metadata ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -206,6 +208,9 @@ export class ManagedDatabaseStoreImpl {
                             publicPort: managedDatabases.publicPort,
                             publicPortExpiresAt:
                                 managedDatabases.publicPortExpiresAt,
+                            cpuLimitMillicores:
+                                managedDatabases.cpuLimitMillicores,
+                            memoryLimitMb: managedDatabases.memoryLimitMb,
                             metadata: managedDatabases.metadata,
                             createdAt: managedDatabases.createdAt,
                             updatedAt: managedDatabases.updatedAt,
@@ -246,6 +251,9 @@ export class ManagedDatabaseStoreImpl {
                             publicPort: managedDatabases.publicPort,
                             publicPortExpiresAt:
                                 managedDatabases.publicPortExpiresAt,
+                            cpuLimitMillicores:
+                                managedDatabases.cpuLimitMillicores,
+                            memoryLimitMb: managedDatabases.memoryLimitMb,
                             metadata: managedDatabases.metadata,
                             createdAt: managedDatabases.createdAt,
                             updatedAt: managedDatabases.updatedAt,
@@ -341,6 +349,84 @@ export class ManagedDatabaseStoreImpl {
                                       publicPort: publicPort.port,
                                       publicPortExpiresAt: publicPort.expiresAt,
                                   }),
+                        })
+                        .where(eq(managedDatabases.id, id))
+                        .returning()
+                    return updated ?? null
+                })
+                if (row === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Managed database "${id}" was not found`,
+                        })
+                    )
+                return toManagedDatabase(row)
+            })
+        )
+    }
+
+    /**
+     * Persist a rotated credential. The ONLY write of the sealed column after
+     * create; it returns no secret and the caller never echoes it.
+     */
+    updatePassword(id: string, password: string) {
+        return wrap(
+            'Failed to update the database credentials',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(managedDatabases)
+                        .set({ password, updatedAt: new Date() })
+                        .where(eq(managedDatabases.id, id))
+                        .returning({ id: managedDatabases.id })
+                    return updated ?? null
+                })
+                if (row === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Managed database "${id}" was not found`,
+                        })
+                    )
+                return { id: row.id }
+            })
+        )
+    }
+
+    /**
+     * Persist what the last successful provider update applied: the image and
+     * the CPU/memory limits. Written only AFTER `reconcile` answered, so the
+     * row never claims a resize the engine did not accept.
+     */
+    updateApplication(
+        id: string,
+        patch: {
+            readonly image?: string
+            readonly cpuLimitMillicores?: number
+            readonly memoryLimitMb?: number
+        }
+    ) {
+        return wrap(
+            'Failed to update the managed database application',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(managedDatabases)
+                        .set({
+                            ...(patch.image === undefined
+                                ? {}
+                                : { image: patch.image }),
+                            ...(patch.cpuLimitMillicores === undefined
+                                ? {}
+                                : {
+                                      cpuLimitMillicores:
+                                          patch.cpuLimitMillicores,
+                                  }),
+                            ...(patch.memoryLimitMb === undefined
+                                ? {}
+                                : { memoryLimitMb: patch.memoryLimitMb }),
+                            updatedAt: new Date(),
                         })
                         .where(eq(managedDatabases.id, id))
                         .returning()

@@ -7,19 +7,19 @@ import {
     environmentRulesSchema,
     environmentTypeSchema,
 } from '@deployer/contracts-entities'
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import { user } from '@deployer/schema/global/identity/auth'
 import {
     configRevisions,
     type ConfigRevisionRow,
-} from '@deployer/nest-schema/global/project/config-revision'
+} from '@deployer/schema/global/project/config-revision'
 import {
     projects,
     serviceDependencies,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
-import { groups } from '@deployer/nest-schema/global/project/group'
-import { serviceReleasePolicies } from '@deployer/nest-schema/global/project/release-policy'
+} from '@deployer/schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
+import { groups } from '@deployer/schema/global/project/group'
+import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import {
     normalizeReleasePolicy,
     type ConfigRepoAppliedProject,

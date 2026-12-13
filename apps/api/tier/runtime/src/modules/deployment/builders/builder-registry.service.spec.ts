@@ -4,11 +4,17 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import { BuilderRegistry } from './builder-registry.service'
+import { isBuilderUnavailable } from './builder-unavailable.error'
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
 import { StaticSiteBuilderStrategy } from './strategies/static-site-builder.strategy'
-import { RAILPACK, type Toolchain } from './strategies/toolchain'
+import {
+    NIXPACKS,
+    PACK,
+    RAILPACK,
+    type Toolchain,
+} from './strategies/toolchain'
 
 import type { BuilderStrategy } from './base/builder-strategy.interface'
 
@@ -52,7 +58,11 @@ describe('BuilderRegistry', () => {
         const failure = await Effect.runPromise(
             Effect.flip(registry.resolve('remote'))
         )
-        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        // Typed `builder_unavailable`, distinct from the unknown-builder refusal.
+        expect(isBuilderUnavailable(failure)).toBe(true)
+        if (!isBuilderUnavailable(failure)) throw new Error('unreachable')
+        expect(failure.code).toBe('builder_unavailable')
+        expect(failure.builderType).toBe('remote')
         expect(failure.reason).toMatch(
             /registered but unavailable: remote is not installed/
         )
@@ -72,8 +82,12 @@ describe('BuilderRegistry', () => {
         const registry = new BuilderRegistry.live([strategy('nixpacks', false)])
 
         expect(
-            await Effect.runPromise(Effect.flip(registry.resolve('nixpacks')))
-        ).toBeInstanceOf(RuntimeInvalid)
+            isBuilderUnavailable(
+                await Effect.runPromise(
+                    Effect.flip(registry.resolve('nixpacks'))
+                )
+            )
+        ).toBe(true)
         expect(
             (
                 await Effect.runPromise(
@@ -192,14 +206,18 @@ describe('builder strategies', () => {
             const failure = await Effect.runPromise(
                 Effect.flip(s.build(context))
             )
-            expect(failure).toBeInstanceOf(RuntimeInvalid)
-            expect(failure).toMatchObject({
-                reason: expect.stringMatching(
-                    new RegExp(
-                        `'${kind}' is not available on this node: deployer-missing-toolchain-${kind} is not installed`
-                    )
-                ),
-            })
+            // Typed builder_unavailable — and crucially no image was produced.
+            expect(isBuilderUnavailable(failure)).toBe(true)
+            if (!isBuilderUnavailable(failure)) throw new Error('unreachable')
+            expect(failure.code).toBe('builder_unavailable')
+            expect(failure.builderType).toBe(kind)
+            expect(failure.tool).toBe(`deployer-missing-toolchain-${kind}`)
+            expect(failure.installHint).toBe('install it for this test')
+            expect(failure.reason).toMatch(
+                new RegExp(
+                    `'${kind}' is not available on this node: deployer-missing-toolchain-${kind} is not installed`
+                )
+            )
             expect(d.buildImage).not.toHaveBeenCalled()
         }
     )
@@ -236,7 +254,8 @@ describe('builder strategies', () => {
 
     it('docker_compose refuses custom commands and a missing compose file, and never returns an image', async () => {
         const d = docker()
-        const s = new DockerComposeBuilderStrategy(d as never)
+        // Probe injected: this spec never depends on a real docker binary.
+        const s = new DockerComposeBuilderStrategy(d as never, () => true)
         const combined = await Effect.runPromise(
             Effect.flip(s.build({ ...context, dockerfileName: 'x' }))
         )
@@ -267,5 +286,148 @@ describe('builder strategies', () => {
         expect(await Effect.runPromise(registry.isSupported('static'))).toBe(
             true
         )
+    })
+
+    it('docker_compose without the docker CLI is typed builder_unavailable and never calls the engine', async () => {
+        const d = docker()
+        const s = new DockerComposeBuilderStrategy(d as never, () => false)
+        expect(s.isAvailable()).toBe(false)
+        expect(s.unavailableReason()).toMatch(/docker CLI is not installed/)
+
+        const failure = await Effect.runPromise(Effect.flip(s.build(context)))
+        expect(isBuilderUnavailable(failure)).toBe(true)
+        expect(failure).toMatchObject({
+            code: 'builder_unavailable',
+            builderType: 'docker_compose',
+            tool: 'docker compose',
+        })
+        expect(d.buildCompose).not.toHaveBeenCalled()
+    })
+
+    it('dockerfile forwards platform/target to the engine build', async () => {
+        const d = docker()
+        const s = new DockerfileBuilderStrategy(d as never)
+        await expect(
+            Effect.runPromise(
+                s.build({
+                    ...context,
+                    platform: 'linux/arm64',
+                    targetStage: 'runtime',
+                })
+            )
+        ).resolves.toEqual({ image: 'deployer/s:d-x' })
+        expect(d.buildImage).toHaveBeenCalledWith(
+            '/ctx',
+            'deployer/s:d-x',
+            expect.objectContaining({
+                platform: 'linux/arm64',
+                target: 'runtime',
+            })
+        )
+    })
+
+    it('a toolchain build refuses secrets and a target stage with their reasons', async () => {
+        const d = docker()
+        const s = new BuildpackFamilyBuilderStrategy(
+            'nixpacks',
+            d as never,
+            NIXPACKS
+        )
+        const secrets = await Effect.runPromise(
+            Effect.flip(
+                s.build({
+                    ...context,
+                    buildSecrets: { NPM_TOKEN: 's3cret-value' },
+                })
+            )
+        )
+        expect(secrets).toBeInstanceOf(RuntimeInvalid)
+        expect(secrets).toMatchObject({
+            reason: expect.stringMatching(
+                /build secrets are only supported by the dockerfile builder/
+            ),
+        })
+        // The secret value must not ride along in the refusal either.
+        expect((secrets as RuntimeInvalid).reason).not.toContain('s3cret-value')
+
+        const target = await Effect.runPromise(
+            Effect.flip(s.build({ ...context, targetStage: 'runtime' }))
+        )
+        expect(target).toMatchObject({
+            reason: expect.stringMatching(/no stage to target/),
+        })
+        expect(d.buildImage).not.toHaveBeenCalled()
+    })
+
+    it('a pack (buildpack) build refuses a registry cache it cannot import without publishing', async () => {
+        const d = docker()
+        const s = new BuildpackFamilyBuilderStrategy(
+            'buildpack',
+            d as never,
+            PACK
+        )
+        const failure = await Effect.runPromise(
+            Effect.flip(
+                s.build({
+                    ...context,
+                    cacheFrom: [
+                        'type=registry,ref=registry.example/deployer/s:buildcache-main',
+                    ],
+                })
+            )
+        )
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect(failure).toMatchObject({
+            reason: expect.stringMatching(/cannot import a cache/),
+        })
+        expect(d.buildImage).not.toHaveBeenCalled()
+    })
+
+    it('runs the real toolchain mapping against a fake binary: platform, env and cache reach argv', async () => {
+        const { chmodSync, mkdtempSync, writeFileSync } =
+            await import('node:fs')
+        const { tmpdir } = await import('node:os')
+        const path = (await import('node:path')).default
+        const directory = mkdtempSync(
+            path.join(tmpdir(), 'deployer-fake-tool-')
+        )
+        const fake = path.join(directory, 'fake-nixpacks')
+        writeFileSync(fake, '#!/bin/sh\necho "argv: $@"\n', 'utf8')
+        chmodSync(fake, 0o755)
+        const toolchain: Toolchain = {
+            ...NIXPACKS,
+            binary: 'fake-nixpacks',
+            envVar: 'DEPLOYER_TEST_FAKE_NIXPACKS',
+        }
+        const s = new BuildpackFamilyBuilderStrategy(
+            'nixpacks',
+            docker() as never,
+            toolchain,
+            { DEPLOYER_TEST_FAKE_NIXPACKS: fake }
+        )
+        expect(s.isAvailable()).toBe(true)
+        const lines: string[] = []
+        const result = await Effect.runPromise(
+            s.build({
+                ...context,
+                platform: 'linux/arm64',
+                buildArgs: { PUBLIC_FLAG: '1' },
+                cacheFrom: [
+                    'type=registry,ref=registry.example/deployer/s:buildcache-main',
+                ],
+                cacheTo: [
+                    'type=registry,ref=registry.example/deployer/s:buildcache-main,mode=max',
+                ],
+                onProgressLine: (line) => lines.push(line),
+            })
+        )
+        expect(result).toEqual({ image: 'deployer/s:d-x' })
+        const argvLine = lines.find((line) => line.startsWith('argv:'))
+        expect(argvLine).toContain('--platform linux/arm64')
+        expect(argvLine).toContain('--env PUBLIC_FLAG=1')
+        expect(argvLine).toContain(
+            '--cache-from registry.example/deployer/s:buildcache-main'
+        )
+        expect(argvLine).toContain('--inline-cache')
     })
 })

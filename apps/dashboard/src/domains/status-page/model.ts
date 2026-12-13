@@ -4,6 +4,9 @@ import type {
     StatusPageCheckService,
     StatusPageCheckState,
     StatusPageDraft,
+    StatusPageIncident,
+    StatusPageIncidentAdmin,
+    StatusPageIncidentUpdateView,
 } from '@deployer/bff-contracts'
 import { statusPageSlugProblem } from '@deployer/bff-contracts'
 import type { SortState, Tone } from '@deployer/ui/dashboard'
@@ -504,6 +507,91 @@ export function normalizeStatusPageDraft(
         slug: draft.slug.trim(),
         title: draft.title.trim(),
         message: draft.message.trim(),
+    }
+}
+
+// ─── Subscriptions, incident updates (C09 contract surface) ──────────────────
+//
+// The shapes below are the BFF contract's own (`statusPageIncidentUpdateView`,
+// `statusPageIncidentAdmin`, …), re-exported under the dashboard's vocabulary.
+// The one gap: there is no administrator subscribers-list procedure yet, so
+// `StatusPageSubscriber` stays a local row shape for the day it lands; the
+// settings panel says so instead of inventing data.
+
+/** One operator update on a public incident: its kind, body text and time. */
+export type StatusIncidentUpdate = StatusPageIncidentUpdateView
+
+export type StatusIncidentUpdateKind = StatusPageIncidentUpdateView['kind']
+
+/**
+ * The updates a public incident carries.
+ *
+ * Persisted incidents answer with `updates`; inbox-ledger incidents answer
+ * without the field, which is "no timeline posted", not an error.
+ */
+export function incidentUpdatesOf(
+    incident: StatusPageIncident
+): readonly StatusIncidentUpdate[] {
+    return incident.updates ?? []
+}
+
+export type StatusSubscriptionChannel = 'email' | 'webhook'
+
+export type StatusSubscriptionState = 'pending' | 'confirmed' | 'unsubscribed'
+
+/** One subscriber row for the settings panel. A token is never part of it. */
+export interface StatusPageSubscriber {
+    readonly id: string
+    readonly channel: StatusSubscriptionChannel
+    readonly address: string
+    readonly status: StatusSubscriptionState
+    readonly createdAt: string
+    readonly confirmedAt: string | null
+}
+
+export function subscriberMark(
+    status: StatusSubscriptionState
+): StatusPageCheckMark {
+    switch (status) {
+        case 'pending':
+            return { word: 'Pending confirmation', tone: 'motion' }
+        case 'confirmed':
+            return { word: 'Confirmed', tone: 'live' }
+        case 'unsubscribed':
+            return { word: 'Unsubscribed', tone: 'idle' }
+    }
+}
+
+/** An incident as the settings screen manages it: the contract's admin view. */
+export type StatusAdminIncident = StatusPageIncidentAdmin
+
+export const STATUS_INCIDENT_STATUSES = [
+    'investigating',
+    'identified',
+    'monitoring',
+    'resolved',
+] as const
+export type StatusIncidentStatus = (typeof STATUS_INCIDENT_STATUSES)[number]
+
+export const STATUS_INCIDENT_UPDATE_KINDS = [
+    ...STATUS_INCIDENT_STATUSES,
+    'note',
+] as const
+
+export function statusIncidentStatusWord(status: string): string {
+    switch (status) {
+        case 'investigating':
+            return 'Investigating'
+        case 'identified':
+            return 'Identified'
+        case 'monitoring':
+            return 'Monitoring'
+        case 'resolved':
+            return 'Resolved'
+        case 'note':
+            return 'Note'
+        default:
+            return status
     }
 }
 

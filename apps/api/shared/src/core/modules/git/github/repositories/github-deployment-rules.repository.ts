@@ -17,7 +17,7 @@
 import { eq, and, desc } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { githubDeploymentRules } from '@deployer/nest-schema/global/fleet/github-provider'
+import { githubDeploymentRules } from '@deployer/schema/global/fleet/github-provider'
 
 import {
     storage,

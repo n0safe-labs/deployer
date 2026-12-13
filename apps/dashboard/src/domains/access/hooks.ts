@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     AccessApiKey,
@@ -10,9 +10,12 @@ import type {
     AccessSimulation,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { accessEndpoints } from './endpoints'
+import { accessInvalidations } from './invalidations'
 
 import type { RoleScope } from './role-model'
 
@@ -24,14 +27,12 @@ import type { RoleScope } from './role-model'
  * than five keys.
  */
 
-const ACCESS_SCOPE = () => [orpc.access.key()]
-
 // ── Reads ────────────────────────────────────────────────────────────────────
 
 /** Who is looking, what they hold, whether they have confirmed with a passkey, and the counts. */
 export function useAccessOverview() {
     return useQuery({
-        ...orpc.access.overview.queryOptions(),
+        ...accessEndpoints.overview.queryOptions(),
         // The step-up window is five minutes: refresh often enough that "unlocked" does not outlive it.
         refetchInterval: 30_000,
         placeholderData: keepPreviousData,
@@ -50,7 +51,7 @@ export interface PeopleFilters {
 
 export function usePeople(filters: PeopleFilters) {
     return useQuery({
-        ...orpc.access.users.list.queryOptions({
+        ...accessEndpoints.usersList.queryOptions({
             input: {
                 query: {
                     ...(filters.q === '' ? {} : { q: filters.q }),
@@ -69,7 +70,7 @@ export function usePeople(filters: PeopleFilters) {
 
 export function usePerson(userId: string) {
     return useQuery({
-        ...orpc.access.users.get.queryOptions({
+        ...accessEndpoints.userDetail.queryOptions({
             input: { params: { id: userId } },
         }),
         // No `keepPreviousData`: this query is keyed by id, so carrying the previous person
@@ -79,7 +80,7 @@ export function usePerson(userId: string) {
 
 export function useRoleCatalogue() {
     return useQuery({
-        ...orpc.access.roles.list.queryOptions(),
+        ...accessEndpoints.rolesList.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -91,7 +92,7 @@ export interface RoleAssignmentFilters {
 
 export function useRoleAssignments(filters: RoleAssignmentFilters = {}) {
     return useQuery({
-        ...orpc.access.roles.assignments.queryOptions({
+        ...accessEndpoints.roleAssignments.queryOptions({
             input: {
                 query: {
                     ...(filters.subjectId === undefined
@@ -109,7 +110,7 @@ export function useRoleAssignments(filters: RoleAssignmentFilters = {}) {
 
 export function useRoleScopeOptions() {
     return useQuery({
-        ...orpc.access.roles.scopeOptions.queryOptions(),
+        ...accessEndpoints.roleScopeOptions.queryOptions(),
         // The project/environment/node tree changes when another screen edits it; this
         // page reads it once per focus rather than polling the services.
         staleTime: 60_000,
@@ -124,7 +125,7 @@ export function useRoleScopeOptions() {
  */
 export function useRoleTemplates(scope?: RoleScope) {
     return useQuery({
-        ...orpc.access.roles.templates.queryOptions({
+        ...accessEndpoints.roleTemplates.queryOptions({
             input: { query: scope === undefined ? {} : { scope } },
         }),
         // No `keepPreviousData`: carrying the previous scope's templates into a new scope would
@@ -136,7 +137,7 @@ export function useRoleTemplates(scope?: RoleScope) {
 /** What one template would change on a role; `slug` is empty until a template is chosen. */
 export function useRoleTemplateDiff(slug: string, roleId?: string) {
     return useQuery({
-        ...orpc.access.roles.templateDiff.queryOptions({
+        ...accessEndpoints.roleTemplateDiff.queryOptions({
             input: {
                 params: { slug },
                 query: roleId === undefined ? {} : { roleId },
@@ -152,7 +153,7 @@ export function useRoleEffective(input: {
     scopeId?: string | undefined
 }) {
     return useQuery({
-        ...orpc.access.roles.effective.queryOptions({
+        ...accessEndpoints.roleEffective.queryOptions({
             input: {
                 query: {
                     subjectId: input.subjectId,
@@ -180,7 +181,7 @@ export function useEffectiveExplain(input: {
     permission?: string | undefined
 }) {
     return useQuery({
-        ...orpc.access.effective.queryOptions({
+        ...accessEndpoints.effectiveExplain.queryOptions({
             input: {
                 query: {
                     subjectId: input.subjectId,
@@ -202,7 +203,7 @@ export function useEffectiveExplain(input: {
 /** The gate's recent decisions, newest first. Read-only and one-shot; nothing polls it. */
 export function useDecisionLog(limit = 50) {
     return useQuery({
-        ...orpc.access.decisionLog.queryOptions({
+        ...accessEndpoints.decisionLog.queryOptions({
             input: { query: { limit } },
         }),
         placeholderData: keepPreviousData,
@@ -211,14 +212,14 @@ export function useDecisionLog(limit = 50) {
 
 export function useInvitations() {
     return useQuery({
-        ...orpc.access.invitations.list.queryOptions(),
+        ...accessEndpoints.invitationsList.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useApiKeys() {
     return useQuery({
-        ...orpc.access.keys.list.queryOptions(),
+        ...accessEndpoints.apiKeysList.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -232,7 +233,7 @@ export function useApiKeys() {
  */
 export function useKeyScopeProjects() {
     return useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...accessEndpoints.keyScopeProjects.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         staleTime: 60_000,
@@ -241,7 +242,7 @@ export function useKeyScopeProjects() {
 
 export function useKeyScopeEnvironments(projectId: string) {
     return useQuery({
-        ...orpc.projects.get.queryOptions({
+        ...accessEndpoints.keyScopeProject.queryOptions({
             input: { params: { projectId } },
         }),
         enabled: projectId !== '',
@@ -267,7 +268,7 @@ function auditQuery(filters: AuditFilters) {
 /** The audit log, newest first, paged by the id cursor so rows do not shift while new ones arrive. */
 export function useAuditLog(filters: AuditFilters) {
     return useInfiniteQuery(
-        orpc.access.audit.list.infiniteOptions({
+        accessEndpoints.auditList.infiniteOptions({
             input: (beforeId: number | undefined) => ({
                 query: {
                     ...auditQuery(filters),
@@ -331,104 +332,174 @@ export function useStepUp(): StepUpState {
 // ── People actions ───────────────────────────────────────────────────────────
 
 export function useChangeRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.users.setRole.mutationOptions(),
+        ...accessEndpoints.setRole.mutationOptions(),
         label: 'Change role',
         success: 'Role changed',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.setRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useSuspension(suspended: boolean, onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.users.setSuspension.mutationOptions(),
+        ...accessEndpoints.setSuspension.mutationOptions(),
         label: suspended ? 'Suspend person' : 'Reinstate person',
         success: suspended ? 'Person suspended' : 'Person reinstated',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.setSuspension.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useSetPassword(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.users.setPassword.mutationOptions(),
+        ...accessEndpoints.setPassword.mutationOptions(),
         label: 'Set password',
         success: 'Password set',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.setPassword.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useRevokeSession(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.users.revokeSession.mutationOptions(),
+        ...accessEndpoints.revokeSession.mutationOptions(),
         label: 'Revoke session',
         success: 'Session revoked',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.revokeSession.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useDeletePerson(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.users.delete.mutationOptions(),
+        ...accessEndpoints.deleteUser.mutationOptions(),
         label: 'Delete person',
         success: 'Person deleted',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.deleteUser.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 // ── Role actions ─────────────────────────────────────────────────────────────
 
 export function useCreateRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.roles.create.mutationOptions(),
+        ...accessEndpoints.createRole.mutationOptions(),
         label: 'Create role',
         success: 'Role created',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.createRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useUpdateRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.roles.update.mutationOptions(),
+        ...accessEndpoints.updateRole.mutationOptions(),
         label: 'Save role',
         success: 'Role saved',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.updateRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useDeleteRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.roles.delete.mutationOptions(),
+        ...accessEndpoints.deleteRole.mutationOptions(),
         label: 'Delete role',
         success: 'Role deleted',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.deleteRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useAssignRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.roles.assign.mutationOptions(),
+        ...accessEndpoints.assignRole.mutationOptions(),
         label: 'Assign role',
         success: 'Role assigned',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.assignRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useUnassignRole(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.roles.unassign.mutationOptions(),
+        ...accessEndpoints.unassignRole.mutationOptions(),
         label: 'Remove assignment',
         success: 'Assignment removed',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.unassignRole.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
@@ -443,7 +514,7 @@ export function useSimulateAccess(
     onDone?: (simulation: AccessSimulation) => void
 ) {
     return useMutationToast({
-        ...orpc.access.simulate.mutationOptions(),
+        ...accessEndpoints.simulate.mutationOptions(),
         label: 'Preview access change',
         success: 'Preview computed — nothing was saved',
         onSuccess: (simulation) => {
@@ -462,73 +533,123 @@ export function useInvite(
         emailReason: string | null
     }) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.invitations.create.mutationOptions(),
+        ...accessEndpoints.createInvitation.mutationOptions(),
         label: 'Create invitation',
         success: 'Invitation created',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: (issued) => {
-            onIssued(issued)
-        },
+        onSuccess: enhanced.createInvitation.withInvalidationOnSuccess(
+            (issued) => {
+                onIssued(issued as Parameters<typeof onIssued>[0])
+            }
+        ),
     })
 }
 
 export function useRevokeInvitation(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.invitations.revoke.mutationOptions(),
+        ...accessEndpoints.revokeInvitation.mutationOptions(),
         label: 'Revoke invitation',
         success: 'Invitation revoked',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.revokeInvitation.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useMintKey(
     onMinted: (key: string, apiKey: AccessApiKey) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.keys.create.mutationOptions(),
+        ...accessEndpoints.createApiKey.mutationOptions(),
         label: 'Create API key',
         success: 'API key created',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: (minted) => {
-            onMinted(minted.key, minted.apiKey)
-        },
+        onSuccess: enhanced.createApiKey.withInvalidationOnSuccess(
+            (minted) => {
+                const result = minted as {
+                    key: string
+                    apiKey: AccessApiKey
+                }
+                onMinted(result.key, result.apiKey)
+            }
+        ),
     })
 }
 
 export function useRevokeKey(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.keys.revoke.mutationOptions(),
+        ...accessEndpoints.revokeApiKey.mutationOptions(),
         label: 'Revoke API key',
         success: 'API key revoked',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: () => onDone?.(),
+        onSuccess: enhanced.revokeApiKey.withInvalidationOnSuccess(
+            () => onDone?.()
+        ),
     })
 }
 
 export function useRenameKey(onDone?: (name: string) => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.keys.rename.mutationOptions(),
+        ...accessEndpoints.renameApiKey.mutationOptions(),
         label: 'Rename API key',
         success: 'API key renamed',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: (key) => onDone?.(key.name),
+        onSuccess: enhanced.renameApiKey.withInvalidationOnSuccess(
+            (key) => onDone?.((key as { name: string }).name)
+        ),
     })
 }
 
 export function useRotateKey(
     onMinted: (key: string, apiKey: AccessApiKey) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.keys.rotate.mutationOptions(),
+        ...accessEndpoints.rotateApiKey.mutationOptions(),
         label: 'Rotate API key',
         success:
             'API key rotated; the old key keeps working until the overlap ends',
-        invalidate: ACCESS_SCOPE(),
-        onSuccess: (minted) => {
-            onMinted(minted.key, minted.apiKey)
-        },
+        onSuccess: enhanced.rotateApiKey.withInvalidationOnSuccess(
+            (minted) => {
+                const result = minted as {
+                    key: string
+                    apiKey: AccessApiKey
+                }
+                onMinted(result.key, result.apiKey)
+            }
+        ),
     })
 }
 
@@ -540,7 +661,7 @@ export function useAuditExport(
 ) {
     return useMutationToast({
         mutationFn: (filters: AuditFilters) =>
-            orpcClient.access.audit.export({ query: auditQuery(filters) }),
+            accessEndpoints.auditExport.call({ query: auditQuery(filters) }),
         label: 'Export audit log',
         success: (result) =>
             result.truncated

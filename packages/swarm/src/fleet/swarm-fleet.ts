@@ -40,6 +40,17 @@ class SwarmFleetImpl implements SwarmFleetShape {
     > {
         return Effect.fn('SwarmFleet.listServices')(function* () {
             const docker = yield* DockerEngine
+            // A compose deployment is not a swarm: the engine answers and says so, and
+            // there is no service list to read. Asking Docker anyway turns a normal
+            // runtime into a 503 ("not a swarm manager") on every fleet poll. A real
+            // failure to read the engine still propagates.
+            const info = yield* docker.swarmCluster.info()
+            if (info.LocalNodeState !== 'active' || !info.ControlAvailable) {
+                yield* Effect.logInfo(
+                    `Swarm services not listed: engine is not an active swarm manager (state=${info.LocalNodeState}, control=${String(info.ControlAvailable)})`
+                )
+                return []
+            }
             const [services, tasks] = yield* Effect.all(
                 [
                     docker.swarmServices.list(),
@@ -62,6 +73,13 @@ class SwarmFleetImpl implements SwarmFleetShape {
     ): Effect.Effect<SwarmTaskRuntime[], DockerError, DockerEngine> {
         return Effect.fn('SwarmFleet.listTasks')(function* () {
             const docker = yield* DockerEngine
+            const info = yield* docker.swarmCluster.info()
+            if (info.LocalNodeState !== 'active' || !info.ControlAvailable) {
+                yield* Effect.logInfo(
+                    `Swarm tasks not listed: engine is not an active swarm manager (state=${info.LocalNodeState}, control=${String(info.ControlAvailable)})`
+                )
+                return []
+            }
             const [tasks, services] = yield* Effect.all(
                 [
                     docker.swarmServices.listAllTasks({

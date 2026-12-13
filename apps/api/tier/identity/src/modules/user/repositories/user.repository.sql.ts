@@ -1,4 +1,4 @@
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import { user } from '@deployer/schema/global/identity/auth'
 import { roleExists } from '@deployer/shared/core/authz/role-catalog'
 
 import type { User, UserPatch } from '../domain/user.types'

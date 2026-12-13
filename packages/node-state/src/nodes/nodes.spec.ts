@@ -2,7 +2,7 @@ import { Cause, Effect, Exit, Scope } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
-import { LOCAL_MIGRATIONS_DIR } from '@deployer/nest-schema/migrations'
+import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 
 import {
     migrateLocalDatabase,

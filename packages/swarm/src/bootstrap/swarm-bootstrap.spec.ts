@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { SwarmBootstrap, type SwarmBootstrapPorts } from './swarm-bootstrap'
 
-import { Layer } from 'effect'
+import { Layer, Logger } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import {
@@ -30,18 +30,32 @@ const snapshot = {
     localNode: { swarmRole: 'manager', availability: 'active' },
 }
 
-function participation(overrides: { done?: boolean; fail?: boolean } = {}) {
+function participation(
+    overrides: {
+        done?: boolean
+        fail?: boolean
+        localNodeState?: string
+    } = {}
+) {
     const converge = vi.fn(() =>
         overrides.fail
             ? Effect.fail(new Error('no cluster') as never)
-            : Effect.succeed(snapshot as never)
+            : Effect.succeed({
+                  ...snapshot,
+                  ...(overrides.localNodeState === undefined
+                      ? {}
+                      : { localNodeState: overrides.localNodeState }),
+              } as never)
+    )
+    const effectiveConfig = vi.fn(() =>
+        Effect.succeed({ policy: 'auto' } as never)
     )
     const shape = {
         converge,
         setupDone: () => Effect.succeed(overrides.done ?? true),
-        effectiveConfig: () => Effect.succeed({ policy: 'auto' } as never),
+        effectiveConfig,
     } as unknown as SwarmParticipationShape
-    return { shape, converge }
+    return { shape, converge, effectiveConfig }
 }
 
 describe('SwarmBootstrap', () => {
@@ -98,6 +112,36 @@ describe('SwarmBootstrap', () => {
             withParticipation(new SwarmBootstrap.live().onBoot, notDone.shape)
         )
         expect(notDone.converge).not.toHaveBeenCalled()
+    })
+
+    it('claims "Swarm active" only when the engine converged to an active state', async () => {
+        const inactive = participation({ localNodeState: 'inactive' })
+        const messages: string[] = []
+        const logger = Logger.make(({ message }) => {
+            messages.push(String(message))
+        })
+
+        await Effect.runPromise(
+            withParticipation(
+                new SwarmBootstrap.live()
+                    .converge('boot')
+                    .pipe(
+                        Effect.provide(
+                            Logger.replace(Logger.defaultLogger, logger)
+                        )
+                    ),
+                inactive.shape
+            )
+        )
+
+        expect(inactive.converge).toHaveBeenCalledTimes(1)
+        expect(inactive.effectiveConfig).not.toHaveBeenCalled()
+        expect(
+            messages.some((line) => line.includes('Swarm active'))
+        ).toBe(false)
+        expect(
+            messages.some((line) => line.includes('Swarm not active'))
+        ).toBe(true)
     })
 
     it('never fails: a failed convergence only degrades', async () => {

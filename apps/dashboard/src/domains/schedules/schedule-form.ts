@@ -2,6 +2,7 @@ import type {
     ServiceSchedule,
     ServiceScheduleCreateInput,
     ServiceScheduleKind,
+    ServiceScheduleMissedRunPolicy,
     ServiceScheduleOverlap,
     ServiceScheduleStep,
     ServiceScheduleUpdateInput,
@@ -33,16 +34,21 @@ export interface ScheduleForm {
     expression: string
     timezone: string
     overlap: ServiceScheduleOverlap
+    /** What a clock-missed occurrence does; `catch_up` is deliberately not offered. */
+    missedRunPolicy: ServiceScheduleMissedRunPolicy
     mode: ScheduleMode
     command: string
     steps: ScheduleStepForm[]
     retries: string
+    retryBackoffSeconds: string
     timeoutSeconds: string
     ttlSeconds: string
     enabled: boolean
 }
 
 const DEFAULT_RETRIES = 0
+const DEFAULT_MISSED_RUN_POLICY: ServiceScheduleMissedRunPolicy = 'run_once'
+const DEFAULT_RETRY_BACKOFF_SECONDS = 0
 const DEFAULT_TIMEOUT_SECONDS = 600
 const DEFAULT_TTL_SECONDS = 3600
 
@@ -57,10 +63,12 @@ export function emptyScheduleForm(): ScheduleForm {
         expression: '',
         timezone: 'UTC',
         overlap: 'skip',
+        missedRunPolicy: DEFAULT_MISSED_RUN_POLICY,
         mode: 'command',
         command: '',
         steps: [emptyStep()],
         retries: String(DEFAULT_RETRIES),
+        retryBackoffSeconds: String(DEFAULT_RETRY_BACKOFF_SECONDS),
         timeoutSeconds: String(DEFAULT_TIMEOUT_SECONDS),
         ttlSeconds: String(DEFAULT_TTL_SECONDS),
         enabled: true,
@@ -75,6 +83,7 @@ export function scheduleToForm(schedule: ServiceSchedule): ScheduleForm {
         expression: schedule.expression,
         timezone: schedule.timezone,
         overlap: schedule.overlap,
+        missedRunPolicy: schedule.missedRunPolicy,
         mode: stepList.length > 0 ? 'steps' : 'command',
         command: schedule.command ?? '',
         steps:
@@ -91,6 +100,7 @@ export function scheduleToForm(schedule: ServiceSchedule): ScheduleForm {
                   }))
                 : [emptyStep()],
         retries: String(schedule.retries),
+        retryBackoffSeconds: String(schedule.retryBackoffSeconds),
         timeoutSeconds: String(schedule.timeoutSeconds),
         ttlSeconds: String(schedule.ttlSeconds),
         enabled: schedule.enabled,
@@ -152,7 +162,12 @@ function sharedInput(form: ScheduleForm) {
         expression: form.expression.trim(),
         timezone: form.timezone.trim() === '' ? 'UTC' : form.timezone.trim(),
         overlap: form.overlap,
+        missedRunPolicy: form.missedRunPolicy,
         retries: intOr(form.retries, DEFAULT_RETRIES),
+        retryBackoffSeconds: intOr(
+            form.retryBackoffSeconds,
+            DEFAULT_RETRY_BACKOFF_SECONDS
+        ),
         timeoutSeconds: intOr(form.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS),
         ttlSeconds: intOr(form.ttlSeconds, DEFAULT_TTL_SECONDS),
         enabled: form.enabled,

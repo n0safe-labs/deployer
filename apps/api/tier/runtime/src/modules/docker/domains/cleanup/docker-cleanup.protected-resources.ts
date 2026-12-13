@@ -19,8 +19,8 @@ import {
     managedPostgresServiceName,
 } from '@deployer/docker'
 import type { DbError } from '@deployer/effect-infra'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
-import { managedDatabases } from '@deployer/nest-schema/global/runtime/managed-database'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 
 import {
     RuntimeDatabasePort,

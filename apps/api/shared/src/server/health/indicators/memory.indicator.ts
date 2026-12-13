@@ -10,6 +10,17 @@ import type { IndicatorResult } from '../types'
 const HEAP_DOWN_RATIO = 0.95
 
 /**
+ * Consecutive over-threshold samples before the indicator reports down.
+ *
+ * A single sample at 96% is a garbage-collection spike, not an imminent OOM: the
+ * first version reported every spike and produced the recurring `service.down
+ * (memory)` lines that made the alert worthless. Three passes (45 s on the
+ * registry's cadence) is longer than a GC cycle and still short enough to page
+ * before the process actually dies.
+ */
+const HEAP_DOWN_CONSECUTIVE_SAMPLES = 3
+
+/**
  * Process memory — a REAL reading, with a threshold that means something.
  *
  * ── WHY HEAP RATIO AND NOT ABSOLUTE BYTES ───────────────────────────────────
@@ -33,22 +44,39 @@ export class MemoryHealthIndicator extends Context.Service<
     static readonly NAME = 'memory'
 
     static readonly live = class MemoryHealthIndicatorImpl implements HealthIndicatorShape {
+        /** Consecutive samples at or above `HEAP_DOWN_RATIO`; any healthy sample clears it. */
+        private overThresholdSamples = 0
+
+        constructor(
+            /** Injectable so a spec can drive the threshold without depending on this worker's heap. */
+            private readonly usage: () => NodeJS.MemoryUsage = () =>
+                process.memoryUsage(),
+            private readonly readLimit: () => Promise<number | undefined> =
+                readCgroupLimitBytes
+        ) {}
+
         check(): Effect.Effect<IndicatorResult> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const check = indicatorFor(MemoryHealthIndicator.NAME)
 
-                const usage = process.memoryUsage()
+                const usage = this.usage()
                 const ratio =
                     usage.heapTotal === 0 ? 0 : usage.heapUsed / usage.heapTotal
                 const containerLimit = yield* Effect.promise(() =>
-                    readCgroupLimitBytes()
+                    this.readLimit()
                 )
+
+                const overThreshold = ratio >= HEAP_DOWN_RATIO
+                this.overThresholdSamples = overThreshold
+                    ? this.overThresholdSamples + 1
+                    : 0
 
                 const detail = {
                     heapUsedMb: bytesToMb(usage.heapUsed),
                     heapTotalMb: bytesToMb(usage.heapTotal),
                     rssMb: bytesToMb(usage.rss),
                     heapRatio: Number(ratio.toFixed(3)),
+                    consecutiveOverThreshold: this.overThresholdSamples,
                     ...(containerLimit === undefined
                         ? {}
                         : {
@@ -59,12 +87,16 @@ export class MemoryHealthIndicator extends Context.Service<
                           }),
                 }
 
-                // Down only when the process is genuinely about to fail. Everything else is
-                // detail: a probe that turns red at 80% heap produces alerts nobody can act
-                // on, and then gets ignored at the moment it matters.
-                if (ratio >= HEAP_DOWN_RATIO) {
+                // Down only when the process is genuinely about to fail, and only once the
+                // pressure has held for several passes. A single spike is detail: a probe that
+                // turns red for one GC cycle produces alerts nobody can act on, and then gets
+                // ignored at the moment it matters.
+                if (
+                    this.overThresholdSamples >=
+                    HEAP_DOWN_CONSECUTIVE_SAMPLES
+                ) {
                     return check.down({
-                        message: `heap is at ${String(Math.round(ratio * 100))}% — out of memory imminent`,
+                        message: `heap is at ${String(Math.round(ratio * 100))}% for ${String(this.overThresholdSamples)} consecutive samples — out of memory imminent`,
                         ...detail,
                     })
                 }

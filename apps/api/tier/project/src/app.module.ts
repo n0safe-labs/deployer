@@ -27,6 +27,7 @@ import { ComposeReviewModule } from './modules/config-repo/compose-review/compos
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
 import { DomainModule } from './modules/domain/domain.module'
 import { ManifestDomainModule } from './modules/manifest/manifest.module'
+import { DeclarativeDomainModule } from './modules/declarative/declarative.module'
 import { ProjectDomainModule } from './modules/project/project.module'
 import { ServiceDomainModule } from './modules/service/service.module'
 import { TemplateDomainModule } from './modules/template/template.module'
@@ -109,6 +110,7 @@ export class ProjectServiceModule extends createModuleContext({
         TemplateDomainModule,
         DomainModule,
         ManifestDomainModule,
+        DeclarativeDomainModule,
         DatabasePortModule,
     ],
     providers: [

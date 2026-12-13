@@ -2,7 +2,7 @@ import { and, desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { AuthAuditAction } from '@deployer/auth/audit'
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
     PlatformAuditExportQuery,
@@ -8,9 +12,12 @@ import type {
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { platformAuditEndpoints } from './endpoints'
+import { platformAuditInvalidations } from './invalidations'
 
 /**
  * The platform audit screen's data.
@@ -73,8 +80,8 @@ export function auditListQuery(
 }
 
 export function usePlatformAudit(filters: PlatformAuditFilters) {
-    return useInfiniteQuery(
-        orpc.audit.list.infiniteOptions({
+    return useInfiniteQuery({
+        ...platformAuditEndpoints.list.infiniteOptions({
             input: (beforeId: number | undefined) => ({
                 query: {
                     ...auditListQuery(filters),
@@ -84,60 +91,79 @@ export function usePlatformAudit(filters: PlatformAuditFilters) {
             }),
             initialPageParam: undefined as number | undefined,
             getNextPageParam: (page) => page.nextCursor ?? undefined,
-            placeholderData: keepPreviousData,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
+// Button-triggered reads with a transformed variable (`query` alone, `id`
+// alone) and no invalidation in the original code: they keep a plain
+// `useMutation` over the endpoint's `call`, with no invalidation entry.
 export function useVerifyPlatformAudit() {
     return useMutation({
         mutationFn: (query: PlatformAuditVerifyQuery) =>
-            orpcClient.audit.verify({ query }),
+            platformAuditEndpoints.verify.call({ query }),
     })
 }
 
 export function useExportPlatformAudit() {
     return useMutation({
         mutationFn: (query: PlatformAuditExportQuery) =>
-            orpcClient.audit.export({ query }),
+            platformAuditEndpoints.export.call({ query }),
     })
 }
 
 // ─── Retention and legal holds (B07/W1) ─────────────────────────────────────
 
 export function usePlatformAuditRetention() {
-    return useQuery(
-        orpc.audit.retention.queryOptions({
+    return useQuery({
+        ...platformAuditEndpoints.retention.queryOptions({
             input: {},
-        })
-    )
+        }),
+    })
 }
 
 export function usePlatformAuditRetentionPolicies() {
-    return useQuery(
-        orpc.audit.retentionPolicies.queryOptions({
+    return useQuery({
+        ...platformAuditEndpoints.retentionPolicies.queryOptions({
             input: {},
-        })
-    )
+        }),
+    })
 }
 
 export function useUpdateRetentionPolicy() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save retention policy',
         success: 'Retention policy saved',
         mutationFn: (
-            input: Parameters<typeof orpcClient.audit.retentionUpdate>[0]
-        ) => orpcClient.audit.retentionUpdate(input),
-        invalidate: [orpc.audit.key()],
+            input: Parameters<
+                typeof platformAuditEndpoints.retentionUpdate.call
+            >[0]
+        ) => platformAuditEndpoints.retentionUpdate.call(input),
+        onSuccess: enhanced.retentionUpdate.withInvalidationOnSuccess(() => {}),
     })
 }
 
 export function useEnforceRetention() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Run retention enforcement',
         success: 'Retention enforcement finished',
-        mutationFn: () => orpcClient.audit.retentionEnforce({}),
-        invalidate: [orpc.audit.key()],
+        mutationFn: () => platformAuditEndpoints.retentionEnforce.call({}),
+        onSuccess: enhanced.retentionEnforce.withInvalidationOnSuccess(
+            () => {}
+        ),
     })
 }
 
@@ -145,42 +171,54 @@ export function useLegalHolds(query: {
     scope?: 'platform_audit' | 'auth_audit'
     active?: 'true' | 'false'
 }) {
-    return useQuery(
-        orpc.audit.holds.queryOptions({
+    return useQuery({
+        ...platformAuditEndpoints.holds.queryOptions({
             input: { query },
-        })
-    )
+        }),
+    })
 }
 
 export function useCreateLegalHold() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create legal hold',
         success: 'Legal hold created',
         mutationFn: (
-            input: Parameters<typeof orpcClient.audit.holdCreate>[0]
-        ) => orpcClient.audit.holdCreate(input),
-        invalidate: [orpc.audit.key()],
+            input: Parameters<typeof platformAuditEndpoints.holdCreate.call>[0]
+        ) => platformAuditEndpoints.holdCreate.call(input),
+        onSuccess: enhanced.holdCreate.withInvalidationOnSuccess(() => {}),
     })
 }
 
 export function useReleaseLegalHold() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Release legal hold',
         success: 'Legal hold released',
         mutationFn: (input: { id: string; reason: string }) =>
-            orpcClient.audit.holdRelease({
+            platformAuditEndpoints.holdRelease.call({
                 params: { id: input.id },
                 body: { reason: input.reason },
             }),
-        invalidate: [orpc.audit.key()],
+        onSuccess: enhanced.holdRelease.withInvalidationOnSuccess(() => {}),
     })
 }
 
 // ─── Evidence bundles ───────────────────────────────────────────────────────
 
 export function useEvidenceBundles() {
-    return useInfiniteQuery(
-        orpc.audit.evidence.list.infiniteOptions({
+    return useInfiniteQuery({
+        ...platformAuditEndpoints.evidenceList.infiniteOptions({
             input: (beforeId: string | undefined) => ({
                 query: {
                     ...(beforeId === undefined ? {} : { beforeId }),
@@ -189,26 +227,36 @@ export function useEvidenceBundles() {
             }),
             initialPageParam: undefined as string | undefined,
             getNextPageParam: (page) => page.nextCursor ?? undefined,
-            placeholderData: keepPreviousData,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 export function useGenerateEvidence() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Generate evidence bundle',
         success: 'Evidence bundle generated and signed',
         mutationFn: (
-            input: Parameters<typeof orpcClient.audit.evidence.generate>[0]
-        ) => orpcClient.audit.evidence.generate(input),
-        invalidate: [orpc.audit.key()],
+            input: Parameters<
+                typeof platformAuditEndpoints.evidenceGenerate.call
+            >[0]
+        ) => platformAuditEndpoints.evidenceGenerate.call(input),
+        onSuccess: enhanced.evidenceGenerate.withInvalidationOnSuccess(
+            () => {}
+        ),
     })
 }
 
 export function useVerifyEvidence() {
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.audit.evidence.verify({
+            platformAuditEndpoints.evidenceVerify.call({
                 params: { id },
             }),
     })
@@ -222,8 +270,8 @@ export interface DsarListFilters {
 }
 
 export function useDsarRequests(filters: DsarListFilters) {
-    return useInfiniteQuery(
-        orpc.audit.dsar.list.infiniteOptions({
+    return useInfiniteQuery({
+        ...platformAuditEndpoints.dsarList.infiniteOptions({
             input: (beforeId: string | undefined) => ({
                 query: {
                     ...(beforeId === undefined ? {} : { beforeId }),
@@ -238,36 +286,48 @@ export function useDsarRequests(filters: DsarListFilters) {
             }),
             initialPageParam: undefined as string | undefined,
             getNextPageParam: (page) => page.nextCursor ?? undefined,
-            placeholderData: keepPreviousData,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 export function useDsarExport() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Export subject data',
         success: 'DSAR export completed',
         mutationFn: (
-            input: Parameters<typeof orpcClient.audit.dsar.export>[0]
-        ) => orpcClient.audit.dsar.export(input),
-        invalidate: [orpc.audit.key()],
+            input: Parameters<typeof platformAuditEndpoints.dsarExport.call>[0]
+        ) => platformAuditEndpoints.dsarExport.call(input),
+        onSuccess: enhanced.dsarExport.withInvalidationOnSuccess(() => {}),
     })
 }
 
 export function useDsarErasure() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Erase subject data',
         success: 'DSAR erasure recorded',
         mutationFn: (
-            input: Parameters<typeof orpcClient.audit.dsar.erasure>[0]
-        ) => orpcClient.audit.dsar.erasure(input),
-        invalidate: [orpc.audit.key()],
+            input: Parameters<typeof platformAuditEndpoints.dsarErasure.call>[0]
+        ) => platformAuditEndpoints.dsarErasure.call(input),
+        onSuccess: enhanced.dsarErasure.withInvalidationOnSuccess(() => {}),
     })
 }
 
 export function useGetDsar(id: string | null) {
     return useQuery({
-        ...orpc.audit.dsar.get.queryOptions({
+        ...platformAuditEndpoints.dsarGet.queryOptions({
             input: { params: { id: id ?? '' } },
         }),
         enabled: id !== null,

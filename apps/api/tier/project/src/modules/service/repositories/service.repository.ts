@@ -24,19 +24,19 @@ import {
     type ServicePatch,
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
-import { readTraefikConfig } from '@deployer/nest-schema/codecs/codec-registry'
-import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
+import { readTraefikConfig } from '@deployer/schema/codecs/codec-registry'
+import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
     services,
     serviceDependencies,
     servicePatches,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     groupSettings,
     groups,
-} from '@deployer/nest-schema/global/project/group'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/project/group'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'

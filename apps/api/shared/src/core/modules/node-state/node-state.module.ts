@@ -52,8 +52,13 @@ import {
 const repositories = [
     {
         provide: NodeConfigRepository,
+        // The agent-first read maps the FULL record (secrets, urls, tokens), which the service door no
+        // longer serves (`node.state` is admin-only now); the write already forces the admin door.
         useFactory: (db: LocalDatabaseShape) =>
-            new NodeConfigRepository.live(db, agentNodeRecords()),
+            new NodeConfigRepository.live(
+                db,
+                agentNodeRecords({ door: 'admin' })
+            ),
         inject: [LocalDatabase],
     },
     {

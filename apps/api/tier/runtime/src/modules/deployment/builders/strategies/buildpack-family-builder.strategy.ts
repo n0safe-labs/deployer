@@ -3,8 +3,15 @@ import { Effect } from 'effect'
 import type { DockerEngineShape } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { builderUnavailable } from '../builder-unavailable.error'
 
-import { findToolchain, runToolchain, type Toolchain } from './toolchain'
+import {
+    findToolchain,
+    normalizeBuildPlatform,
+    runToolchain,
+    toolchainCacheRefusal,
+    type Toolchain,
+} from './toolchain'
 
 import type {
     BuilderStrategy,
@@ -24,7 +31,12 @@ export type BuildpackFamilyKind = 'nixpacks' | 'buildpack' | 'railpack'
  *
  * ── TWO PATHS, BOTH REAL ──────────────────────────────────────────────────
  * 1. No custom commands: the toolchain builds the image. Its absence from
- *    this node is reported by `isAvailable()`, with the install hint.
+ *    this node is reported by `isAvailable()`, with the install hint, and a
+ *    build asked to run without it fails with the typed `builder_unavailable`
+ *    refusal — never a fake image. Platform, build-env (the service's build
+ *    args) and cache requests are mapped to the flags in `toolchain.ts`;
+ *    anything the tool cannot honour (secrets, a target stage, a cache
+ *    direction with no usable flag) is refused with its reason, not dropped.
  * 2. Custom build/run commands: the caller generated a Dockerfile from them,
  *    so the toolchain is not needed; the Dockerfile is built with the previous
  *    image as cache source. That is why the registry lets a caller bypass the
@@ -34,15 +46,25 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
     constructor(
         readonly builderType: BuildpackFamilyKind,
         private readonly engine: DockerEngineShape,
-        private readonly toolchain: Toolchain
+        private readonly toolchain: Toolchain,
+        /** The environment the binary probe reads; injected so a spec needs no real toolchain on PATH. */
+        private readonly env: NodeJS.ProcessEnv = process.env
     ) {}
 
     isAvailable(): boolean {
-        return findToolchain(this.toolchain) !== null
+        return findToolchain(this.toolchain, this.env) !== null
     }
 
     unavailableReason(): string {
         return `'${this.builderType}' is not available on this node: ${this.toolchain.binary} is not installed — ${this.toolchain.installHint}. Supply build and run commands to use the generated-Dockerfile path instead.`
+    }
+
+    toolName(): string {
+        return this.toolchain.binary
+    }
+
+    installHint(): string {
+        return this.toolchain.installHint
     }
 
     build(
@@ -78,6 +100,12 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
                         ...(context.buildArgs
                             ? { buildArgs: context.buildArgs }
                             : {}),
+                        ...(context.platform
+                            ? { platform: context.platform }
+                            : {}),
+                        ...(context.targetStage
+                            ? { target: context.targetStage }
+                            : {}),
                         ...(context.buildSecrets
                             ? { secrets: context.buildSecrets }
                             : {}),
@@ -86,31 +114,71 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
                 return { image: context.imageTag }
             }
 
-            // A toolchain build has no ARG/secret pass-through; refusing beats dropping a
-            // secret the caller believes the build consumed.
+            // BuildKit secrets have no mount mechanism on a toolchain build, and
+            // argv/env would leak them; refusing beats dropping a secret the
+            // caller believes the build consumed.
+            if (Object.keys(context.buildSecrets ?? {}).length > 0) {
+                return yield* new RuntimeInvalid({
+                    reason: `build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${this.builderType}': the '${this.toolchain.binary}' toolchain has no secret-mount mechanism, so the secret cannot be passed without leaking it through argv or the image`,
+                })
+            }
             if (
-                Object.keys(context.buildArgs ?? {}).length > 0 ||
-                Object.keys(context.buildSecrets ?? {}).length > 0
+                context.targetStage !== undefined &&
+                context.targetStage !== ''
             ) {
                 return yield* new RuntimeInvalid({
-                    reason: `build args and build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${this.builderType}'`,
+                    reason: `target stage '${context.targetStage}' is only supported by the dockerfile builder, not by '${this.builderType}': the '${this.toolchain.binary}' toolchain generates a single-stage image and has no stage to target. Omit the target stage or use the dockerfile builder`,
+                })
+            }
+            const platform =
+                context.platform === undefined || context.platform === ''
+                    ? undefined
+                    : normalizeBuildPlatform(context.platform)
+            if (platform === null) {
+                return yield* new RuntimeInvalid({
+                    reason: `platform '${context.platform ?? ''}' is not a valid target platform (expected os/arch[/variant], e.g. linux/arm64)`,
+                })
+            }
+            const cacheRefusal = toolchainCacheRefusal(this.toolchain, {
+                cacheFrom: context.cacheFrom,
+                cacheTo: context.cacheTo,
+            })
+            if (cacheRefusal !== null) {
+                return yield* new RuntimeInvalid({
+                    reason: `${cacheRefusal} (builder '${this.builderType}')`,
                 })
             }
 
-            const binary = findToolchain(this.toolchain)
+            const binary = findToolchain(this.toolchain, this.env)
             if (binary === null) {
-                return yield* new RuntimeInvalid({
+                return yield* builderUnavailable({
+                    builderType: this.builderType,
+                    tool: this.toolchain.binary,
+                    installHint: this.toolchain.installHint,
                     reason: this.unavailableReason(),
                 })
             }
             yield* runToolchain({
                 toolchain: this.toolchain,
                 binary,
+                builderType: this.builderType,
                 args: this.toolchain.buildArgs({
                     buildContextPath: context.buildContextPath,
                     imageTag: context.imageTag,
+                    ...(platform === undefined ? {} : { platform }),
+                    ...(context.buildArgs &&
+                    Object.keys(context.buildArgs).length > 0
+                        ? { buildEnv: context.buildArgs }
+                        : {}),
+                    ...(context.cacheFrom && context.cacheFrom.length > 0
+                        ? { cacheFrom: context.cacheFrom }
+                        : {}),
+                    ...(context.cacheTo && context.cacheTo.length > 0
+                        ? { cacheTo: context.cacheTo }
+                        : {}),
                 }),
                 onProgressLine: context.onProgressLine,
+                redactValues: Object.values(context.buildSecrets ?? {}),
             })
             return { image: context.imageTag }
         })

@@ -1,8 +1,8 @@
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { dockerRuntimeActivities } from '@deployer/nest-schema/global/runtime/docker-runtime-activity'
+import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
 
 import {
     RuntimeDatabasePort,
@@ -28,6 +28,10 @@ export type DockerRuntimeActivitiesStoreShape = {
     readonly findById: (
         id: string
     ) => Effect.Effect<RuntimeActivityRow | null, DbError, DbRequirements>
+    /** Delete every activity that occurred before `cutoff`; returns how many rows were removed. */
+    readonly deleteOlderThan: (
+        cutoff: Date
+    ) => Effect.Effect<number, DbError, DbRequirements>
 }
 
 /** Persisted docker runtime activities; a constant that reads the database from the Effect context when it runs. */
@@ -69,6 +73,18 @@ export class DockerRuntimeActivitiesStore extends Context.Service<
                         .limit(1)
                         .then((rows) => rows[0] ?? null)
                 )
+            )
+
+        deleteOlderThan = (cutoff: Date) =>
+            Effect.flatMap(RuntimeDb, (database) =>
+                database.use(async (db) => {
+                    // `rowCount` rather than `returning`: a first prune can remove hundreds of
+                    // thousands of rows, and the ids are of no use to the caller.
+                    const result = await db
+                        .delete(dockerRuntimeActivities)
+                        .where(lt(dockerRuntimeActivities.occurredAt, cutoff))
+                    return result.rowCount ?? 0
+                })
             )
     }
 }

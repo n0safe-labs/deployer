@@ -3,10 +3,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { serviceRuntimeEndpoints } from './endpoints'
+import { serviceRuntimeInvalidations } from './invalidations'
 import {
     type EnvImportItem,
     type ServiceVariable,
@@ -26,7 +28,7 @@ import {
  */
 export function useServiceVariables(serviceId: string, environmentId: string) {
     const query = useQuery({
-        ...orpc.services.variables.queryOptions({
+        ...serviceRuntimeEndpoints.variables.queryOptions({
             input: { params: { serviceId, environmentId } },
         }),
         enabled: serviceId !== '' && environmentId !== '',
@@ -69,8 +71,6 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
     return { ...query, data }
 }
 
-const invalidateVariables = () => [orpc.services.key()]
-
 /**
  * Apply the saved variables to the release in force in one environment.
  *
@@ -78,24 +78,31 @@ const invalidateVariables = () => [orpc.services.key()]
  * service restarts with the new values, so a save cannot silently roll out.
  */
 export function useApplyEnvironmentChanges(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Apply environment changes',
         success: (data) => data.message,
         mutationFn: (environmentId: string) =>
-            orpcClient.serviceRuntime.applyEnvironmentChanges({
+            serviceRuntimeEndpoints.applyEnvironmentChanges.call({
                 params: { serviceId },
                 body: { environmentId },
             }),
-        invalidate: [
-            orpc.serviceRuntime.key(),
-            orpc.services.key(),
-            orpc.releases.key(),
-            orpc.board.key(),
-        ],
+        onSuccess: enhanced.applyEnvironmentChanges.withInvalidationOnSuccess(),
     })
 }
 
 export function useSaveVariable(serviceId: string, environmentId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save variable',
         success: (_data, variables) =>
@@ -113,11 +120,11 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                 template: draft.dynamic ? draft.template : null,
             }
             return draft.id === undefined
-                ? orpcClient.services.createVariable({
+                ? serviceRuntimeEndpoints.createVariable.call({
                       params: { serviceId, environmentId },
                       body,
                   })
-                : orpcClient.services.updateVariable({
+                : serviceRuntimeEndpoints.updateVariable.call({
                       params: {
                           serviceId,
                           environmentId,
@@ -126,7 +133,15 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                       body,
                   })
         },
-        invalidate: invalidateVariables(),
+        // create and update carry the identical services-scope invalidation;
+        // the wrapper is picked for the branch this call writes.
+        onSuccess: (data, variables, context) => {
+            const branch =
+                variables.id === undefined
+                    ? enhanced.createVariable
+                    : enhanced.updateVariable
+            branch.withInvalidationOnSuccess()?.(data, variables, context)
+        },
     })
 }
 
@@ -137,6 +152,12 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
  * previous generation stays valid until the service's next successful deploy.
  */
 export function useRotateVariable(serviceId: string, environmentId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Rotate secret',
         success: (_data, input) =>
@@ -148,7 +169,7 @@ export function useRotateVariable(serviceId: string, environmentId: string) {
             value: string
             retirePrevious?: boolean
         }) =>
-            orpcClient.services.rotateVariable({
+            serviceRuntimeEndpoints.rotateVariable.call({
                 params: {
                     serviceId,
                     environmentId,
@@ -161,11 +182,17 @@ export function useRotateVariable(serviceId: string, environmentId: string) {
                         : {}),
                 },
             }),
-        invalidate: invalidateVariables(),
+        onSuccess: enhanced.rotateVariable.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteVariable(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete variable',
         success: (_data, variables) => `${variables.key} deleted`,
@@ -174,19 +201,24 @@ export function useDeleteVariable(serviceId: string) {
             key: string
             environmentId: string
         }) =>
-            orpcClient.services.removeVariable({
+            serviceRuntimeEndpoints.removeVariable.call({
                 params: {
                     serviceId,
                     environmentId: variables.environmentId,
                     variableId: variables.id,
                 },
             }),
-        invalidate: invalidateVariables(),
+        onSuccess: enhanced.removeVariable.withInvalidationOnSuccess(),
     })
 }
 
 export function useImportVariables(serviceId: string, environmentId: string) {
-    const client = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Import variables',
         success: (data) =>
@@ -197,13 +229,13 @@ export function useImportVariables(serviceId: string, environmentId: string) {
             for (const item of items) {
                 const existing = item.exists
                     ? (
-                          await orpcClient.services.variables({
+                          await serviceRuntimeEndpoints.variables.call({
                               params: { serviceId, environmentId },
                           })
                       ).variables.find((variable) => variable.key === item.key)
                     : undefined
                 if (existing === undefined) {
-                    await orpcClient.services.createVariable({
+                    await serviceRuntimeEndpoints.createVariable.call({
                         params: { serviceId, environmentId },
                         body: {
                             key: item.key,
@@ -216,7 +248,7 @@ export function useImportVariables(serviceId: string, environmentId: string) {
                     })
                     added += 1
                 } else {
-                    await orpcClient.services.updateVariable({
+                    await serviceRuntimeEndpoints.updateVariable.call({
                         params: {
                             serviceId,
                             environmentId,
@@ -229,9 +261,8 @@ export function useImportVariables(serviceId: string, environmentId: string) {
             }
             return { added, updated }
         },
-        invalidate: invalidateVariables(),
-        onSuccess: () => {
-            void client.invalidateQueries({ queryKey: orpc.services.key() })
-        },
+        // The import writes through create/update, whose invalidations are
+        // identical; the old manual duplicate invalidation is dropped.
+        onSuccess: enhanced.createVariable.withInvalidationOnSuccess(),
     })
 }

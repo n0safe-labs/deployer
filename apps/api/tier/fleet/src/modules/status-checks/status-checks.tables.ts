@@ -9,12 +9,12 @@ import {
     uuid,
 } from 'drizzle-orm/pg-core'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 
 /**
  * The status checker's two tables.
  *
- * ── WHY THEY LIVE HERE AND NOT IN `@deployer/nest-schema` ───────────────────
+ * ── WHY THEY LIVE HERE AND NOT IN `@deployer/schema` ───────────────────
  * The schema package's ownership registry (`table-ownership.ts`) requires every exported
  * table to name its single writer. These tables are fleet's, but their registry entry is
  * part of the integration pass that owns that file; keeping the Drizzle declarations in

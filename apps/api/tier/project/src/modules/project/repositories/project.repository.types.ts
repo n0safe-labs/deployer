@@ -2,16 +2,16 @@ import type {
     projectRoleSchema,
     ProjectPlan,
 } from '@deployer/contracts-entities'
-import type { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
+import type { platformPlans } from '@deployer/schema/global/platform/app-config'
 import type {
     projectCollaborators,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import type {
     environments,
     variableTemplates,
-} from '@deployer/nest-schema/global/project/environment'
-import type { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/project/environment'
+import type { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import type { z } from 'zod/v4'
 

@@ -1,12 +1,12 @@
 import { and, eq, isNull, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     serviceDomainMappings,
     projectDomains,
-} from '@deployer/nest-schema/global/project/domain'
+} from '@deployer/schema/global/project/domain'
 
 import { DatabasePort, StorageFailure, storage } from '../../database/storage'
 

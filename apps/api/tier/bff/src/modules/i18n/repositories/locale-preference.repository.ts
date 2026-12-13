@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { Locale } from '@deployer/bff-contracts/modules/i18n'
-import { userLocalePreferences } from '@deployer/nest-schema/global/platform/i18n'
+import { userLocalePreferences } from '@deployer/schema/global/platform/i18n'
 import {
     DatabasePort,
     storage,

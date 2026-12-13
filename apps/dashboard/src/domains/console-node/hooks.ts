@@ -1,8 +1,8 @@
 'use client'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
+import { consoleNodeEndpoints } from './endpoints'
 import { resolveConsoleNode } from './model'
 
 import type { ConsoleNodeResolution } from './model'
@@ -38,11 +38,11 @@ const READ = {
 
 export function useConsoleNode(): ConsoleNodeState {
     const fleet = useQuery({
-        ...orpc.fleet.overview.queryOptions(),
+        ...consoleNodeEndpoints.fleetOverview.queryOptions(),
         ...READ,
     })
     const settings = useQuery({
-        ...orpc.settings.nodeGet.queryOptions(),
+        ...consoleNodeEndpoints.nodeGet.queryOptions(),
         ...READ,
     })
 

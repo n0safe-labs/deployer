@@ -14,7 +14,7 @@
  * screen says "Not reported" and disables the action instead of seeding a size.
  */
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     ServiceBuildOverview,
@@ -23,10 +23,12 @@ import type {
     ServiceBuildTriggerWriteInput,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { serviceConfigEndpoints } from './endpoints'
+import { serviceConfigInvalidations } from './invalidations'
 import { normalizeBuilder } from './model'
 
 import type { BuildConfig } from './model'
@@ -76,7 +78,7 @@ export function toSaveInput(build: BuildConfig): ServiceBuildSaveInput {
 
 export function useServiceBuildOverview(serviceId: string) {
     return useQuery({
-        ...orpc.serviceBuild.overview.queryOptions({
+        ...serviceConfigEndpoints.buildOverview.queryOptions({
             input: { params: { serviceId } },
         }),
     })
@@ -84,7 +86,7 @@ export function useServiceBuildOverview(serviceId: string) {
 
 export function useServiceBuildRuns(serviceId: string, limit = 20) {
     return useQuery({
-        ...orpc.serviceBuild.runs.queryOptions({
+        ...serviceConfigEndpoints.buildRuns.queryOptions({
             input: { params: { serviceId }, query: { limit } },
         }),
         placeholderData: keepPreviousData,
@@ -92,33 +94,55 @@ export function useServiceBuildRuns(serviceId: string, limit = 20) {
 }
 
 export function useSaveServiceBuild(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save build settings',
         success: 'Build settings saved. They apply on the next build.',
         mutationFn: (input: ServiceBuildSaveInput) =>
-            orpcClient.serviceBuild.save({
+            serviceConfigEndpoints.buildSave.call({
                 params: { serviceId },
                 body: input,
             }),
-        invalidate: [orpc.serviceBuild.key()],
+        onSuccess: enhanced.buildSave.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useCreateServiceBuildTrigger(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create deployment rule',
         success:
             'Deployment rule created. It applies to the next matching event.',
         mutationFn: (input: ServiceBuildTriggerWriteInput) =>
-            orpcClient.serviceBuild.createTrigger({
+            serviceConfigEndpoints.buildCreateTrigger.call({
                 params: { serviceId },
                 body: input,
             }),
-        invalidate: [orpc.serviceBuild.key()],
+        onSuccess: enhanced.buildCreateTrigger.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useUpdateServiceBuildTrigger(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save deployment rule',
         success: 'Deployment rule saved.',
@@ -126,22 +150,32 @@ export function useUpdateServiceBuildTrigger(serviceId: string) {
             triggerId: string
             patch: ServiceBuildTriggerPatchInput
         }) =>
-            orpcClient.serviceBuild.updateTrigger({
+            serviceConfigEndpoints.buildUpdateTrigger.call({
                 params: { serviceId, triggerId: input.triggerId },
                 body: input.patch,
             }),
-        invalidate: [orpc.serviceBuild.key()],
+        onSuccess: enhanced.buildUpdateTrigger.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useDeleteServiceBuildTrigger(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete deployment rule',
         success: 'Deployment rule deleted.',
         mutationFn: (triggerId: string) =>
-            orpcClient.serviceBuild.deleteTrigger({
+            serviceConfigEndpoints.buildDeleteTrigger.call({
                 params: { serviceId, triggerId },
             }),
-        invalidate: [orpc.serviceBuild.key()],
+        onSuccess: enhanced.buildDeleteTrigger.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }

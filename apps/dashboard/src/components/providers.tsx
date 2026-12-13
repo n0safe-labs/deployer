@@ -12,6 +12,10 @@ import { useState, type ReactNode } from 'react'
 import { Toaster } from 'sonner'
 
 import { OutageTracker, gatewayStatusOf } from '@/lib/api-outage'
+import { createQueryClient, isUnauthorized } from '@/lib/query-client'
+import { NuqsProvider } from '@/lib/query/NuqsProvider'
+
+import { PwaRuntime } from './pwa/pwa-runtime'
 
 /**
  * The devtools chunk is loaded only in development; keeping the plugin packages out of the
@@ -42,29 +46,38 @@ const UNAVAILABLE_PATH = '/unavailable'
  * once; that page polls the dashboard's own liveness endpoint and returns on its own.
  */
 export function Providers({ children }: { children: ReactNode }) {
-    const [client] = useState(createQueryClient)
+    const [client] = useState(createProvidersClient)
 
     return (
-        <ThemeProvider
-            attribute="class"
-            defaultTheme="system"
-            enableSystem
-            disableTransitionOnChange
-        >
-            <QueryClientProvider client={client}>
-                <HotkeysProvider>
-                    {children}
-                    <Toaster position="bottom-right" />
-                    {process.env.NODE_ENV === 'production' ? null : (
-                        <DashboardDevtools />
-                    )}
-                </HotkeysProvider>
-            </QueryClientProvider>
-        </ThemeProvider>
+        <NuqsProvider>
+            <ThemeProvider
+                attribute="class"
+                defaultTheme="system"
+                enableSystem
+                disableTransitionOnChange
+            >
+                <QueryClientProvider client={client}>
+                    <HotkeysProvider>
+                        {children}
+                        <PwaRuntime />
+                        <Toaster position="bottom-right" />
+                        {process.env.NODE_ENV === 'production' ? null : (
+                            <DashboardDevtools />
+                        )}
+                    </HotkeysProvider>
+                </QueryClientProvider>
+            </ThemeProvider>
+        </NuqsProvider>
     )
 }
 
-function createQueryClient(): QueryClient {
+/**
+ * Option A wiring: this provider builds the watchdog `QueryCache` (its
+ * onError needs the client through `holder`, plus navigation, which lives
+ * here) and hands it to the factory in `@/lib/query-client`, which owns the
+ * single production `QueryClient` construction and its exact defaults.
+ */
+function createProvidersClient(): QueryClient {
     let recovering = false
     const holder: { client?: QueryClient } = {}
     const outage = new OutageTracker()
@@ -90,39 +103,7 @@ function createQueryClient(): QueryClient {
             window.location.assign(UNAVAILABLE_PATH)
         },
     })
-    const client = new QueryClient({
-        queryCache,
-        defaultOptions: {
-            queries: {
-                staleTime: 10_000,
-                refetchOnWindowFocus: true,
-                retry: (failureCount, error) => {
-                    if (isUnauthorized(error)) return false
-                    return failureCount < 1
-                },
-            },
-        },
-    })
+    const client = createQueryClient({ queryCache })
     holder.client = client
     return client
-}
-
-/**
- * True for the shapes a 401 arrives in: ORPC's `status`, a nested `data.status`,
- * or its `UNAUTHORIZED` code.
- */
-function isUnauthorized(error: unknown): boolean {
-    if (typeof error !== 'object' || error === null) return false
-    const { code, status, data } = error as {
-        code?: unknown
-        status?: unknown
-        data?: { status?: unknown } | null
-    }
-    if (code === 'UNAUTHORIZED') return true
-    if (status === 401 || status === '401') return true
-    return (
-        typeof data === 'object' &&
-        data !== null &&
-        (data.status === 401 || data.status === '401')
-    )
 }

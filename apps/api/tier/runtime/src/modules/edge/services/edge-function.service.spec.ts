@@ -5,7 +5,7 @@ import type {
     EdgeFunctionDeploymentRow,
     EdgeFunctionRow,
     EdgeFunctionVersionRow,
-} from '@deployer/nest-schema/global/runtime/edge-function'
+} from '@deployer/schema/global/runtime/edge-function'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {

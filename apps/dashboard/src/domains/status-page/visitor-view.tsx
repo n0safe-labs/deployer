@@ -14,7 +14,12 @@ import {
 } from '@deployer/ui/dashboard'
 import type { Tone } from '@deployer/ui/dashboard'
 
-import { publicCertificateWarning, uptimePercentLabel } from './model'
+import {
+    incidentUpdatesOf,
+    publicCertificateWarning,
+    statusIncidentStatusWord,
+    uptimePercentLabel,
+} from './model'
 
 /**
  * What a visitor sees, rendered from the ONE server projection.
@@ -212,6 +217,7 @@ export function StatusPageVisitorView({
                     <ul className="divide-border divide-y">
                         {incidents.map((incident, index) => {
                             const severity = SEVERITY[incident.severity]
+                            const updates = incidentUpdatesOf(incident)
                             return (
                                 <li
                                     key={`${incident.openedAt}-${String(index)}`}
@@ -225,6 +231,33 @@ export function StatusPageVisitorView({
                                             Opened{' '}
                                             <Time value={incident.openedAt} />
                                         </p>
+                                        {updates.length > 0 ? (
+                                            <ol className="space-y-2 pt-1">
+                                                {updates.map(
+                                                    (update, updateIndex) => (
+                                                        <li
+                                                            key={`${update.at}-${String(updateIndex)}`}
+                                                            className="space-y-0.5"
+                                                        >
+                                                            <p className="text-sm break-words">
+                                                                {update.body}
+                                                            </p>
+                                                            <p className="text-muted-foreground text-xs">
+                                                                {statusIncidentStatusWord(
+                                                                    update.kind
+                                                                )}{' '}
+                                                                ·{' '}
+                                                                <Time
+                                                                    value={
+                                                                        update.at
+                                                                    }
+                                                                />
+                                                            </p>
+                                                        </li>
+                                                    )
+                                                )}
+                                            </ol>
+                                        ) : null}
                                     </div>
                                     <StatusMark
                                         tone={severity.tone}

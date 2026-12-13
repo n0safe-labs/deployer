@@ -44,6 +44,7 @@ const MEDIUM_MAX = 10_000
 const LIST_ITEM_MAX = 500
 
 interface EditorValues {
+    [key: string]: string
     title: string
     summary: string
     rootCause: string

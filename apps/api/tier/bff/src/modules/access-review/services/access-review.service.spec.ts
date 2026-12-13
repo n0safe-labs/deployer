@@ -6,7 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     AccessReviewCampaignRow,
     AccessReviewItemRow,
-} from '@deployer/nest-schema/global/identity/access-review'
+} from '@deployer/schema/global/identity/access-review'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IdentityReadsPort } from '@/clients/service-clients.ports'

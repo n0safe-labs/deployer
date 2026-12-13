@@ -10,9 +10,25 @@ import {
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
 
+import { normalizeDockerEventAction } from '../../common/events/docker-event-mapping'
+
 /**
  * How a runtime event becomes an activity entry: its status, severity, message, progress and fingerprint. Pure.
  */
+
+/**
+ * The longest action stored in the indexed `(source, action)` column.
+ *
+ * Postgres' btree entry limit is 8191 bytes and the daemon puts whole commands (22 KB measured) into some
+ * actions, so the column gets a bounded slice; the untouched text stays in `payload.actionFull` and `raw`.
+ */
+export const RUNTIME_ACTIVITY_ACTION_MAX_LENGTH = 512
+
+export function capRuntimeActivityAction(action: string): string {
+    return action.length > RUNTIME_ACTIVITY_ACTION_MAX_LENGTH
+        ? action.slice(0, RUNTIME_ACTIVITY_ACTION_MAX_LENGTH)
+        : action
+}
 
 export function toNullableNonEmptyString(value: unknown): string | null {
     if (typeof value !== 'string') {
@@ -173,6 +189,15 @@ export function buildRuntimeActivityRecord(
     const isImageScanEvent =
         event.source === 'image' && event.action.startsWith('scan_')
 
+    // The daemon's exec actions carry the command; status and severity are read from the verb, and the
+    // action column only ever receives the bounded verb.
+    const normalizedAction = normalizeDockerEventAction(event.action)
+    const action = capRuntimeActivityAction(normalizedAction.action)
+    const eventPayload = isRecord(event.payload) ? event.payload : {}
+    const execCommand =
+        normalizedAction.execCommand ??
+        toNullableNonEmptyString(event.actorAttributes.execCommand)
+
     return {
         eventFingerprint: createRuntimeActivityFingerprint(event),
         eventId: event.eventId,
@@ -184,16 +209,16 @@ export function buildRuntimeActivityRecord(
                 ? `image-scan-queue:${actorId ?? 'unknown'}`
                 : null,
         source: event.source,
-        action: event.action,
+        action,
         actorId,
         status: inferRuntimeActivityStatus(
-            event.action,
+            normalizedAction.action,
             event.actorAttributes.scanState
         ),
         category: isImageScanEvent
             ? ('image-scanning' as const)
             : ('runtime-event' as const),
-        severity: inferRuntimeActivitySeverity(event.action),
+        severity: inferRuntimeActivitySeverity(normalizedAction.action),
         progress: toProgress(event.actorAttributes.scanProgress),
         stage:
             toNullableNonEmptyString(event.actorAttributes.scanStage) ??
@@ -204,7 +229,14 @@ export function buildRuntimeActivityRecord(
             toNullableNonEmptyString(event.actorAttributes.scanError) ??
             resolveRuntimeActivityMessage(event),
         actorAttributes: event.actorAttributes,
-        payload: isRecord(event.payload) ? event.payload : {},
+        payload: {
+            ...eventPayload,
+            ...(execCommand === null ? {} : { execCommand }),
+            // Only a truncated action needs its full text kept; an exec action's command is already above.
+            ...(action === normalizedAction.action
+                ? {}
+                : { actionFull: event.action }),
+        },
         raw: event.raw,
         occurredAt: toTimestampDate(event.timestamp) ?? now,
         createdAt: now,

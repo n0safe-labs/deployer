@@ -1,7 +1,7 @@
 import { defineRelations } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 
-import * as authSchema from '@deployer/nest-schema/global/identity/auth'
+import * as authSchema from '@deployer/schema/global/identity/auth'
 
 import { createBetterAuth, provisioningSecret } from './config/auth/auth'
 

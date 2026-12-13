@@ -10,15 +10,15 @@ import {
     healthCheckJobs,
     healthChecks,
     serviceHealthConfigs,
-} from '@deployer/nest-schema/global/health/health'
+} from '@deployer/schema/global/health/health'
 // The environment name in per-check history is a project-owned row read by id.
 // eslint-disable-next-line deployer-schema/boundary
-import { environments } from '@deployer/nest-schema/global/project/environment'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
+import { services } from '@deployer/schema/global/project/deployment'
 // A probe is attributed to the newest successful deployment's environment, so
 // fleet reads one runtime row it does not own. Read-only and keyed by service.
 // eslint-disable-next-line deployer-schema/boundary
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     DatabasePort,
     StorageFailure,

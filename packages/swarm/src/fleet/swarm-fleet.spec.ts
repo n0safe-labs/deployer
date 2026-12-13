@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Logger } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
@@ -33,8 +33,24 @@ const runningTask = {
     Status: { State: 'running', Timestamp: '2026-01-01T00:00:00.000Z' },
 }
 
-function makeFleet(overrides: { listAllTasks?: ReturnType<typeof vi.fn> }) {
+function makeFleet(overrides: {
+    listAllTasks?: ReturnType<typeof vi.fn>
+    info?: () => Effect.Effect<
+        { LocalNodeState: string; ControlAvailable: boolean },
+        unknown
+    >
+}) {
     const docker = {
+        swarmCluster: {
+            info:
+                overrides.info ??
+                vi.fn(() =>
+                    Effect.succeed({
+                        LocalNodeState: 'active',
+                        ControlAvailable: true,
+                    })
+                ),
+        },
         swarmServices: {
             list: vi.fn(() => Effect.succeed([service])),
             listAllTasks: overrides.listAllTasks,
@@ -72,6 +88,55 @@ describe('SwarmFleet.listServices', () => {
         const failure = new Error('This node is not a swarm manager')
         const { fleet, run: exec } = makeFleet({
             listAllTasks: vi.fn(() => Effect.fail(failure)),
+        })
+
+        await expect(exec(fleet.listServices())).rejects.toBe(failure)
+    })
+})
+
+describe('SwarmFleet outside a swarm', () => {
+    const inactive = vi.fn(() =>
+        Effect.succeed({ LocalNodeState: 'inactive', ControlAvailable: false })
+    )
+
+    it('reports an empty service list at INFO instead of failing on a compose engine', async () => {
+        const { docker, fleet, run: exec } = makeFleet({ info: inactive })
+        const levels: string[] = []
+        const logger = Logger.make(({ logLevel }) => {
+            levels.push(logLevel.label)
+        })
+
+        const services = await exec(
+            fleet
+                .listServices()
+                .pipe(Effect.provide(Logger.replace(Logger.defaultLogger, logger)))
+        )
+
+        expect(services).toEqual([])
+        expect(levels).toContain('INFO')
+        expect(levels).not.toContain('ERROR')
+        // The engine was asked ONCE; the service list was never attempted.
+        expect(inactive).toHaveBeenCalledTimes(1)
+        expect(docker.swarmServices.list).not.toHaveBeenCalled()
+    })
+
+    it('reports an empty task list at INFO on a swarm worker (control unavailable)', async () => {
+        const info = vi.fn(() =>
+            Effect.succeed({
+                LocalNodeState: 'active',
+                ControlAvailable: false,
+            })
+        )
+        const { docker, fleet, run: exec } = makeFleet({ info })
+
+        await expect(exec(fleet.listTasks())).resolves.toEqual([])
+        expect(docker.swarmServices.listAllTasks).not.toHaveBeenCalled()
+    })
+
+    it('propagates a real engine failure instead of hiding it as an empty fleet', async () => {
+        const failure = new Error('connect ENOENT /var/run/docker.sock')
+        const { fleet, run: exec } = makeFleet({
+            info: vi.fn(() => Effect.fail(failure)),
         })
 
         await expect(exec(fleet.listServices())).rejects.toBe(failure)

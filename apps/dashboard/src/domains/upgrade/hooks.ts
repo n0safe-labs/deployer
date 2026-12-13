@@ -1,13 +1,16 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 import type { UpgradeChannel } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { upgradeEndpoints } from './endpoints'
+import { upgradeInvalidations } from './invalidations'
 import {
     applyBody,
     beginBody,
@@ -37,7 +40,7 @@ export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
  */
 export function useUpgradeStatus(enabled = true) {
     return useQuery({
-        ...orpc.upgrade.status.queryOptions({ input: {} }),
+        ...upgradeEndpoints.status.queryOptions({ input: {} }),
         enabled,
     })
 }
@@ -50,7 +53,7 @@ export function useUpgradeStatus(enabled = true) {
  */
 export function useUpgradeUpdates(enabled = true) {
     const query = useQuery({
-        ...orpc.upgrade.updates.queryOptions({ input: {} }),
+        ...upgradeEndpoints.updates.queryOptions({ input: {} }),
         enabled,
         staleTime: 60_000,
     })
@@ -75,7 +78,7 @@ export function useUpgradeUpdates(enabled = true) {
  */
 export function useUpgradeRuns(limit = 10, enabled = true) {
     return useQuery({
-        ...orpc.upgrade.runs.queryOptions({
+        ...upgradeEndpoints.runs.queryOptions({
             input: { query: { limit } },
         }),
         enabled,
@@ -95,25 +98,33 @@ export function useUpgradePreflight() {
         mutationFn: (input: {
             readonly channel: UpgradeChannel
             readonly targetVersion?: string
-        }) => orpcClient.upgrade.preflight(input),
+        }) => upgradeEndpoints.preflight.call(input),
     })
 }
 
 export function usePlanUpgrade() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        upgradeEndpoints,
+        upgradeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Plan upgrade',
         success: (plan) => `Upgrade plan ${plan.planId} recorded`,
         mutationFn: (channel: UpgradeChannel) =>
-            orpcClient.upgrade.plan(planBody(channel)),
-        invalidate: [
-            orpc.upgrade.status.key(),
-            orpc.upgrade.runs.key(),
-            orpc.upgrade.updates.key(),
-        ],
+            upgradeEndpoints.plan.call(planBody(channel)),
+        onSuccess: enhanced.plan.withInvalidationOnSuccess(),
     })
 }
 
 export function useBeginUpgrade() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        upgradeEndpoints,
+        upgradeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Begin upgrade',
         success: (status) =>
@@ -121,27 +132,39 @@ export function useBeginUpgrade() {
                 ? 'Upgrade operation was not started'
                 : `Upgrade operation ${status.operationId} begun`,
         mutationFn: (planId: string) =>
-            orpcClient.upgrade.begin(beginBody(planId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
+            upgradeEndpoints.begin.call(beginBody(planId)),
+        onSuccess: enhanced.begin.withInvalidationOnSuccess(),
     })
 }
 
 export function useApplyUpgrade() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        upgradeEndpoints,
+        upgradeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Apply upgrade',
         success: (status) => `Upgrade is ${status.status}`,
         mutationFn: (operationId: string) =>
-            orpcClient.upgrade.apply(applyBody(operationId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
+            upgradeEndpoints.apply.call(applyBody(operationId)),
+        onSuccess: enhanced.apply.withInvalidationOnSuccess(),
     })
 }
 
 export function useRollbackUpgrade() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        upgradeEndpoints,
+        upgradeInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Roll back upgrade',
         success: (status) => `Upgrade is ${status.status}`,
         mutationFn: (operationId: string) =>
-            orpcClient.upgrade.rollback(rollbackBody(operationId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
+            upgradeEndpoints.rollback.call(rollbackBody(operationId)),
+        onSuccess: enhanced.rollback.withInvalidationOnSuccess(),
     })
 }

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
     ComplianceEvidenceBundleRow,
     DsarRequestRow,
-} from '@deployer/nest-schema/global/platform/compliance'
+} from '@deployer/schema/global/platform/compliance'
 
 import { ComplianceInvalidPeriodError } from '../compliance.invalid-period.error'
 import {

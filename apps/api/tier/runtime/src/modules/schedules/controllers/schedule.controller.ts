@@ -6,11 +6,16 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     scheduleCreateContract,
     scheduleDeleteContract,
+    scheduleGetRunContract,
     scheduleListContract,
     scheduleListRunsContract,
+    schedulePauseContract,
+    scheduleResumeContract,
+    scheduleRunLogsContract,
     scheduleRunNowContract,
     scheduleTriggerContract,
     scheduleUpdateContract,
+    scheduleValidateContract,
 } from '@deployer/runtime-contracts'
 import {
     requireAuth,
@@ -108,6 +113,79 @@ export class ScheduleController {
                         requesterId: callerId(context),
                     }),
                 }
+            })
+    }
+
+    @Implement(scheduleValidateContract)
+    validate() {
+        return procedure(scheduleValidateContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input }) {
+                const schedules = yield* ServiceScheduleService
+                return yield* schedules.validate(input)
+            })
+    }
+
+    @Implement(schedulePauseContract)
+    pause() {
+        return procedure(schedulePauseContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* ServiceScheduleService
+                const reason = input.body?.reason
+                return yield* schedules.pause({
+                    id: input.params.id,
+                    ...(reason === undefined ? {} : { reason }),
+                    requesterId: callerId(context),
+                })
+            })
+    }
+
+    @Implement(scheduleResumeContract)
+    resume() {
+        return procedure(scheduleResumeContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* ServiceScheduleService
+                return yield* schedules.resume({
+                    id: input.params.id,
+                    requesterId: callerId(context),
+                })
+            })
+    }
+
+    @Implement(scheduleGetRunContract)
+    getRun() {
+        return procedure(scheduleGetRunContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* ServiceScheduleService
+                return yield* schedules.getRun({
+                    id: input.params.id,
+                    runId: input.params.runId,
+                    requesterId: callerId(context),
+                })
+            })
+    }
+
+    @Implement(scheduleRunLogsContract)
+    runLogs() {
+        return procedure(scheduleRunLogsContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* ServiceScheduleService
+                return yield* schedules.listRunLogs({
+                    id: input.params.id,
+                    runId: input.params.runId,
+                    afterSequence: input.query.afterSequence ?? 0,
+                    limit: input.query.limit,
+                    requesterId: callerId(context),
+                })
             })
     }
 

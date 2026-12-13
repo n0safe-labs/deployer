@@ -14,6 +14,7 @@ import {
     type ExtractErrorsFromBuilders,
 } from '@deployer/orpc-utils/builder/core/error-builder'
 import {
+    type DeclaredInputParts,
     type DetailedInputBuilderSchema,
     DetailedInputBuilder,
 } from '@deployer/orpc-utils/builder/input/builder'
@@ -1012,6 +1013,8 @@ export class RouteBuilder<
             this._input !== null &&
             DetailedInputBrand in this._input
 
+        let declaredParts: DeclaredInputParts | undefined
+
         if (isDetailedEnvelope) {
             // Re-chaining a previously-built detailed envelope: extract parts via the plugin.
             existingBody = this._plugin.voidSchema() as CurrentInputBody<
@@ -1020,6 +1023,19 @@ export class RouteBuilder<
             >
             const inputShape = this._plugin.getShape(this._input)
             if (inputShape) {
+                // Zod mode omits empty params/query/headers from the built
+                // envelope, so key presence is the only surviving record of
+                // what was DECLARED: an absent key means "never declared", a
+                // present key (even an optional empty object) means "declared
+                // and must survive". Body is not tracked (see DeclaredInputParts).
+                if (this._plugin.omitEmptyParts()) {
+                    declaredParts = {
+                        params: 'params' in inputShape,
+                        query: 'query' in inputShape,
+                        headers: 'headers' in inputShape,
+                    }
+                }
+
                 // Helper to unwrap OptionalSchema/ZodOptional and drop empty shapes
                 const unwrapAndExtract = (
                     field: AnySchema | undefined
@@ -1074,7 +1090,8 @@ export class RouteBuilder<
             existingHeaders,
             this._entitySchema,
             undefined,
-            this._plugin
+            this._plugin,
+            declaredParts
         )
     }
 

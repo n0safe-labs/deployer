@@ -9,7 +9,7 @@ import type {
     FeatureFlagListQuery,
     FeatureFlagValue,
 } from '@deployer/bff-contracts/modules/flags'
-import { evaluateFeatureFlag } from '@deployer/nest-schema/global/platform/feature-flag'
+import { evaluateFeatureFlag } from '@deployer/schema/global/platform/feature-flag'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 

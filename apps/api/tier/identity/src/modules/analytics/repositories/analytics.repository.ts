@@ -13,18 +13,18 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { healthChecks } from '@deployer/nest-schema/global/health/health'
-import { analyticsReports } from '@deployer/nest-schema/global/identity/analytics'
-import { analyticsReportConfigs } from '@deployer/nest-schema/global/identity/analytics'
-import { analyticsReportDeliveries } from '@deployer/nest-schema/global/identity/report-delivery'
+import { healthChecks } from '@deployer/schema/global/health/health'
+import { analyticsReports } from '@deployer/schema/global/identity/analytics'
+import { analyticsReportConfigs } from '@deployer/schema/global/identity/analytics'
+import { analyticsReportDeliveries } from '@deployer/schema/global/identity/report-delivery'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     deploymentRollbacks,
     deployments,
-} from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/runtime/deployment'
 
 import {
     DatabasePort,
@@ -140,7 +140,7 @@ export type ReportDeliveryRow = {
  *
  * ── WHY IT READS TABLES OTHER SERVICES ALSO OWN ─────────────────────────────
  * `deployments` belongs to runtime, `services`/`projects` to project. Analytics only
- * READS them, which is exactly what the ownership registry in `@deployer/nest-schema`
+ * READS them, which is exactly what the ownership registry in `@deployer/schema`
  * records: one writer, and readers who must not mutate. Reporting is inherently a
  * read-across concern, so the alternative — asking runtime for every deployment one
  * HTTP call at a time — would turn one dashboard into hundreds of round trips.

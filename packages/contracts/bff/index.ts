@@ -1,16 +1,20 @@
 import { oc } from '@orpc/contract'
 
 import { accessContract } from './modules/access'
+import { aiContract } from './modules/ai'
 import { alertsContract } from './modules/alerts'
 import { authContract } from './modules/auth'
 import { backupsContract } from './modules/backups'
 import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
 import { buildServersContract } from './modules/build-servers'
+import { buildsContract } from './modules/builds'
 import { cdnContract } from './modules/cdn'
+import { chatopsContract } from './modules/chatops'
 import { configContract } from './modules/config'
 import { containersContract } from './modules/containers'
 import { databasesContract } from './modules/databases'
+import { declarativeContract } from './modules/declarative'
 import { dockerCleanupBffContract } from './modules/docker-cleanup'
 import { edgeContract } from './modules/edge'
 import { emailContract } from './modules/email'
@@ -36,6 +40,7 @@ import { platformAuditContract } from './modules/platform-audit'
 import { bffPlatformContract } from './modules/platform-health'
 import { metricsContract } from './modules/platform-metrics'
 import { projectsContract } from './modules/projects'
+import { previewsBffContract } from './modules/previews'
 import { provisioningContract } from './modules/provisioning'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
@@ -47,6 +52,7 @@ import { serviceObservabilityContract } from './modules/service-observability'
 import { serviceRuntimeContract } from './modules/service-runtime'
 import { servicesContract } from './modules/services'
 import { servicesStorageContract } from './modules/services-storage'
+import { storageContract } from './modules/storage'
 import { settingsContract } from './modules/settings'
 import { statusPageContract } from './modules/status-page'
 import { systemContract } from './modules/system'
@@ -55,6 +61,7 @@ import { upgradeContract } from './modules/upgrade'
 import { uploadsContract } from './modules/uploads'
 import { usageContract } from './modules/usage'
 import { webhooksContract } from './modules/webhooks'
+import { workloadIdentityContract } from './modules/workload-identity'
 
 /**
  * The API the new dashboard calls — served by `bff`.
@@ -92,6 +99,7 @@ type BffContractShape = {
     network: typeof networkContract
     metrics: typeof metricsContract
     access: typeof accessContract
+    ai: typeof aiContract
     identitySso: typeof identitySsoContract
     notifications: typeof notificationsContract
     alerts: typeof alertsContract
@@ -101,6 +109,8 @@ type BffContractShape = {
     flags: typeof flagsContract
     edge: typeof edgeContract
     cdn: typeof cdnContract
+    chatops: typeof chatopsContract
+    workloadIdentity: typeof workloadIdentityContract
     i18n: typeof i18nContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
@@ -119,9 +129,13 @@ type BffContractShape = {
     provisioning: typeof provisioningContract
     registries: typeof registriesContract
     buildServers: typeof buildServersContract
+    builds: typeof buildsContract
+    previews: typeof previewsBffContract
     containers: typeof containersContract
     storageBuckets: typeof servicesStorageContract
+    storage: typeof storageContract
     databases: typeof databasesContract
+    declarative: typeof declarativeContract
     dockerCleanup: typeof dockerCleanupBffContract
     serviceBuild: typeof serviceBuildContract
     serviceRuntime: typeof serviceRuntimeContract
@@ -150,6 +164,7 @@ export const bffContract: BffContractShape = oc.router({
     network: networkContract,
     metrics: metricsContract,
     access: accessContract,
+    ai: aiContract,
     identitySso: identitySsoContract,
     notifications: notificationsContract,
     alerts: alertsContract,
@@ -159,6 +174,8 @@ export const bffContract: BffContractShape = oc.router({
     flags: flagsContract,
     edge: edgeContract,
     cdn: cdnContract,
+    chatops: chatopsContract,
+    workloadIdentity: workloadIdentityContract,
     i18n: i18nContract,
     settings: settingsContract,
     inbox: inboxContract,
@@ -177,9 +194,13 @@ export const bffContract: BffContractShape = oc.router({
     provisioning: provisioningContract,
     registries: registriesContract,
     buildServers: buildServersContract,
+    builds: buildsContract,
+    previews: previewsBffContract,
     containers: containersContract,
     storageBuckets: servicesStorageContract,
+    storage: storageContract,
     databases: databasesContract,
+    declarative: declarativeContract,
     dockerCleanup: dockerCleanupBffContract,
     serviceBuild: serviceBuildContract,
     serviceRuntime: serviceRuntimeContract,
@@ -197,6 +218,8 @@ export const bffContract: BffContractShape = oc.router({
 export type BffContract = typeof bffContract
 
 export * from './modules/attention'
+export * from './modules/builds'
+export * from './modules/previews'
 export * from './modules/board'
 export * from './modules/groups'
 export * from './modules/group-access'
@@ -213,6 +236,7 @@ export * from './modules/log-drains'
 export * from './modules/logs'
 export * from './modules/platform-audit'
 export * from './modules/access'
+export * from './modules/ai'
 export * from './modules/identity-sso'
 export * from './modules/notifications'
 export * from './modules/alerts'
@@ -221,6 +245,8 @@ export * from './modules/billing'
 export * from './modules/flags'
 export * from './modules/edge'
 export * from './modules/cdn'
+export * from './modules/chatops'
+export * from './modules/workload-identity'
 export * from './modules/i18n'
 export * from './modules/settings'
 export * from './modules/inbox'
@@ -243,7 +269,9 @@ export * from './modules/usage'
 export * from './modules/metering'
 export * from './modules/containers'
 export * from './modules/databases'
+export * from './modules/declarative'
 export * from './modules/services-storage'
+export * from './modules/storage'
 export * from './modules/docker-cleanup'
 export * from './modules/registries'
 export * from './modules/build-servers'

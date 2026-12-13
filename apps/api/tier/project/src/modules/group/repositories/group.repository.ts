@@ -14,7 +14,7 @@ import { Context, Effect } from 'effect'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     groupBlueprints,
     groupEnvironments,
@@ -26,14 +26,14 @@ import {
     networkPolicies,
     serviceBindings,
     servicePorts,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 import type {
     GroupBlueprintRow,
     GroupEnvironmentRow,
     GroupRow,
     GroupSettingAllowRow,
     GroupSettingRow,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 import type {
     GroupApplyView,
     GroupBindingView,

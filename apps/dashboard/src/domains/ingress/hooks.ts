@@ -1,6 +1,10 @@
 'use client'
 
-import { useMutation, keepPreviousData } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
     IngressChainPreview,
@@ -15,16 +19,17 @@ import type {
     IngressUpsertValue,
 } from '@deployer/bff-contracts'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { isNotFound, orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-/** Every middleware query: a write invalidates the list, a definition and its values. */
-const ALL = [orpc.ingress.key()] as const
+import { ingressEndpoints } from './endpoints'
+import { ingressInvalidations } from './invalidations'
 
 export function useIngressKinds() {
     return useQuery({
-        ...orpc.ingress.kinds.queryOptions({ input: {} }),
+        ...ingressEndpoints.kinds.queryOptions({ input: {} }),
         // The catalogue changes with a deploy, not with a request.
         staleTime: 5 * 60_000,
     })
@@ -32,14 +37,14 @@ export function useIngressKinds() {
 
 export function useIngressMiddlewares() {
     return useQuery({
-        ...orpc.ingress.list.queryOptions({ input: {} }),
+        ...ingressEndpoints.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useIngressValues(definitionId: string | undefined) {
     return useQuery({
-        ...orpc.ingress.values.queryOptions({
+        ...ingressEndpoints.values.queryOptions({
             input: { params: { id: definitionId ?? '' } },
         }),
         enabled: definitionId !== undefined,
@@ -49,69 +54,104 @@ export function useIngressValues(definitionId: string | undefined) {
 export function useCreateIngressMiddleware(
     options: { onDone?: () => void } = {}
 ) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Create middleware',
         success: 'Middleware created',
         mutationFn: (input: IngressCreateMiddleware) =>
-            orpcClient.ingress.create(input),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.create.call(input),
+        onSuccess: enhanced.create.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useUpdateIngressMiddleware(
     options: { onDone?: () => void } = {}
 ) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save middleware',
         success: 'Middleware saved',
         mutationFn: (input: { id: string; body: IngressUpdateMiddleware }) =>
-            orpcClient.ingress.update({
+            ingressEndpoints.update.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useDeleteIngressMiddleware(
     options: { onDone?: () => void } = {}
 ) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete middleware',
         success: 'Middleware deleted',
         mutationFn: (id: string) =>
-            orpcClient.ingress.remove({ params: { id } }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.remove.call({ params: { id } }),
+        onSuccess: enhanced.remove.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useUpsertIngressValue(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save value',
         success: 'Value saved',
         mutationFn: (input: { id: string; body: IngressUpsertValue }) =>
-            orpcClient.ingress.upsertValue({
+            ingressEndpoints.upsertValue.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.upsertValue.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useDeleteIngressValue(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete value',
         success: 'Value deleted',
         mutationFn: (input: { id: string; valueId: string }) =>
-            orpcClient.ingress.deleteValue({
+            ingressEndpoints.deleteValue.call({
                 params: { id: input.id, valueId: input.valueId },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.deleteValue.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
@@ -123,50 +163,71 @@ export function usePreviewIngress() {
             groupId?: string | null
             serviceId?: string | null
             definitionIds?: string[]
-        }) => orpcClient.ingress.preview(input),
+        }) => ingressEndpoints.preview.call(input),
     })
 }
 
 export function useIngressChains() {
     return useQuery({
-        ...orpc.ingress.chains.list.queryOptions({ input: {} }),
+        ...ingressEndpoints.chainsList.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCreateIngressChain(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Create chain',
         success: 'Chain created',
         mutationFn: (input: IngressCreateChain) =>
-            orpcClient.ingress.chains.create(input),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.chainsCreate.call(input),
+        onSuccess: enhanced.chainsCreate.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useUpdateIngressChain(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save chain',
         success: 'Chain saved',
         mutationFn: (input: { id: string; body: IngressUpdateChain }) =>
-            orpcClient.ingress.chains.update({
+            ingressEndpoints.chainsUpdate.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.chainsUpdate.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useDeleteIngressChain(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete chain',
         success: 'Chain deleted',
         mutationFn: (id: string) =>
-            orpcClient.ingress.chains.remove({ params: { id } }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.chainsRemove.call({ params: { id } }),
+        onSuccess: enhanced.chainsRemove.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
@@ -178,7 +239,7 @@ export function usePreviewIngressChain() {
             groupId?: string | null
             serviceId?: string | null
         }) =>
-            orpcClient.ingress.chains.preview({
+            ingressEndpoints.chainsPreview.call({
                 params: { id: input.id },
                 body: {
                     envKind: input.envKind,
@@ -195,44 +256,65 @@ export function usePreviewIngressChain() {
 
 export function useIngressRoutes() {
     return useQuery({
-        ...orpc.ingress.routes.list.queryOptions({ input: {} }),
+        ...ingressEndpoints.routesList.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCreateIngressRoute(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Create route',
         success: 'Route created',
         mutationFn: (input: IngressCreateRoute) =>
-            orpcClient.ingress.routes.create(input),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.routesCreate.call(input),
+        onSuccess: enhanced.routesCreate.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useUpdateIngressRoute(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save route',
         success: 'Route saved',
         mutationFn: (input: { id: string; body: IngressUpdateRoute }) =>
-            orpcClient.ingress.routes.update({
+            ingressEndpoints.routesUpdate.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.routesUpdate.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useDeleteIngressRoute(options: { onDone?: () => void } = {}) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete route',
         success: 'Route deleted',
         mutationFn: (id: string) =>
-            orpcClient.ingress.routes.remove({ params: { id } }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+            ingressEndpoints.routesRemove.call({ params: { id } }),
+        onSuccess: enhanced.routesRemove.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
@@ -275,7 +357,7 @@ export function useIngressCompiled(envKind: string) {
 /** The recent snapshots of an environment; the active one carries the live hash and time. */
 export function useIngressSnapshots(envKind: string) {
     return useQuery({
-        ...orpc.ingress.snapshots.queryOptions({
+        ...ingressEndpoints.snapshots.queryOptions({
             input: { query: { envKind, limit: 20 } },
         }),
         placeholderData: keepPreviousData,
@@ -291,13 +373,20 @@ export function useIngressSnapshots(envKind: string) {
 export function usePublishIngress(
     options: { onDone?: (result: IngressPublishResult) => void } = {}
 ) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        ingressEndpoints,
+        ingressInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Publish routes',
         success: (result) =>
             result.noop ? 'No lane document changed' : 'Routes published',
         mutationFn: (input: { envKind: string; reason: string }) =>
-            orpcClient.ingress.publish(input),
-        invalidate: ALL,
-        onSuccess: (result) => options.onDone?.(result),
+            ingressEndpoints.publish.call(input),
+        onSuccess: enhanced.publish.withInvalidationOnSuccess((result) =>
+            options.onDone?.(result as IngressPublishResult)
+        ),
     })
 }

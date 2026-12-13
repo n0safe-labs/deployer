@@ -2,9 +2,9 @@
 
 import { useMemo } from 'react'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
+import { treeEndpoints } from './endpoints'
 import { pathOfGroup } from './path'
 import { resolveSetting } from './settings'
 import { useTree } from './store'
@@ -25,7 +25,7 @@ export function useProjectGroups(): { items: ProjectGroup[]; ready: boolean } {
     // lives on the project row. Until the list answers, `archived` stays false (the
     // read-only state is never invented, it simply has not arrived yet).
     const projects = useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...treeEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         staleTime: 30_000,
@@ -74,7 +74,7 @@ export function useProjectEnvironments(projectId: string): {
     pending: boolean
 } {
     const query = useQuery({
-        ...orpc.projects.get.queryOptions({
+        ...treeEndpoints.projectsGet.queryOptions({
             input: { params: { projectId } },
         }),
         enabled: projectId !== '',

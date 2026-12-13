@@ -62,6 +62,15 @@ class SwarmBootstrapImpl implements SwarmBootstrapShape {
                             yield* Effect.logInfo(
                                 `Swarm converged (${trigger}) — state=${snapshot.localNodeState}, role=${node.swarmRole}, availability=${node.availability}, nodes=${String(snapshot.nodeCount)}, managers=${String(snapshot.managerCount)}, master=${snapshot.master?.nodeId ?? 'none'}`
                             )
+                            // A successful convergence is not the same as an ACTIVE engine: a
+                            // persisted participation can be applied while the node is inactive,
+                            // pending or locked. Claiming "Swarm active" there was the
+                            // contradiction operators saw right after "no swarm".
+                            if (snapshot.localNodeState !== 'active') {
+                                return yield* Effect.logInfo(
+                                    `Swarm not active on this engine (state=${snapshot.localNodeState}) — supervisors will report their services unavailable`
+                                )
+                            }
                             const { policy } = yield* participation
                                 .effectiveConfig()
                                 .pipe(Effect.orDie)

@@ -71,10 +71,27 @@ export type NodeRecord = {
     readonly config: NodeRecordConfig | null
 }
 
-/** The two procedures this uses; the agent serves them on the node door only. */
+/**
+ * This node's public facts, as its agent serves them on the service door (`node.statePublic`): who the agent is,
+ * whether the node is configured, and — once configured — the platform node id, the setup state and the strategy.
+ * No secrets, urls or tokens: only the fields a service-door caller may know. `nodeId`, `setupState` and `strategy`
+ * stay null until the node is configured.
+ */
+export type NodePublicState = {
+    readonly agentId: string
+    readonly configured: boolean
+    readonly nodeId: string | null
+    readonly setupState: NodeRecordConfig['setupState'] | null
+    readonly strategy: NodeRecordConfig['strategy'] | null
+}
+
+/** The procedures this uses; the agent serves them on the node door only. */
 type AgentNodeClient = {
     readonly node: {
         readonly state: (input: Record<string, never>) => Promise<NodeRecord>
+        readonly statePublic: (
+            input: Record<string, never>
+        ) => Promise<NodePublicState>
         readonly configure: (
             input: Partial<NodeRecordConfig>
         ) => Promise<NodeRecord>
@@ -109,6 +126,18 @@ export async function readNodeRecord(
     return callAgent(options, (client) => client.node.state({}))
 }
 
+/**
+ * Reads this node's public facts from its agent (`node.statePublic`, on the service door's allowlist).
+ *
+ * Resolves null — never throws — on the same terms as {@link readNodeRecord}: no agent, no answer, or an agent
+ * that predates the procedure.
+ */
+export async function readNodePublicState(
+    options: NodeRecordOptions = {}
+): Promise<NodePublicState | null> {
+    return callAgent(options, (client) => client.node.statePublic({}))
+}
+
 /** Writes a patch of the node's record through its agent. Resolves the resulting record, or null when it did not answer. */
 export async function writeNodeRecord(
     patch: Partial<NodeRecordConfig>,
@@ -119,19 +148,19 @@ export async function writeNodeRecord(
     )
 }
 
-/** The record's platform node id, or null when the node has not been configured yet (or the agent is silent). */
+/** The platform node id from the node's public state, or null when the node has not been configured yet (or the agent is silent). */
 export async function readPlatformNodeId(
     options: NodeRecordOptions = {}
 ): Promise<string | null> {
-    return (await readNodeRecord(options))?.config?.nodeId ?? null
+    return (await readNodePublicState(options))?.nodeId ?? null
 }
 
-async function callAgent(
+async function callAgent<A>(
     options: NodeRecordOptions,
     call: (
         client: ReturnType<typeof createMeshClient<AgentNodeClient>>
-    ) => Effect.Effect<NodeRecord, unknown>
-): Promise<NodeRecord | null> {
+    ) => Effect.Effect<A, unknown>
+): Promise<A | null> {
     const owned = options.link === undefined
     const link =
         options.link ??

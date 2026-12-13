@@ -12,7 +12,7 @@
  *
  * `bun check --no-script` misses these because a specifier is only a string; nothing
  * resolves it. This rewrites the SCOPE PREFIX only, so every existing subpath
- * (`@deployer/nest-schema/global/deployment`) survives unchanged and is then subject
+ * (`@deployer/schema/global/deployment`) survives unchanged and is then subject
  * to `check-package-subpath-imports.ts` for the second class of mistake.
  *
  * Composes with that checker rather than duplicating it: this fixes the package

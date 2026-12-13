@@ -979,7 +979,7 @@ export const networkRefreshCertificatesContract = certificatesOps
 export const networkReachabilityContract = reachabilityOps
     .list()
     .path('/network/reachability')
-    .input((b) => b.query(z.object({}).optional()))
+    .input(z.object({}).optional())
     .output(networkReachabilitySchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

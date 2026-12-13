@@ -29,6 +29,16 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
             if (
                 req.headers['x-hub-signature-256'] !== undefined ||
                 req.headers['x-hub-signature'] !== undefined ||
+                // C06: Gitea/Forgejo instances sign with their own header and are
+                // not required to also send the GitHub-shaped one.
+                req.headers['x-gitea-signature'] !== undefined ||
+                req.headers['x-forgejo-signature'] !== undefined ||
+                // C09: ChatOps signatures are computed over the exact bytes —
+                // Slack v0 HMAC over `v0:${ts}:${rawBody}`, Discord Ed25519
+                // over `${timestamp}${rawBody}` with its replay window.
+                req.headers['x-slack-signature'] !== undefined ||
+                req.headers['x-signature-ed25519'] !== undefined ||
+                req.headers['x-signature-timestamp'] !== undefined ||
                 // B08: a Stripe webhook is signed over the exact bytes as well;
                 // retaining them is what lets the billing route verify
                 // `stripe-signature` before it trusts the parsed JSON.
@@ -41,6 +51,13 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
     const urlencodedParser = express.urlencoded({
         extended: true,
         limit: JSON_BODY_MAX_BYTES,
+        // C09: Slack slash commands arrive urlencoded and are signed over the
+        // exact bytes (`v0:${timestamp}:${rawBody}`).
+        verify: (req, _res, buf) => {
+            if (req.headers['x-slack-signature'] !== undefined) {
+                ;(req as express.Request & { rawBody?: Buffer }).rawBody = buf
+            }
+        },
     })
 
     return (req: Request, res: Response, next: NextFunction): void => {

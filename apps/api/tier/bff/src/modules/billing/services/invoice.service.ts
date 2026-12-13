@@ -20,7 +20,7 @@ import { PROJECT_PLAN_CATALOG } from '@deployer/contracts-entities'
 import type {
     BillingInvoiceRow,
     BillingInvoiceStatus,
-} from '@deployer/nest-schema/global/billing/invoice'
+} from '@deployer/schema/global/billing/invoice'
 import { projectContract } from '@deployer/project-contracts'
 import {
     meteringContract as runtimeMeteringContract,

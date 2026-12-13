@@ -1,16 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import type { FleetEngineEventSource } from '@deployer/bff-contracts'
 
 import type { PlacementNode } from '@/domains/swarm/model'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { fleetEndpoints } from './endpoints'
 import { useFleetOverview } from './hooks'
+import { fleetInvalidations } from './invalidations'
 
 /**
  * Data hooks for the Fleet workload screens: swarm services, this node's networks, and the
@@ -30,20 +32,18 @@ export type {
     FleetSwarmTask,
 } from '@deployer/bff-contracts'
 
-const FLEET = [orpc.fleet.key()] as const
-
 // ─── Reads ──────────────────────────────────────────────────────────────────
 
 export function useFleetSwarmServices() {
     return useQuery({
-        ...orpc.fleet.swarmServices.queryOptions(),
+        ...fleetEndpoints.swarmServices.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useFleetSwarmService(serviceName: string) {
     return useQuery({
-        ...orpc.fleet.swarmService.queryOptions({
+        ...fleetEndpoints.swarmService.queryOptions({
             input: { query: { serviceName } },
         }),
         // No previous-data placeholder: it would paint another service under this URL while
@@ -53,7 +53,7 @@ export function useFleetSwarmService(serviceName: string) {
 
 export function useFleetSwarmNetworks() {
     return useQuery({
-        ...orpc.fleet.swarmNetworks.queryOptions({
+        ...fleetEndpoints.swarmNetworks.queryOptions({
             input: { query: { limit: 500, offset: 0 } },
         }),
         placeholderData: keepPreviousData,
@@ -67,7 +67,7 @@ export function useFleetSwarmEvents(args: {
     offset: number
 }) {
     return useQuery({
-        ...orpc.fleet.swarmEvents.queryOptions({
+        ...fleetEndpoints.swarmEvents.queryOptions({
             input: {
                 query: {
                     limit: args.limit,
@@ -111,17 +111,29 @@ export function useFleetPlacementNodes() {
 // ─── Mutations ──────────────────────────────────────────────────────────────
 
 export function useScaleSwarmService() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Scale service',
         success: (data) =>
             `Scaling to ${String(data.replicas)} ${data.replicas === 1 ? 'replica' : 'replicas'}`,
         mutationFn: (input: { serviceId: string; replicas: number }) =>
-            orpcClient.fleet.scaleSwarmService(input),
-        invalidate: FLEET,
+            fleetEndpoints.scaleSwarmService.call(input),
+        onSuccess: enhanced.scaleSwarmService.withInvalidationOnSuccess(),
     })
 }
 
 export function useRollbackSwarmService() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Roll back',
         success: (data) =>
@@ -129,18 +141,24 @@ export function useRollbackSwarmService() {
                 ? 'Rolling back to the previous spec'
                 : 'The service has no earlier spec to return to',
         mutationFn: (serviceId: string) =>
-            orpcClient.fleet.rollbackSwarmService({ serviceId }),
-        invalidate: FLEET,
+            fleetEndpoints.rollbackSwarmService.call({ serviceId }),
+        onSuccess: enhanced.rollbackSwarmService.withInvalidationOnSuccess(),
     })
 }
 
 export function useRemoveSwarmService() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Remove service',
         success: (data) =>
             data.removed ? 'Service removed' : 'The service was already absent',
         mutationFn: (serviceId: string) =>
-            orpcClient.fleet.removeSwarmService({ serviceId }),
-        invalidate: FLEET,
+            fleetEndpoints.removeSwarmService.call({ serviceId }),
+        onSuccess: enhanced.removeSwarmService.withInvalidationOnSuccess(),
     })
 }

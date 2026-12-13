@@ -145,15 +145,15 @@ describe('privileged roster procedures over the wrong door', () => {
             ).rejects.toMatchObject({ code: 'FORBIDDEN' })
 
             expect(
-                await Effect.runPromise(local(agent).node.settings({}))
+                await Effect.runPromise(admin(agent).node.settings({}))
             ).toEqual({ settings: [] })
         })
 
-        it("is written on the node's own socket", async () => {
+        it('is written on the admin socket', async () => {
             const agent = await boot()
 
             const written = await Effect.runPromise(
-                local(agent).roster.setting({
+                admin(agent).roster.setting({
                     key: 'ingress.lanes',
                     value: '"local"',
                     expectedRevision: null,
@@ -169,7 +169,7 @@ describe('privileged roster procedures over the wrong door', () => {
                 }),
             })
             expect(
-                (await Effect.runPromise(local(agent).node.settings({})))
+                (await Effect.runPromise(admin(agent).node.settings({})))
                     .settings
             ).toMatchObject([
                 { key: 'ingress.lanes', value: '"local"', revision: 1 },
@@ -267,6 +267,59 @@ describe('privileged roster procedures over the wrong door', () => {
             ).resolves.toEqual({ settings: [] })
         })
 
+        it('serves only the public facts on the service door, never the record', async () => {
+            const agent = await boot()
+
+            await Effect.runPromise(
+                admin(agent).node.configure({
+                    nodeId: '0192f5c1-8f3b-4f2e-9a4d-2b7c1d3e5f63',
+                    strategy: 'remote',
+                    setupState: 'setup_done',
+                    databaseUrl: 'postgres://db',
+                    platformSecret: 'a-platform-secret-value',
+                })
+            )
+
+            const publicState = await Effect.runPromise(
+                local(agent).node.statePublic({})
+            )
+            expect(Object.keys(publicState).sort()).toEqual([
+                'agentId',
+                'configured',
+                'nodeId',
+                'setupState',
+                'strategy',
+            ])
+            expect(publicState).toMatchObject({
+                agentId: expect.stringMatching(/^node-/),
+                configured: true,
+                nodeId: '0192f5c1-8f3b-4f2e-9a4d-2b7c1d3e5f63',
+                setupState: 'setup_done',
+                strategy: 'remote',
+            })
+            const serialized = JSON.stringify(publicState)
+            for (const secret of [
+                'platformSecret',
+                'databaseUrl',
+                'peerServiceToken',
+                'joinToken',
+            ]) {
+                expect(serialized).not.toContain(secret)
+            }
+
+            // The full record, secrets included, stays where it was: the admin door.
+            await expect(
+                Effect.runPromise(admin(agent).node.state({}))
+            ).resolves.toMatchObject({
+                configured: true,
+                config: {
+                    nodeId: '0192f5c1-8f3b-4f2e-9a4d-2b7c1d3e5f63',
+                    databaseUrl: 'postgres://db',
+                    platformSecret: 'a-platform-secret-value',
+                },
+            })
+        })
+
         it('refuses every operator procedure on the service door', async () => {
             const agent = await boot()
             const service = local(agent)
@@ -281,6 +334,14 @@ describe('privileged roster procedures over the wrong door', () => {
                 () => service.roster.unblock({ nodeId: 'node-b' }),
                 () => service.roster.exchange({} as never),
                 () => service.node.configure({}),
+                () => service.node.state({}),
+                () => service.node.settings({}),
+                () =>
+                    service.roster.setting({
+                        key: 'ingress.lanes',
+                        value: '"service"',
+                        expectedRevision: null,
+                    }),
                 // NET-059: moving this node's own overlay address is an operator act like the rest.
                 () => service.node.retryOverlayAdmission({}),
             ]

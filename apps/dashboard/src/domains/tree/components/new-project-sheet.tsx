@@ -12,8 +12,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { orpc, orpcClient } from '@/lib/orpc'
-
+import { treeEndpoints } from '../endpoints'
 import { groupHref } from '../components/path-crumbs'
 import { pathOfGroup } from '../path'
 import { fromView, treeStore } from '../store'
@@ -40,9 +39,10 @@ export function NewProjectSheet({
     const create = useCreateProject((project) => {
         void (async () => {
             try {
-                const saved = await orpcClient.groups.tree({})
+                const saved = await treeEndpoints.groupsTree.call({})
                 queryClient.setQueryData(
-                    orpc.groups.tree.queryOptions({ input: {} }).queryKey,
+                    treeEndpoints.groupsTree.queryOptions({ input: {} })
+                        .queryKey,
                     saved
                 )
                 const tree = fromView(saved, treeStore().get())

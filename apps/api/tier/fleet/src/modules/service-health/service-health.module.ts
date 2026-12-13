@@ -19,7 +19,7 @@ import { ServiceHealthService } from './services/service-health.service'
  * ── OWNERSHIP (decided) ─────────────────────────────────────────────────────
  * The probe owner is the fleet service. `health_checks`, `service_health_configs` and
  * `health_check_jobs` are registered to owner `fleet` in the schema ownership registry
- * because `apps/api/tier/health` cannot resolve `@deployer/nest-schema/drizzle-orm` and
+ * because `apps/api/tier/health` cannot resolve `@deployer/schema/drizzle-orm` and
  * package.json edits are out of scope; fleet already has the database, drizzle, the
  * leader-lease scheduler, the SSRF primitives and public-route resolution.
  *

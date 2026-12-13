@@ -4,7 +4,7 @@ import { Controller } from '@nestjs/common'
 import { Effect } from 'effect'
 
 import { procedure } from '@deployer/nest-effect'
-import { declareProcedures, MeshController } from '@deployer/nest-mesh'
+import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
@@ -38,6 +38,12 @@ export class NodeDoorController extends MeshController {
             group: 'node',
             key: 'state',
             contract: node.state,
+        },
+        statePublic: {
+            door: 'node',
+            group: 'node',
+            key: 'statePublic',
+            contract: node.statePublic,
         },
         configure: {
             door: 'node',
@@ -102,6 +108,18 @@ export class NodeDoorController extends MeshController {
                     yield* requireNodeDoor(context)
                     const service = yield* NodeState
                     return yield* service.state()
+                })
+            )
+        })
+    }
+
+    statePublic() {
+        return procedure(node.statePublic).effect(function* ({ context }) {
+            return yield* serveMeshPeer(context)(
+                Effect.gen(function* () {
+                    yield* requireNodeDoor(context)
+                    const service = yield* NodeState
+                    return yield* service.statePublic()
                 })
             )
         })

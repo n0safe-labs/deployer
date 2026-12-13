@@ -6,9 +6,9 @@ import {
     deploymentRollbacks,
     deployments,
     environmentPromotions,
-} from '@deployer/nest-schema/global/runtime/deployment'
-import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/runtime/deployment'
+import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 
 const tx = vi.hoisted((): { value: unknown } => ({ value: undefined }))
 

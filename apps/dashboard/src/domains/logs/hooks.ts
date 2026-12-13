@@ -5,9 +5,9 @@ import { useMemo } from 'react'
 
 import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
 
-import { orpc } from '@/lib/orpc'
 import { useInfiniteQuery } from '@/lib/query'
 
+import { logsEndpoints } from './endpoints'
 import { explorerQuery, logRangeSince, type LogRange } from './model'
 
 export interface LogExplorerFilters {
@@ -34,7 +34,7 @@ export function useLogExplorer(filters: LogExplorerFilters, enabled = true) {
     const since = useMemo(() => logRangeSince(filters.range), [filters.range])
     const queryClient = useQueryClient()
     const query = useInfiniteQuery({
-        ...orpc.logs.explore.infiniteOptions({
+        ...logsEndpoints.explore.infiniteOptions({
             input: (before: string | undefined) => ({
                 query: explorerQuery({
                     ...filters,
@@ -55,6 +55,8 @@ export function useLogExplorer(filters: LogExplorerFilters, enabled = true) {
         ...query,
         /** Back to the newest window: drop every older page instead of re-reading it. */
         resetToNewest: () =>
-            queryClient.resetQueries({ queryKey: orpc.logs.explore.key() }),
+            queryClient.resetQueries({
+                queryKey: logsEndpoints.explore.key(),
+            }),
     }
 }

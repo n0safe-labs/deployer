@@ -14,17 +14,17 @@ import { Context, Effect } from 'effect'
 import {
     accessReviewCampaign,
     accessReviewItem,
-} from '@deployer/nest-schema/global/identity/access-review'
+} from '@deployer/schema/global/identity/access-review'
 import {
     attentionItems,
     type AttentionItemRow,
     type AttentionItemSourceType,
-} from '@deployer/nest-schema/global/platform/attention-item'
+} from '@deployer/schema/global/platform/attention-item'
 import {
     notificationChannels,
     notificationDeliveries,
     notificationIncidents,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import {
     DatabasePort,
     storage,

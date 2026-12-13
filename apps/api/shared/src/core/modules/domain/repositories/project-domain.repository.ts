@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { projectDomains } from '@deployer/nest-schema/global/project/domain'
+import { projectDomains } from '@deployer/schema/global/project/domain'
 
 import { DatabasePort, StorageFailure, storage } from '../../database/storage'
 

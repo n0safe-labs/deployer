@@ -8,7 +8,7 @@ import type {
     RunbookActionOutcome,
     RunbookActionRow,
     RunbookRow,
-} from '@deployer/nest-schema/global/runtime/runbook'
+} from '@deployer/schema/global/runtime/runbook'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { resolveSwarmServiceName } from '../../../deployment/services/deployment-scale.service'

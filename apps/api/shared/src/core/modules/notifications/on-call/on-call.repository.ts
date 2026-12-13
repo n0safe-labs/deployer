@@ -10,8 +10,8 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { user } from '@deployer/nest-schema/global/identity/auth'
-import { alertRuleEscalationBindings } from '@deployer/nest-schema/global/platform/alert-evaluator'
+import { user } from '@deployer/schema/global/identity/auth'
+import { alertRuleEscalationBindings } from '@deployer/schema/global/platform/alert-evaluator'
 import {
     notificationChannels,
     notificationDeliveries,
@@ -23,7 +23,7 @@ import {
     onCallOverrides,
     onCallScheduleMembers,
     onCallSchedules,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 import {
     DatabasePort,

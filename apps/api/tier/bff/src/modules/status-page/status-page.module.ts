@@ -8,12 +8,18 @@ import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 
 import { StatusPageController } from './controllers/status-page.controller'
 import { FleetStatusPageChecksRepository } from './repositories/status-page-checks.repository'
+import { StatusPageEmailRepository } from './repositories/status-page-email.repository'
 import { StatusPageProjectRepository } from './repositories/status-page.repository'
+import { StatusPageStoreRepository } from './repositories/status-page-store.repository'
 import { StatusPageService } from './services/status-page.service'
+import { StatusPageWebhookDelivery } from './services/status-page-webhook.service'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
+    StatusPageEmailPort,
     StatusPageProjectPort,
+    StatusPageStorePort,
+    StatusPageWebhookPort,
 } from './status-page.port'
 
 /**
@@ -43,6 +49,18 @@ export class StatusPageModule extends createModuleContext(
             {
                 provide: StatusPageChecksPort,
                 useClass: FleetStatusPageChecksRepository.live,
+            },
+            {
+                provide: StatusPageStorePort,
+                useClass: StatusPageStoreRepository.live,
+            },
+            {
+                provide: StatusPageEmailPort,
+                useClass: StatusPageEmailRepository.live,
+            },
+            {
+                provide: StatusPageWebhookPort,
+                useClass: StatusPageWebhookDelivery.live,
             },
             { provide: StatusPageService, useClass: StatusPageService.live },
         ],

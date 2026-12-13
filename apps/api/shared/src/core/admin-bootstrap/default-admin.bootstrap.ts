@@ -29,8 +29,8 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 
 import { provisionUserAccount } from '@deployer/auth/server'
-import * as globalSchema from '@deployer/nest-schema/global'
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import * as globalSchema from '@deployer/schema/global'
+import { user } from '@deployer/schema/global/identity/auth'
 
 import { createBetterAuth, provisioningSecret } from '../../config/auth/auth'
 

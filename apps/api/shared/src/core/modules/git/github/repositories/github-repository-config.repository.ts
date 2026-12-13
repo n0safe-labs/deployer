@@ -17,7 +17,7 @@
 import { eq, and, or, SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { githubRepositoryConfigs } from '@deployer/nest-schema/global/fleet/github-provider'
+import { githubRepositoryConfigs } from '@deployer/schema/global/fleet/github-provider'
 
 import {
     storage,

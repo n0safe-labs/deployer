@@ -14,7 +14,7 @@ import { Context, Effect } from 'effect'
 import {
     billingPlanPrice,
     type BillingPlanPriceRow,
-} from '@deployer/nest-schema/global/billing/account'
+} from '@deployer/schema/global/billing/account'
 import {
     budget,
     budgetAlert,
@@ -31,7 +31,7 @@ import {
     type PriceSheetRateRow,
     type PriceSheetRow,
     type PriceSheetStatus,
-} from '@deployer/nest-schema/global/billing/cost-allocation'
+} from '@deployer/schema/global/billing/cost-allocation'
 import {
     DatabasePort,
     storage,

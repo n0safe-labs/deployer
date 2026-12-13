@@ -15,7 +15,7 @@ import { WorkspaceScanner } from './workspace-scanner.service'
  *
  *   [ApplicationDetector] Enabled applications (from COMPOSE_PROFILES="all"):
  *   UnknownWorkspaceError: Workspace "(none)" is not part of the repository.
- *     Known workspaces: @deployer/nest-swarm, @deployer/nest-schema, …
+ *     Known workspaces: @deployer/nest-swarm, @deployer/schema, …
  *
  * The list named only `packages/**` workspaces — `apps/**` had been stripped
  * from the globs, so no application was findable and `all` resolved to nothing.

@@ -21,7 +21,9 @@ import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
 import { PlatformDbBackupConfig } from './platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
+import { DatabaseDependencyStore } from './repositories/database-dependency.repository'
 import { DatabaseImportStore } from './repositories/database-import.repository'
+import { DatabaseOperationStore } from './repositories/database-operation.repository'
 import { HaStore } from './repositories/ha.repository'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
 import { PitrStore } from './repositories/pitr.repository'
@@ -38,6 +40,7 @@ import { DatabaseImportService } from './services/database-import.service'
 import { DatabasePreDeploySnapshotService } from './services/database-pre-deploy-snapshot.service'
 import { HaReconciler } from './services/ha-reconciler.service'
 import { HaService } from './services/ha.service'
+import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
 import { PitrScheduler } from './services/pitr-scheduler.service'
 import { PitrService } from './services/pitr.service'
@@ -78,6 +81,14 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: ManagedDatabaseStore.live,
         },
         {
+            provide: DatabaseOperationStore,
+            useFactory: () => DatabaseOperationStore.live,
+        },
+        {
+            provide: DatabaseDependencyStore,
+            useValue: DatabaseDependencyStore.live,
+        },
+        {
             provide: PitrStore,
             useValue: PitrStore.live,
         },
@@ -91,7 +102,11 @@ export class DatabaseDomainModule extends createModuleContext({
         },
         {
             provide: ManagedDatabaseService,
-            useValue: ManagedDatabaseService.live,
+            useFactory: () => ManagedDatabaseService.live,
+        },
+        {
+            provide: ManagedDatabaseLifecycleService,
+            useValue: ManagedDatabaseLifecycleService.live,
         },
         {
             provide: HaService,
@@ -163,5 +178,11 @@ export class DatabaseDomainModule extends createModuleContext({
         },
         serviceLifecycle(PlatformDbBackupScheduler),
     ],
-    exports: [],
+    // Exported for importers that re-provide or yield these tags (the branch
+    // module in deployment/database re-provides the same shipped tags):
+    // `ManagedDatabaseService.create` yields `DatabaseOperationStore` (the
+    // C08 create ledger row), so the pair must travel together — a module
+    // that claims `ManagedDatabaseService` without exporting/providing
+    // `DatabaseOperationStore` leaves the requirement unmet.
+    exports: [ManagedDatabaseService, DatabaseOperationStore],
 }) {}

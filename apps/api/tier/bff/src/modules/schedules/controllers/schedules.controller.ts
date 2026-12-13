@@ -102,4 +102,78 @@ export class SchedulesController {
                 )
             })
     }
+
+    @Implement(bffContract.services.schedules.validate)
+    validate() {
+        return procedure(bffContract.services.schedules.validate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const schedules = yield* SchedulesService
+                return yield* schedules.validate(
+                    input.params.serviceId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(bffContract.services.schedules.pause)
+    pause() {
+        return procedure(bffContract.services.schedules.pause)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const schedules = yield* SchedulesService
+                return yield* schedules.pause(
+                    input.params.serviceId,
+                    input.params.scheduleId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(bffContract.services.schedules.resume)
+    resume() {
+        return procedure(bffContract.services.schedules.resume)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const schedules = yield* SchedulesService
+                return yield* schedules.resume(
+                    input.params.serviceId,
+                    input.params.scheduleId
+                )
+            })
+    }
+
+    @Implement(bffContract.services.schedules.run)
+    run() {
+        return procedure(bffContract.services.schedules.run)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const schedules = yield* SchedulesService
+                return yield* schedules.run(
+                    input.params.serviceId,
+                    input.params.scheduleId,
+                    input.params.runId
+                )
+            })
+    }
+
+    @Implement(bffContract.services.schedules.runLogs)
+    runLogs() {
+        return procedure(bffContract.services.schedules.runLogs)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const schedules = yield* SchedulesService
+                return yield* schedules.runLogs(
+                    input.params.serviceId,
+                    input.params.scheduleId,
+                    input.params.runId,
+                    input.query
+                )
+            })
+    }
 }

@@ -12,7 +12,7 @@ vi.mock('../../../core/database/runtime-db', () => ({
     }),
 }))
 
-import { deploymentLogs } from '@deployer/nest-schema/global/runtime/deployment'
+import { deploymentLogs } from '@deployer/schema/global/runtime/deployment'
 
 import { DeploymentRepository } from './deployment.repository'
 

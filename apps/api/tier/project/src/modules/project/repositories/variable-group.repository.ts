@@ -7,7 +7,7 @@ import {
     variableGroupAttachments,
     variableGroupVariables,
     variableGroups,
-} from '@deployer/nest-schema/global/project/variable-group'
+} from '@deployer/schema/global/project/variable-group'
 import type {
     AttachVariableGroupInput,
     UpdateVariableGroupInput,

@@ -1,18 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     ReleaseQueueDeadLetterReason,
     ReleaseQueueJobType,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-/** Every releases query: a replay changes the queue, the dead letters and the ledger. */
-const ALL = [orpc.releases.key()] as const
+import { releasesEndpoints } from './endpoints'
+import { releasesInvalidations } from './invalidations'
 
 export interface ReleaseQueueDeadLettersInput {
     reason?: ReleaseQueueDeadLetterReason | undefined
@@ -29,7 +29,7 @@ export function useReleaseQueueDeadLetters(
     input: ReleaseQueueDeadLettersInput = {}
 ) {
     return useQuery({
-        ...orpc.releases.queueDeadLetters.queryOptions({
+        ...releasesEndpoints.queueDeadLetters.queryOptions({
             input: { query: input },
         }),
         placeholderData: keepPreviousData,
@@ -41,16 +41,24 @@ export function useReleaseQueueDeadLetters(
  * success toast is the runtime's own message and replay count, never a sentence invented here.
  */
 export function useReplayDeadLetter() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Replay dead-letter job',
         success: (result) =>
             `${result.message} (${String(result.replayCount)} ${result.replayCount === 1 ? 'replay' : 'replays'})`,
         mutationFn: (input: { deadLetterJobId: string; reason?: string }) =>
-            orpcClient.releases.queueReplayDeadLetter({
+            releasesEndpoints.queueReplayDeadLetter.call({
                 params: { deadLetterJobId: input.deadLetterJobId },
                 body:
                     input.reason === undefined ? {} : { reason: input.reason },
             }),
-        invalidate: ALL,
+        onSuccess: enhanced.queueReplayDeadLetter.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }

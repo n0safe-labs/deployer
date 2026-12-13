@@ -4,13 +4,13 @@ import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
-import { managedDatabases } from '@deployer/nest-schema/global/runtime/managed-database'
+import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 import {
     databaseBaseBackups,
     databasePitrConfig,
     databaseRestorePoints,
     databaseWalSegments,
-} from '@deployer/nest-schema/global/runtime/managed-database'
+} from '@deployer/schema/global/runtime/managed-database'
 import type {
     DatabasePitrBaseBackup,
     DatabasePitrWalSegment,

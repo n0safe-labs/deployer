@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 
 import { toDto } from '../repositories/service.repository'
 

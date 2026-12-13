@@ -23,7 +23,7 @@ import { KubernetesClusterRepository } from './kubernetes-cluster.repository'
 import type {
     KubernetesClusterAuthMode,
     KubernetesClusterInsert,
-} from '@deployer/nest-schema/global/runtime/kubernetes-cluster'
+} from '@deployer/schema/global/runtime/kubernetes-cluster'
 import type { KubernetesClusterView } from './kubernetes-cluster.repository'
 
 /**

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { workloadEgressEnforcements } from '@deployer/nest-schema/global/runtime/egress-enforcement'
+import { workloadEgressEnforcements } from '@deployer/schema/global/runtime/egress-enforcement'
 
 import {
     storage,

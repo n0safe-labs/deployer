@@ -4,65 +4,76 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
 
-import { orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 
-const SSO_KEY = ['identity-sso'] as const
+import { identitySsoEndpoints } from './endpoints'
+import { identitySsoInvalidations } from './invalidations'
 
 /** The provider catalogue and its write actions (`SEC-080`). */
 export function useSsoProviders() {
     return useQuery({
-        queryKey: [...SSO_KEY, 'providers'],
-        queryFn: () => orpcClient.identitySso.providers.list(),
+        ...identitySsoEndpoints.providersList.queryOptions(),
     })
 }
 
 /** The public provider picker. No session needed; used by the sign-in screen. */
 export function usePublicSsoProviders() {
     return useQuery({
-        queryKey: [...SSO_KEY, 'public'],
-        queryFn: () => orpcClient.identitySso.publicProviders(),
+        ...identitySsoEndpoints.publicProviders.queryOptions(),
         staleTime: 60_000,
     })
 }
 
 export function useCreateSsoProvider() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
         mutationFn: (input: Record<string, unknown>) =>
-            orpcClient.identitySso.providers.create(input as never),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+            identitySsoEndpoints.providersCreate.call(input as never),
+        onSuccess: enhanced.providersCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdateSsoProvider() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
         mutationFn: (input: { id: string; body: Record<string, unknown> }) =>
-            orpcClient.identitySso.providers.update({
+            identitySsoEndpoints.providersUpdate.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+        onSuccess: enhanced.providersUpdate.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteSsoProvider() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.identitySso.providers.remove({ params: { id } }),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+            identitySsoEndpoints.providersRemove.call({ params: { id } }),
+        onSuccess: enhanced.providersRemove.withInvalidationOnSuccess(),
     })
 }
 
 export function useProbeSsoDiscovery() {
     return useMutation({
         mutationFn: (discoveryUrl: string) =>
-            orpcClient.identitySso.providers.probe({
+            identitySsoEndpoints.providersProbe.call({
                 discoveryUrl,
             }),
     })
@@ -71,50 +82,57 @@ export function useProbeSsoDiscovery() {
 /** SCIM tokens (`SEC-081`). The raw value is returned once, by `useCreateScimToken`. */
 export function useScimTokens() {
     return useQuery({
-        queryKey: [...SSO_KEY, 'scim-tokens'],
-        queryFn: () => orpcClient.identitySso.scimTokens.list(),
+        ...identitySsoEndpoints.scimTokensList.queryOptions(),
     })
 }
 
 export function useCreateScimToken() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
         mutationFn: (name: string) =>
-            orpcClient.identitySso.scimTokens.create({ name }),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+            identitySsoEndpoints.scimTokensCreate.call({ name }),
+        onSuccess: enhanced.scimTokensCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useRevokeScimToken() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.identitySso.scimTokens.revoke({ params: { id } }),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+            identitySsoEndpoints.scimTokensRevoke.call({ params: { id } }),
+        onSuccess: enhanced.scimTokensRevoke.withInvalidationOnSuccess(),
     })
 }
 
 /** The organisation MFA policy (`AUTH-064`). The identity service enforces it; this screen edits it. */
 export function useMfaPolicy() {
     return useQuery({
-        queryKey: [...SSO_KEY, 'mfa-policy'],
-        queryFn: () => orpcClient.identitySso.securityPolicy.get({}),
+        ...identitySsoEndpoints.securityPolicyGet.queryOptions({
+            input: {},
+        }),
     })
 }
 
 export function useUpdateMfaPolicy() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
     return useMutation({
-        mutationFn: (body: {
-            enabled: boolean
-            factor: 'totp' | 'passkey' | 'either'
-            roles: string[]
-            projects: string[]
-        }) => orpcClient.identitySso.securityPolicy.update(body),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),
+        ...identitySsoEndpoints.securityPolicyUpdate.mutationOptions(),
+        onSuccess: enhanced.securityPolicyUpdate.withInvalidationOnSuccess(),
     })
 }
 

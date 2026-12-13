@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import type { CloudAccountRow } from '@deployer/nest-schema/global/fleet/cloud'
+import type { CloudAccountRow } from '@deployer/schema/global/fleet/cloud'
 
 import {
     FleetConflict,

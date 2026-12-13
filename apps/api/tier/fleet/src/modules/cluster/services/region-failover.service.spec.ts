@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type { RegionFailoverDecisionRow } from '@deployer/nest-schema/global/fleet/region-failover-decision'
+import type { RegionFailoverDecisionRow } from '@deployer/schema/global/fleet/region-failover-decision'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { RegionFailoverDecisionRepository } from '../repositories/region-failover-decision.repository'

@@ -18,20 +18,20 @@ import { Context, Effect } from 'effect'
 
 import { projectPlanById } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
-import { user } from '@deployer/nest-schema/global/identity/auth'
-import { platformPlans } from '@deployer/nest-schema/global/platform/app-config'
+import { user } from '@deployer/schema/global/identity/auth'
+import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
     projectCollaborators,
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     environments,
     variableTemplates,
     serviceEnvironments,
-} from '@deployer/nest-schema/global/project/environment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/project/environment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'

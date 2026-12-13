@@ -9,22 +9,21 @@ import {
 import type {
     FeatureFlag,
     FeatureFlagCreate,
-    FeatureFlagEvaluateInput,
     FeatureFlagListQuery,
     FeatureFlagUpdate,
 } from '@deployer/bff-contracts/modules/flags'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { flagsClient, flagsOrpc } from './client'
-
-const SCOPE = [flagsOrpc.key()] as const
+import { flagsEndpoints } from './endpoints'
+import { flagsInvalidations } from './invalidations'
 
 /** The configured flags, optionally narrowed by one scope dimension. */
 export function useFeatureFlags(filter: FeatureFlagListQuery = {}) {
     return useQuery({
-        ...flagsOrpc.list.queryOptions({ input: { query: filter } }),
+        ...flagsEndpoints.list.queryOptions({ input: { query: filter } }),
         placeholderData: keepPreviousData,
     })
 }
@@ -32,7 +31,7 @@ export function useFeatureFlags(filter: FeatureFlagListQuery = {}) {
 /** The append-only history of one flag, including after it was deleted. */
 export function useFeatureFlagEvents(flagId: string | null) {
     return useQuery({
-        ...flagsOrpc.events.queryOptions({
+        ...flagsEndpoints.events.queryOptions({
             input: { params: { id: flagId ?? '' } },
         }),
         enabled: flagId !== null,
@@ -45,6 +44,11 @@ export function useSaveFeatureFlag(
     onSaved?: () => void
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
     return useMutationToast<
         FeatureFlag,
         Error,
@@ -54,22 +58,30 @@ export function useSaveFeatureFlag(
         success: (saved) => `${saved.key} saved`,
         mutationFn: (values) => {
             if (editing === null) {
-                return flagsClient.create(values as FeatureFlagCreate)
+                return flagsEndpoints.create.call(values as FeatureFlagCreate)
             }
-            return flagsClient.update({
+            return flagsEndpoints.update.call({
                 params: { id: editing.id },
                 body: values as FeatureFlagUpdate,
             })
         },
-        invalidate: SCOPE,
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: flagsOrpc.key() })
-            onSaved?.()
-        },
+        onSuccess: editing
+            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              })
+            : enhanced.create.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              }),
     })
 }
 
 export function useDeleteFeatureFlag(onDeleted?: (flag: FeatureFlag) => void) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
     return useMutationToast<
         { deleted: true },
         Error,
@@ -78,19 +90,26 @@ export function useDeleteFeatureFlag(onDeleted?: (flag: FeatureFlag) => void) {
         label: 'Delete feature flag',
         success: (_result, variables) => `${variables.flag.key} deleted`,
         mutationFn: (input) =>
-            flagsClient.delete({
+            flagsEndpoints.delete.call({
                 params: { id: input.flag.id },
                 query: { rowVersion: input.flag.rowVersion },
             }),
-        invalidate: SCOPE,
-        onSuccess: (_result, variables) => {
-            onDeleted?.(variables.flag)
-        },
+        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(
+            (_result, variables) => {
+                onDeleted?.((variables as { readonly flag: FeatureFlag }).flag)
+            }
+        ),
     })
 }
 
 /** Enable/disable one row, carrying the version the list showed. */
 export function useToggleFeatureFlag() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
     return useMutationToast<
         FeatureFlag,
         Error,
@@ -100,14 +119,14 @@ export function useToggleFeatureFlag() {
         success: (saved) =>
             saved.enabled ? `${saved.key} enabled` : `${saved.key} disabled`,
         mutationFn: (input) =>
-            flagsClient.update({
+            flagsEndpoints.update.call({
                 params: { id: input.flag.id },
                 body: {
                     enabled: input.enabled,
                     rowVersion: input.flag.rowVersion,
                 },
             }),
-        invalidate: SCOPE,
+        onSuccess: enhanced.update.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -119,8 +138,5 @@ export function useToggleFeatureFlag() {
  * (the fallback), not an error to announce.
  */
 export function useEvaluateFeatureFlag() {
-    return useMutation({
-        mutationFn: (input: FeatureFlagEvaluateInput) =>
-            flagsClient.evaluate(input),
-    })
+    return useMutation(flagsEndpoints.evaluate.mutationOptions({}))
 }

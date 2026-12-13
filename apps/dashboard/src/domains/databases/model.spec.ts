@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { DatabaseHaMember } from '@deployer/bff-contracts'
 
 import {
+    databaseHealthStatus,
+    databaseImageMajor,
     databaseListInput,
+    databaseOperationErrorSentence,
     databaseStatus,
     engineLabel,
     haFailoverUnavailableReason,
@@ -196,5 +199,43 @@ describe('the managed database screen model', () => {
     it('shortens a checksum and never turns a missing one into zero', () => {
         expect(shortHash(null)).toBe('—')
         expect(shortHash('abcdef0123456789')).toBe('abcdef012345')
+    })
+
+    it('reads the image major for the upgrade warning, registry ports included', () => {
+        expect(databaseImageMajor('postgres:16-alpine')).toBe(16)
+        expect(databaseImageMajor('postgres:17-alpine')).toBe(17)
+        expect(databaseImageMajor('localhost:5000/postgres:16')).toBe(16)
+        expect(databaseImageMajor('postgres:latest')).toBeNull()
+        expect(databaseImageMajor('postgres@sha256:abc')).toBeNull()
+    })
+
+    it('turns lifecycle refusal codes into actionable sentences', () => {
+        expect(databaseOperationErrorSentence(null)).toBeNull()
+        expect(
+            databaseOperationErrorSentence('engine_upgrade_requires_restore')
+        ).toMatch(/backup/)
+        expect(databaseOperationErrorSentence('dependent_branches')).toMatch(
+            /delete them/i
+        )
+        expect(databaseOperationErrorSentence('confirmation_expired')).toMatch(
+            /expired/i
+        )
+        expect(databaseOperationErrorSentence('restore_unsupported')).toMatch(
+            /no logical restore/
+        )
+        expect(databaseOperationErrorSentence('engine_unsupported')).toMatch(
+            /does not support/
+        )
+    })
+
+    it('labels a probed health status without echoing the recorded one', () => {
+        expect(databaseHealthStatus('ready')).toEqual({
+            tone: 'live',
+            word: 'Ready',
+        })
+        expect(databaseHealthStatus('unreachable').tone).toBe('fault')
+        expect(databaseHealthStatus('starting').tone).toBe('motion')
+        expect(databaseHealthStatus('stopped').tone).toBe('idle')
+        expect(databaseHealthStatus('failed').tone).toBe('fault')
     })
 })

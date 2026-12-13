@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import type { UpgradeRunRow } from '@deployer/nest-schema/local'
+import type { UpgradeRunRow } from '@deployer/schema/local'
 import type { NodeConfigRow } from '@deployer/node-state'
 import type { OrchestratorServices } from '@deployer/orchestrator-contracts'
 

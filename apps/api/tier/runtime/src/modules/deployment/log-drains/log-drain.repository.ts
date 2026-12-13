@@ -3,7 +3,7 @@ import { and, desc, eq, lt, or } from 'drizzle-orm'
 import {
     logDrainDeliveries,
     logDrains,
-} from '@deployer/nest-schema/global/runtime/log-drain'
+} from '@deployer/schema/global/runtime/log-drain'
 import type {
     LogDrainDeliveryStatus,
     LogDrainFilter,

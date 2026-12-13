@@ -116,19 +116,35 @@ type ScannerState = {
     readonly startLock: Semaphore.Semaphore
 }
 
-/** The directories that may hold the scanner-runner Dockerfile: the configured one, then up from the working directory. */
-function scannerBuildContext(config: ScannerConfig): string | null {
+/** The operator override for the runner build context: an absolute (or cwd-relative) host path. */
+export const SCANNER_RUNNER_BUILD_CONTEXT_ENV = 'SCANNER_RUNNER_BUILD_CONTEXT'
+
+/**
+ * The directories that may hold the scanner-runner Dockerfile, in precedence order: the
+ * environment override, the configured context, then for the working directory and each
+ * ancestor the repo layout (`infra/docker/scanner-runner`), the package layout
+ * (`docker/scanner-runner`), and the monorepo layout.
+ */
+export function scannerBuildContextCandidates(
+    config: ScannerConfig,
+    cwd: string = process.cwd(),
+    env: NodeJS.ProcessEnv = process.env
+): string[] {
     const candidates: string[] = []
-    if (
-        config.buildContext !== undefined &&
-        config.buildContext.trim().length > 0
-    ) {
-        candidates.push(path.resolve(config.buildContext.trim()))
+    const add = (value: string | undefined) => {
+        if (value === undefined || value.trim().length === 0) return
+        const resolved = path.resolve(value.trim())
+        if (!candidates.includes(resolved)) candidates.push(resolved)
     }
-    let dir = path.resolve(process.cwd())
+
+    add(env[SCANNER_RUNNER_BUILD_CONTEXT_ENV])
+    add(config.buildContext)
+
+    let dir = path.resolve(cwd)
     for (let depth = 0; depth < 6; depth += 1) {
-        candidates.push(path.join(dir, 'docker', 'scanner-runner'))
-        candidates.push(
+        add(path.join(dir, 'infra', 'docker', 'scanner-runner'))
+        add(path.join(dir, 'docker', 'scanner-runner'))
+        add(
             path.join(
                 dir,
                 'products',
@@ -143,8 +159,13 @@ function scannerBuildContext(config: ScannerConfig): string | null {
         if (parent === dir) break
         dir = parent
     }
+    return candidates
+}
+
+/** The first candidate that holds a Dockerfile, or null when the runner image must be prebuilt. */
+function scannerBuildContext(config: ScannerConfig): string | null {
     return (
-        candidates.find((candidate) =>
+        scannerBuildContextCandidates(config).find((candidate) =>
             fs.existsSync(path.join(candidate, 'Dockerfile'))
         ) ?? null
     )
@@ -304,9 +325,15 @@ export function makeScannerPool(deps: {
                     Effect.gen(function* () {
                         const context = scannerBuildContext(config)
                         if (context === null) {
+                            const probed = scannerBuildContextCandidates(
+                                config
+                            ).slice(0, 2)
                             yield* Effect.logWarning(
-                                `Scanner-runner build context "products/internal/deployer/infra/docker/scanner-runner/" not found from cwd "${process.cwd()}" — ` +
-                                    'skipping build (one attempt per process). Manual fallback: bun --bun run docker:build:scanner-runner'
+                                `Scanner-runner build context not found from cwd "${process.cwd()}" (probed ${probed.join(', ')}). ` +
+                                    'On the host, run "bun --bun run docker:build:scanner-runner" from the repo root (context: infra/docker/scanner-runner), ' +
+                                    `or set ${SCANNER_RUNNER_BUILD_CONTEXT_ENV} to an absolute path that exists inside this container ` +
+                                    '(the dev compose mount is /app/infra/docker/scanner-runner). ' +
+                                    'Skipping the build (one attempt per process); scanners use ephemeral containers meanwhile.'
                             )
                             return false
                         }

@@ -26,6 +26,21 @@ Renaming changes only the name.
 Rows created before ceilings existed read as `legacy`; they cannot be rotated and
 should be replaced instead.
 
+### Background identity
+
+`OBSERVABILITY_BACKGROUND_API_KEY` is the BFF's background identity: the alert
+evaluator and backup scheduler have no request session, so it is the only
+credential a background fiber presents. It must be owned by an administrator and
+capped with `metadata.credentialRole = operator` — the lowest role that can read
+all five platform metrics, because the runtime backup list is restricted to
+`superAdmin`/`admin`/`operator`; the other four need only `platform-read`.
+
+When it is absent the evaluator degrades: the five service reads are reported as
+`notChecked` and the process warns once, instead of five 401s a minute. Mint it
+with `bun run scripts/provision-observability-key.ts --apply` (dry run by default;
+it refuses `NODE_ENV=production`), put the printed line in `.env.local`, and
+recreate the BFF so compose interpolation sees it.
+
 ## App secrets
 
 An `environment_variables` row is encrypted at rest unconditionally. A secret row

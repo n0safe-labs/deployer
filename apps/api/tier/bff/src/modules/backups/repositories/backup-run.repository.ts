@@ -6,7 +6,7 @@ import {
     type PlatformBackupDrillStatus,
     type PlatformBackupRunRow,
     type PlatformBackupRunTrigger,
-} from '@deployer/nest-schema/global/platform/platform-backup'
+} from '@deployer/schema/global/platform/platform-backup'
 import {
     DatabasePort,
     storage,

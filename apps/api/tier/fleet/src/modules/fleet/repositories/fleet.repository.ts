@@ -8,7 +8,7 @@ import {
     clusterAdmissionRequests,
     clusterNodeMetrics,
     type ClusterNodeResourceSample,
-} from '@deployer/nest-schema/global/fleet/cluster'
+} from '@deployer/schema/global/fleet/cluster'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { attempt } from '../../../core/effects'

@@ -14,6 +14,8 @@ import type {
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 
+import { requestsEndpoints } from './endpoints'
+
 /**
  * Data hook for the Requests screen.
  *
@@ -29,7 +31,7 @@ export type RequestsListQuery = Omit<RequestsQueryInput, 'before' | 'beforeId'>
 
 export function useRequests(query: RequestsListQuery) {
     return useInfiniteQuery(
-        orpc.requests.get.infiniteOptions({
+        requestsEndpoints.get.infiniteOptions({
             input: (cursor: RequestsPageCursor | undefined) => ({
                 query: {
                     ...query,
@@ -52,7 +54,7 @@ export function useRequests(query: RequestsListQuery) {
 
 export function useRequestDetail(eventId: string | null) {
     return useQuery({
-        ...orpc.requests.detail.queryOptions({
+        ...requestsEndpoints.detail.queryOptions({
             input: { params: { id: eventId ?? '' } },
         }),
         enabled: eventId !== null,

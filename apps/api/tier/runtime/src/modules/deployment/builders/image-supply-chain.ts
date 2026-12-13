@@ -40,6 +40,43 @@ export type SupplyChainCommandRunner = (
     args: readonly string[]
 ) => Promise<SupplyChainCommandResult>
 
+/** What a capability probe reports about the node's SBOM toolchain. */
+export type SbomToolProbe = {
+    readonly available: boolean
+    readonly tool: 'syft' | null
+    readonly reason: string | null
+}
+
+/**
+ * C05 — is `syft` actually installed here?
+ *
+ * Capabilities must not advertise SBOM generation this node cannot perform.
+ * The probe runs the real binary (`syft version`), so a missing tool is a typed
+ * "unavailable" with the reason, and the artifact record can carry the exact
+ * manual command instead of a fabricated document.
+ */
+export async function probeSbomTool(
+    run: SupplyChainCommandRunner = runCommand
+): Promise<SbomToolProbe> {
+    const result = await run('syft', ['version'])
+    if (result.code === 0) {
+        return { available: true, tool: 'syft', reason: null }
+    }
+    const detail =
+        result.code === 127
+            ? 'syft is not installed on this node'
+            : `syft is not usable: ${truncate(result.stderr || 'the probe failed')}`
+    return {
+        available: false,
+        tool: 'syft',
+        reason: `${detail}; install syft (https://github.com/anchore/syft) to generate SBOMs, or run the manual command recorded on the artifact`,
+    }
+}
+
+/** The second sentence a typed build refusal carries: what the operator can do instead. */
+export const BUILD_TOOLCHAIN_MANUAL_PATH =
+    'Install the tool named above and retry, choose a builder that needs no toolchain (dockerfile, or a prebuilt container image), or configure a reachable build server with a local fallback.'
+
 const runCommand: SupplyChainCommandRunner = async (command, args) => {
     try {
         const result = await execFileAsync(command, [...args], {
@@ -195,6 +232,61 @@ export class ImageSupplyChain {
             }
             return {
                 evidence,
+                document: isRecord(sbom.document) ? sbom.document : null,
+            }
+        })
+    }
+
+    /**
+     * C05 — evidence-only SBOM generation for the artifact ledger.
+     *
+     * Unlike `verify`, this does not apply a refusal policy: it runs the real
+     * generator and reports exactly what happened (a missing syft is the
+     * caller's `unavailable` + manual command), so a default deploy still gets
+     * an honest artifact record. Cosign is not consulted here.
+     */
+    generateArtifactSbom(input: {
+        readonly image: string
+        readonly digest: string
+    }): Effect.Effect<{
+        readonly sbom: SupplyChainEvidence['sbom']
+        readonly cosign: null
+        readonly document: Record<string, unknown> | null
+    }> {
+        const engine = this.engine
+        const generateSbom = (
+            args: Parameters<ImageSupplyChain['generateSbom']>[0]
+        ) => this.generateSbom(args)
+        return Effect.gen(function* () {
+            const verifiedAt = new Date().toISOString()
+            const inspected = yield* engine.images.inspect(input.image).pipe(
+                Effect.map((info) => ({
+                    created: info.Created,
+                    labels: info.Config.Labels,
+                })),
+                Effect.catch(() =>
+                    Effect.succeed({
+                        created: verifiedAt,
+                        labels: {},
+                    })
+                )
+            )
+            const sbom = yield* generateSbom({
+                image: input.image,
+                digest: input.digest,
+                created: inspected.created,
+                labels: inspected.labels,
+                policy: {
+                    enabled: true,
+                    sbom: 'optional',
+                    cosign: 'off',
+                    identities: [],
+                    issuers: [],
+                },
+            })
+            return {
+                sbom: sbom.result,
+                cosign: null,
                 document: isRecord(sbom.document) ? sbom.document : null,
             }
         })

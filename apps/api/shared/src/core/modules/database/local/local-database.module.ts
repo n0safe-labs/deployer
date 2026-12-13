@@ -6,7 +6,7 @@
  * Both are the app's, not a package's: an earlier version derived the migrations directory from its
  * own file location, which resolved to a directory that did not exist once the module moved into a
  * package, and the app booted against an UNMIGRATED schema. The migrations create the tables
- * `@deployer/nest-schema/local` defines, so they ship with that package and this app imports the path.
+ * `@deployer/schema/local` defines, so they ship with that package and this app imports the path.
  *
  * The opened handle is also provided under the two connection tokens consumers query through
  * (`LOCAL_DATABASE_CONNECTION` for Drizzle, `LOCAL_DATABASE_CLIENT` for the raw driver).
@@ -21,7 +21,7 @@ import {
     type EffectHostShape,
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
-import { LOCAL_MIGRATIONS_DIR } from '@deployer/nest-schema/migrations'
+import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 import {
     LocalDatabase,
     migrateLocalDatabase,

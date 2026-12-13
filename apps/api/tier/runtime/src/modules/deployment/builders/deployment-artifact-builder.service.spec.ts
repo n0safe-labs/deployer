@@ -23,6 +23,7 @@ import {
     BuilderRegistry,
     type BuilderRegistryShape,
 } from './builder-registry.service'
+import { isBuilderUnavailable } from './builder-unavailable.error'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,
@@ -94,7 +95,8 @@ const createRegistry = (dockerService: {
         // and this spec supplies the two methods it actually calls. A narrower
         // constructor type would weaken the production contract to suit a test.
         new DockerfileBuilderStrategy(dockerService as never),
-        new DockerComposeBuilderStrategy(dockerService as never),
+        // Probe injected: the mock engine must not depend on a real docker CLI.
+        new DockerComposeBuilderStrategy(dockerService as never, () => true),
         new StaticSiteBuilderStrategy(dockerService as never),
         new BuildpackFamilyBuilderStrategy(
             'nixpacks',
@@ -863,8 +865,14 @@ describe('DeploymentArtifactBuilder', () => {
             fallbackContainerImage: null,
         })
 
-        expect(failure).toBeInstanceOf(RuntimeInvalid)
-        const reason = (failure as RuntimeInvalid).reason
+        // Typed builder_unavailable, not a generic validation refusal.
+        expect(isBuilderUnavailable(failure)).toBe(true)
+        expect(failure).toMatchObject({
+            code: 'builder_unavailable',
+            builderType: 'nixpacks',
+            tool: 'deployer-missing-nixpacks-for-detect-test',
+        })
+        const reason = (failure as { reason: string }).reason
         // Both halves matter: WHY this builder (the detected evidence) and WHY it cannot run.
         expect(reason).toContain('Node.js project (package.json)')
         expect(reason).toContain('not available on this node')

@@ -7,14 +7,14 @@ import {
     metricSamples,
     type MetricKind,
     type MetricSource,
-} from '@deployer/nest-schema/global/platform/metric-sample'
+} from '@deployer/schema/global/platform/metric-sample'
 import {
     observabilityDashboardPanels,
     observabilityDashboards,
     type DashboardPanelAggregation,
     type DashboardPanelKind,
-} from '@deployer/nest-schema/global/platform/observability-dashboard'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/platform/observability-dashboard'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     storage,

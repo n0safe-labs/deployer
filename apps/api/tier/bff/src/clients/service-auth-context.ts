@@ -57,6 +57,32 @@ export function currentServiceAuth(): ServiceAuthContext {
 }
 
 /**
+ * Whether this fiber is outside any request.
+ *
+ * The metric sampler and the alert evaluator run on a background fiber, so
+ * there is no ALS store at all. An anonymous REQUEST still has a store, even
+ * an empty one, and must not be mistaken for a background worker.
+ */
+export function isBackgroundFiber(): boolean {
+    return storage.getStore() === undefined
+}
+
+/**
+ * The operator-provisioned background credential, or `undefined` when it is
+ * unset or blank.
+ *
+ * The value is trimmed because a `.env` line with trailing whitespace is still
+ * a configured key, while a whitespace-only value is not.
+ */
+export function backgroundApiKey(): string | undefined {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime background credential, not a build variable
+    const value = process.env.OBSERVABILITY_BACKGROUND_API_KEY
+    if (value === undefined) return undefined
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+}
+
+/**
  * The headers to send on a fan-out leg addressed to `audience`.
  *
  * The claim is minted per leg because it is bound to the peer: a claim for `project` must not open `fleet`.
@@ -79,15 +105,10 @@ export function serviceAuthHeaders(audience?: string): Record<string, string> {
     // A BACKGROUND FIBER (the metric sampler, the alert evaluator) has no ALS store at all: only that case may
     // fall back to the operator-provisioned key. An anonymous REQUEST still has a store (even an empty one), so a
     // public procedure can never borrow the background identity.
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime background credential, not a build variable
-    const backgroundApiKey = process.env.OBSERVABILITY_BACKGROUND_API_KEY
+    const backgroundKey = backgroundApiKey()
     if (auth.apiKey) headers['x-api-key'] = auth.apiKey
-    else if (
-        storage.getStore() === undefined &&
-        backgroundApiKey !== undefined &&
-        backgroundApiKey !== ''
-    ) {
-        headers['x-api-key'] = backgroundApiKey
+    else if (isBackgroundFiber() && backgroundKey !== undefined) {
+        headers['x-api-key'] = backgroundKey
     }
     // The tenant selection is the BFF's, not a client header: the services resolve every row against it.
     headers[ACTIVE_ORGANIZATION_HEADER] = currentOrganizationId()

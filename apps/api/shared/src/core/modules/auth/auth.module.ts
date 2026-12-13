@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 
 import { apiKeyCredential, permissionsOfStatement } from '@deployer/auth/authz'
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
-import { apikey, passkey } from '@deployer/nest-schema/global/identity/index'
+import { apikey, passkey } from '@deployer/schema/global/identity/index'
 import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,

@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { coreEventLogs } from '@deployer/nest-schema/global/platform/events'
+import { coreEventLogs } from '@deployer/schema/global/platform/events'
 
 import {
     DatabasePort,

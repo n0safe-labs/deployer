@@ -9,7 +9,7 @@ import {
 import {
     registries,
     type RegistryRow,
-} from '@deployer/nest-schema/global/fleet/registries'
+} from '@deployer/schema/global/fleet/registries'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../core/runtime.errors'

@@ -2,9 +2,9 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { normalizeReleasePolicy } from '@deployer/project-contracts'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { serviceReleasePolicies } from '@deployer/nest-schema/global/project/release-policy'
-import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
+import { services } from '@deployer/schema/global/project/deployment'
+import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
+import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 
 import {
     ProjectConflict,

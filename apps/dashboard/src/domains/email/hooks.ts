@@ -2,36 +2,34 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import type {
-    EmailSettingsUpdate,
-    EmailTestInput,
-} from '@deployer/bff-contracts'
-
-import { orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 
-const EMAIL_KEY = ['email', 'settings'] as const
+import { emailEndpoints } from './endpoints'
+import { emailInvalidations } from './invalidations'
 
 export function useEmailSettings() {
     return useQuery({
-        queryKey: EMAIL_KEY,
-        queryFn: () => orpcClient.email.status({}),
+        ...emailEndpoints.status.queryOptions({ input: {} }),
     })
 }
 
 export function useUpdateEmailSettings() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: (input: EmailSettingsUpdate) =>
-            orpcClient.email.update(input),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: EMAIL_KEY }),
-    })
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        emailEndpoints,
+        emailInvalidations,
+        qc
+    )
+    return useMutation(enhanced.update.mutationOptions?.({}))
 }
 
 export function useTestEmail() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: (input: EmailTestInput) => orpcClient.email.test(input),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: EMAIL_KEY }),
-    })
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        emailEndpoints,
+        emailInvalidations,
+        qc
+    )
+    return useMutation(enhanced.test.mutationOptions?.({}))
 }

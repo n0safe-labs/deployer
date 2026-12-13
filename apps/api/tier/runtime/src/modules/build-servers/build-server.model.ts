@@ -4,7 +4,7 @@ import {
     decryptSecret,
     encryptSecret,
     isSealedValue,
-} from '@deployer/nest-schema/codecs/codec-registry'
+} from '@deployer/schema/codecs/codec-registry'
 import {
     buildServerConfigSchema,
     normalizeBuildServerUrl,

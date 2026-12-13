@@ -3,39 +3,39 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { githubDeploymentRules } from '@deployer/nest-schema/global/fleet/github-provider'
+import { githubDeploymentRules } from '@deployer/schema/global/fleet/github-provider'
 import {
     projects,
     services,
     serviceDependencies,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     projectDomains,
     serviceDomainMappings,
-} from '@deployer/nest-schema/global/project/domain'
+} from '@deployer/schema/global/project/domain'
 import {
     environmentVariables,
     environments,
     serviceEnvironments,
-} from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/environment'
 import type {
     GroupBlueprintRow,
     GroupEnvironmentRow,
     GroupRow,
     GroupSettingAllowRow,
     GroupSettingRow,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 import {
     groups,
     groupBlueprints,
     groupEnvironments,
     groupSettingAllows,
     groupSettings,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 import {
     serviceSchedules,
     type ScheduleStepDefinition,
-} from '@deployer/nest-schema/global/runtime/schedule'
+} from '@deployer/schema/global/runtime/schedule'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectDb } from '@project/core/database/project-db'

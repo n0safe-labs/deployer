@@ -3,7 +3,9 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { StorageBucketsController } from './controllers/storage-buckets.controller'
+import { StorageProductsController } from './controllers/storage-products.controller'
 import { StorageBucketsService } from './services/storage-buckets.service'
+import { StorageProductsService } from './services/storage-products.service'
 import { StorageBucketClientsPort } from './storage-buckets.ports'
 
 /**
@@ -14,7 +16,7 @@ import { StorageBucketClientsPort } from './storage-buckets.ports'
  * with `useExisting`, like every other runtime-backed screen.
  */
 export class StorageBucketsModule extends createModuleContext({
-    controllers: [StorageBucketsController],
+    controllers: [StorageBucketsController, StorageProductsController],
     providers: [
         {
             provide: StorageBucketClientsPort,
@@ -23,6 +25,10 @@ export class StorageBucketsModule extends createModuleContext({
         {
             provide: StorageBucketsService,
             useClass: StorageBucketsService.live,
+        },
+        {
+            provide: StorageProductsService,
+            useClass: StorageProductsService.live,
         },
     ],
 }) {}

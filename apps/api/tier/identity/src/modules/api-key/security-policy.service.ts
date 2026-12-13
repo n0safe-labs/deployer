@@ -12,7 +12,7 @@ import type {
     MfaPolicy as MfaPolicyView,
     MfaPolicyUpdate,
 } from '@deployer/identity-contracts'
-import { authMfaPolicy } from '@deployer/nest-schema/global/identity/mfa-policy'
+import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
 import { roleExists } from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'

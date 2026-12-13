@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 
 import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
 import type { DbError, DbShape } from '@deployer/effect-infra'
-import { deploymentJobs } from '@deployer/nest-schema/global/runtime/deployment-job'
+import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { RuntimeConflict } from '../../../core/runtime.errors'

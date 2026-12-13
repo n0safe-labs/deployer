@@ -2,7 +2,7 @@ import { and, eq, lt, notInArray } from 'drizzle-orm'
 import { Context, Effect, Layer } from 'effect'
 
 import type { DockerodeNodeSummary } from '@deployer/contracts-entities'
-import { clusterNodes, type ClusterNodesRow } from '@deployer/nest-schema/local'
+import { clusterNodes, type ClusterNodesRow } from '@deployer/schema/local'
 
 import { isMissingTable, LocalDatabaseError } from '../database/errors'
 import {

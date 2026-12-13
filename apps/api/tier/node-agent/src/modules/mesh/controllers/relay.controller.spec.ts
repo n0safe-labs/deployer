@@ -29,7 +29,10 @@ async function* streamOf<T>(...values: T[]): AsyncGenerator<T> {
     }
 }
 
-function agentFor(mesh: ReturnType<typeof meshFixture>) {
+function agentFor(
+    mesh: ReturnType<typeof meshFixture>,
+    door?: 'service' | 'admin' | 'peer'
+) {
     const { port1, port2 } = new MessageChannel()
     const procedures = new RelayController()
     new RPCHandler(
@@ -43,7 +46,12 @@ function agentFor(mesh: ReturnType<typeof meshFixture>) {
         }
     ).upgrade(port1, {
         // The host fills `request` and `auth`; the relay reads neither, so the test supplies only what it uses.
-        context: effectContext(mesh.context) as never,
+        // `door`/`nodeDoor` are what the transport stamps on a real call's context; omitted, the context is the
+        // door-less shape the existing harnesses have always passed, and the guard lets it through.
+        context: {
+            ...effectContext(mesh.context),
+            ...(door === undefined ? {} : { door, nodeDoor: door !== 'peer' }),
+        } as never,
     })
     port1.start()
     port2.start()
@@ -173,6 +181,87 @@ describe('RelayController over the wire', () => {
                 address: 'ws://10.0.0.2:3105',
             })
         )
+    })
+
+    it('refuses to relay a roster call made on the service door', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'service'),
+            target,
+        })
+
+        await expect(
+            link.call(['roster', 'setting'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('refuses to relay a node call made on the service door', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'service'),
+            target,
+        })
+
+        await expect(
+            link.call(['node', 'state'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('refuses a contract-id-prefixed roster call made on the service door', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'service'),
+            target,
+        })
+
+        // Production service-link calls prefix the path with the target
+        // contract's 8-hex id; the guard must look past that prefix.
+        await expect(
+            link.call(['a1b2c3d4', 'roster', 'credential'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('still relays an ordinary call made on the service door', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'service'),
+            target,
+        })
+
+        await expect(
+            link.call(['logs', 'list'], { id: 1 }, { context: {} })
+        ).resolves.toEqual({ lines: 3 })
+    })
+
+    it('relays a roster call made on the admin door: the guard is the service door only', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'admin'),
+            target,
+        })
+
+        await expect(
+            link.call(['roster', 'setting'], {}, { context: {} })
+        ).resolves.toEqual({ lines: 3 })
+        expect(replica.call).toHaveBeenCalled()
     })
 })
 

@@ -17,7 +17,7 @@ import {
     billingPaymentMethod,
     billingSubscription,
     billingWebhookEvent,
-} from '@deployer/nest-schema/global/billing/account'
+} from '@deployer/schema/global/billing/account'
 import {
     DatabasePort,
     storage,

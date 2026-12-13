@@ -6,7 +6,7 @@ import {
     type CoreEventStreamDefinition,
 } from '@deployer/contracts-entities'
 import type { CoreEventStreamListInput } from '@deployer/fleet-contracts'
-import { coreEventStreams } from '@deployer/nest-schema/global/platform/events'
+import { coreEventStreams } from '@deployer/schema/global/platform/events'
 
 import { listBuilder } from '../../../utils/drizzle-filter.utils'
 import {

@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common'
 import { eq } from 'drizzle-orm'
 
 import { openSsoSecret, type SsoProviderConfig } from '@deployer/auth/server'
-import { ssoProviders } from '@deployer/nest-schema/global/identity/sso'
+import { ssoProviders } from '@deployer/schema/global/identity/sso'
 
 import type { AnyRelations } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'

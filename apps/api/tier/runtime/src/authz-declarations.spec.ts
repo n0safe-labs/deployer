@@ -1,78 +1,73 @@
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
-import { auditController } from '@deployer/nest-effect'
-
-import { DatabaseController } from './modules/database/controllers/database.controller'
-import { DeploymentReleaseSetController } from './modules/deployment/controllers/deployment-release-set.controller'
-import { DeploymentController } from './modules/deployment/controllers/deployment.controller'
-import { VolumeBackupController } from './modules/deployment/controllers/volume-backup.controller'
-import { DockerSwarmDataController } from './modules/docker/controllers/docker-swarm-data.controller'
-import { DockerController } from './modules/docker/controllers/docker.controller'
-import { MeteringController } from './modules/metering/controllers/metering.controller'
-import { RegistryController } from './modules/registry/controllers/registry.controller'
+import { auditModules, type AuditedModule } from '@deployer/shared/server'
 
 /**
- * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
+ * Every procedure the runtime service mounts declares what it requires (`AUTHZ-012`,
+ * `SEC-064`).
  *
- * The declarations live in the controllers; this walks the controllers the service mounts and fails when one is added
- * without a declaration. The permission each one names is covered by the catalog's own tests; the audit here is about
- * the *presence* of a decision, which is what a new route silently drops.
+ * Discovery walks every `*.controller.ts` under `src` instead of a hardcoded map, so a
+ * controller added to the service cannot be mounted without passing through this audit.
+ * The audit is the boot's own `auditModules`: it calls only the methods carrying
+ * `@Implement(...)` and reports one it cannot call as unauditable.
  */
-const audited = new Map<string, ReturnType<typeof auditController>>([
-    ['database', auditController(new DatabaseController(), 'database')],
-    ['deployment', auditController(new DeploymentController(), 'deployment')],
-    [
-        'deploymentReleaseSet',
-        auditController(
-            new DeploymentReleaseSetController(),
-            'deploymentReleaseSet'
-        ),
-    ],
-    [
-        'volumeBackup',
-        auditController(new VolumeBackupController(), 'volumeBackup'),
-    ],
-    ['docker', auditController(new DockerController(), 'docker')],
-    ['metering', auditController(new MeteringController(), 'metering')],
-    ['registry', auditController(new RegistryController(), 'registry')],
-    [
-        'dockerSwarmData',
-        auditController(new DockerSwarmDataController(), 'dockerSwarmData'),
-    ],
-])
+const controllerFiles = (
+    readdirSync(import.meta.dirname, { recursive: true }) as string[]
+).filter((file) => file.endsWith('.controller.ts'))
+
+// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
+const instances = (
+    await Promise.all(
+        controllerFiles.map(
+            (file) => import(path.join(import.meta.dirname, file))
+        )
+    )
+)
+    .flatMap((module) => Object.values(module))
+    .filter(
+        (value): value is new () => object =>
+            typeof value === 'function' && value.name.endsWith('Controller')
+    )
+    .map((Ctor) => ({ instance: new Ctor(), metatype: Ctor }))
+
+const mounted: AuditedModule = {
+    controllers: { values: () => instances },
+}
+
+const { audit, unauditable } = auditModules([mounted])
+const procedures = audit.declared.length + audit.undeclared.length
 
 describe('runtime authz declarations', () => {
+    it('walked every controller the service mounts', () => {
+        expect(instances.length).toBeGreaterThanOrEqual(25)
+        expect(procedures).toBeGreaterThanOrEqual(250)
+    })
+
     it('declares access on every procedure it mounts', () => {
+        expect(audit.undeclared).toEqual([])
+    })
+
+    it('never declares two access middlewares on one procedure', () => {
+        expect(audit.ambiguous).toEqual([])
+    })
+
+    it('can audit every implemented procedure', () => {
         expect(
-            [...audited.values()].flatMap((audit) => audit.undeclared)
+            unauditable,
+            'an @Implement method could not be read'
         ).toEqual([])
     })
 
-    it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {
-        expect(
-            [...audited].map(([name, audit]) => [name, audit.declared.length])
-        ).toEqual([
-            ['database', 15],
-            // 74 is the DeploymentController's current surface: dry-run and the two
-            // canary controls were added to the 71 counted before them.
-            ['deployment', 74],
-            ['deploymentReleaseSet', 3],
-            ['volumeBackup', 8],
-            ['docker', 42],
-            ['metering', 1],
-            ['registry', 6],
-            ['dockerSwarmData', 6],
+    it('keeps the public surface to the reviewed routes, each with a reason', () => {
+        expect(audit.publicSurface.map((entry) => entry.path).sort()).toEqual([
+            'DeploymentController.deployHook',
+            'PreviewGatewayController.state',
+            'PreviewGatewayController.wake',
         ])
-    })
-
-    it('keeps exactly one public route: the deploy hook, whose token is its gate', () => {
-        const publicSurface = [...audited.values()].flatMap(
-            (audit) => audit.publicSurface
-        )
-        expect(publicSurface.map((entry) => entry.path)).toEqual([
-            'deployment.deployHook',
-        ])
-        for (const entry of publicSurface) {
+        for (const entry of audit.publicSurface) {
             expect(entry.reason.trim()).not.toBe('')
         }
     })

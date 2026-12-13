@@ -4,9 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { ServiceSettingsImpactView } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { serviceSettingsEndpoints } from './endpoints'
+import { serviceSettingsInvalidations } from './invalidations'
 
 import type { SettingsPatch } from './model'
 
@@ -24,7 +27,7 @@ export function useServiceSettings(
     environmentKind: string | null
 ) {
     return useQuery({
-        ...orpc.services.settings.queryOptions({
+        ...serviceSettingsEndpoints.settings.queryOptions({
             input: settingsInput(serviceId, environmentKind),
         }),
         staleTime: 5_000,
@@ -38,11 +41,16 @@ export function usePatchServiceSettings(
     expectedEtag: string | undefined
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceSettingsEndpoints,
+        serviceSettingsInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save settings',
         success: 'Settings saved',
         mutationFn: (patch: SettingsPatch) =>
-            orpcClient.services.patchSettings({
+            serviceSettingsEndpoints.patchSettings.call({
                 params: { serviceId },
                 body: {
                     set: patch.set,
@@ -53,26 +61,37 @@ export function usePatchServiceSettings(
             }),
         // The router key covers every environment's read; the write's own view lands in the
         // cache immediately so the form re-renders with the new values and the new etag.
-        invalidate: [orpc.services.settings.key()],
-        onSuccess: (view) => {
+        onSuccess: enhanced.patchSettings.withInvalidationOnSuccess((view) => {
             queryClient.setQueryData(
-                orpc.services.settings.queryOptions({
+                serviceSettingsEndpoints.settings.queryOptions({
                     input: settingsInput(serviceId, environmentKind),
                 }).queryKey,
-                view
+                view as Awaited<
+                    ReturnType<
+                        typeof serviceSettingsEndpoints.patchSettings.call
+                    >
+                >
             )
-        },
+        }),
     })
 }
 
-/** Predict what the pending change does; nothing is written. */
+/**
+ * Predict what the pending change does; nothing is written.
+ *
+ * The mutate input stays the `SettingsPatch` (service and environment are
+ * this hook's closures, as before), so this cannot use the endpoint's
+ * `mutationOptions` directly without changing the hook's signature; it
+ * calls the endpoint with the assembled input instead. The prediction is
+ * read-like and invalidates nothing, so there is no invalidation wrapper.
+ */
 export function usePreviewSettings(
     serviceId: string,
     environmentKind: string | null
 ) {
     return useMutation<ServiceSettingsImpactView, Error, SettingsPatch>({
         mutationFn: (patch: SettingsPatch) =>
-            orpcClient.services.settingsImpact({
+            serviceSettingsEndpoints.settingsImpact.call({
                 params: { id: serviceId },
                 body: {
                     set: patch.set,
@@ -91,7 +110,7 @@ export function useExplainSetting(
     enabled: boolean
 ) {
     return useQuery({
-        ...orpc.services.explainSetting.queryOptions({
+        ...serviceSettingsEndpoints.explainSetting.queryOptions({
             input: {
                 params: { serviceId },
                 query: {

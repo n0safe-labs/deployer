@@ -122,4 +122,79 @@ export class StatusPageController {
                 )
             })
     }
+
+    // ── Persisted incidents (authenticated, tree-verified in the service) ────
+
+    @Implement(contract.incidentsList)
+    incidentsList() {
+        return procedure(contract.incidentsList)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.listIncidents(input.rootId)
+            })
+    }
+
+    @Implement(contract.incidentCreate)
+    incidentCreate() {
+        return procedure(contract.incidentCreate)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ context, input }) {
+                const statusPage = yield* StatusPageService
+                const { user } = context.auth.requireAuth()
+                return yield* statusPage.createIncident(input, user.id)
+            })
+    }
+
+    @Implement(contract.incidentUpdateCreate)
+    incidentUpdateCreate() {
+        return procedure(contract.incidentUpdateCreate)
+            .use(requireAuth())
+            .use(accessDelegated(PREVIEW_REASON))
+            .effect(function* ({ context, input }) {
+                const statusPage = yield* StatusPageService
+                const { user } = context.auth.requireAuth()
+                return yield* statusPage.createIncidentUpdate(input, user.id)
+            })
+    }
+
+    // ── Subscriptions (public: the hashed-token link is the credential) ─────
+
+    @Implement(contract.subscribe)
+    subscribe() {
+        return procedure(contract.subscribe)
+            .use(publicAccess())
+            .use(accessPublic(PUBLIC_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.subscribe(
+                    input.params.slug,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(contract.confirmSubscription)
+    confirmSubscription() {
+        return procedure(contract.confirmSubscription)
+            .use(publicAccess())
+            .use(accessPublic(PUBLIC_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.confirmSubscription(input.token)
+            })
+    }
+
+    @Implement(contract.unsubscribe)
+    unsubscribe() {
+        return procedure(contract.unsubscribe)
+            .use(publicAccess())
+            .use(accessPublic(PUBLIC_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.unsubscribe(input.token)
+            })
+    }
 }

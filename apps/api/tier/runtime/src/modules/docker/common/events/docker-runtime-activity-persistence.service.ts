@@ -1,6 +1,5 @@
+import { Logger } from '@nestjs/common'
 import { Cause, Context, Effect, Stream } from 'effect'
-
-import { AppLogger } from '@n0safe-labs/logger'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
@@ -55,13 +54,9 @@ export type DockerRuntimeActivityPersistenceShape = {
  * an operator someone has to remember to keep.
  */
 class DockerRuntimeActivityPersistenceImpl implements DockerRuntimeActivityPersistenceShape {
-    private readonly debugLogger = new AppLogger('api')
-        .scope('DockerRuntimeActivityPersistenceService')
-        .createContextFilterLogger({
-            defaultClassName: 'DockerRuntimeActivityPersistenceService',
-            filterEnvVar: 'APP_DEBUG_CONTEXT_FILTER',
-            channel: 'docker-runtime-activity-persistence',
-        })
+    private readonly logger = new Logger(
+        'DockerRuntimeActivityPersistenceService'
+    )
 
     /**
      * Held across the two lifecycle calls: `onModuleDestroy` calls it, which is what stops
@@ -95,9 +90,8 @@ class DockerRuntimeActivityPersistenceImpl implements DockerRuntimeActivityPersi
                     // recoverable — swallowing it here would hide why the loop stopped.
                     Effect.catchCause((cause) =>
                         Effect.sync(() => {
-                            this.debugLogger.debug(
-                                'runtime_event_stream_failed',
-                                { message: Cause.pretty(cause) }
+                            this.logger.warn(
+                                `runtime event stream failed: ${Cause.pretty(cause)}`
                             )
                         })
                     )
@@ -129,15 +123,15 @@ class DockerRuntimeActivityPersistenceImpl implements DockerRuntimeActivityPersi
         }).pipe(
             Effect.catch((error) =>
                 Effect.sync(() => {
-                    this.debugLogger.debug('persist_runtime_activity_failed', {
-                        message:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                        source: event.source,
-                        action: event.action,
-                        eventId: event.eventId,
-                    })
+                    const message =
+                        error instanceof Error ? error.message : String(error)
+                    // WARN, not the filtered debug channel: a row that could not be
+                    // written is data loss an operator has to see (the b-tree overflow
+                    // this table produced was invisible while it logged at debug). The
+                    // action is capped here too: the daemon puts whole exec commands in it.
+                    this.logger.warn(
+                        `persist_runtime_activity_failed source=${event.source} action=${event.action.slice(0, 120)} eventId=${event.eventId ?? 'none'}: ${message}`
+                    )
                 })
             )
         )

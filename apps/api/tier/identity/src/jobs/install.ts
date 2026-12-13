@@ -21,7 +21,7 @@ export type InstallInput = {
     readonly adminName: string
     readonly adminEmail: string
     readonly adminPassword: string
-    /** `undefined` means the folder exported by `@deployer/nest-schema`. */
+    /** `undefined` means the folder exported by `@deployer/schema`. */
     readonly migrationsDir: string | undefined
 }
 
@@ -290,7 +290,7 @@ const LOCK_POLL_MS = 500
 async function realOps(pool: import('pg').Pool): Promise<InstallOps> {
     const { drizzle } = await import('drizzle-orm/node-postgres')
     const { defineRelations } = await import('drizzle-orm')
-    const globalSchema = await import('@deployer/nest-schema/global')
+    const globalSchema = await import('@deployer/schema/global')
     const { applyGlobalMigrations } =
         await import('@deployer/shared/core/modules/database/migrations/global-migrations')
     const { ensureDefaultAdmin } =
@@ -356,7 +356,7 @@ async function realOps(pool: import('pg').Pool): Promise<InstallOps> {
         runMigrations: async (dir) => {
             const migrationsFolder =
                 dir ??
-                (await import('@deployer/nest-schema')).GLOBAL_MIGRATIONS_DIR
+                (await import('@deployer/schema')).GLOBAL_MIGRATIONS_DIR
             const db = drizzle({
                 client: pool,
                 relations: defineRelations(globalSchema),

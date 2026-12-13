@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
     RetentionPolicyRow,
     RetentionEnforcementRunRow,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 import {
     DatabasePort,
     StorageFailure,

@@ -5,6 +5,7 @@
 // composes this into its public router.
 
 export * from './modules/config-repo'
+export * from './modules/declarative'
 export * from './modules/domain'
 export * from './modules/group'
 export * from './modules/group-access'
@@ -16,6 +17,7 @@ export * from './modules/template'
 import { oc } from '@orpc/contract'
 
 import { configRepoContract } from './modules/config-repo'
+import { declarativeContract } from './modules/declarative'
 import { domainContract } from './modules/domain'
 import { groupAccessContract } from './modules/group-access'
 import { groupContract } from './modules/group'
@@ -37,6 +39,7 @@ import { serviceContract } from './modules/service'
  */
 type ProjectServiceContractShape = {
     configRepo: typeof configRepoContract
+    declarative: typeof declarativeContract
     domain: typeof domainContract
     group: typeof groupContract
     groupAccess: typeof groupAccessContract
@@ -47,6 +50,7 @@ type ProjectServiceContractShape = {
 
 export const projectServiceContract: ProjectServiceContractShape = oc.router({
     configRepo: configRepoContract,
+    declarative: declarativeContract,
     domain: domainContract,
     group: groupContract,
     groupAccess: groupAccessContract,

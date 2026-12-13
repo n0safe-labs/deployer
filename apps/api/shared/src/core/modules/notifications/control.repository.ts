@@ -1,13 +1,13 @@
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { user } from '@deployer/nest-schema/global/identity/auth'
+import { user } from '@deployer/schema/global/identity/auth'
 import {
     maintenanceWindows,
     notificationChannels,
     notificationDigestQueue,
     notificationPreferences,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 import { DatabasePort, storage, type StorageFailure } from '../database/storage'
 

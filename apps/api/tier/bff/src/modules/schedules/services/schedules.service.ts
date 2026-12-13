@@ -5,7 +5,11 @@ import type {
     ServiceScheduleCreateInput,
     ServiceScheduleListRow,
     ServiceScheduleRun,
+    ServiceScheduleRunDetail,
+    ServiceScheduleRunLogs,
     ServiceScheduleUpdateInput,
+    ServiceScheduleValidateInput,
+    ServiceScheduleValidation,
 } from '@deployer/bff-contracts'
 import { scheduleContract as runtimeScheduleContract } from '@deployer/runtime-contracts'
 
@@ -53,6 +57,30 @@ export type SchedulesServiceShape = {
         serviceId: string,
         scheduleId: string
     ) => Effect.Effect<ServiceScheduleRun, unknown, SchedulesClientsPort>
+    readonly validate: (
+        serviceId: string,
+        input: ServiceScheduleValidateInput
+    ) => Effect.Effect<ServiceScheduleValidation, unknown, SchedulesClientsPort>
+    readonly pause: (
+        serviceId: string,
+        scheduleId: string,
+        input: { readonly reason?: string }
+    ) => Effect.Effect<ServiceSchedule, unknown, SchedulesClientsPort>
+    readonly resume: (
+        serviceId: string,
+        scheduleId: string
+    ) => Effect.Effect<ServiceSchedule, unknown, SchedulesClientsPort>
+    readonly run: (
+        serviceId: string,
+        scheduleId: string,
+        runId: string
+    ) => Effect.Effect<ServiceScheduleRunDetail, unknown, SchedulesClientsPort>
+    readonly runLogs: (
+        serviceId: string,
+        scheduleId: string,
+        runId: string,
+        query: { readonly afterSequence?: number; readonly limit: number }
+    ) => Effect.Effect<ServiceScheduleRunLogs, unknown, SchedulesClientsPort>
 }
 
 /**
@@ -85,6 +113,7 @@ export class SchedulesService extends Context.Service<
                             })
                             return {
                                 ...row,
+                                paused: row.pausedAt !== null,
                                 lastRun: runs.data[0] ?? null,
                             }
                         }),
@@ -149,6 +178,75 @@ export class SchedulesService extends Context.Service<
             return Effect.gen(function* () {
                 const schedules = yield* runtimeSchedules()
                 return yield* schedules.runNow({ params: { id: scheduleId } })
+            })
+        }
+
+        validate(
+            _serviceId: string,
+            input: ServiceScheduleValidateInput
+        ): ReturnType<SchedulesServiceShape['validate']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.validate(input)
+            })
+        }
+
+        pause(
+            _serviceId: string,
+            scheduleId: string,
+            input: { readonly reason?: string }
+        ): ReturnType<SchedulesServiceShape['pause']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.pause({
+                    params: { id: scheduleId },
+                    body: input,
+                })
+            })
+        }
+
+        resume(
+            _serviceId: string,
+            scheduleId: string
+        ): ReturnType<SchedulesServiceShape['resume']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.resume({
+                    params: { id: scheduleId },
+                })
+            })
+        }
+
+        run(
+            _serviceId: string,
+            scheduleId: string,
+            runId: string
+        ): ReturnType<SchedulesServiceShape['run']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.getRun({
+                    params: { id: scheduleId, runId },
+                })
+            })
+        }
+
+        runLogs(
+            _serviceId: string,
+            scheduleId: string,
+            runId: string,
+            query: { readonly afterSequence?: number; readonly limit: number }
+        ): ReturnType<SchedulesServiceShape['runLogs']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.runLogs({
+                    params: { id: scheduleId, runId },
+                    query: {
+                        ...(query.afterSequence === undefined
+                            ? {}
+                            : { afterSequence: query.afterSequence }),
+                        limit: query.limit,
+                    },
+                })
             })
         }
     }

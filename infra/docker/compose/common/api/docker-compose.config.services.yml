@@ -477,6 +477,7 @@ services:
       <<: *api-service-env
       APP_PORT: "3100"
       OTEL_SERVICE_NAME: svc-orchestrator
+      SERVICE_NAME: svc-orchestrator
       # The installer-issued claim the setup app forwards. Accepting it here is
       # what lets a real compose install trigger setup; without it the setup
       # container holds a random token while this process expects the HMAC of
@@ -532,6 +533,7 @@ services:
       <<: *api-service-env
       APP_PORT: "3101"
       OTEL_SERVICE_NAME: svc-health
+      SERVICE_NAME: svc-health
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -564,6 +566,7 @@ services:
       <<: *api-service-env
       APP_PORT: "3102"
       OTEL_SERVICE_NAME: svc-identity
+      SERVICE_NAME: svc-identity
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -585,6 +588,7 @@ services:
       <<: *api-service-env
       APP_PORT: "3103"
       OTEL_SERVICE_NAME: svc-project
+      SERVICE_NAME: svc-project
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.
@@ -610,6 +614,17 @@ services:
       <<: *api-service-env
       APP_PORT: "3105"
       OTEL_SERVICE_NAME: svc-runtime
+      SERVICE_NAME: svc-runtime
+      # Scanner cache: the spawned trivy/grype containers reuse these databases
+      # instead of re-downloading them on every scan. The named volume is
+      # declared in docker-compose.services.dev.yml with an explicit name so
+      # the Docker-API-spawned containers resolve it without the project prefix.
+      TRIVY_CACHE_DIR: /root/.cache/trivy
+      GRYPE_DB_CACHE_DIR: /root/.cache/grype
+      SCANNER_CACHE_VOLUME: deployer-scanner-cache
+      # The scanner-runner Dockerfile is mounted below; build from it instead of
+      # failing the boot when the image is absent.
+      SCANNER_RUNNER_BUILD_CONTEXT: /app/infra/docker/scanner-runner
       # ── A CEILING, NOT THE ANSWER ───────────────────────────────────────
       # A scan runs trivy, grype and dive over the SAME image. How many may run at
       # once is decided per scan from live pressure (memory, swap, load) and from
@@ -624,6 +639,9 @@ services:
       - api_local_db_data_dev:/app/data
       - api_uploads_dev:/app/uploads
       - /var/run/docker.sock:/var/run/docker.sock
+      # The scanner-runner build context; `SCANNER_RUNNER_BUILD_CONTEXT` points
+      # here. Relative to this file, five levels up is the product root.
+      - ../../../../../infra/docker/scanner-runner:/app/infra/docker/scanner-runner:ro
 
   # ─── svc-fleet: cluster, nodes, providers, reachability ─────────────────
   #
@@ -652,6 +670,7 @@ services:
       <<: *api-service-env
       APP_PORT: "3104"
       OTEL_SERVICE_NAME: svc-fleet
+      SERVICE_NAME: svc-fleet
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.

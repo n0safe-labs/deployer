@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type {
     ManagedDatabase,
@@ -24,17 +24,23 @@ import {
     managedDatabaseTargetServiceName,
     managedDatabaseVolumeName,
 } from '../managed-database.rules'
+import { DatabaseOperationStore } from '../repositories/database-operation.repository'
 import { HaStore } from '../repositories/ha.repository'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
 export type ManagedDatabaseServiceShape = ManagedDatabaseServiceImpl
 
-function generatePassword(): string {
+/**
+ * The generated credential. Exported because a manual rotation (C08) must
+ * generate a password the same way provisioning did; two generators would be
+ * two definitions of "a database credential".
+ */
+export function generatePassword(): string {
     return randomBytes(24).toString('base64url')
 }
 
 /** A published port that outlived its window is no longer published. */
-function activePublicPort(
+export function activePublicPort(
     row: Pick<ManagedDatabase, 'publicPort' | 'publicPortExpiresAt'>,
     now = new Date()
 ): number | null {
@@ -130,7 +136,27 @@ export class ManagedDatabaseServiceImpl {
                 status: 'provisioning',
             })
 
-            const provision = Effect.gen(function* () {
+            // The create ledger row exists before the side effect: a crash
+            // during provisioning leaves an operation that says what was asked
+            // for, instead of a database row appearing from nowhere.
+            const operations = yield* DatabaseOperationStore
+            const operation = yield* operations.insert({
+                projectId: created.projectId,
+                databaseId: created.id,
+                serviceId: created.serviceId,
+                databaseName: created.name,
+                kind: 'create',
+                // A provision may be started by a template/system actor.
+                actor: null,
+                params: {
+                    engine: input.engine,
+                    image,
+                    port,
+                },
+            })
+            yield* operations.markRunning(operation.id)
+
+            const provision = Effect.gen({ self: this }, function* () {
                 yield* docker.networks.ensureOverlay({
                     name: MANAGED_DATABASE_OVERLAY,
                     driver: 'overlay',
@@ -158,24 +184,88 @@ export class ManagedDatabaseServiceImpl {
                 yield* docker.swarmServices.reconcile(spec)
             })
 
-            return yield* provision.pipe(
-                Effect.catch((cause) =>
-                    store.updateStatus(created.id, 'failed').pipe(
-                        Effect.andThen(
-                            Effect.fail(
-                                new RuntimeInvalid({
-                                    reason: `The database service was not scheduled: ${
-                                        cause instanceof Error
-                                            ? cause.message
-                                            : String(cause)
-                                    }`,
-                                })
-                            )
-                        )
-                    )
-                ),
-                Effect.andThen(store.updateStatus(created.id, 'running'))
+            const provisioned = yield* provision.pipe(Effect.result)
+            if (Result.isFailure(provisioned)) {
+                const sentence = `The database service was not scheduled: ${
+                    provisioned.failure instanceof Error
+                        ? provisioned.failure.message
+                        : String(provisioned.failure)
+                }`
+                yield* store.updateStatus(created.id, 'failed')
+                yield* operations.fail(
+                    operation.id,
+                    'provider_unavailable',
+                    sentence
+                )
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: sentence })
+                )
+            }
+
+            const containerId = yield* this.waitForTaskContainer(
+                managedDatabaseServiceName(service.projectId, input.name)
             )
+            if (containerId === null) {
+                const sentence = `The scheduled task for database "${created.name}" never produced a container; the database is marked failed`
+                yield* store.updateStatus(created.id, 'failed')
+                yield* operations.fail(
+                    operation.id,
+                    'database_not_ready',
+                    sentence
+                )
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: sentence })
+                )
+            }
+            const healthy = yield* docker.containers.waitForHealth(
+                containerId,
+                { maxRetries: 60, retryIntervalMs: 2000 }
+            )
+            if (!healthy) {
+                const sentence = `Database "${created.name}" did not pass its healthcheck within the readiness window; the database is marked failed`
+                yield* store.updateStatus(created.id, 'failed')
+                yield* operations.fail(
+                    operation.id,
+                    'database_not_ready',
+                    sentence
+                )
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: sentence })
+                )
+            }
+
+            const running = yield* store.updateStatus(created.id, 'running')
+            yield* operations.succeed(operation.id, {
+                engine: input.engine,
+                image,
+                readiness: 'healthy',
+            })
+            return running
+        })
+    }
+
+    /**
+     * The scheduled task's container, bounded. `waitForHealth` needs a
+     * container id; asking until Swarm has placed one is the difference between
+     * "provisioned" and "a task was created".
+     */
+    private waitForTaskContainer(serviceName: string) {
+        return Effect.gen(function* () {
+            const docker = yield* DockerEngine
+            const attempts = 60
+            for (let attempt = 0; attempt < attempts; attempt++) {
+                const tasks = yield* docker.swarmServices
+                    .listTasks(serviceName)
+                    .pipe(Effect.catch(() => Effect.succeed([])))
+                const containerId = tasks.find(
+                    (task) =>
+                        task.Status.State === 'running' &&
+                        task.Status.ContainerStatus?.ContainerID !== undefined
+                )?.Status.ContainerStatus?.ContainerID
+                if (containerId !== undefined) return containerId
+                yield* Effect.sleep('2 seconds')
+            }
+            return null
         })
     }
 

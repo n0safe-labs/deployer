@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
@@ -8,9 +8,13 @@ import type {
     ContainerTerminalSession,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
+import { orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { containersEndpoints } from './endpoints'
+import { containersInvalidations } from './invalidations'
 
 /**
  * Data hooks for the container detail page. Every read and write is real: the BFF composes the
@@ -38,7 +42,7 @@ function stripAnsi(value: string): string {
 
 export function useContainer(containerId: string) {
     const query = useQuery({
-        ...orpc.containers.detail.queryOptions({
+        ...containersEndpoints.detail.queryOptions({
             input: { query: { containerId } },
         }),
         placeholderData: keepPreviousData,
@@ -118,7 +122,7 @@ export function useContainerMetrics(
 
 export function useContainerProcesses(containerId: string, enabled: boolean) {
     return useQuery({
-        ...orpc.containers.processes.queryOptions({
+        ...containersEndpoints.processes.queryOptions({
             input: { query: { containerId } },
         }),
         enabled,
@@ -134,7 +138,7 @@ export function useContainerFiles(
     enabled = true
 ) {
     return useQuery({
-        ...orpc.containers.files.queryOptions({
+        ...containersEndpoints.files.queryOptions({
             input: {
                 query: {
                     containerId,
@@ -149,7 +153,7 @@ export function useContainerFiles(
 
 export function useContainerFile(containerId: string, path: string) {
     return useQuery({
-        ...orpc.containers.fileRead.queryOptions({
+        ...containersEndpoints.fileRead.queryOptions({
             input: { query: { containerId, path } },
         }),
         enabled: path !== '',
@@ -158,6 +162,12 @@ export function useContainerFile(containerId: string, path: string) {
 }
 
 export function useContainerFileWrite(containerId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        containersEndpoints,
+        containersInvalidations,
+        qc
+    )
     return useMutationToast<
         { ok: boolean },
         Error,
@@ -166,28 +176,44 @@ export function useContainerFileWrite(containerId: string) {
         label: 'Write file',
         success: 'File written',
         mutationFn: (input) =>
-            orpcClient.containers.fileWrite({ containerId, ...input }),
-        invalidate: [orpc.containers.key()],
+            containersEndpoints.fileWrite.call({ containerId, ...input }),
+        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useDeleteContainerEntry(containerId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        containersEndpoints,
+        containersInvalidations,
+        qc
+    )
     return useMutationToast<{ ok: boolean }, Error, string>({
         label: 'Delete from container',
         success: 'Deleted from the container',
         mutationFn: (path) =>
-            orpcClient.containers.fileDelete({ containerId, path }),
-        invalidate: [orpc.containers.key()],
+            containersEndpoints.fileDelete.call({ containerId, path }),
+        onSuccess: enhanced.fileDelete.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useCreateContainerFolder(containerId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        containersEndpoints,
+        containersInvalidations,
+        qc
+    )
     return useMutationToast<{ ok: boolean }, Error, string>({
         label: 'Create folder',
         success: 'Folder created',
         mutationFn: (path) =>
-            orpcClient.containers.fileCreateDirectory({ containerId, path }),
-        invalidate: [orpc.containers.key()],
+            containersEndpoints.fileCreateDirectory.call({
+                containerId,
+                path,
+            }),
+        onSuccess:
+            enhanced.fileCreateDirectory.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -211,6 +237,12 @@ async function readTextFile(file: File): Promise<string | undefined> {
  * no upload endpoint, so a binary file is refused rather than guessed at.
  */
 export function useUploadContainerFiles(containerId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        containersEndpoints,
+        containersInvalidations,
+        qc
+    )
     return useMutationToast<number, Error, { dir: string; files: File[] }>({
         label: 'Upload files',
         success: (count) =>
@@ -227,7 +259,7 @@ export function useUploadContainerFiles(containerId: string) {
                 const path = dir.endsWith('/')
                     ? `${dir}${file.name}`
                     : `${dir}/${file.name}`
-                await orpcClient.containers.fileWrite({
+                await containersEndpoints.fileWrite.call({
                     containerId,
                     path,
                     content,
@@ -237,7 +269,9 @@ export function useUploadContainerFiles(containerId: string) {
             }
             return written
         },
-        invalidate: [orpc.containers.key()],
+        // Composite upload: every file lands through `fileWrite`, so its
+        // invalidation entry covers the whole batch on success.
+        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess?.(() => {}),
     })
 }
 

@@ -5,8 +5,12 @@ import type { DockerodeTaskSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
+import { ServiceScheduleRepository } from '../repositories/service-schedule.repository'
 
-import { ScheduleExecutor } from './schedule-executor.service'
+import {
+    ScheduleExecutor,
+    scheduleRetryDelayMs,
+} from './schedule-executor.service'
 
 import type {
     ScheduleContainerPlan,
@@ -52,26 +56,47 @@ const plan = (
     labels: {
         'deployer.managed': 'true',
         'deployer.schedule_id': 'schedule-1',
+        'deployer.schedule_run_id': 'run-1',
     },
     networkMode: 'deployer-platform-overlay',
     ports: [],
     mounts: [],
     ttlMs: 600_000,
     attempts: 1,
+    retryBackoffSeconds: 0,
     swarm: false,
     ...overrides,
 })
 
+function fakeRepository() {
+    return {
+        startAttempt: vi.fn((input: { stepName: string; attempt: number }) =>
+            Effect.succeed({
+                id: `attempt-${input.stepName}-${String(input.attempt)}`,
+            })
+        ),
+        finishAttempt: vi.fn(() => Effect.succeed(null)),
+        appendRunLogs: vi.fn((_runId: string, _entries: readonly unknown[]) =>
+            Effect.succeed(0)
+        ),
+    }
+}
+
 function run(
     docker: { readonly engine: unknown },
-    input: ScheduleContainerPlan
+    input: ScheduleContainerPlan,
+    repository: ReturnType<typeof fakeRepository> = fakeRepository()
 ): Promise<unknown> {
     return Effect.runPromise(
         new ScheduleExecutor.live().execute(input).pipe(
             Effect.provideService(DockerEngine, docker.engine as never),
             Effect.provideService(RegistryCredentials, {
                 authForImage: () => Effect.succeed(null),
-            } as never)
+            } as never),
+            Effect.provideService(
+                ServiceScheduleRepository,
+                repository as never
+            )
         ) as Effect.Effect<never>
     )
 }
@@ -115,7 +140,12 @@ function fakeSwarm(options: {
                 order.push('remove')
             })
         ),
-        logs: vi.fn((_id: string) => Effect.succeed('boom\n')),
+        logs: vi.fn((_id: string) =>
+            Effect.sync(() => {
+                order.push('logs')
+                return 'boom\n'
+            })
+        ),
     }
     return { created, order, swarmServices, engine: { swarmServices } }
 }
@@ -135,7 +165,36 @@ function swarmTask(state: string, exitCode?: number): DockerodeTaskSummary {
     } as unknown as DockerodeTaskSummary
 }
 
+describe('retry backoff', () => {
+    it('doubles the base delay per failed attempt and caps at five minutes', () => {
+        expect(scheduleRetryDelayMs(0, 1)).toBe(0)
+        expect(scheduleRetryDelayMs(5, 1)).toBe(5_000)
+        expect(scheduleRetryDelayMs(5, 2)).toBe(10_000)
+        expect(scheduleRetryDelayMs(5, 3)).toBe(20_000)
+        expect(scheduleRetryDelayMs(3600, 10)).toBe(300_000)
+    })
+})
+
 describe('ScheduleExecutor', () => {
+    it('records one system line when the engine exposes no logs', async () => {
+        const docker = fakeDocker({ wait: Effect.succeed(0) })
+        docker.logs.read.mockReturnValue(
+            Effect.fail(new Error('logs not ready')) as never
+        )
+        const repository = fakeRepository()
+
+        await run(docker, plan(), repository)
+
+        expect(repository.appendRunLogs).toHaveBeenCalledWith('run-1', [
+            expect.objectContaining({
+                stepName: 'run',
+                attempt: 1,
+                stream: 'system',
+                chunk: expect.stringContaining('logs not ready'),
+            }),
+        ])
+    })
+
     it('runs the job once, without a restart policy, and removes the container', async () => {
         const docker = fakeDocker({ wait: Effect.succeed(0) })
 
@@ -272,6 +331,55 @@ describe('ScheduleExecutor', () => {
         })
     })
 
+    it('writes one ledger row per retry attempt', async () => {
+        let waits = 0
+        const docker = fakeDocker({
+            wait: () => Effect.succeed(waits++ === 0 ? 3 : 0),
+        })
+        const repository = fakeRepository()
+
+        await run(docker, plan({ attempts: 2 }), repository)
+
+        expect(repository.startAttempt).toHaveBeenCalledTimes(2)
+        expect(repository.startAttempt).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ runId: 'run-1', attempt: 1 })
+        )
+        expect(repository.startAttempt).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ runId: 'run-1', attempt: 2 })
+        )
+        expect(repository.finishAttempt).toHaveBeenCalledTimes(2)
+        expect(repository.finishAttempt).toHaveBeenNthCalledWith(
+            1,
+            'attempt-run-1',
+            expect.objectContaining({ status: 'failed', exitCode: 3 })
+        )
+        expect(repository.finishAttempt).toHaveBeenNthCalledWith(
+            2,
+            'attempt-run-2',
+            expect.objectContaining({ status: 'success', exitCode: 0 })
+        )
+    })
+
+    it('bounds a captured chunk instead of storing the whole line', async () => {
+        const docker = fakeDocker({ wait: Effect.succeed(0) })
+        docker.logs.read.mockReturnValue(
+            Effect.succeed(`${'x'.repeat(20_000)}\n`) as never
+        )
+        const repository = fakeRepository()
+
+        await run(docker, plan(), repository)
+
+        const entries = repository.appendRunLogs.mock.calls[0]?.[1] as {
+            chunk: string
+            truncated: boolean
+        }[]
+        expect(entries).toHaveLength(1)
+        expect(entries[0]?.chunk).toHaveLength(8192)
+        expect(entries[0]?.truncated).toBe(true)
+    })
+
     it('kills a step that outlives its timeout and still removes it', async () => {
         const docker = fakeDocker({ wait: Effect.never })
 
@@ -352,8 +460,8 @@ describe('ScheduleExecutor on Swarm', () => {
         expect(docker.swarmServices.remove).toHaveBeenCalledWith(
             'deployer-schedule-22222222-444444444444-s1-1'
         )
-        // create → poll → remove: the service outlives the wait, not the run.
-        expect(docker.order).toEqual(['create', 'listTasks', 'remove'])
+        // create → poll → read logs → remove: output is captured before removal.
+        expect(docker.order).toEqual(['create', 'listTasks', 'logs', 'remove'])
 
         expect(result).toMatchObject({
             exitCode: 0,
@@ -429,6 +537,36 @@ describe('ScheduleExecutor on Swarm', () => {
             { name: 'transform', status: 'failed', exitCode: 3 },
             { name: 'publish', status: 'skipped', exitCode: null },
         ])
+    })
+
+    it('states partial logs with one system line when the task output is gone', async () => {
+        const docker = fakeSwarm({ tasks: [swarmTask('complete', 7)] })
+        docker.swarmServices.logs.mockImplementation(((_id: string) =>
+            Effect.sync(() => {
+                docker.order.push('logs')
+                return ''
+            }).pipe(
+                Effect.andThen(Effect.fail(new Error('service removed')))
+            )) as never)
+        const repository = fakeRepository()
+
+        const result = (await run(
+            docker,
+            plan({ swarm: true }),
+            repository
+        )) as { exitCode: number; logExcerpt: string | null }
+
+        // The service was read before removal and the read failed honestly:
+        // one system line, no invented output, and the excerpt carries it.
+        expect(docker.order).toEqual(['create', 'listTasks', 'logs', 'remove'])
+        expect(repository.appendRunLogs).toHaveBeenCalledWith('run-1', [
+            expect.objectContaining({
+                stream: 'system',
+                chunk: expect.stringContaining('service removed'),
+            }),
+        ])
+        expect(result.exitCode).toBe(7)
+        expect(result.logExcerpt).toContain('not retrievable')
     })
 
     it('removes the service by name when create fails, so nothing leaks', async () => {

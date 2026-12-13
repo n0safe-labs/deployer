@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { configureSchemaCodecs } from '@deployer/nest-schema/codecs/codec-registry'
+import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 import {
     buildServerConfigSchema,
     type BuildServerConfig,

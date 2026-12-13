@@ -7,7 +7,7 @@ import type {
     InboxBell,
     InboxFilter,
 } from '@deployer/bff-contracts'
-import type { AttentionItemSourceType } from '@deployer/nest-schema/global/platform/attention-item'
+import type { AttentionItemSourceType } from '@deployer/schema/global/platform/attention-item'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {

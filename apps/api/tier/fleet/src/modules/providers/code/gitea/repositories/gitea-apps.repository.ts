@@ -1,13 +1,13 @@
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import {
     giteaApps,
     giteaWebhookEvents,
-} from '@deployer/nest-schema/global/fleet/gitea-provider'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/fleet/gitea-provider'
+import { services } from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

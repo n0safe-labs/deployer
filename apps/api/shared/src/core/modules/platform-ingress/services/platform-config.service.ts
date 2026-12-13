@@ -8,7 +8,7 @@ import { eq, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import { appConfig } from '@deployer/nest-schema/global'
+import { appConfig } from '@deployer/schema/global'
 
 import {
     DatabasePort,

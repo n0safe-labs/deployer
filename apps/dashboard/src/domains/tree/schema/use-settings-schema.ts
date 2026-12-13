@@ -2,9 +2,9 @@
 
 import { useMemo } from 'react'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
+import { treeEndpoints } from '../endpoints'
 import { BUNDLED_SCHEMA } from './default-schema'
 
 import type { SettingsSchema } from './types'
@@ -20,7 +20,7 @@ export function useSettingsSchema(): {
     source: 'platform' | 'bundled'
 } {
     const query = useQuery({
-        ...orpc.groups.schema.queryOptions({ input: {} }),
+        ...treeEndpoints.groupsSchema.queryOptions({ input: {} }),
         staleTime: Infinity,
     })
     const data = query.data

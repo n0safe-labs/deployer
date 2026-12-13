@@ -1,12 +1,12 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { configRevisions } from '@deployer/nest-schema/global/project/config-revision'
+import { configRevisions } from '@deployer/schema/global/project/config-revision'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
 
 import { DatabasePort } from '@project/core/database/database.port'
 

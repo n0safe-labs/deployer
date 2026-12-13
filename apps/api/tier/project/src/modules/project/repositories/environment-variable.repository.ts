@@ -6,11 +6,11 @@ import { Context, Effect } from 'effect'
 import {
     services,
     serviceDependencies,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     environmentVariables,
     secretScanFindings,
-} from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/environment'
 import {
     readServiceDependencyTargetConfig,
     type ServiceDependencyTargetConfig,

@@ -3,7 +3,7 @@ import { Context } from 'effect'
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import { setupStepIdSchema } from '@deployer/contracts-entities'
-import type { NodeConfigRow, SetupRunRow } from '@deployer/nest-schema/local'
+import type { NodeConfigRow, SetupRunRow } from '@deployer/schema/local'
 import type {
     SetupIssue,
     SetupRunPhase,

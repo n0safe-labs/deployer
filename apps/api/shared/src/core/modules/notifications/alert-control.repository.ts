@@ -6,13 +6,13 @@ import {
     alertRules,
     alertSilences,
     notificationIncidents,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import type {
     AlertRuleComparator,
     AlertRuleConditionKind,
     AlertRuleRouting,
     AlertRuleScope,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 import { DatabasePort, storage, type StorageFailure } from '../database/storage'
 

@@ -16,7 +16,7 @@ import {
     type RetentionEnforcementTrigger,
     type RetentionPolicyRow,
     type RetentionScope,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 import {
     DatabasePort,
     storage,

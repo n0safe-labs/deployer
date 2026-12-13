@@ -2,7 +2,7 @@ import { and, desc, eq, gte } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { StepUpMethod } from '@deployer/auth/authz'
-import { stepUpEvents } from '@deployer/nest-schema/global/identity/step-up'
+import { stepUpEvents } from '@deployer/schema/global/identity/step-up'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

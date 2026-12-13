@@ -234,7 +234,7 @@ export class GitHubAppsController {
                 const apps = yield* GithubAppsStore
                 const body = input.body
                 const values: Partial<
-                    typeof import('@deployer/nest-schema/global').githubApps.$inferInsert
+                    typeof import('@deployer/schema/global').githubApps.$inferInsert
                 > = {}
                 if (body?.name) values.name = body.name
                 if (body?.clientId) values.clientId = body.clientId
@@ -408,10 +408,10 @@ export class GitHubAppsController {
                     default_permissions: {
                         contents: 'read',
                         metadata: 'read',
-                        pull_requests: 'read',
-                        checks: 'read',
-                        statuses: 'read',
-                        issues: 'read',
+                        pull_requests: 'write',
+                        checks: 'write',
+                        statuses: 'write',
+                        issues: 'write',
                         repository_hooks: 'write',
                     },
                 }

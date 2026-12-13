@@ -312,5 +312,5 @@ export class MeshDomainModule extends createModuleContext({
                 }),
         },
     ],
-    exports: [],
+    exports: [MeshDirectory, MeshDirectoryRepository, MeshClock],
 }) {}

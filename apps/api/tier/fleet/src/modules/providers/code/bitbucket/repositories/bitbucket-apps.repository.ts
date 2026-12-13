@@ -4,10 +4,10 @@ import { Context, Effect } from 'effect'
 import {
     bitbucketApps,
     bitbucketWebhookEvents,
-} from '@deployer/nest-schema/global/fleet/bitbucket-provider'
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/fleet/bitbucket-provider'
+import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

@@ -59,6 +59,8 @@ jobs:
                 check:dashboard-polling
                 check:dashboard-polling:test
                 check:access-requirements
+                check:design-tokens
+                check:design-tokens:test
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}

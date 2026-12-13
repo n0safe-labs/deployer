@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     BillingAccountCreateInput,
@@ -20,11 +20,12 @@ import type {
     BillingSubscription,
 } from '@deployer/bff-contracts/modules/billing'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { billing, billingClient } from './client'
+import { usageEndpoints } from '../endpoints'
+import { usageInvalidations } from '../invalidations'
 import { csvDownloadName } from './model'
 
 import type { BillingRange, ShowbackGroup } from './labels'
@@ -32,14 +33,13 @@ import type { BillingRange, ShowbackGroup } from './labels'
 /**
  * Data hooks for the three billing screens.
  *
- * Every read goes through the standalone `billing` client (the contract is not
- * in the package barrel yet), and every write invalidates the whole billing
- * scope: a price-sheet change moves the showback costs, and an invoice change
- * moves the budget's observed amount. One scope is cheaper and safer than
- * guessing which derived read moved.
+ * Every read goes through the standalone billing client (the contract is not
+ * in the package barrel yet), flat-aliased in the usage root `endpoints.ts`,
+ * and every write invalidates the whole billing scope: a price-sheet change
+ * moves the showback costs, and an invoice change moves the budget's observed
+ * amount. One scope is cheaper and safer than guessing which derived read
+ * moved.
  */
-
-const BILLING = () => [billing.key()]
 
 /** Show the bytes the API returned as a file download. */
 function downloadBillingFile(file: BillingFile): void {
@@ -60,27 +60,29 @@ function downloadBillingFile(file: BillingFile): void {
 /** The discovery payload: tenant currency, accepted currencies, providers and plans. */
 export function useBillingMeta() {
     return useQuery({
-        ...billing.meta.get.queryOptions(),
+        ...usageEndpoints.billingMetaGet.queryOptions(),
     })
 }
 
 export function usePriceSheets() {
     return useQuery({
-        ...billing.priceSheets.list.queryOptions({ input: { query: {} } }),
+        ...usageEndpoints.billingPriceSheetsList.queryOptions({
+            input: { query: {} },
+        }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCostCentres() {
     return useQuery({
-        ...billing.costCentres.list.queryOptions(),
+        ...usageEndpoints.billingCostCentresList.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useBudgets() {
     return useQuery({
-        ...billing.budgets.list.queryOptions(),
+        ...usageEndpoints.billingBudgetsList.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -88,21 +90,25 @@ export function useBudgets() {
 /** How each budget is doing in the window; `not_checked` is a real answer. */
 export function useBudgetStatus(range: BillingRange) {
     return useQuery({
-        ...billing.budgets.status.queryOptions({ input: { query: { range } } }),
+        ...usageEndpoints.billingBudgetsStatus.queryOptions({
+            input: { query: { range } },
+        }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useBudgetAlerts(range: BillingRange) {
     return useQuery({
-        ...billing.budgets.alerts.queryOptions({ input: { query: { range } } }),
+        ...usageEndpoints.billingBudgetsAlerts.queryOptions({
+            input: { query: { range } },
+        }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useShowback(range: BillingRange, groupBy: ShowbackGroup) {
     return useQuery({
-        ...billing.showback.report.queryOptions({
+        ...usageEndpoints.billingShowbackReport.queryOptions({
             input: { query: { range, groupBy } },
         }),
         placeholderData: keepPreviousData,
@@ -111,19 +117,19 @@ export function useShowback(range: BillingRange, groupBy: ShowbackGroup) {
 
 export function useBillingAccount() {
     return useQuery({
-        ...billing.accounts.get.queryOptions(),
+        ...usageEndpoints.billingAccountsGet.queryOptions(),
     })
 }
 
 export function useBillingSubscription() {
     return useQuery({
-        ...billing.subscriptions.get.queryOptions(),
+        ...usageEndpoints.billingSubscriptionsGet.queryOptions(),
     })
 }
 
 export function usePaymentMethods() {
     return useQuery({
-        ...billing.accounts.paymentMethods.queryOptions(),
+        ...usageEndpoints.billingAccountsPaymentMethods.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -134,14 +140,16 @@ export function useInvoices(query: {
     limit: number
 }) {
     return useQuery({
-        ...billing.invoices.list.queryOptions({ input: { query } }),
+        ...usageEndpoints.billingInvoicesList.queryOptions({
+            input: { query },
+        }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useInvoice(id: string | null) {
     return useQuery({
-        ...billing.invoices.get.queryOptions({
+        ...usageEndpoints.billingInvoicesGet.queryOptions({
             input: { query: { id: id ?? '' } },
         }),
         enabled: id !== null,
@@ -157,7 +165,7 @@ export function useInvoicePreview(
     period: { periodStart: string; periodEnd: string } | null
 ) {
     return useQuery({
-        ...billing.invoices.preview.queryOptions({
+        ...usageEndpoints.billingInvoicesPreview.queryOptions({
             input: {
                 query: {
                     periodStart: period?.periodStart ?? '',
@@ -171,7 +179,7 @@ export function useInvoicePreview(
 
 export function useCheckoutSession(id: string | null) {
     return useQuery({
-        ...billing.checkout.get.queryOptions({
+        ...usageEndpoints.billingCheckoutGet.queryOptions({
             input: { query: { id: id ?? '' } },
         }),
         enabled: id !== null,
@@ -184,7 +192,7 @@ export function useCheckoutSession(id: string | null) {
  */
 export function useProjectChoices() {
     const query = useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...usageEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         placeholderData: keepPreviousData,
@@ -199,155 +207,282 @@ export function useProjectChoices() {
 // ── Price sheets ─────────────────────────────────────────────────────────────
 
 export function useCreatePriceSheet() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create price sheet',
         success: 'Draft price sheet created',
         mutationFn: (input: BillingPriceSheetCreateInput) =>
-            billingClient.priceSheets.create(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingPriceSheetsCreate.call(input),
+        onSuccess:
+            enhanced.billingPriceSheetsCreate.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useUpdatePriceSheet() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update price sheet',
         success: 'Price sheet updated',
         mutationFn: (input: BillingPriceSheetUpdateInput) =>
-            billingClient.priceSheets.update(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingPriceSheetsUpdate.call(input),
+        onSuccess:
+            enhanced.billingPriceSheetsUpdate.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useActivatePriceSheet() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Activate price sheet',
         success: 'Price sheet activated. New showback uses it.',
-        mutationFn: (id: string) => billingClient.priceSheets.activate({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingPriceSheetsActivate.call({ id }),
+        onSuccess:
+            enhanced.billingPriceSheetsActivate.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useArchivePriceSheet() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Archive price sheet',
         success: 'Price sheet archived',
-        mutationFn: (id: string) => billingClient.priceSheets.archive({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingPriceSheetsArchive.call({ id }),
+        onSuccess:
+            enhanced.billingPriceSheetsArchive.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 // ── Cost centres ─────────────────────────────────────────────────────────────
 
 export function useCreateCostCentre() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create cost centre',
         success: 'Cost centre created',
         mutationFn: (input: BillingCostCentreCreateInput) =>
-            billingClient.costCentres.create(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingCostCentresCreate.call(input),
+        onSuccess:
+            enhanced.billingCostCentresCreate.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useUpdateCostCentre() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update cost centre',
         success: 'Cost centre updated',
         mutationFn: (input: BillingCostCentreUpdateInput) =>
-            billingClient.costCentres.update(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingCostCentresUpdate.call(input),
+        onSuccess:
+            enhanced.billingCostCentresUpdate.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useRemoveCostCentre() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Remove cost centre',
         success: 'Cost centre removed',
-        mutationFn: (id: string) => billingClient.costCentres.remove({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingCostCentresRemove.call({ id }),
+        onSuccess:
+            enhanced.billingCostCentresRemove.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useAssignCostCentre() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Assign project',
         success: 'Project assigned to the cost centre',
         mutationFn: (input: BillingCostCentreAssignInput) =>
-            billingClient.costCentres.assign(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingCostCentresAssign.call(input),
+        onSuccess:
+            enhanced.billingCostCentresAssign.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useUnassignCostCentre() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Unassign project',
         success: 'Project unassigned',
         mutationFn: (assignmentId: string) =>
-            billingClient.costCentres.unassign({ assignmentId }),
-        invalidate: BILLING(),
+            usageEndpoints.billingCostCentresUnassign.call({ assignmentId }),
+        onSuccess:
+            enhanced.billingCostCentresUnassign.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 // ── Budgets ──────────────────────────────────────────────────────────────────
 
 export function useCreateBudget() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create budget',
         success: 'Budget created',
         mutationFn: (input: BillingBudgetCreateInput) =>
-            billingClient.budgets.create(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingBudgetsCreate.call(input),
+        onSuccess:
+            enhanced.billingBudgetsCreate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useUpdateBudget() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update budget',
         success: 'Budget updated',
         mutationFn: (input: BillingBudgetUpdateInput) =>
-            billingClient.budgets.update(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingBudgetsUpdate.call(input),
+        onSuccess:
+            enhanced.billingBudgetsUpdate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useRemoveBudget() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Remove budget',
         success: 'Budget removed',
-        mutationFn: (id: string) => billingClient.budgets.remove({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingBudgetsRemove.call({ id }),
+        onSuccess:
+            enhanced.billingBudgetsRemove.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 /** Recompute every budget for the window and record the alerts it crossed. */
 export function useEvaluateBudgets() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Evaluate budgets',
         success: 'Budgets evaluated',
         mutationFn: (range: BillingRange) =>
-            billingClient.budgets.evaluate({ range }),
-        invalidate: BILLING(),
+            usageEndpoints.billingBudgetsEvaluate.call({ range }),
+        onSuccess:
+            enhanced.billingBudgetsEvaluate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 // ── Account, subscription and checkout ───────────────────────────────────────
 
 export function useCreateBillingAccount() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create billing account',
         success: 'Billing account created',
         mutationFn: (input: BillingAccountCreateInput) =>
-            billingClient.accounts.create(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingAccountsCreate.call(input),
+        onSuccess:
+            enhanced.billingAccountsCreate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useUpdateBillingAccount() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update billing account',
         success: 'Billing account updated',
         mutationFn: (input: BillingAccountUpdateInput) =>
-            billingClient.accounts.update(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingAccountsUpdate.call(input),
+        onSuccess:
+            enhanced.billingAccountsUpdate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -358,31 +493,52 @@ export function useUpdateBillingAccount() {
  * invoice preview read this row, so a plan with no price here cannot be sold.
  */
 export function useSetPlanPrice() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Set plan price',
         success: 'Plan price saved',
         mutationFn: (input: BillingPlanPriceInput) =>
-            billingClient.plans.setPrice(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingPlansSetPrice.call(input),
+        onSuccess:
+            enhanced.billingPlansSetPrice.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useChangePlan(
     onChanged?: (subscription: BillingSubscription) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Change plan',
         success: 'Plan changed',
         mutationFn: (planId: string) =>
-            billingClient.subscriptions.changePlan({ planId }),
-        invalidate: BILLING(),
-        onSuccess: (subscription) => {
-            onChanged?.(subscription)
-        },
+            usageEndpoints.billingSubscriptionsChangePlan.call({ planId }),
+        onSuccess:
+            enhanced.billingSubscriptionsChangePlan.withInvalidationOnSuccess?.(
+                (subscription) => {
+                    onChanged?.(subscription as BillingSubscription)
+                }
+            ),
     })
 }
 
 export function useCancelSubscription() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Cancel subscription',
         success: (subscription) =>
@@ -390,38 +546,64 @@ export function useCancelSubscription() {
                 ? 'Cancellation scheduled'
                 : 'Subscription canceled',
         mutationFn: (atPeriodEnd: boolean) =>
-            billingClient.subscriptions.cancel({ atPeriodEnd }),
-        invalidate: BILLING(),
+            usageEndpoints.billingSubscriptionsCancel.call({ atPeriodEnd }),
+        onSuccess:
+            enhanced.billingSubscriptionsCancel.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useResumeSubscription() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Resume subscription',
         success: 'Subscription resumed',
-        mutationFn: () => billingClient.subscriptions.resume({}),
-        invalidate: BILLING(),
+        mutationFn: () => usageEndpoints.billingSubscriptionsResume.call({}),
+        onSuccess:
+            enhanced.billingSubscriptionsResume.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useCreateCheckout(
     onCreated?: (session: BillingCheckoutSession) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Start checkout',
         success: 'Checkout session created',
         mutationFn: (input: BillingCheckoutCreateInput) =>
-            billingClient.checkout.create(input),
-        invalidate: BILLING(),
-        onSuccess: (session) => {
-            onCreated?.(session)
-        },
+            usageEndpoints.billingCheckoutCreate.call(input),
+        onSuccess:
+            enhanced.billingCheckoutCreate.withInvalidationOnSuccess?.(
+                (session) => {
+                    onCreated?.(session as BillingCheckoutSession)
+                }
+            ),
     })
 }
 
 // ── Invoices ─────────────────────────────────────────────────────────────────
 
 export function useCreateInvoiceDraft() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create invoice draft',
         success: 'Invoice draft created',
@@ -430,56 +612,100 @@ export function useCreateInvoiceDraft() {
             periodEnd: string
             taxRateBps?: number
             notes?: string
-        }) => billingClient.invoices.createDraft(input),
-        invalidate: BILLING(),
+        }) => usageEndpoints.billingInvoicesCreateDraft.call(input),
+        onSuccess:
+            enhanced.billingInvoicesCreateDraft.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useIssueInvoice() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Issue invoice',
         success: 'Invoice issued',
-        mutationFn: (id: string) => billingClient.invoices.issue({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingInvoicesIssue.call({ id }),
+        onSuccess:
+            enhanced.billingInvoicesIssue.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useMarkInvoicePaid() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Mark invoice paid',
         success: 'Invoice marked paid',
         mutationFn: (input: { id: string; note?: string }) =>
-            billingClient.invoices.markPaid(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingInvoicesMarkPaid.call(input),
+        onSuccess:
+            enhanced.billingInvoicesMarkPaid.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useVoidInvoice() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Void invoice',
         success: 'Invoice voided',
         mutationFn: (input: { id: string; reason: string }) =>
-            billingClient.invoices.void(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingInvoicesVoid.call(input),
+        onSuccess:
+            enhanced.billingInvoicesVoid.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useMarkInvoiceUncollectible() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Mark invoice uncollectible',
         success: 'Invoice marked uncollectible',
         mutationFn: (input: { id: string; reason: string }) =>
-            billingClient.invoices.markUncollectible(input),
-        invalidate: BILLING(),
+            usageEndpoints.billingInvoicesMarkUncollectible.call(input),
+        onSuccess:
+            enhanced.billingInvoicesMarkUncollectible.withInvalidationOnSuccess?.(
+                () => {}
+            ),
     })
 }
 
 export function useRetryInvoice() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Retry payment',
         success: 'Retry attempt recorded',
-        mutationFn: (id: string) => billingClient.invoices.retry({ id }),
-        invalidate: BILLING(),
+        mutationFn: (id: string) =>
+            usageEndpoints.billingInvoicesRetry.call({ id }),
+        onSuccess:
+            enhanced.billingInvoicesRetry.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -493,7 +719,9 @@ export function useExportShowback() {
             range: BillingRange
             groupBy: ShowbackGroup
         }) => {
-            downloadBillingFile(await billingClient.showback.exportCsv(input))
+            downloadBillingFile(
+                await usageEndpoints.billingShowbackExportCsv.call(input)
+            )
         },
     })
 }
@@ -503,7 +731,9 @@ export function useExportInvoice() {
         label: 'Export invoice',
         success: 'Invoice exported',
         mutationFn: async (id: string) => {
-            downloadBillingFile(await billingClient.invoices.exportCsv({ id }))
+            downloadBillingFile(
+                await usageEndpoints.billingInvoicesExportCsv.call({ id })
+            )
         },
     })
 }

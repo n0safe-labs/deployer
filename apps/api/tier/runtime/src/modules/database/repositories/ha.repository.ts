@@ -9,7 +9,7 @@ import {
     databaseReplicaSetEvents,
     databaseReplicaSets,
     managedDatabases,
-} from '@deployer/nest-schema/global/runtime/managed-database'
+} from '@deployer/schema/global/runtime/managed-database'
 import type {
     DatabaseHaEvent,
     DatabaseHaMember,

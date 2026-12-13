@@ -15,15 +15,9 @@ import { AbstractHttpAdapter, HttpAdapterHost } from '@nestjs/core'
 import { Effect } from 'effect'
 
 import { SWARM_NODE_ID_LABEL } from '@deployer/mesh-client'
+import { MeshRouterResolver, type MeshRouter } from '@deployer/mesh-router'
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
 import { EffectHost } from '@deployer/nest-effect'
-import {
-    MESH_INTERVAL_DEFAULTS,
-    MESH_TRANSPORT_OPTIONS,
-    MeshRouterResolver,
-    type MeshRouter,
-    type MeshTransportOptions,
-} from '@deployer/nest-mesh'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 import {
     MESH_CREDENTIAL_VERIFIER,
@@ -61,6 +55,11 @@ import { WireguardTick } from '../network/wireguard-tick.service'
 
 import { type GossipLoop, startGossipLoop } from './gossip-loop'
 import { mountJoinAdmission } from './join-admission'
+import {
+    MESH_INTERVAL_DEFAULTS,
+    MESH_TRANSPORT_OPTIONS,
+    type MeshTransportOptions,
+} from './mesh-transport.options'
 import { startTickLoop } from './tick-loop'
 
 import type { Context, Router } from '@orpc/server'
@@ -165,13 +164,13 @@ export class MeshTransportService
         // The lease policy's bytes-per-second input: counted on the socket, never by parsing a payload.
         const load = await this.host.runUnwrapped(AgentLoad)
 
-        // `nodeDoor` names the door a call came in on: it is the marker `roster.join` and `roster.setting` read to refuse
-        // everything that is not this node's own socket.
+        // `door` names the door a call came in on: `nodeDoor` (kept for back-compat) is the marker `roster.join` and
+        // `roster.setting` read to refuse everything that is not this node's own socket.
         const serve = (
             server: Server,
             trusted: MeshCredentialVerifier,
             router: MeshRouter,
-            nodeDoor: boolean
+            door: 'service' | 'admin' | 'peer'
         ) =>
             attachMeshWebSocket({
                 server,
@@ -188,13 +187,14 @@ export class MeshTransportService
                         headers: { ...request.headers, ...call.headers },
                     },
                     'effect/context': await this.host.context(),
-                    nodeDoor,
+                    door,
+                    nodeDoor: door !== 'peer',
                 }),
             })
 
         // The mesh, for other agents: on the service's own port, behind the swarm's credential. Nest builds the HTTP server
         // before the bootstrap hook and listens after it, so the upgrade listener is in place before the port opens.
-        this.peer = serve(this.getHttpServer(), this.verify, peer, false)
+        this.peer = serve(this.getHttpServer(), this.verify, peer, 'peer')
 
         // The node, for its own services: a unix socket, behind nothing but the file's permissions. A service on the node
         // reaches its agent here and never holds the swarm's credential, so there is nothing in it to leak or to rotate.
@@ -205,13 +205,18 @@ export class MeshTransportService
             NODE_AGENT_SOCKET_UID: this.env('NODE_AGENT_SOCKET_UID'),
             NODE_AGENT_SOCKET_GID: this.env('NODE_AGENT_SOCKET_GID'),
         })
-        const bind = async (path: string, mode: number, router: MeshRouter) => {
+        const bind = async (
+            path: string,
+            mode: number,
+            router: MeshRouter,
+            door: 'service' | 'admin'
+        ) => {
             mkdirSync(dirname(path), { recursive: true, mode: 0o755 })
             rmSync(path, { force: true })
             const server = createServer((_request, response) =>
                 response.writeHead(404).end()
             )
-            const gateway = serve(server, () => true, router, true)
+            const gateway = serve(server, () => true, router, door)
             await new Promise<void>((resolve, reject) => {
                 server.once('error', reject)
                 server.listen(path, resolve)
@@ -237,7 +242,7 @@ export class MeshTransportService
             NODE_AGENT_DATA_DIR: this.env('NODE_AGENT_DATA_DIR'),
             NODE_AGENT_SOCKET: this.env('NODE_AGENT_SOCKET'),
         })
-        const bound = await bind(servicePath, 0o660, node)
+        const bound = await bind(servicePath, 0o660, node, 'service')
         this.localServer = bound.server
         this.local = bound.gateway
         this.path = servicePath
@@ -246,7 +251,7 @@ export class MeshTransportService
             NODE_AGENT_DATA_DIR: this.env('NODE_AGENT_DATA_DIR'),
             NODE_AGENT_ADMIN_SOCKET: this.env('NODE_AGENT_ADMIN_SOCKET'),
         })
-        const boundAdmin = await bind(adminPath, 0o600, admin)
+        const boundAdmin = await bind(adminPath, 0o600, admin, 'admin')
         this.adminServer = boundAdmin.server
         this.admin = boundAdmin.gateway
         this.adminPath = adminPath

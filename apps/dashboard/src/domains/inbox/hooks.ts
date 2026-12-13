@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     InboxAttentionKind,
@@ -8,9 +8,12 @@ import type {
     InboxFilter,
 } from '@deployer/bff-contracts'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { inboxEndpoints } from './endpoints'
+import { inboxInvalidations } from './invalidations'
 
 /**
  * Everything the inbox section reads and writes.
@@ -19,15 +22,13 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * "needs you" panel shows the same rows. Reads keep their rows on screen while they refetch,
  * and reread when the page opens or after a write; no timer reads in a background tab.
  */
-const refreshAll = [orpc.inbox.key(), orpc.board.key()] as const
-
 /** The inbox queue for one view (open, snoozed or dismissed). */
 export function useInbox(
     state: InboxFilter,
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.inbox.list.queryOptions({ input: { query: { state } } }),
+        ...inboxEndpoints.list.queryOptions({ input: { query: { state } } }),
         enabled: options.enabled ?? true,
         placeholderData: keepPreviousData,
     })
@@ -52,7 +53,7 @@ export interface AttentionParams {
  */
 export function useAttention(params: AttentionParams) {
     return useQuery({
-        ...orpc.inbox.attentionList.queryOptions({
+        ...inboxEndpoints.attentionList.queryOptions({
             input: {
                 query: {
                     state: params.state,
@@ -85,55 +86,79 @@ export function useAttention(params: AttentionParams) {
  */
 export function useBell(options: { enabled?: boolean } = {}) {
     return useQuery({
-        ...orpc.inbox.bell.queryOptions({ input: { query: {} } }),
+        ...inboxEndpoints.bell.queryOptions({ input: { query: {} } }),
         enabled: options.enabled ?? true,
     })
 }
 
 /** Mark everything currently in the queue as seen. */
 export function useMarkSeen() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.markSeen.mutationOptions(),
+        ...inboxEndpoints.markSeen.mutationOptions(),
         label: 'Mark all as seen',
         success: 'Marked all as seen',
-        invalidate: refreshAll,
+        onSuccess: enhanced.markSeen.withInvalidationOnSuccess(),
     })
 }
 
 /** Snooze one row: `mutate({ fingerprint, until })`, `until` an ISO time at most a day away. */
 export function useSnooze() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.snooze.mutationOptions(),
+        ...inboxEndpoints.snooze.mutationOptions(),
         label: 'Snooze row',
         success: 'Row snoozed',
-        invalidate: refreshAll,
+        onSuccess: enhanced.snooze.withInvalidationOnSuccess(),
     })
 }
 
 /** Dismiss one row: `mutate({ fingerprint })`. */
 export function useDismiss() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.dismiss.mutationOptions(),
+        ...inboxEndpoints.dismiss.mutationOptions(),
         label: 'Dismiss row',
         success: 'Row dismissed',
-        invalidate: refreshAll,
+        onSuccess: enhanced.dismiss.withInvalidationOnSuccess(),
     })
 }
 
 /** Undo a snooze or a dismissal: `mutate({ fingerprint })`. */
 export function useRestore() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.restore.mutationOptions(),
+        ...inboxEndpoints.restore.mutationOptions(),
         label: 'Restore row',
         success: 'Row restored to the open list',
-        invalidate: refreshAll,
+        onSuccess: enhanced.restore.withInvalidationOnSuccess(),
     })
 }
 
 /** The pending approval requests. Only fetched while a decision sheet is open. */
 export function useApprovals(enabled: boolean) {
     return useQuery({
-        ...orpc.inbox.approvalList.queryOptions(),
+        ...inboxEndpoints.approvalList.queryOptions(),
         enabled,
         placeholderData: keepPreviousData,
     })
@@ -141,21 +166,33 @@ export function useApprovals(enabled: boolean) {
 
 /** Approve one request: `mutate({ params: { id }, body: { decision: 'approve', reason? } })`. */
 export function useApproveRequest() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.approvalDecide.mutationOptions(),
+        ...inboxEndpoints.approvalDecide.mutationOptions(),
         label: 'Approve request',
         success: 'Request approved',
-        invalidate: refreshAll,
+        onSuccess: enhanced.approvalDecide.withInvalidationOnSuccess(),
     })
 }
 
 /** Deny one request: the same procedure with `decision: 'deny'`. */
 export function useDenyRequest() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.approvalDecide.mutationOptions(),
+        ...inboxEndpoints.approvalDecide.mutationOptions(),
         label: 'Deny request',
         success: 'Request denied',
-        invalidate: refreshAll,
+        onSuccess: enhanced.approvalDecide.withInvalidationOnSuccess(),
     })
 }
 
@@ -173,7 +210,7 @@ export interface IncidentListParams {
 /** The incident ledger. Absent filters are left out of the query, not sent as empty. */
 export function useIncidents(params: IncidentListParams) {
     return useQuery({
-        ...orpc.inbox.incidentList.queryOptions({
+        ...inboxEndpoints.incidentList.queryOptions({
             input: {
                 query: {
                     ...(params.state === undefined
@@ -205,7 +242,7 @@ export function useIncidents(params: IncidentListParams) {
  */
 export function useServiceCatalog() {
     return useQuery({
-        ...orpc.services.catalog.queryOptions({
+        ...inboxEndpoints.serviceCatalog.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         staleTime: 60_000,
@@ -215,7 +252,7 @@ export function useServiceCatalog() {
 /** One incident: header, timeline, deliveries and the last recorded verdict. */
 export function useIncident(incidentId: string) {
     return useQuery({
-        ...orpc.inbox.incidentGet.queryOptions({
+        ...inboxEndpoints.incidentGet.queryOptions({
             input: { params: { incidentId } },
         }),
         placeholderData: keepPreviousData,
@@ -224,31 +261,49 @@ export function useIncident(incidentId: string) {
 
 /** "I am on it": `mutate({ params: { incidentId } })`. */
 export function useAcknowledgeIncident() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.incidentAck.mutationOptions(),
+        ...inboxEndpoints.incidentAck.mutationOptions(),
         label: 'Acknowledge incident',
         success: 'Incident acknowledged',
-        invalidate: refreshAll,
+        onSuccess: enhanced.incidentAck.withInvalidationOnSuccess(),
     })
 }
 
 /** Add a note: `mutate({ params: { incidentId }, body: { body } })`. */
 export function useAddIncidentNote() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.incidentNote.mutationOptions(),
+        ...inboxEndpoints.incidentNote.mutationOptions(),
         label: 'Add note',
         success: 'Note added',
-        invalidate: refreshAll,
+        onSuccess: enhanced.incidentNote.withInvalidationOnSuccess(),
     })
 }
 
 /** Close an incident: `mutate({ params: { incidentId }, body: { reason? } })`. */
 export function useCloseIncident() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.incidentClose.mutationOptions(),
+        ...inboxEndpoints.incidentClose.mutationOptions(),
         label: 'Close incident',
         success: 'Incident closed',
-        invalidate: refreshAll,
+        onSuccess: enhanced.incidentClose.withInvalidationOnSuccess(),
     })
 }
 
@@ -258,13 +313,19 @@ export function useCloseIncident() {
  * itself (`mutation.data`); the page shows it and refetches the incident.
  */
 export function useVerifyIncident() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.inbox.incidentVerify.mutationOptions(),
+        ...inboxEndpoints.incidentVerify.mutationOptions(),
         label: 'Verify recovery',
         success: (verdict) =>
             verdict.verified
                 ? 'Recovery verified'
                 : 'Recovery checked, not verified',
-        invalidate: refreshAll,
+        onSuccess: enhanced.incidentVerify.withInvalidationOnSuccess(),
     })
 }

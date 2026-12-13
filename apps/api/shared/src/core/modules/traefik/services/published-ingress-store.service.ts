@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { ingressLanePublications } from '@deployer/nest-schema/global/traefik/index'
+import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
 
 import {
     DatabasePort,

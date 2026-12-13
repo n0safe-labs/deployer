@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { bitbucketApps } from '@deployer/nest-schema/global/fleet/bitbucket-provider'
+import { bitbucketApps } from '@deployer/schema/global/fleet/bitbucket-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
 
 import {

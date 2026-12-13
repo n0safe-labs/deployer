@@ -17,7 +17,7 @@ import {
     authzRoles,
     roles,
     user,
-} from '@deployer/nest-schema/global/identity/index'
+} from '@deployer/schema/global/identity/index'
 
 import type { DatabaseShape } from '@identity/core/database/database.port'
 

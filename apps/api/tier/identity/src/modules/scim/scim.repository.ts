@@ -4,18 +4,18 @@ import { Context, Effect } from 'effect'
 import {
     authzGrants,
     authzRoles,
-} from '@deployer/nest-schema/global/identity/authz'
+} from '@deployer/schema/global/identity/authz'
 import {
     apikey,
     session,
     user,
-} from '@deployer/nest-schema/global/identity/auth'
+} from '@deployer/schema/global/identity/auth'
 import {
     scimGroups,
     scimUsers,
     type ScimGroupRow,
     type ScimUserRow,
-} from '@deployer/nest-schema/global/identity/scim'
+} from '@deployer/schema/global/identity/scim'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

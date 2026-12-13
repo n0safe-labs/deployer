@@ -13,7 +13,7 @@ import {
     type UpgradeRunInsert,
     type UpgradeRunRow,
     type UpgradeRunStepRecord,
-} from '@deployer/nest-schema/global/platform/upgrade-run'
+} from '@deployer/schema/global/platform/upgrade-run'
 import {
     DatabasePort,
     storage,

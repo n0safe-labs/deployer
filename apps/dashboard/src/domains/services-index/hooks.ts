@@ -5,9 +5,13 @@ import { useEffect, useState } from 'react'
 
 import type { ProjectServiceRow, ProjectSummary } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
+import { orpc } from '@/lib/orpc'
 import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { servicesIndexEndpoints } from './endpoints'
+import { servicesIndexInvalidations } from './invalidations'
 
 import {
     flattenServices,
@@ -125,7 +129,7 @@ function expectedServices(project: ProjectSummary): number {
 }
 
 async function readProject(project: ProjectSummary): Promise<ProjectRead> {
-    const detail = await orpcClient.projects.get({
+    const detail = await servicesIndexEndpoints.projectsGet.call({
         params: { projectId: project.id },
     })
     const detailServices = detail.services.map(toServiceSource)
@@ -145,8 +149,8 @@ async function readProject(project: ProjectSummary): Promise<ProjectRead> {
     let read: PageRead<ProjectServiceRow>
     try {
         read = await readAllPages(SERVICE_PAGE, (offset, limit) =>
-            orpcClient.services
-                .list({
+            servicesIndexEndpoints.servicesList
+                .call({
                     query: {
                         limit,
                         offset,
@@ -201,12 +205,18 @@ export interface AllServices {
 
 export function useAllServices(): AllServices {
     const queryClient = useQueryClient()
+    // Manual query (exception): the list is a paginated composition across
+    // projects, not one procedure read, so it keeps its suffixed key and
+    // hand-rolled `queryFn` over the aliased endpoint calls.
     const projectsQuery = useQuery({
-        queryKey: [...orpc.projects.list.key(), 'services-index'],
+        queryKey: [
+            ...servicesIndexEndpoints.projectsList.key(),
+            'services-index',
+        ],
         queryFn: () =>
             readAllPages(PROJECT_PAGE, (offset, limit) =>
-                orpcClient.projects
-                    .list({ query: { limit, offset } })
+                servicesIndexEndpoints.projectsList
+                    .call({ query: { limit, offset } })
                     .then((page) => ({
                         items: page.items,
                         total: page.total,
@@ -222,7 +232,7 @@ export function useAllServices(): AllServices {
     const details = useQueries({
         queries: projects.map((project, index) => ({
             queryKey: [
-                ...orpc.projects.get.key(),
+                ...servicesIndexEndpoints.projectsGet.key(),
                 'services-index',
                 project.id,
             ],
@@ -327,7 +337,7 @@ export function useServiceFacts(
 ): { facts: ReadonlyMap<string, ServiceFacts>; pending: boolean } {
     const results = useQueries({
         queries: refs.map((ref) => ({
-            ...orpc.services.get.queryOptions({
+            ...servicesIndexEndpoints.servicesGet.queryOptions({
                 input: { params: { serviceId: ref.serviceId } },
             }),
             staleTime: 30_000,
@@ -389,7 +399,7 @@ export function useCatalogFacts(refs: readonly { serviceId: string }[]): {
 } {
     const ids = [...new Set(refs.map((ref) => ref.serviceId))]
     const query = useQuery({
-        ...orpc.services.catalog.queryOptions({
+        ...servicesIndexEndpoints.catalog.queryOptions({
             input: {
                 query: {
                     serviceIds: ids,
@@ -422,7 +432,7 @@ export function useCatalogFacts(refs: readonly { serviceId: string }[]): {
 /** The declared dependency edges and the resolved deploy graph of one service. */
 export function useServiceDependencies(serviceId: string) {
     return useQuery({
-        ...orpc.services.dependencies.queryOptions({
+        ...servicesIndexEndpoints.dependencies.queryOptions({
             input: { params: { serviceId } },
         }),
         staleTime: 10_000,
@@ -431,7 +441,7 @@ export function useServiceDependencies(serviceId: string) {
 
 export function useServiceDependencyGraph(serviceId: string) {
     return useQuery({
-        ...orpc.services.dependencyGraph.queryOptions({
+        ...servicesIndexEndpoints.dependencyGraph.queryOptions({
             input: { params: { serviceId } },
         }),
         staleTime: 10_000,
@@ -439,6 +449,12 @@ export function useServiceDependencyGraph(serviceId: string) {
 }
 
 export function useAddServiceDependency(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesIndexEndpoints,
+        servicesIndexInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Add dependency',
         success: 'Dependency added',
@@ -446,39 +462,51 @@ export function useAddServiceDependency(serviceId: string) {
             dependsOnServiceId: string
             isRequired: boolean
         }) =>
-            orpcClient.services.addDependency({
+            servicesIndexEndpoints.addDependency.call({
                 params: { serviceId },
                 body,
             }),
-        invalidate: [orpc.services.key(), orpc.releases.key()],
+        onSuccess: enhanced.addDependency.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdateServiceDependency(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesIndexEndpoints,
+        servicesIndexInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update dependency',
         success: 'Dependency updated',
         mutationFn: (input: { dependencyId: string; isRequired: boolean }) =>
-            orpcClient.services.updateDependency({
+            servicesIndexEndpoints.updateDependency.call({
                 params: {
                     serviceId,
                     dependencyId: input.dependencyId,
                 },
                 body: { isRequired: input.isRequired },
             }),
-        invalidate: [orpc.services.key(), orpc.releases.key()],
+        onSuccess: enhanced.updateDependency.withInvalidationOnSuccess(),
     })
 }
 
 export function useRemoveServiceDependency(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        servicesIndexEndpoints,
+        servicesIndexInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Remove dependency',
         success: 'Dependency removed',
         mutationFn: (dependencyId: string) =>
-            orpcClient.services.removeDependency({
+            servicesIndexEndpoints.removeDependency.call({
                 params: { serviceId, dependencyId },
             }),
-        invalidate: [orpc.services.key(), orpc.releases.key()],
+        onSuccess: enhanced.removeDependency.withInvalidationOnSuccess(),
     })
 }
 
@@ -521,6 +549,9 @@ async function runBounded<T>(
     return failures
 }
 
+// Broad router keys for the manual paths only (bulk success/error above and
+// `useAllServices.refetch` below); every procedure call goes through
+// `servicesIndexEndpoints`.
 const AFTER_BULK = [
     orpc.services.key(),
     orpc.releases.key(),
@@ -536,6 +567,14 @@ function useBulk(options: {
     work: (ref: ServiceRef) => Promise<unknown>
 }) {
     const queryClient = useQueryClient()
+    // Composite exception: a bulk run fans out per-service calls through
+    // `work` (update / environments+trigger), so there is no single
+    // endpoint op to enhance. The AFTER_BULK set stays manual on both
+    // paths — a partial failure changed some services, so errors refresh too.
+    const refreshBulk = () => {
+        for (const queryKey of AFTER_BULK)
+            void queryClient.invalidateQueries({ queryKey })
+    }
     return useMutationToast({
         label: options.label,
         success: (data: { count: number }) => options.done(data.count),
@@ -549,12 +588,8 @@ function useBulk(options: {
             }
             return { count: refs.length }
         },
-        invalidate: AFTER_BULK,
-        // A partial failure still changed some services: refresh either way.
-        onError: () => {
-            for (const queryKey of AFTER_BULK)
-                void queryClient.invalidateQueries({ queryKey })
-        },
+        onSuccess: refreshBulk,
+        onError: refreshBulk,
     })
 }
 
@@ -566,7 +601,7 @@ export function useBulkPause() {
         label: 'Pause services',
         done: (count) => `${String(count)} ${plural(count)} paused`,
         work: (ref) =>
-            orpcClient.services.update({
+            servicesIndexEndpoints.update.call({
                 params: { serviceId: ref.serviceId },
                 body: { active: false },
             }),
@@ -579,7 +614,7 @@ export function useBulkResume() {
         label: 'Resume services',
         done: (count) => `${String(count)} ${plural(count)} resumed`,
         work: (ref) =>
-            orpcClient.services.update({
+            servicesIndexEndpoints.update.call({
                 params: { serviceId: ref.serviceId },
                 body: { active: true },
             }),
@@ -598,16 +633,17 @@ export function useBulkRedeploy() {
         label: 'Redeploy services',
         done: (count) => `${String(count)} ${plural(count)} redeploying`,
         work: async (ref) => {
-            const { environments } = await orpcClient.services.environments({
-                params: { serviceId: ref.serviceId },
-            })
+            const { environments } =
+                await servicesIndexEndpoints.environments.call({
+                    params: { serviceId: ref.serviceId },
+                })
             const target = resolveRedeployEnvironment(environments)
             if (target === null) {
                 throw new Error(
                     `Service '${ref.serviceId}' has no active environment to redeploy`
                 )
             }
-            return orpcClient.releases.trigger({
+            return servicesIndexEndpoints.releaseTrigger.call({
                 serviceId: ref.serviceId,
                 environmentId: target.id,
             })

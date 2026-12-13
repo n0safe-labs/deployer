@@ -5,7 +5,7 @@ import type {
     DsarRequestRow,
     NewComplianceEvidenceBundleRow,
     NewDsarRequestRow,
-} from '@deployer/nest-schema/global/platform/compliance'
+} from '@deployer/schema/global/platform/compliance'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {

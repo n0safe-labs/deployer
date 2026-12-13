@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     DatabasePort,
     storage,

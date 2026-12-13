@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { nodeNetworkConfig } from '@deployer/nest-schema/global/fleet/node-network-config'
+import { nodeNetworkConfig } from '@deployer/schema/global/fleet/node-network-config'
 
 import {
     storage,

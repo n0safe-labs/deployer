@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import type {
@@ -9,18 +13,15 @@ import type {
     ReleaseLogs,
 } from '@deployer/bff-contracts'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { liveOrpc } from '@/lib/live-orpc'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { releasesEndpoints } from './endpoints'
+import { releasesInvalidations } from './invalidations'
 import { mergeReleaseLogLines, releaseQueueJob } from './models'
-
-/** Every releases query: invalidating it refreshes the ledger, a release, its logs and the queue. */
-const ALL = [orpc.releases.key()] as const
-
-/** A new release moves the Board's rows and counts as well as the ledger. */
-const STARTED = [orpc.releases.key(), orpc.board.key()] as const
 
 /**
  * The ledger, one filtered page. A new filter keeps the rows on screen while the next page
@@ -28,7 +29,7 @@ const STARTED = [orpc.releases.key(), orpc.board.key()] as const
  */
 export function useReleases(input: ReleaseListInput) {
     return useQuery({
-        ...orpc.releases.list.queryOptions({ input: { query: input } }),
+        ...releasesEndpoints.list.queryOptions({ input: { query: input } }),
         placeholderData: keepPreviousData,
     })
 }
@@ -41,7 +42,7 @@ export function useReleases(input: ReleaseListInput) {
  */
 export function useRelease(id: string) {
     const query = useQuery({
-        ...orpc.releases.get.queryOptions({ input: { params: { id } } }),
+        ...releasesEndpoints.get.queryOptions({ input: { params: { id } } }),
         // No keepPreviousData: the release id is the identity of this query. Keeping the
         // previous release's data while the next one loads let header actions submit the
         // PREVIOUS release id after navigating. A skeleton for the new id is correct.
@@ -74,7 +75,7 @@ export function useReleaseLogs(
     enabled = true
 ) {
     return useQuery({
-        ...orpc.releases.logs.queryOptions({
+        ...releasesEndpoints.logs.queryOptions({
             input: {
                 params: { id },
                 query: {
@@ -100,7 +101,9 @@ export function useReleaseLogs(
  */
 export function useReleasePassport(id: string, options: { enabled: boolean }) {
     return useQuery({
-        ...orpc.releases.passport.queryOptions({ input: { params: { id } } }),
+        ...releasesEndpoints.passport.queryOptions({
+            input: { params: { id } },
+        }),
         enabled: options.enabled,
     })
 }
@@ -112,15 +115,19 @@ export function useReleasePassport(id: string, options: { enabled: boolean }) {
  * the only trigger. It is read-only — no retry or rollback is started here.
  */
 export function useDiagnoseRelease() {
-    return useMutation({
-        ...orpc.releases.diagnose.mutationOptions(),
-    })
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutation(enhanced.diagnose.mutationOptions())
 }
 
 /** Production releases waiting for a decision. */
 export function useReleaseApprovals() {
     return useQuery({
-        ...orpc.releases.approvals.queryOptions(),
+        ...releasesEndpoints.approvals.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -131,7 +138,7 @@ export function useReleaseApprovals() {
  */
 export function useReleaseQueue() {
     return useQuery({
-        ...orpc.releases.queueSnapshot.queryOptions({
+        ...releasesEndpoints.queueSnapshot.queryOptions({
             input: { query: { limit: 100 } },
         }),
         placeholderData: keepPreviousData,
@@ -147,7 +154,7 @@ export function useReleaseQueue() {
  */
 export function useReleaseQueueJob(releaseId: string, enabled: boolean) {
     return useQuery({
-        ...orpc.releases.queueSnapshot.queryOptions({
+        ...releasesEndpoints.queueSnapshot.queryOptions({
             input: { query: { limit: 100 } },
         }),
         enabled,
@@ -163,7 +170,7 @@ export function useReleaseQueueJob(releaseId: string, enabled: boolean) {
 
 export function useReleasePreviews(projectId: string | undefined) {
     return useQuery({
-        ...orpc.releases.previews.queryOptions({
+        ...releasesEndpoints.previews.queryOptions({
             input: { query: projectId === undefined ? {} : { projectId } },
         }),
         placeholderData: keepPreviousData,
@@ -172,7 +179,9 @@ export function useReleasePreviews(projectId: string | undefined) {
 
 export function useReleaseInsights(range: '1d' | '3d' | '7d' | '30d' | '90d') {
     return useQuery({
-        ...orpc.releases.insights.queryOptions({ input: { query: { range } } }),
+        ...releasesEndpoints.insights.queryOptions({
+            input: { query: { range } },
+        }),
         placeholderData: keepPreviousData,
     })
 }
@@ -183,6 +192,12 @@ export function useReleaseInsights(range: '1d' | '3d' | '7d' | '30d' | '90d') {
 export function useTriggerRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Start deployment',
         success: 'Deployment started',
@@ -192,9 +207,10 @@ export function useTriggerRelease(
             environmentId: string
             branch?: string
             commitSha?: string
-        }) => orpcClient.releases.trigger(input),
-        invalidate: STARTED,
-        onSuccess: (started) => options.onStarted?.(started.releaseId),
+        }) => releasesEndpoints.trigger.call(input),
+        onSuccess: enhanced.trigger.withInvalidationOnSuccess((started) =>
+            options.onStarted?.((started as { releaseId: string }).releaseId)
+        ),
     })
 }
 
@@ -203,13 +219,23 @@ export function useTriggerRelease(
  * and its approval, freeze and scan verdicts. A read, so it never invalidates.
  */
 export function useDryRunRelease() {
-    return useMutation({
-        ...orpc.releases.dryRun.mutationOptions(),
-    })
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutation(enhanced.dryRun.mutationOptions())
 }
 
 /** Advance or abort the live canary ramp. The runtime accepts both only while it runs. */
 export function useCanaryRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Canary',
         success: (result: ReleaseCanaryResult) =>
@@ -221,7 +247,7 @@ export function useCanaryRelease(options: { onDone?: () => void } = {}) {
             action: 'promote' | 'abort'
             reason?: string
         }) =>
-            orpcClient.releases.canary({
+            releasesEndpoints.canary.call({
                 params: { id: input.id },
                 body: {
                     action: input.action,
@@ -230,42 +256,63 @@ export function useCanaryRelease(options: { onDone?: () => void } = {}) {
                         : { reason: input.reason }),
                 },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.canary.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useCancelRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Cancel deployment',
         success: 'Deployment cancelled',
         mutationFn: (input: { id: string; reason?: string }) =>
-            orpcClient.releases.cancel({
+            releasesEndpoints.cancel.call({
                 params: { id: input.id },
                 body:
                     input.reason === undefined ? {} : { reason: input.reason },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.cancel.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useRetryRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Retry deployment',
         success: 'Deployment retried',
         mutationFn: (input: { id: string }) =>
-            orpcClient.releases.retry({ params: { id: input.id } }),
-        invalidate: ALL,
-        onSuccess: (started) => options.onStarted?.(started.id),
+            releasesEndpoints.retry.call({ params: { id: input.id } }),
+        onSuccess: enhanced.retry.withInvalidationOnSuccess((started) =>
+            options.onStarted?.((started as { id: string }).id)
+        ),
     })
 }
 
 export function useRollbackRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Roll back deployment',
         success: 'Rolled back',
@@ -274,7 +321,7 @@ export function useRollbackRelease(
             targetId: string
             reason?: string
         }) =>
-            orpcClient.releases.rollback({
+            releasesEndpoints.rollback.call({
                 params: { id: input.id },
                 body: {
                     targetId: input.targetId,
@@ -283,8 +330,9 @@ export function useRollbackRelease(
                         : { reason: input.reason }),
                 },
             }),
-        invalidate: ALL,
-        onSuccess: (started) => options.onStarted?.(started.id),
+        onSuccess: enhanced.rollback.withInvalidationOnSuccess((started) =>
+            options.onStarted?.((started as { id: string }).id)
+        ),
     })
 }
 
@@ -295,21 +343,34 @@ export function useRollbackRelease(
 export function useReplayRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Replay deployment',
         success: 'Replay requested',
         mutationFn: (input: { id: string; reason?: string }) =>
-            orpcClient.releases.replay({
+            releasesEndpoints.replay.call({
                 params: { id: input.id },
                 body:
                     input.reason === undefined ? {} : { reason: input.reason },
             }),
-        invalidate: ALL,
-        onSuccess: (started) => options.onStarted?.(started.id),
+        onSuccess: enhanced.replay.withInvalidationOnSuccess((started) =>
+            options.onStarted?.((started as { id: string }).id)
+        ),
     })
 }
 
 export function useApproveRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Approve deployment',
         // A quorum gate can stay parked after this vote: only the server's answer says
@@ -321,19 +382,26 @@ export function useApproveRelease(options: { onDone?: () => void } = {}) {
                   ? 'Approval recorded — waiting for the remaining approvers'
                   : 'Deployment approval updated',
         mutationFn: (input: { id: string; comment?: string }) =>
-            orpcClient.releases.approve({
+            releasesEndpoints.approve.call({
                 params: { id: input.id },
                 body:
                     input.comment === undefined
                         ? {}
                         : { comment: input.comment },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.approve.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useRejectRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Reject deployment',
         success: (result) =>
@@ -341,12 +409,13 @@ export function useRejectRelease(options: { onDone?: () => void } = {}) {
                 ? 'Deployment rejected'
                 : 'Deployment approval updated',
         mutationFn: (input: { id: string; reason: string }) =>
-            orpcClient.releases.reject({
+            releasesEndpoints.reject.call({
                 params: { id: input.id },
                 body: { reason: input.reason },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.reject.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
@@ -356,6 +425,12 @@ export function useRejectRelease(options: { onDone?: () => void } = {}) {
  * only gate this screen honours.
  */
 export function useBreakGlassRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Break glass',
         // The gate can refuse to release the deployment: say what the server recorded,
@@ -365,23 +440,30 @@ export function useBreakGlassRelease(options: { onDone?: () => void } = {}) {
                 ? 'Deployment released with break glass'
                 : 'Break glass recorded — the deployment stays stopped',
         mutationFn: (input: { id: string; reason: string }) =>
-            orpcClient.releases.breakGlass({
+            releasesEndpoints.breakGlass.call({
                 params: { id: input.id },
                 body: { reason: input.reason },
             }),
-        invalidate: ALL,
-        onSuccess: () => options.onDone?.(),
+        onSuccess: enhanced.breakGlass.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
     })
 }
 
 export function useProbeRelease() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Check health',
         success: (probe) =>
             probe.ok ? 'Health check passed' : 'Health check failed',
         mutationFn: (input: { id: string }) =>
-            orpcClient.releases.probe({ params: { id: input.id } }),
-        invalidate: ALL,
+            releasesEndpoints.probe.call({ params: { id: input.id } }),
+        onSuccess: enhanced.probe.withInvalidationOnSuccess(() => undefined),
     })
 }
 
@@ -394,7 +476,7 @@ export function useDownloadReleaseLogs() {
                 ? 'Log downloaded, cut at the limit'
                 : 'Log downloaded',
         mutationFn: async (input: { id: string }) => {
-            const file = await orpcClient.releases.logsDownload({
+            const file = await releasesEndpoints.logsDownload.call({
                 params: { id: input.id },
             })
             const url = URL.createObjectURL(
@@ -413,28 +495,44 @@ export function useDownloadReleaseLogs() {
 }
 
 export function useExtendPreview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Extend preview',
         success: 'Preview extended',
         mutationFn: (input: { id: string; hours: number }) =>
-            orpcClient.releases.previewExtend({
+            releasesEndpoints.previewExtend.call({
                 params: { id: input.id },
                 body: { hours: input.hours },
             }),
-        invalidate: ALL,
+        onSuccess: enhanced.previewExtend.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useDestroyPreview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Destroy preview',
         success: 'Preview destroyed',
         mutationFn: (input: { id: string }) =>
-            orpcClient.releases.previewDestroy({
+            releasesEndpoints.previewDestroy.call({
                 params: { id: input.id },
                 body: {},
             }),
-        invalidate: ALL,
+        onSuccess: enhanced.previewDestroy.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 

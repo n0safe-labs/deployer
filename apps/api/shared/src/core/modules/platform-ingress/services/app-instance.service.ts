@@ -13,7 +13,7 @@ import { Context, Effect } from 'effect'
 import {
     appInstances,
     type AppInstanceEntity,
-} from '@deployer/nest-schema/global/platform/app-instance'
+} from '@deployer/schema/global/platform/app-instance'
 
 import {
     storage,

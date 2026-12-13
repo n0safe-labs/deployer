@@ -38,7 +38,8 @@ export class HealthTransitionSubscriber extends Context.Service<
             private readonly registry: Pick<HealthRegistryShape, 'changes'>,
             private readonly publisher: HealthEventPublisher | null,
             private readonly serviceName: string = process.env.SERVICE_NAME ??
-                'svc-health',
+                process.env.OTEL_SERVICE_NAME ??
+                'unknown-service',
             private readonly now: () => Date = () => new Date()
         ) {}
 
@@ -55,8 +56,13 @@ export class HealthTransitionSubscriber extends Context.Service<
         }
 
         private publish(snapshot: HealthSnapshot): Effect.Effect<void> {
+            // This snapshot is the PROCESS's own dependency health, not a deployed project
+            // service. `service.down` belongs to fleet's probe; reusing it made the tier's
+            // own memory/disk transitions appear in the /projects attention inbox.
             const eventType =
-                snapshot.status === 'up' ? 'service.up' : 'service.down'
+                snapshot.status === 'up'
+                    ? 'platform.health.up'
+                    : 'platform.health.down'
             const changed = snapshot.indicators
                 .filter((indicator) => indicator.status !== 'up')
                 .map((indicator) => indicator.name)

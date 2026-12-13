@@ -6,7 +6,7 @@ import { Context, Effect } from 'effect'
 import {
     eventConsumerDeliveries,
     localEventOutbox,
-} from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/runtime/runtime'
 
 import {
     DatabasePort,

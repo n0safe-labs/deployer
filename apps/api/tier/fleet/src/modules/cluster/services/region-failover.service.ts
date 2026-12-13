@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { RegionFailoverDecisionRow } from '@deployer/nest-schema/global/fleet/region-failover-decision'
+import type { RegionFailoverDecisionRow } from '@deployer/schema/global/fleet/region-failover-decision'
 import type {
     DatabasePort,
     StorageFailure,

@@ -16,9 +16,13 @@ import type {
     ManagedDatabaseEngine,
 } from '@deployer/contracts-entities'
 
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { databasesEndpoints } from './endpoints'
+import { databasesInvalidations } from './invalidations'
 
 /**
  * The `/databases` screen's data.
@@ -29,7 +33,11 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * write. Nothing here polls.
  */
 
-/** Every managed-database read and write. A write may move the detail, list or a tab. */
+/**
+ * The broad database scope, kept only for the two manual paths the trio
+ * does not cover: the import-progress stream invalidating on a terminal
+ * row, and (via `DATABASE_CREATED`) a failed create's error path.
+ */
 const DATABASES = [orpc.databases.key()] as const
 
 /** Creating the listing service also moves the groups tree and the services list. */
@@ -41,14 +49,14 @@ const DATABASE_CREATED = [
 
 export function useDatabases(input: DatabaseListInput) {
     return useQuery({
-        ...orpc.databases.list.queryOptions({ input: { query: input } }),
+        ...databasesEndpoints.list.queryOptions({ input: { query: input } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useDatabase(databaseId: string) {
     return useQuery({
-        ...orpc.databases.findById.queryOptions({
+        ...databasesEndpoints.findById.queryOptions({
             input: { params: { id: databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -72,13 +80,13 @@ export interface DatabaseProjectOption {
  */
 export function useDatabaseProjectChoices() {
     const projects = useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...databasesEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         placeholderData: keepPreviousData,
     })
     const tree = useQuery({
-        ...orpc.groups.tree.queryOptions({ input: {} }),
+        ...databasesEndpoints.groupsTree.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
     const groups = tree.data?.groups ?? []
@@ -136,11 +144,15 @@ export function useCreateManagedDatabase(
 ) {
     const prepared = useRef(new Map<string, string>())
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast<ManagedDatabase, Error, CreateManagedDatabaseInput>(
         {
             label: 'Create database',
             success: (database) => `${database.name} created`,
-            invalidate: DATABASE_CREATED,
             mutationFn: async (input) => {
                 const defaults = MANAGED_DATABASE_DEFAULTS[input.engine]
                 const serviceKey = `${input.projectId}:${input.name}`
@@ -157,7 +169,7 @@ export function useCreateManagedDatabase(
                     serviceId = service.id
                     prepared.current.set(serviceKey, serviceId)
                 }
-                const response = (await orpcClient.databases.create({
+                const response = (await databasesEndpoints.create.call({
                     projectId: input.projectId,
                     serviceId,
                     name: input.name,
@@ -174,12 +186,19 @@ export function useCreateManagedDatabase(
                 })) as unknown as ManagedDatabase | { body: ManagedDatabase }
                 return 'body' in response ? response.body : response
             },
-            onSuccess: (database) => {
-                prepared.current.clear()
-                onCreated?.(database)
-            },
+            onSuccess: enhanced.create.withInvalidationOnSuccess?.(
+                (database) => {
+                    prepared.current.clear()
+                    // The invalidation wrapper types its callback data as
+                    // `unknown` (see domains/access/hooks.ts for the same
+                    // cast); this mutation's output is `ManagedDatabase`.
+                    onCreated?.(database as ManagedDatabase)
+                }
+            ),
             onError: () => {
-                // A failed provision can still leave the service row and a failed database row.
+                // Preserved error-path invalidation (the success path is
+                // declarative now): a failed provision can still leave the
+                // service row and a failed database row.
                 for (const key of DATABASE_CREATED) {
                     void queryClient.invalidateQueries({ queryKey: key })
                 }
@@ -191,49 +210,232 @@ export function useCreateManagedDatabase(
 // ── lifecycle ───────────────────────────────────────────────────────────────
 
 export function useStartDatabase() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Start database',
         success: 'Database started',
         mutationFn: (databaseId: string) =>
-            orpcClient.databases.start({ params: { id: databaseId } }),
-        invalidate: DATABASES,
+            databasesEndpoints.start.call({ params: { id: databaseId } }),
+        onSuccess: enhanced.start.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useStopDatabase() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Stop database',
         success: 'Database stopped',
         mutationFn: (databaseId: string) =>
-            orpcClient.databases.stop({ params: { id: databaseId } }),
-        invalidate: DATABASES,
+            databasesEndpoints.stop.call({ params: { id: databaseId } }),
+        onSuccess: enhanced.stop.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useRestartDatabase() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Restart database',
         success: 'Database restarted',
         mutationFn: (databaseId: string) =>
-            orpcClient.databases.restart({ params: { id: databaseId } }),
-        invalidate: DATABASES,
+            databasesEndpoints.restart.call({ params: { id: databaseId } }),
+        onSuccess: enhanced.restart.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useDeleteDatabase(onDeleted?: () => void) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete database',
         success: (result) => result.message ?? 'Database deleted',
-        mutationFn: (databaseId: string) =>
-            orpcClient.databases.delete({ params: { id: databaseId } }),
-        invalidate: [
-            orpc.databases.key(),
-            orpc.services.key(),
-            orpc.groups.key(),
-        ],
-        onSuccess: () => {
+        mutationFn: (input: {
+            id: string
+            confirmationToken: string
+            keepVolume: boolean
+        }) =>
+            databasesEndpoints.delete.call({
+                params: { id: input.id },
+                body: {
+                    confirmationToken: input.confirmationToken,
+                    keepVolume: input.keepVolume,
+                },
+            }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
             onDeleted?.()
+        }),
+    })
+}
+
+// ── lifecycle ledger (C08) ──────────────────────────────────────────────────
+
+/** The operation history, newest first. No polling: a write invalidates it. */
+export function useDatabaseOperations(databaseId: string, enabled = true) {
+    return useQuery({
+        ...databasesEndpoints.operations.queryOptions({
+            input: { params: { id: databaseId }, query: { limit: 25 } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: enabled && databaseId !== '',
+    })
+}
+
+export function useDatabaseOperation(
+    databaseId: string,
+    operationId: string | null
+) {
+    return useQuery({
+        ...databasesEndpoints.operation.queryOptions({
+            input: {
+                params: { id: databaseId, operationId: operationId ?? '' },
+            },
+        }),
+        enabled: operationId !== null && databaseId !== '',
+    })
+}
+
+/**
+ * The real health read. `ready` only appears after the runtime's in-container
+ * probe answered; a recorded `running` row with no task reads `unreachable`.
+ */
+export function useDatabaseHealth(databaseId: string, enabled = true) {
+    return useQuery({
+        ...databasesEndpoints.health.queryOptions({
+            input: { params: { id: databaseId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: enabled && databaseId !== '',
+    })
+}
+
+export function useResizeDatabase(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Resize database',
+        success: 'Database resize applied',
+        mutationFn: (input: { cpuMillicores: number; memoryMb: number }) =>
+            databasesEndpoints.resize.call({
+                params: { id: databaseId },
+                body: input,
+            }),
+        onSuccess: enhanced.resize.withInvalidationOnSuccess?.(() => {}),
+    })
+}
+
+/**
+ * A same-engine, same-major image update. A major change is refused by the
+ * runtime with `engine_upgrade_requires_restore`; the tab shows the manual
+ * path instead of pretending an in-place upgrade exists.
+ */
+export function useUpgradeDatabaseEngine(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Update database engine',
+        success: 'Engine image updated',
+        mutationFn: (image: string) =>
+            databasesEndpoints.upgradeEngine.call({
+                params: { id: databaseId },
+                body: { image },
+            }),
+        onSuccess: enhanced.upgradeEngine.withInvalidationOnSuccess?.(() => {}),
+    })
+}
+
+/** A manual rotation; the runtime never returns the new password. */
+export function useRotateDatabaseCredentials(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Rotate database credentials',
+        success:
+            'Database credentials rotated; redeploy services to pick them up',
+        mutationFn: () =>
+            databasesEndpoints.rotateCredentials.call({
+                params: { id: databaseId },
+            }),
+        onSuccess: enhanced.rotateCredentials.withInvalidationOnSuccess?.(
+            () => {}
+        ),
+    })
+}
+
+export function useRestoreDatabaseBackup(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Restore backup',
+        success: 'Backup restored and probed',
+        mutationFn: (executionId: string) =>
+            databasesEndpoints.restore.call({
+                params: { id: databaseId },
+                body: { executionId, confirm: true },
+            }),
+        onSuccess: enhanced.restore.withInvalidationOnSuccess?.(() => {}),
+        onError: () => {
+            // Preserved error-path invalidation: a refused/failed restore
+            // is still a ledger row worth showing.
+            void queryClient.invalidateQueries({
+                queryKey: orpc.databases.key(),
+            })
         },
+    })
+}
+
+/**
+ * The delete plan: dependents plus the one-shot token (10 minutes). The token
+ * lives in component state only — it is never stored, cached or put in the URL.
+ */
+export function useDatabaseDeletePlan(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Plan database deletion',
+        success: 'Delete plan ready',
+        mutationFn: () =>
+            databasesEndpoints.deletePlan.call({
+                params: { id: databaseId },
+            }),
+        onSuccess: enhanced.deletePlan.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -259,7 +461,7 @@ export function useRevealConnectionString() {
  */
 export function useDatabaseConnectionHelper(databaseId: string) {
     return useQuery({
-        ...orpc.databases.connectionHelper.queryOptions({
+        ...databasesEndpoints.connectionHelper.queryOptions({
             input: { params: { id: databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -271,7 +473,7 @@ export function useDatabaseConnectionHelper(databaseId: string) {
 
 export function useDatabaseImports(databaseId: string, enabled = true) {
     return useQuery({
-        ...orpc.databases.importExecutionList.queryOptions({
+        ...databasesEndpoints.importExecutionList.queryOptions({
             input: { params: { id: databaseId }, query: { limit: 20 } },
         }),
         placeholderData: keepPreviousData,
@@ -304,6 +506,11 @@ function messageOf(error: unknown): string {
  */
 export function useImportDatabaseDump(databaseId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Import dump',
         success: (execution) =>
@@ -311,7 +518,7 @@ export function useImportDatabaseDump(databaseId: string) {
                 ? `Imported ${String(execution.sizeBytes)} bytes`
                 : 'The import was accepted and is running',
         mutationFn: async (input: ImportDatabaseDumpInput) => {
-            const execution = await orpcClient.databases.importDump({
+            const execution = await databasesEndpoints.importDump.call({
                 params: { id: databaseId },
                 body: input,
             })
@@ -323,8 +530,9 @@ export function useImportDatabaseDump(databaseId: string) {
             }
             return execution
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.importDump.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
+            // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -352,7 +560,7 @@ export function useDatabaseImportProgress(
     // row after a reload and keeps a terminal result visible without opening a
     // subscription to a job that no longer changes.
     const job = useQuery({
-        ...orpc.databases.importExecutionGet.queryOptions({
+        ...databasesEndpoints.importExecutionGet.queryOptions({
             input: {
                 params: {
                     id: databaseId,
@@ -422,7 +630,7 @@ export function useDatabaseImportProgress(
 
 export function useDatabaseBackupSchedules(databaseId: string) {
     return useQuery({
-        ...orpc.databases.backupScheduleList.queryOptions({
+        ...databasesEndpoints.backupScheduleList.queryOptions({
             input: { query: { databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -432,7 +640,7 @@ export function useDatabaseBackupSchedules(databaseId: string) {
 
 export function useDatabaseBackupExecutions(databaseId: string) {
     return useQuery({
-        ...orpc.databases.backupExecutionList.queryOptions({
+        ...databasesEndpoints.backupExecutionList.queryOptions({
             input: { query: { databaseId, limit: 50 } },
         }),
         placeholderData: keepPreviousData,
@@ -441,24 +649,40 @@ export function useDatabaseBackupExecutions(databaseId: string) {
 }
 
 export function useCreateDatabaseBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Add backup schedule',
         success: 'Backup schedule added',
         mutationFn: (input: DatabaseBackupScheduleCreateInput) =>
-            orpcClient.databases.backupScheduleCreate(input),
-        invalidate: DATABASES,
+            databasesEndpoints.backupScheduleCreate.call(input),
+        onSuccess: enhanced.backupScheduleCreate.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 
 export function useDeleteDatabaseBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete backup schedule',
         success: 'Backup schedule deleted',
         mutationFn: (scheduleId: string) =>
-            orpcClient.databases.backupScheduleDelete({
+            databasesEndpoints.backupScheduleDelete.call({
                 params: { id: scheduleId },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.backupScheduleDelete.withInvalidationOnSuccess?.(
+            () => {}
+        ),
     })
 }
 
@@ -469,20 +693,26 @@ export function useDeleteDatabaseBackupSchedule() {
  */
 export function useDrillDatabaseBackup() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Verify backup',
         success: (outcome) => outcome.message,
         mutationFn: (input: { databaseId: string; executionId?: string }) =>
-            orpcClient.databases.backupDrill({
+            databasesEndpoints.backupDrill.call({
                 params: { id: input.databaseId },
                 body:
                     input.executionId === undefined
                         ? {}
                         : { executionId: input.executionId },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.backupDrill.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
-            // A failed drill is still a row with the failure recorded.
+            // Preserved error-path invalidation: a failed drill is still a
+            // row with the failure recorded.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -492,6 +722,11 @@ export function useDrillDatabaseBackup() {
 
 export function useRunDatabaseBackup() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Back up database',
         success: (execution) =>
@@ -502,7 +737,7 @@ export function useRunDatabaseBackup() {
             databaseId: string
             scheduleId?: string
         }) => {
-            const execution = await orpcClient.databases.backupRun({
+            const execution = await databasesEndpoints.backupRun.call({
                 params: { id: input.databaseId },
                 body:
                     input.scheduleId === undefined
@@ -518,9 +753,10 @@ export function useRunDatabaseBackup() {
             }
             return execution
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.backupRun.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
-            // The failed execution is still a row worth showing.
+            // Preserved error-path invalidation: the failed execution is
+            // still a row worth showing.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -532,7 +768,7 @@ export function useRunDatabaseBackup() {
 
 export function useDatabasePitr(databaseId: string, enabled: boolean) {
     return useQuery({
-        ...orpc.databases.pitrStatus.queryOptions({
+        ...databasesEndpoints.pitrStatus.queryOptions({
             input: { params: { id: databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -542,7 +778,7 @@ export function useDatabasePitr(databaseId: string, enabled: boolean) {
 
 export function useDatabasePitrWal(databaseId: string, enabled: boolean) {
     return useQuery({
-        ...orpc.databases.pitrWal.queryOptions({
+        ...databasesEndpoints.pitrWal.queryOptions({
             input: { params: { id: databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -551,6 +787,12 @@ export function useDatabasePitrWal(databaseId: string, enabled: boolean) {
 }
 
 export function useEnableDatabasePitr() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Enable point-in-time recovery',
         success: 'Point-in-time recovery enabled',
@@ -558,26 +800,39 @@ export function useEnableDatabasePitr() {
             databaseId: string
             body?: DatabasePitrEnableInput
         }) =>
-            orpcClient.databases.pitrEnable({
+            databasesEndpoints.pitrEnable.call({
                 params: { id: input.databaseId },
                 body: input.body ?? {},
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.pitrEnable.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useDisableDatabasePitr() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Disable point-in-time recovery',
         success: 'Point-in-time recovery disabled; the archive was kept',
         mutationFn: (databaseId: string) =>
-            orpcClient.databases.pitrDisable({ params: { id: databaseId } }),
-        invalidate: DATABASES,
+            databasesEndpoints.pitrDisable.call({
+                params: { id: databaseId },
+            }),
+        onSuccess: enhanced.pitrDisable.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useTakeDatabaseBaseBackup() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Take base backup',
         success: (base) =>
@@ -585,7 +840,7 @@ export function useTakeDatabaseBaseBackup() {
                 ? 'Base backup completed'
                 : 'Base backup running',
         mutationFn: async (databaseId: string) => {
-            const base = await orpcClient.databases.pitrBaseBackup({
+            const base = await databasesEndpoints.pitrBaseBackup.call({
                 params: { id: databaseId },
             })
             if (base.status === 'failed') {
@@ -596,8 +851,11 @@ export function useTakeDatabaseBaseBackup() {
             }
             return base
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.pitrBaseBackup.withInvalidationOnSuccess?.(
+            () => {}
+        ),
         onError: () => {
+            // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -618,15 +876,21 @@ export function usePlanDatabaseRestore(databaseId: string) {
 }
 
 export function useExecuteDatabaseRestore(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Restore database',
         success: (result) => result.message,
         mutationFn: (input: { targetTime: Date; confirm: boolean }) =>
-            orpcClient.databases.pitrRestore({
+            databasesEndpoints.pitrRestore.call({
                 params: { id: databaseId },
                 body: { targetTime: input.targetTime, confirm: input.confirm },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.pitrRestore.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -634,7 +898,7 @@ export function useExecuteDatabaseRestore(databaseId: string) {
 
 export function useDatabaseHa(databaseId: string) {
     return useQuery({
-        ...orpc.databases.haStatus.queryOptions({
+        ...databasesEndpoints.haStatus.queryOptions({
             input: { params: { id: databaseId } },
         }),
         placeholderData: keepPreviousData,
@@ -644,11 +908,16 @@ export function useDatabaseHa(databaseId: string) {
 
 export function useEnableDatabaseHa(databaseId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Enable high availability',
         success: (status) => status.message,
         mutationFn: async (input: DatabaseHaEnableInput) => {
-            const status = await orpcClient.databases.haEnable({
+            const status = await databasesEndpoints.haEnable.call({
                 params: { id: databaseId },
                 body: input,
             })
@@ -661,8 +930,9 @@ export function useEnableDatabaseHa(databaseId: string) {
             }
             return status
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.haEnable.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
+            // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -672,11 +942,16 @@ export function useEnableDatabaseHa(databaseId: string) {
 
 export function useDisableDatabaseHa(databaseId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Disable high availability',
         success: (status) => status.message,
         mutationFn: async () => {
-            const status = await orpcClient.databases.haDisable({
+            const status = await databasesEndpoints.haDisable.call({
                 params: { id: databaseId },
             })
             if (status.status === 'failed') {
@@ -684,8 +959,9 @@ export function useDisableDatabaseHa(databaseId: string) {
             }
             return status
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.haDisable.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
+            // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -694,14 +970,20 @@ export function useDisableDatabaseHa(databaseId: string) {
 }
 
 export function useFailoverDatabase(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Fail over database',
         success: (result) => result.message,
         mutationFn: () =>
-            orpcClient.databases.haFailover({
+            databasesEndpoints.haFailover.call({
                 params: { id: databaseId },
                 body: { confirm: true },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.haFailover.withInvalidationOnSuccess?.(() => {}),
     })
 }

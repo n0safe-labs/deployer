@@ -28,10 +28,12 @@ import {
     type ServiceRuntimeVolumeBackupDownload,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { serviceConfigEndpoints } from './endpoints'
+import { serviceConfigInvalidations } from './invalidations'
 import { toYaml, validateLimits, type YamlValue } from './model'
 
 const runtimeKey = (serviceId: string) =>
@@ -42,7 +44,7 @@ export function useRuntimeOverview(
     options: { enabled?: boolean } = {}
 ) {
     return useQuery({
-        ...orpc.serviceRuntime.overview.queryOptions({
+        ...serviceConfigEndpoints.runtimeOverview.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -57,7 +59,7 @@ export function useRuntimeOverview(
  */
 export function useRuntimePlacement(serviceId: string) {
     return useQuery({
-        ...orpc.serviceRuntime.placement.queryOptions({
+        ...serviceConfigEndpoints.runtimePlacement.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -67,18 +69,25 @@ export function useRuntimePlacement(serviceId: string) {
 
 export function useSaveRuntime(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save runtime settings',
         success:
             'Runtime settings saved. Deployment settings apply on the next rollout; autoscaling applies on its next pass.',
         mutationFn: (body: ServiceRuntimeSaveBody) =>
-            orpcClient.serviceRuntime.save({ params: { serviceId }, body }),
-        invalidate: [orpc.serviceRuntime.key(), orpc.services.key()],
-        onSuccess: () => {
+            serviceConfigEndpoints.runtimeSave.call({
+                params: { serviceId },
+                body,
+            }),
+        onSuccess: enhanced.runtimeSave.withInvalidationOnSuccess(() => {
             void queryClient.invalidateQueries({
                 queryKey: runtimeKey(serviceId),
             })
-        },
+        }),
     })
 }
 
@@ -86,7 +95,7 @@ export function useSaveRuntime(serviceId: string) {
 
 export function useRuntimeVolumes(serviceId: string) {
     return useQuery({
-        ...orpc.serviceRuntime.volumes.queryOptions({
+        ...serviceConfigEndpoints.runtimeVolumes.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -96,7 +105,7 @@ export function useRuntimeVolumes(serviceId: string) {
 
 export function useRuntimeVolumeBackups(serviceId: string) {
     return useQuery({
-        ...orpc.serviceRuntime.backups.queryOptions({
+        ...serviceConfigEndpoints.runtimeBackups.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -106,75 +115,97 @@ export function useRuntimeVolumeBackups(serviceId: string) {
 
 export function useCreateVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Back up volume',
         success: (backup) => `Backup of ${backup.volumeName} created`,
         mutationFn: (volumeName: string) =>
-            orpcClient.serviceRuntime.createBackup({
+            serviceConfigEndpoints.runtimeCreateBackup.call({
                 params: { serviceId },
                 body: { volumeName },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        },
+        onSuccess: enhanced.runtimeCreateBackup.withInvalidationOnSuccess(
+            () => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+            }
+        ),
     })
 }
 
 export function useCopyVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Copy volume backup to destination',
         success: (result) => result.message,
         mutationFn: (backupId: string) =>
-            orpcClient.serviceRuntime.copyBackup({
+            serviceConfigEndpoints.runtimeCopyBackup.call({
                 params: { serviceId, backupId },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
+        onSuccess: enhanced.runtimeCopyBackup.withInvalidationOnSuccess(() => {
             void queryClient.invalidateQueries({
                 queryKey: runtimeKey(serviceId),
             })
-        },
+        }),
     })
 }
 
 export function useRestoreVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Restore volume backup',
         success: (result) => result.message,
         mutationFn: (input: { backupId: string; confirm: boolean }) =>
-            orpcClient.serviceRuntime.restoreBackup({
+            serviceConfigEndpoints.runtimeRestoreBackup.call({
                 params: { serviceId, backupId: input.backupId },
                 body: { confirm: input.confirm },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        },
+        onSuccess: enhanced.runtimeRestoreBackup.withInvalidationOnSuccess(
+            () => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+            }
+        ),
     })
 }
 
 export function useDeleteVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete volume backup',
         success: (result) => result.message,
         mutationFn: (backupId: string) =>
-            orpcClient.serviceRuntime.deleteBackup({
+            serviceConfigEndpoints.runtimeDeleteBackup.call({
                 params: { serviceId, backupId },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        },
+        onSuccess: enhanced.runtimeDeleteBackup.withInvalidationOnSuccess(
+            () => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+            }
+        ),
     })
 }
 
@@ -184,19 +215,23 @@ export function useDeleteVolumeBackup(serviceId: string) {
  */
 export function useDrillVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Run volume restore drill',
         success: (result) => result.message,
         mutationFn: (backupId: string) =>
-            orpcClient.serviceRuntime.drillBackup({
+            serviceConfigEndpoints.runtimeDrillBackup.call({
                 params: { serviceId, backupId },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
+        onSuccess: enhanced.runtimeDrillBackup.withInvalidationOnSuccess(() => {
             void queryClient.invalidateQueries({
                 queryKey: runtimeKey(serviceId),
             })
-        },
+        }),
     })
 }
 
@@ -210,9 +245,10 @@ export function useDownloadVolumeBackup(serviceId: string) {
         label: 'Download volume backup',
         success: (file) => `Downloaded ${file.filename}`,
         mutationFn: async (backupId: string) => {
-            const file = await orpcClient.serviceRuntime.downloadBackup({
-                params: { serviceId, backupId },
-            })
+            const file =
+                await serviceConfigEndpoints.runtimeDownloadBackup.call({
+                    params: { serviceId, backupId },
+                })
             saveBackupFile(file)
             return file
         },
@@ -242,21 +278,25 @@ function saveBackupFile(file: ServiceRuntimeVolumeBackupDownload) {
 
 export function useScaleRuntime(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Scale service',
         success: (data) =>
             `Now running ${String(data.runningReplicas)} of ${String(data.replicas)} ${data.replicas === 1 ? 'task' : 'tasks'}`,
         mutationFn: (replicas: number) =>
-            orpcClient.serviceRuntime.scale({
+            serviceConfigEndpoints.runtimeScale.call({
                 params: { serviceId },
                 body: { replicas },
             }),
-        invalidate: [orpc.serviceRuntime.key()],
-        onSuccess: () => {
+        onSuccess: enhanced.runtimeScale.withInvalidationOnSuccess(() => {
             void queryClient.invalidateQueries({
                 queryKey: runtimeKey(serviceId),
             })
-        },
+        }),
     })
 }
 
@@ -269,23 +309,24 @@ export function useRestartService(
     options: { onStarted?: (releaseId: string) => void } = {}
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Restart service',
         success: (data) => data.message,
         mutationFn: () =>
-            orpcClient.serviceRuntime.restart({ params: { serviceId } }),
-        invalidate: [
-            orpc.serviceRuntime.key(),
-            orpc.services.key(),
-            orpc.releases.key(),
-            orpc.board.key(),
-        ],
-        onSuccess: (data) => {
+            serviceConfigEndpoints.runtimeRestart.call({
+                params: { serviceId },
+            }),
+        onSuccess: enhanced.runtimeRestart.withInvalidationOnSuccess((data) => {
             void queryClient.invalidateQueries({
                 queryKey: runtimeKey(serviceId),
             })
-            options.onStarted?.(data.releaseId)
-        },
+            options.onStarted?.((data as { releaseId: string }).releaseId)
+        }),
     })
 }
 
@@ -295,24 +336,25 @@ export function useRestartService(
  */
 export function useCheckImageUpdate(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Check image update',
         success: (data) => data.message,
         mutationFn: () =>
-            orpcClient.serviceRuntime.checkImageUpdate({
+            serviceConfigEndpoints.runtimeCheckImageUpdate.call({
                 params: { serviceId },
             }),
-        invalidate: [
-            orpc.serviceRuntime.key(),
-            orpc.services.key(),
-            orpc.releases.key(),
-            orpc.board.key(),
-        ],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        },
+        onSuccess: enhanced.runtimeCheckImageUpdate.withInvalidationOnSuccess(
+            () => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+            }
+        ),
     })
 }
 
@@ -442,6 +484,11 @@ export function sleepPreviewBody(
  */
 export function useSleepPreview(serviceId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Sleep preview',
         success: (_data, variables) =>
@@ -450,24 +497,20 @@ export function useSleepPreview(serviceId: string) {
             environment: string
             confirmProduction?: boolean
         }) =>
-            orpcClient.serviceRuntime.sleepPreview({
+            serviceConfigEndpoints.runtimeSleepPreview.call({
                 params: { serviceId },
                 body: sleepPreviewBody(
                     input.environment,
                     input.confirmProduction ?? false
                 ),
             }),
-        invalidate: [
-            orpc.serviceRuntime.key(),
-            orpc.services.key(),
-            orpc.releases.key(),
-            orpc.board.key(),
-        ],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-        },
+        onSuccess: enhanced.runtimeSleepPreview.withInvalidationOnSuccess(
+            () => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+            }
+        ),
     })
 }
 
@@ -476,26 +519,29 @@ export function useWakePreview(
     options: { onStarted?: (releaseId: string) => void } = {}
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Wake preview',
         success: (data) => data.message,
         mutationFn: () =>
-            orpcClient.serviceRuntime.wakePreview({
+            serviceConfigEndpoints.runtimeWakePreview.call({
                 params: { serviceId },
                 body: {},
             }),
-        invalidate: [
-            orpc.serviceRuntime.key(),
-            orpc.services.key(),
-            orpc.releases.key(),
-            orpc.board.key(),
-        ],
-        onSuccess: (data) => {
-            void queryClient.invalidateQueries({
-                queryKey: runtimeKey(serviceId),
-            })
-            options.onStarted?.(data.deploymentId)
-        },
+        onSuccess: enhanced.runtimeWakePreview.withInvalidationOnSuccess(
+            (data) => {
+                void queryClient.invalidateQueries({
+                    queryKey: runtimeKey(serviceId),
+                })
+                options.onStarted?.(
+                    (data as { deploymentId: string }).deploymentId
+                )
+            }
+        ),
     })
 }
 

@@ -9,11 +9,19 @@ import type { DockerEngineShape } from '@deployer/docker'
 
 import { attempt } from '../../../../core/effects'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { builderUnavailable } from '../builder-unavailable.error'
+
+import { findExecutableOnPath } from './toolchain'
 
 import type {
     BuilderStrategy,
     BuilderStrategyContext,
 } from '../base/builder-strategy.interface'
+
+/** The CLI `engine.build.compose` spawns on this host; there is no remote compose build. */
+export const DOCKER_COMPOSE_CLI = 'docker'
+export const DOCKER_COMPOSE_INSTALL_HINT =
+    'install the Docker CLI with the compose plugin on this node (the compose builder runs `docker compose build` locally)'
 
 /** Compose files Docker itself accepts, in Docker's own precedence order. */
 const COMPOSE_CANDIDATES = [
@@ -240,14 +248,31 @@ export function sealComposeRuntimeArtifact(input: {
 export class DockerComposeBuilderStrategy implements BuilderStrategy {
     readonly builderType = 'docker_compose'
 
-    constructor(private readonly engine: DockerEngineShape) {}
+    /**
+     * The engine builds through the local `docker compose` CLI (see the class
+     * doc above), so availability is a PATH probe for that CLI — injected so a
+     * spec with a mock engine never depends on a real docker binary.
+     */
+    constructor(
+        private readonly engine: DockerEngineShape,
+        private readonly dockerCliAvailable: () => boolean = () =>
+            findExecutableOnPath(DOCKER_COMPOSE_CLI) !== null
+    ) {}
 
     isAvailable(): boolean {
-        return true
+        return this.dockerCliAvailable()
     }
 
     unavailableReason(): string {
-        return ''
+        return `'docker_compose' is not available on this node: the docker CLI is not installed or not on PATH — ${DOCKER_COMPOSE_INSTALL_HINT}`
+    }
+
+    toolName(): string {
+        return 'docker compose'
+    }
+
+    installHint(): string {
+        return DOCKER_COMPOSE_INSTALL_HINT
     }
 
     build(
@@ -257,6 +282,45 @@ export class DockerComposeBuilderStrategy implements BuilderStrategy {
             if (context.dockerfileName !== null) {
                 return yield* new RuntimeInvalid({
                     reason: "Custom build/run commands cannot be combined with builder 'docker_compose' — the compose file already declares how each service is built",
+                })
+            }
+
+            // The compose file declares its own build args, platform and stages per
+            // service, and `engine.build.compose` carries none of ours; accepting
+            // them here would drop them silently. Refuse each with its reason.
+            // (The artifact builder's gate refuses these earlier on the deploy
+            // path; this keeps a direct strategy call honest too.)
+            if (Object.keys(context.buildSecrets ?? {}).length > 0) {
+                return yield* new RuntimeInvalid({
+                    reason: `build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by 'docker_compose': the compose file declares how each service is built and has no secret mount to hand them to`,
+                })
+            }
+            if (Object.keys(context.buildArgs ?? {}).length > 0) {
+                return yield* new RuntimeInvalid({
+                    reason: `build args are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by 'docker_compose': declare them under each service's build.args in the compose file, where the compose CLI reads them`,
+                })
+            }
+            if (context.platform !== undefined && context.platform !== '') {
+                return yield* new RuntimeInvalid({
+                    reason:
+                        `platform '${context.platform}' cannot be honoured by builder 'docker_compose': the compose builder runs the local docker CLI against the file as-is. Declare ` +
+                        '`platform:` per service in the compose file, or use a builder that accepts --platform',
+                })
+            }
+            if (
+                context.targetStage !== undefined &&
+                context.targetStage !== ''
+            ) {
+                return yield* new RuntimeInvalid({
+                    reason: `target stage '${context.targetStage}' cannot be honoured by builder 'docker_compose': compose has no single image or stage to target. Declare the stage under each service's build.target in the compose file, or use the dockerfile builder`,
+                })
+            }
+            if (!this.dockerCliAvailable()) {
+                return yield* builderUnavailable({
+                    builderType: this.builderType,
+                    tool: 'docker compose',
+                    installHint: DOCKER_COMPOSE_INSTALL_HINT,
+                    reason: this.unavailableReason(),
                 })
             }
 

@@ -254,7 +254,7 @@ export const setupContract = oc
         getPostSetupVerificationStream: setupVerificationOps
             .list()
             .path('/post-setup/verification/stream')
-            .input((b) => b.query(z.object({}).optional()))
+            .input(z.object({}).optional())
             .output((b) => b.observable(setupPostSetupVerificationSchema))
             .errors((e) => setupDomainErrorContracts(e))
             .build(),

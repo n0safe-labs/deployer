@@ -5,9 +5,9 @@ import {
     projects,
     serviceDependencies,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { groups } from '@deployer/nest-schema/global/project/group'
-import { groupDependencies } from '@deployer/nest-schema/global/project/group-dependencies'
+} from '@deployer/schema/global/project/deployment'
+import { groups } from '@deployer/schema/global/project/group'
+import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
 
 import { attempt } from '@/modules/project/project-effects'
 

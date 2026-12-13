@@ -33,6 +33,17 @@ import {
     databaseImportInputSchema,
 } from './import'
 import {
+    databaseDeleteInputSchema,
+    databaseDeletePlanSchema,
+    databaseDeleteResultSchema,
+    databaseHealthSchema,
+    databaseOperationListSchema,
+    databaseOperationSchema,
+    databaseResizeInputSchema,
+    databaseRestoreInputSchema,
+    databaseUpgradeEngineInputSchema,
+} from './lifecycle'
+import {
     databasePitrBaseBackupResponseSchema,
     databasePitrEnableInputSchema,
     databasePitrRestoreInputSchema,
@@ -52,6 +63,7 @@ export * from './branching'
 export * from './connection-helper'
 export * from './ha'
 export * from './import'
+export * from './lifecycle'
 export * from './pitr'
 
 const databaseOps = standard.zod(managedDatabaseSchema, 'managedDatabase')
@@ -107,6 +119,7 @@ const connectionHelperOps = standard.zod(
     databaseConnectionHelperSchema,
     'databaseConnectionHelper'
 )
+const operationOps = standard.zod(databaseOperationSchema, 'databaseOperation')
 
 export const databaseListConfigSchemas = createFilterConfig(databaseOps)
     .withPagination({
@@ -165,10 +178,20 @@ export const databaseFindByIdContract = databaseOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** DELETE /databases/:id — removes the service; the volume is kept. */
+/**
+ * DELETE /databases/:id — removes the service and the row after a one-shot
+ * confirmation token minted by `deletePlan`. The operation row is written by
+ * the plan and closed here, so the history survives the database it removes.
+ * The data volume is kept unless `keepVolume: false` is explicit.
+ */
 export const databaseDeleteContract = databaseOps
     .delete()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}`)
+            .body(databaseDeleteInputSchema)
+    )
+    .output(databaseDeleteResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -304,6 +327,125 @@ export const databaseConnectionHelperContract = connectionHelperOps
     .read()
     .input((b) => b.params((p) => p`/${p('id', z.uuid())}/connection-helper`))
     .output(databaseConnectionHelperSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Lifecycle ledger (C08) ─────────────────────────────────────────────────
+
+/** GET /databases/:id/operations — newest first; the row a screen reads back. */
+export const databaseOperationListContract = operationOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/operations`)
+            .query(
+                z
+                    .object({
+                        limit: z.number().int().min(1).max(100).default(25),
+                    })
+                    .default({ limit: 25 })
+            )
+    )
+    .output(databaseOperationListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** GET /databases/:id/operations/:operationId — one ledger row. */
+export const databaseOperationContract = operationOps
+    .read()
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/${p('id', z.uuid())}/operations/${p('operationId', z.uuid())}`
+        )
+    )
+    .output(databaseOperationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * GET /databases/:id/health — the row's recorded status, the desired/running
+ * replicas, the container health and an ENGINE probe. `ready` is answered only
+ * when the probe succeeds; a missing service reports zero replicas.
+ */
+export const databaseHealthContract = operationOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/health`))
+    .output(databaseHealthSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/resize — apply CPU/memory limits to the running service
+ * and persist the last applied values. A provider failure is a failed
+ * operation, never a silent success.
+ */
+export const databaseResizeContract = operationOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/resize`)
+            .body(databaseResizeInputSchema)
+    )
+    .output(databaseOperationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/upgrade — same-engine, same-major image update. A major
+ * change is refused with `engine_upgrade_requires_restore`: the manual path is
+ * back up, create a new managed database of the target version, restore into
+ * it, and switch the connection. No in-place major upgrade is fabricated.
+ */
+export const databaseUpgradeEngineContract = operationOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/upgrade`)
+            .body(databaseUpgradeEngineInputSchema)
+    )
+    .output(databaseOperationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/rotate-credentials — never returns the password. */
+export const databaseRotateCredentialsContract = operationOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/rotate-credentials`)
+            .body(z.object({}))
+    )
+    .output(databaseOperationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/restore — restore a succeeded encrypted artifact into
+ * the LIVE database and probe it. `confirm: true` is mandatory; Redis is
+ * refused (`restore_unsupported`).
+ */
+export const databaseRestoreContract = operationOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/restore`)
+            .body(databaseRestoreInputSchema)
+    )
+    .output(databaseOperationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/delete-plan — the dependents and a one-shot token (10
+ * minutes). The token is returned once; the ledger keeps its SHA-256.
+ */
+export const databaseDeletePlanContract = operationOps
+    .create()
+    .input((b) =>
+        b.params((p) => p`/${p('id', z.uuid())}/delete-plan`).body(z.object({}))
+    )
+    .output(databaseDeletePlanSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -525,6 +667,14 @@ export const databaseContract = oc
         stop: databaseStopContract,
         restart: databaseRestartContract,
         connectionString: databaseConnectionStringContract,
+        operations: databaseOperationListContract,
+        operation: databaseOperationContract,
+        health: databaseHealthContract,
+        resize: databaseResizeContract,
+        upgradeEngine: databaseUpgradeEngineContract,
+        rotateCredentials: databaseRotateCredentialsContract,
+        restore: databaseRestoreContract,
+        deletePlan: databaseDeletePlanContract,
         importDump: databaseImportContract,
         importExecutionList: databaseImportExecutionListContract,
         importExecutionGet: databaseImportExecutionGetContract,

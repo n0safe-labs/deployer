@@ -29,7 +29,7 @@
         "@deployer/contracts-entities": "*",
         "@deployer/docker": "*",
         "@deployer/mesh-client": "*",
-        "@deployer/nest-schema": "*",
+        "@deployer/schema": "*",
         "@deployer/node-agent-container": "*",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",

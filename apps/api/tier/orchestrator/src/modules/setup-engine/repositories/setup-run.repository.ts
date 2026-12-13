@@ -8,7 +8,7 @@ import {
     type SetupRunOperationRow,
     type SetupRunRow,
     type SetupRunStepRow,
-} from '@deployer/nest-schema/local'
+} from '@deployer/schema/local'
 import type {
     LocalDatabaseError,
     LocalDatabaseShape,

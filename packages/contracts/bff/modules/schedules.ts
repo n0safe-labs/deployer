@@ -42,6 +42,32 @@ export type ServiceScheduleRunTrigger = z.output<
     typeof serviceScheduleRunTriggerSchema
 >
 
+/** What a due occurrence does when the clock missed its grace window. */
+export const serviceScheduleMissedRunPolicySchema = z.enum(['skip', 'run_once'])
+export type ServiceScheduleMissedRunPolicy = z.output<
+    typeof serviceScheduleMissedRunPolicySchema
+>
+
+export const serviceScheduleRunAttemptStatusSchema = z.enum([
+    'running',
+    'success',
+    'failed',
+    'timeout',
+    'skipped',
+])
+export type ServiceScheduleRunAttemptStatus = z.output<
+    typeof serviceScheduleRunAttemptStatusSchema
+>
+
+export const serviceScheduleRunLogStreamSchema = z.enum([
+    'stdout',
+    'stderr',
+    'system',
+])
+export type ServiceScheduleRunLogStream = z.output<
+    typeof serviceScheduleRunLogStreamSchema
+>
+
 export const serviceScheduleStepStatusSchema = z.enum([
     'success',
     'failed',
@@ -131,6 +157,13 @@ export const serviceScheduleSchema = z.object({
     /** Ordered steps; null/empty means the single `command` is the whole schedule. */
     steps: z.array(serviceScheduleStepSchema).nullable(),
     retries: z.number().int().min(0),
+    /** A paused schedule never fires; a manual run is refused until it resumes. */
+    pausedAt: z.string().nullable(),
+    /** Who paused it (and why, when a reason was given); null while running. */
+    pausedBy: z.string().nullable(),
+    missedRunPolicy: serviceScheduleMissedRunPolicySchema,
+    /** Delay before a retry, doubled per attempt and capped by the executor. */
+    retryBackoffSeconds: z.number().int().min(0),
     timeoutSeconds: z.number().int().positive(),
     ttlSeconds: z.number().int().positive(),
     rowVersion: z.number().int().min(0),
@@ -163,6 +196,14 @@ export const serviceScheduleRunSchema = z.object({
     scheduleId: z.uuid(),
     status: serviceScheduleRunStatusSchema,
     trigger: serviceScheduleRunTriggerSchema,
+    /** The account that asked for a manual run; null for a clock/webhook run. */
+    actor: z.string().nullable(),
+    /** The occurrence this run consumed; null for a manual/peer run. */
+    scheduledFor: z.string().nullable(),
+    /** The execution attempt number, 1-based. */
+    attempt: z.number().int().min(1),
+    /** True when the run ledger holds at least one captured output line. */
+    hasLogs: z.boolean(),
     startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     exitCode: z.number().int().nullable(),
@@ -174,8 +215,79 @@ export const serviceScheduleRunSchema = z.object({
 })
 export type ServiceScheduleRun = z.output<typeof serviceScheduleRunSchema>
 
+export const serviceScheduleRunAttemptSchema = z.object({
+    id: z.uuid(),
+    runId: z.uuid(),
+    stepName: z.string(),
+    attempt: z.number().int().min(1),
+    status: serviceScheduleRunAttemptStatusSchema,
+    exitCode: z.number().int().nullable(),
+    containerId: z.string().nullable(),
+    error: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    finishedAt: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type ServiceScheduleRunAttempt = z.output<
+    typeof serviceScheduleRunAttemptSchema
+>
+
+/** One run plus the attempt ledger a detail panel reads. */
+export const serviceScheduleRunDetailSchema = z.object({
+    run: serviceScheduleRunSchema,
+    attempts: z.array(serviceScheduleRunAttemptSchema),
+})
+export type ServiceScheduleRunDetail = z.output<
+    typeof serviceScheduleRunDetailSchema
+>
+
+export const serviceScheduleRunLogSchema = z.object({
+    sequence: z.number().int().min(0),
+    stepName: z.string(),
+    attempt: z.number().int().min(1),
+    stream: serviceScheduleRunLogStreamSchema,
+    chunk: z.string(),
+    truncated: z.boolean(),
+    createdAt: z.string(),
+})
+export type ServiceScheduleRunLog = z.output<typeof serviceScheduleRunLogSchema>
+
+export const serviceScheduleRunLogsSchema = z.object({
+    data: z.array(serviceScheduleRunLogSchema),
+    /** The last sequence in `data`; null when no line was returned. */
+    nextSequence: z.number().int().min(0).nullable(),
+    /** More lines exist after `nextSequence`. */
+    truncated: z.boolean(),
+})
+export type ServiceScheduleRunLogs = z.output<
+    typeof serviceScheduleRunLogsSchema
+>
+
+/** Ask the one parser whether a cron/interval expression is valid, and preview it. */
+export const serviceScheduleValidateInputSchema = z.object({
+    kind: serviceScheduleKindSchema,
+    expression: z.string().min(1).max(200),
+    timezone: z.string().min(1).max(64).optional(),
+})
+export type ServiceScheduleValidateInput = z.output<
+    typeof serviceScheduleValidateInputSchema
+>
+
+export const serviceScheduleValidationSchema = z.object({
+    valid: z.boolean(),
+    /** The parser's refusal sentence when invalid; null otherwise. */
+    reason: z.string().nullable(),
+    /** The next occurrences, at most five, computed by the same parser. */
+    nextRuns: z.array(z.string()).max(5),
+})
+export type ServiceScheduleValidation = z.output<
+    typeof serviceScheduleValidationSchema
+>
+
 /** A row of the service's schedule list: the schedule plus the one run worth showing inline. */
 export const serviceScheduleListRowSchema = serviceScheduleSchema.extend({
+    /** Derived from `pausedAt`: the switch the list renders. */
+    paused: z.boolean(),
     lastRun: serviceScheduleRunSchema.nullable(),
 })
 export type ServiceScheduleListRow = z.output<
@@ -202,6 +314,11 @@ export const serviceScheduleCreateInputSchema = z
         /** Ordered steps; replaces `command` when present. */
         steps: serviceScheduleStepsSchema.optional(),
         retries: z.number().int().min(0).max(10).default(0),
+        /** What a clock-missed occurrence does; `catch_up` is deliberately absent. */
+        missedRunPolicy:
+            serviceScheduleMissedRunPolicySchema.default('run_once'),
+        /** Delay before a retry, doubled per attempt and capped at 300s. */
+        retryBackoffSeconds: z.number().int().min(0).max(3600).default(0),
         timeoutSeconds: z.number().int().min(1).max(86_400).default(600),
         /** The whole run's lifetime, all attempts included. */
         ttlSeconds: z.number().int().min(1).max(604_800).default(3600),
@@ -238,6 +355,8 @@ export const serviceScheduleUpdateInputSchema = z
         /** Replaces `command`; ordered steps. */
         steps: serviceScheduleStepsSchema.optional(),
         retries: z.number().int().min(0).max(10).optional(),
+        missedRunPolicy: serviceScheduleMissedRunPolicySchema.optional(),
+        retryBackoffSeconds: z.number().int().min(0).max(3600).optional(),
         timeoutSeconds: z.number().int().min(1).max(86_400).optional(),
         ttlSeconds: z.number().int().min(1).max(604_800).optional(),
         /** Optimistic concurrency: an edit made against a stale read is refused. */
@@ -364,6 +483,113 @@ export const serviceScheduleRunNowContract = runOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * Preview an expression with the runtime's ONE parser. The screen never re-implements cron:
+ * this procedure answers the parser's own refusal sentence and the next occurrences.
+ */
+const validationOps = standard.zod(
+    serviceScheduleValidationSchema,
+    'serviceScheduleValidation'
+)
+export const serviceScheduleValidateContract = validationOps
+    .create()
+    .path('/services/{serviceId}/schedules/validate')
+    .input((b) =>
+        b
+            .params(z.object({ serviceId: z.uuid() }))
+            .body(serviceScheduleValidateInputSchema)
+    )
+    .output(serviceScheduleValidationSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Hold the clock without deleting the configuration; idempotent. */
+export const serviceSchedulePauseContract = scheduleOps
+    .create()
+    .path('/services/{serviceId}/schedules/{scheduleId}/pause')
+    .input((b) =>
+        b
+            .params(
+                z.object({
+                    serviceId: z.uuid(),
+                    scheduleId: z.uuid(),
+                })
+            )
+            .body(z.object({ reason: z.string().max(200).optional() }))
+    )
+    .output(serviceScheduleSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceScheduleResumeContract = scheduleOps
+    .create()
+    .path('/services/{serviceId}/schedules/{scheduleId}/resume')
+    .input((b) =>
+        b
+            .params(
+                z.object({
+                    serviceId: z.uuid(),
+                    scheduleId: z.uuid(),
+                })
+            )
+            .body(z.object({}))
+    )
+    .output(serviceScheduleSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const runDetailOps = standard.zod(
+    serviceScheduleRunDetailSchema,
+    'serviceScheduleRunDetail'
+)
+export const serviceScheduleRunContract = runDetailOps
+    .read({ idFieldName: 'runId', idSchema: z.uuid() })
+    .path('/services/{serviceId}/schedules/{scheduleId}/runs/{runId}')
+    .input((b) =>
+        b.params(
+            z.object({
+                serviceId: z.uuid(),
+                scheduleId: z.uuid(),
+                runId: z.uuid(),
+            })
+        )
+    )
+    .output(serviceScheduleRunDetailSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const runLogsOps = standard.zod(
+    serviceScheduleRunLogsSchema,
+    'serviceScheduleRunLogs'
+)
+export const serviceScheduleRunLogsContract = runLogsOps
+    .read({ idFieldName: 'runId', idSchema: z.uuid() })
+    .path('/services/{serviceId}/schedules/{scheduleId}/runs/{runId}/logs')
+    .input((b) =>
+        b
+            .params(
+                z.object({
+                    serviceId: z.uuid(),
+                    scheduleId: z.uuid(),
+                    runId: z.uuid(),
+                })
+            )
+            .query(
+                z.object({
+                    afterSequence: z.number().int().min(0).optional(),
+                    limit: z.number().int().min(1).max(500).default(200),
+                })
+            )
+    )
+    .output(serviceScheduleRunLogsSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** `trigger` is intentionally absent: it is the signed system-actor door, not a browser call. */
 export const serviceSchedulesContract = oc.router({
     list: serviceScheduleListContract,
@@ -372,6 +598,11 @@ export const serviceSchedulesContract = oc.router({
     remove: serviceScheduleRemoveContract,
     runs: serviceScheduleRunsContract,
     runNow: serviceScheduleRunNowContract,
+    validate: serviceScheduleValidateContract,
+    pause: serviceSchedulePauseContract,
+    resume: serviceScheduleResumeContract,
+    run: serviceScheduleRunContract,
+    runLogs: serviceScheduleRunLogsContract,
 })
 
 export type ServiceSchedulesContract = typeof serviceSchedulesContract

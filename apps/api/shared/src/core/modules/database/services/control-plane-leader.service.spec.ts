@@ -290,6 +290,66 @@ describe('ControlPlaneLeaderService fencing and recorder', () => {
         })
     })
 
+    it('renews on every tick while leader, without opening another session', async () => {
+        const recorder = recordingRecorder()
+        const { pool, client } = fakePool(true)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await Effect.runPromise(service.tryAcquire())
+        await Effect.runPromise(service.tryAcquire())
+        await Effect.runPromise(service.tryAcquire())
+
+        expect(pool.connect).toHaveBeenCalledTimes(1)
+        expect(recorder.recordRenewed).toHaveBeenCalledTimes(2)
+        for (const call of recorder.recordRenewed.mock.calls) {
+            expect(call[0]).toMatchObject({
+                lease: 'control-plane',
+                holderId: service.holderId,
+                epoch: 1,
+                renewedAt: expect.any(Date),
+                expiresAt: expect.any(Date),
+            })
+        }
+        expect(
+            client.query.mock.calls.filter(([sql]) => sql === 'SELECT 1')
+        ).toHaveLength(2)
+    })
+
+    it('retries a failed acquire record on the next tick instead of leaving the row missing', async () => {
+        const recorder = recordingRecorder()
+        recorder.recordAcquired.mockRejectedValueOnce(
+            new Error('relation "control_plane_leases" does not exist')
+        )
+        const { pool } = fakePool(true)
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool,
+            recorder
+        )
+
+        await expect(Effect.runPromise(service.tryAcquire())).resolves.toBe(
+            true
+        )
+        expect(service.isLeader()).toBe(true)
+        expect(recorder.recordAcquired).toHaveBeenCalledTimes(1)
+
+        // The next tick retries the INSERT, not a renewal that would update zero rows.
+        await expect(Effect.runPromise(service.tryAcquire())).resolves.toBe(
+            true
+        )
+        expect(recorder.recordAcquired).toHaveBeenCalledTimes(2)
+        expect(recorder.recordRenewed).not.toHaveBeenCalled()
+        expect(recorder.recordAcquired.mock.calls[1]?.[0]).toMatchObject({
+            lease: 'control-plane',
+            holderId: service.holderId,
+            epoch: 1,
+            acquiredAt: expect.any(Date),
+            expiresAt: expect.any(Date),
+        })
+    })
+
     it('heartbeat renews a live session, then drops a dead one', async () => {
         let alive = true
         const client = {

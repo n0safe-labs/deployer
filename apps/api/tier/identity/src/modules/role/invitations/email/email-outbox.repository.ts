@@ -5,7 +5,7 @@ import {
     authEmailDeliveries,
     authEmailOutbox,
     type AuthEmailOutboxRow,
-} from '@deployer/nest-schema/global/identity/auth-email'
+} from '@deployer/schema/global/identity/auth-email'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { fromAbortable } from '@n0safe-labs/effect-core'

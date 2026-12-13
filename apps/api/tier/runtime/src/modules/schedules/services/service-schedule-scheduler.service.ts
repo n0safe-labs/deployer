@@ -1,6 +1,10 @@
 import { Clock, Context, Duration, Effect } from 'effect'
 
-import { nextRunAt, planScheduleTick } from '@deployer/capabilities'
+import {
+    nextRunAt,
+    parseInterval,
+    planScheduleTick,
+} from '@deployer/capabilities'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
@@ -72,6 +76,58 @@ const SERVICE_SCHEDULE_LEASE = 'runtime/service-schedules'
  * failure would be the worse answer.
  */
 const DISPATCH_RETRY_MS = 5_000
+
+/**
+ * How late a due occurrence may be before it counts as missed.
+ *
+ * An interval gets two of its own periods (a slow 1h job may legitimately be a few
+ * minutes late); a cron gets a flat two minutes doubled to the five-minute floor. The
+ * floor is what keeps a 30-second interval from turning one delayed tick into a skip.
+ */
+const MISSED_GRACE_FLOOR_MS = 5 * 60_000
+const CRON_MISSED_GRACE_MS = Math.max(2 * 60_000, MISSED_GRACE_FLOOR_MS)
+/** The latest-missed-slot walk is bounded; slot identity is informational, not a cursor. */
+const MAX_SLOT_STEPS = 1_000
+
+const missedGraceMs = (schedule: ScheduleTickInput['schedule']): number => {
+    if (schedule.kind !== 'interval') return CRON_MISSED_GRACE_MS
+    const interval = parseInterval(schedule.expression)
+    return 'seconds' in interval
+        ? Math.max(2 * interval.seconds * 1000, MISSED_GRACE_FLOOR_MS)
+        : CRON_MISSED_GRACE_MS
+}
+
+const missedBy = (
+    schedule: ScheduleTickInput['schedule'],
+    scheduledFor: Date,
+    now: Date
+): boolean => now.getTime() - scheduledFor.getTime() > missedGraceMs(schedule)
+
+/**
+ * The newest occurrence at or before `now`, walking forward from the first due slot.
+ * `run_once` fires this slot, so its ledger row names when the work was actually due
+ * rather than the stale first missed occurrence.
+ */
+const latestDueSlot = (
+    schedule: ScheduleTickInput['schedule'],
+    firstDue: Date,
+    now: Date
+): Date => {
+    let slot = firstDue
+    for (let step = 0; step < MAX_SLOT_STEPS; step += 1) {
+        const next = nextRunAt(
+            {
+                kind: schedule.kind,
+                expression: schedule.expression,
+                timezone: schedule.timezone,
+            },
+            slot
+        )
+        if (!next.ok || next.at.getTime() > now.getTime()) break
+        slot = next.at
+    }
+    return slot
+}
 
 const earliestWake = (
     inputs: readonly ScheduleTickInput[],
@@ -264,7 +320,13 @@ export class ServiceScheduleScheduler extends Context.Service<
                 if (read.failed) {
                     return new Date(now.getTime() + RECOVERY_DELAY_MS)
                 }
-                const inputs = read.inputs
+                // A paused schedule is out of the due scan entirely: it neither fires nor
+                // accumulates skipped rows while an operator holds it. The repository also
+                // filters, so a peer that paused between the read and the plan cannot race
+                // this decision; `resume` rings the doorbell so the clock looks again.
+                const inputs = read.inputs.filter(
+                    (input) => input.schedule.pausedAt === null
+                )
                 const active = nodeConfigured && leader
 
                 if (!active) {
@@ -307,37 +369,112 @@ export class ServiceScheduleScheduler extends Context.Service<
                 let acted = false
                 const dispatchFailures: unknown[] = []
                 const schedules = yield* ServiceScheduleRepository
-                for (const decision of decisions) {
-                    if (decision.action === 'skip') {
-                        // A due occurrence that was skipped is history: recording it also moves the
-                        // anchor, so the same occurrence is not re-decided by the next wake.
-                        if (decision.scheduledFor !== null) {
-                            acted = true
-                            yield* schedules
-                                .createRun({
-                                    scheduleId: decision.scheduleId,
-                                    trigger: 'clock',
-                                    status: 'skipped',
-                                })
-                                .pipe(
-                                    Effect.catchCause((cause) =>
-                                        Effect.logWarning(
-                                            `Schedule ${decision.scheduleId} skip could not be recorded: ${String(cause)}`
-                                        ).pipe(
-                                            Effect.andThen(
-                                                Effect.sync(() => {
-                                                    dispatchFailures.push(cause)
-                                                })
-                                            )
+                const byId = new Map(
+                    alive.map((input) => [input.schedule.id, input.schedule])
+                )
+                const recordSkip = (
+                    decision: Extract<
+                        (typeof decisions)[number],
+                        { action: 'skip' }
+                    >,
+                    error: string | null
+                ) =>
+                    Effect.gen(function* () {
+                        if (decision.scheduledFor === null) return
+                        acted = true
+                        yield* schedules
+                            .createRun({
+                                scheduleId: decision.scheduleId,
+                                trigger: 'clock',
+                                status: 'skipped',
+                                actor: null,
+                                scheduledFor: decision.scheduledFor,
+                                attempt: 1,
+                                error,
+                            })
+                            .pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.logWarning(
+                                        `Schedule ${decision.scheduleId} skip could not be recorded: ${String(cause)}`
+                                    ).pipe(
+                                        Effect.andThen(
+                                            Effect.sync(() => {
+                                                dispatchFailures.push(cause)
+                                            })
                                         )
                                     )
                                 )
-                        }
+                            )
                         yield* Effect.logInfo(
-                            `Schedule ${decision.scheduleId} skipped: ${decision.reason}`
+                            `Schedule ${decision.scheduleId} skipped: ${error ?? decision.reason}`
+                        )
+                    })
+
+                for (const decision of decisions) {
+                    const schedule = byId.get(decision.scheduleId)
+                    if (schedule === undefined) continue
+
+                    if (decision.action === 'skip') {
+                        // A due occurrence that was skipped is history: recording it also moves
+                        // the anchor, so the same occurrence is not re-decided by the next wake.
+                        // A paused schedule never reaches here (filtered above). The
+                        // `missed_run` sentence is reserved for the policy that drops a
+                        // late slot: an overlap or disabled skip keeps its own reason (the
+                        // log line below) instead of being mislabelled as a missed run.
+                        const missed =
+                            schedule.missedRunPolicy === 'skip' &&
+                            decision.scheduledFor !== null &&
+                            missedBy(schedule, decision.scheduledFor, now)
+                        yield* recordSkip(
+                            decision,
+                            missed ? 'missed_run: skipped by policy' : null
                         )
                         continue
                     }
+
+                    const missed = missedBy(
+                        schedule,
+                        decision.scheduledFor,
+                        now
+                    )
+                    if (missed && schedule.missedRunPolicy === 'skip') {
+                        // The slot is dropped once; the run row is the record and moves
+                        // the anchor, so the next wake evaluates the following occurrence.
+                        acted = true
+                        yield* schedules
+                            .createRun({
+                                scheduleId: decision.scheduleId,
+                                trigger: 'clock',
+                                status: 'skipped',
+                                actor: null,
+                                scheduledFor: decision.scheduledFor,
+                                attempt: 1,
+                                error: 'missed_run: skipped by policy',
+                            })
+                            .pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.logWarning(
+                                        `Schedule ${decision.scheduleId} missed slot could not be recorded: ${String(cause)}`
+                                    ).pipe(
+                                        Effect.andThen(
+                                            Effect.sync(() => {
+                                                dispatchFailures.push(cause)
+                                            })
+                                        )
+                                    )
+                                )
+                            )
+                        yield* Effect.logInfo(
+                            `Schedule ${decision.scheduleId} missed its slot and policy is skip`
+                        )
+                        continue
+                    }
+
+                    // `run_once` fires exactly one run for the newest due slot; a collector
+                    // would need a queue and is deliberately not offered.
+                    const scheduledFor = missed
+                        ? latestDueSlot(schedule, decision.scheduledFor, now)
+                        : decision.scheduledFor
 
                     acted = true
                     const runner = yield* ServiceScheduleRunner
@@ -345,6 +482,8 @@ export class ServiceScheduleScheduler extends Context.Service<
                         .startRun({
                             scheduleId: decision.scheduleId,
                             trigger: 'clock',
+                            actor: null,
+                            scheduledFor,
                             ...(decision.action === 'replace'
                                 ? { replaceRunId: decision.runId }
                                 : {}),

@@ -5,7 +5,7 @@ import {
     regionFailoverDecisions,
     type RegionFailoverDecisionInsert,
     type RegionFailoverDecisionRow,
-} from '@deployer/nest-schema/global/fleet/region-failover-decision'
+} from '@deployer/schema/global/fleet/region-failover-decision'
 import {
     DatabasePort,
     StorageFailure,

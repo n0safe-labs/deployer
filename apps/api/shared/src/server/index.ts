@@ -50,3 +50,10 @@ export {
     type PlatformHealthState,
     type SetupState,
 } from './node-status'
+export {
+    auditModules,
+    enforceAccessAudit,
+    modulesOf,
+    type AccessAuditMode,
+    type AuditedModule,
+} from './access-audit'

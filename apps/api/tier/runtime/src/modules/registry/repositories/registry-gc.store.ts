@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     deploymentRollbacks,
     deployments,
     environmentPromotions,
-} from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/runtime/deployment'
 import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 
 import {

@@ -4,7 +4,7 @@ import { join, basename, relative, extname } from 'path'
 import { Context, Effect } from 'effect'
 import * as mime from 'mime-types'
 
-import type { traefikServiceConfigs } from '@deployer/nest-schema/global/traefik/index'
+import type { traefikServiceConfigs } from '@deployer/schema/global/traefik/index'
 
 import { TRAEFIK_CONFIG_PATH } from '../../platform-ingress/services/ingress-provider-token'
 import { LANE_ENTRYPOINTS } from '../../platform-ingress/services/lane-traefik-config'

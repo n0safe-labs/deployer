@@ -159,6 +159,7 @@ export const templateListRegistryManifestsContract =
     templateRegistryManifestListOps
         .list()
         .path('/registry/manifests')
+        .input(z.object({}).optional())
         .output(templateRegistryManifestListResultSchema)
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()

@@ -92,15 +92,17 @@ export function makeSupervisorDriftControl(
                               Effect.andThen(
                                   Effect.suspend(() =>
                                       Effect.gen(function* () {
-                                          if (!leader.isLeader()) {
-                                              yield* leader
-                                                  .tryAcquire()
-                                                  .pipe(
-                                                      Effect.catch(() =>
-                                                          Effect.succeed(false)
-                                                      )
+                                          // Every tick asks, leader or not: held, this pings
+                                          // the session and records the renewal (the lease row
+                                          // must move forward, not only on election); lost, it
+                                          // re-elects.
+                                          yield* leader
+                                              .tryAcquire()
+                                              .pipe(
+                                                  Effect.catch(() =>
+                                                      Effect.succeed(false)
                                                   )
-                                          }
+                                              )
                                           yield* ensureLeading()
                                       })
                                   )

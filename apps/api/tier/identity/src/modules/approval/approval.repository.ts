@@ -5,7 +5,7 @@ import {
     accessRequestVotes,
     accessRequests,
     user,
-} from '@deployer/nest-schema/global/identity/index'
+} from '@deployer/schema/global/identity/index'
 
 import {
     DatabasePort,

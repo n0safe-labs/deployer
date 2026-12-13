@@ -1,0 +1,20 @@
+import { defineConfig } from 'vitest/config'
+import { fileURLToPath } from 'node:url'
+
+const src = (pkg: string) =>
+    fileURLToPath(new URL(`../${pkg}/src/index.ts`, import.meta.url))
+
+export default defineConfig({
+    resolve: {
+        // Cross-package imports resolve to source so tests never depend on a prior `build:types`.
+        alias: {
+            '@deployer/effect-unix': src('unix'),
+        },
+    },
+    test: {
+        name: 'effect-unix',
+        globals: true,
+        environment: 'node',
+        include: ['src/**/*.{test,spec}.ts'],
+    },
+})

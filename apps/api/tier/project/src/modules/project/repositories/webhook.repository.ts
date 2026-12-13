@@ -1,7 +1,7 @@
 import { eq, and } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { webhooks } from '@deployer/nest-schema/global/project/deployment'
+import { webhooks } from '@deployer/schema/global/project/deployment'
 
 import { DatabasePort } from '@project/core/database/database.port'
 

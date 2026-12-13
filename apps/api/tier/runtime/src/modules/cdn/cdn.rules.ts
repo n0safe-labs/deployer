@@ -3,7 +3,7 @@ import type {
     CdnPurgeKind,
     CdnPurgeOutcome,
     CdnPurgeReasonCode,
-} from '@deployer/nest-schema/global/runtime/cdn'
+} from '@deployer/schema/global/runtime/cdn'
 
 import type { CdnProviderOutcome } from './cdn.provider'
 

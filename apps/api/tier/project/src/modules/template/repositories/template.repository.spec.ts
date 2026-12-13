@@ -6,7 +6,7 @@ import {
     deploymentTemplates,
     templateCatalogueState,
     templateInstallations,
-} from '@deployer/nest-schema/global/project/template'
+} from '@deployer/schema/global/project/template'
 
 import {
     ProjectConflict,

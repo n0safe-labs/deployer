@@ -283,4 +283,199 @@ describe('the managed-database forwarding surface', () => {
             query: { databaseId: DATABASE_ID, limit: 50 },
         })
     })
+
+    it('forwards the confirmed delete body and the lifecycle reads unchanged', async () => {
+        const deleted = {
+            success: true as const,
+            message: 'Database removed; volume db-vol was kept',
+            operationId: DATABASE_ID,
+            warnings: ['The data volume was kept'],
+        }
+        const health = {
+            databaseId: DATABASE_ID,
+            status: 'ready' as const,
+            recordedStatus: 'running' as const,
+            replicas: { desired: 1, running: 1 },
+            probe: { ok: true, detail: 'postgres answered', latencyMs: 4 },
+            connections: { active: 2, max: 100, source: 'engine' as const },
+            checkedAt: '2026-12-13T12:00:00.000Z',
+        }
+        const operations = { data: [] }
+        const runtime = {
+            delete: vi.fn(() => Effect.succeed(deleted)),
+            health: vi.fn(() => Effect.succeed(health)),
+            operations: vi.fn(() => Effect.succeed(operations)),
+        }
+        const { service } = makeService(runtime)
+
+        const body = {
+            confirmationToken: 'one-shot-token',
+            keepVolume: true,
+        }
+        await expect(
+            Effect.runPromise(
+                service.remove({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(deleted)
+        await expect(
+            Effect.runPromise(service.health({ params: { id: DATABASE_ID } }))
+        ).resolves.toBe(health)
+        await expect(
+            Effect.runPromise(
+                service.operations({
+                    params: { id: DATABASE_ID },
+                    query: { limit: 25 },
+                })
+            )
+        ).resolves.toBe(operations)
+
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.health).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+        })
+        expect(JSON.stringify(deleted)).not.toMatch(/one-shot-token/)
+    })
+
+    it('forwards resize, engine upgrade, credential rotation, restore and the delete plan unchanged', async () => {
+        const operation = {
+            id: DATABASE_ID,
+            databaseId: DATABASE_ID,
+            databaseName: 'orders',
+            kind: 'resize',
+            status: 'succeeded',
+            actor: 'user-1',
+            attempt: 1,
+            params: { cpuMillicores: 2000, memoryMb: 2048 },
+            result: { cpuMillicores: 2000, memoryMb: 2048 },
+            errorCode: null,
+            error: null,
+            startedAt: new Date('2026-12-13T12:00:00.000Z'),
+            finishedAt: new Date('2026-12-13T12:00:01.000Z'),
+            createdAt: new Date('2026-12-13T12:00:00.000Z'),
+        }
+        const deleted = {
+            success: true as const,
+            message: 'Database removed; volume db-vol was kept',
+            operationId: DATABASE_ID,
+            warnings: [],
+        }
+        const plan = {
+            databaseId: DATABASE_ID,
+            databaseName: 'orders',
+            confirmationToken: 'one-shot-token',
+            expiresAt: '2026-12-13T12:10:00.000Z',
+            volumeName: 'db-vol',
+            dependents: {
+                branches: 0,
+                backupSchedules: 0,
+                runningBackups: 0,
+                pitrEnabled: false,
+                haEnabled: false,
+            },
+            warnings: [],
+        }
+        const runtime = {
+            resize: vi.fn(() => Effect.succeed(operation)),
+            upgradeEngine: vi.fn(() => Effect.succeed(operation)),
+            rotateCredentials: vi.fn(() => Effect.succeed(operation)),
+            restore: vi.fn(() => Effect.succeed(operation)),
+            deletePlan: vi.fn(() => Effect.succeed(plan)),
+            operation: vi.fn(() => Effect.succeed(operation)),
+            delete: vi.fn(() => Effect.succeed(deleted)),
+        }
+        const { service } = makeService(runtime)
+
+        await expect(
+            Effect.runPromise(
+                service.resize({
+                    params: { id: DATABASE_ID },
+                    body: { cpuMillicores: 2000, memoryMb: 2048 },
+                })
+            )
+        ).resolves.toBe(operation)
+        await expect(
+            Effect.runPromise(
+                service.upgradeEngine({
+                    params: { id: DATABASE_ID },
+                    body: { image: 'postgres:16.4-bookworm' },
+                })
+            )
+        ).resolves.toBe(operation)
+        await expect(
+            Effect.runPromise(
+                service.rotateCredentials({ params: { id: DATABASE_ID } })
+            )
+        ).resolves.toBe(operation)
+        await expect(
+            Effect.runPromise(
+                service.restore({
+                    params: { id: DATABASE_ID },
+                    body: {
+                        executionId: '33333333-3333-4333-8333-333333333333',
+                        confirm: true,
+                    },
+                })
+            )
+        ).resolves.toBe(operation)
+        await expect(
+            Effect.runPromise(
+                service.deletePlan({ params: { id: DATABASE_ID } })
+            )
+        ).resolves.toBe(plan)
+        await expect(
+            Effect.runPromise(
+                service.operation({
+                    params: { id: DATABASE_ID, operationId: DATABASE_ID },
+                })
+            )
+        ).resolves.toBe(operation)
+        await expect(
+            Effect.runPromise(
+                service.remove({
+                    params: { id: DATABASE_ID },
+                    body: {
+                        confirmationToken: 'one-shot-token',
+                        keepVolume: true,
+                    },
+                })
+            )
+        ).resolves.toBe(deleted)
+
+        expect(runtime.resize).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body: { cpuMillicores: 2000, memoryMb: 2048 },
+        })
+        expect(runtime.upgradeEngine).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body: { image: 'postgres:16.4-bookworm' },
+        })
+        expect(runtime.rotateCredentials).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+        })
+        expect(runtime.restore).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body: {
+                executionId: '33333333-3333-4333-8333-333333333333',
+                confirm: true,
+            },
+        })
+        expect(runtime.deletePlan).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+        })
+        expect(runtime.operation).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID, operationId: DATABASE_ID },
+        })
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body: { confirmationToken: 'one-shot-token', keepVolume: true },
+        })
+        expect(JSON.stringify(operation)).not.toMatch(/password/i)
+        expect(JSON.stringify(deleted)).not.toMatch(/one-shot-token/)
+    })
 })

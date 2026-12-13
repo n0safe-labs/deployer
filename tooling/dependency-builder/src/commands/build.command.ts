@@ -133,6 +133,14 @@ export class BuildCommand extends CommandRunner {
         // which decides whether step 3 has any work to do.
         const published = this.turbo.linkOutputs(root, union, outputRoot)
 
+        // ── STARTUP FRESHNESS CHECK, WARNING ONLY ───────────────────────────
+        // A volume detached by a previous cache replay is still complete, so
+        // `linkOutputs` reports it published while every artifact in it is the
+        // one adopted hours ago. Name the packages instead of letting the
+        // applications discover it as `Module not found`. Never fatal: the
+        // build/watch below is the repair.
+        this.turbo.assertFreshness(root, union, outputRoot)
+
         // ── STEP 2.5 — NARROW THE GRAPH BEFORE THE FIRST TURBO PROCESS ─────
         // Deliberately NOT lazy. This edits the root `package.json`, which is
         // part of Turbo's GLOBAL HASH, so it must happen before any build whose
@@ -183,7 +191,7 @@ export class BuildCommand extends CommandRunner {
                     ? '--once given; building the union'
                     : 'volume was incomplete; building the union before opening the gate'
             )
-            await this.turbo.buildOnce(root, union, cacheDir)
+            await this.turbo.buildOnce(root, union, cacheDir, outputRoot)
         } else {
             this.logger.info(
                 'image output adopted into the volume; opening the gate and letting `turbo watch` reconcile'
@@ -200,7 +208,7 @@ export class BuildCommand extends CommandRunner {
         }
 
         // 6 — stay up, rebuilding the union as its sources change.
-        await this.turbo.watch(root, union, cacheDir)
+        await this.turbo.watch(root, union, outputRoot, cacheDir)
     }
 
     @Option({

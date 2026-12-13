@@ -7,7 +7,7 @@ import {
     type KubernetesClusterInsert,
     type KubernetesClusterStatus,
     type KubernetesClusterRow,
-} from '@deployer/nest-schema/global/runtime/kubernetes-cluster'
+} from '@deployer/schema/global/runtime/kubernetes-cluster'
 
 import {
     RuntimeDb,

@@ -1,6 +1,6 @@
 import { isRecord } from '@n0safe-labs/type-guards'
 
-import { deploymentManifests } from '@deployer/nest-schema/global/runtime/deployment-manifest'
+import { deploymentManifests } from '@deployer/schema/global/runtime/deployment-manifest'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {

@@ -11,9 +11,9 @@ import {
     authzGrants,
     authzRoles,
     roles,
-} from '@deployer/nest-schema/global/identity/index'
-import { authMfaPolicy } from '@deployer/nest-schema/global/identity/mfa-policy'
-import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
+} from '@deployer/schema/global/identity/index'
+import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 
 import { AUTHZ_MODE_PREFIX } from './area-modes'
 

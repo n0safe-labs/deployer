@@ -20,7 +20,7 @@ export default defineConfig([
         },
     },
     // This service may only import the schema tables it owns. Ownership is the
-    // directory: `@deployer/nest-schema/global/runtime/` (plus the shared `platform`
+    // directory: `@deployer/schema/global/runtime/` (plus the shared `platform`
     // and `utils` directories). The union barrel is banned.
     {
         extends: [

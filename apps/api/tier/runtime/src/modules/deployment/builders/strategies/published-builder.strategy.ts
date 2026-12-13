@@ -60,6 +60,16 @@ export class PublishedBuilderStrategy implements BuilderStrategy {
                 // FEAT-044: a remote build leaves the image on the remote daemon,
                 // so the tag/push/inspect must happen there too.
                 ...(context.engine ? { engine: context.engine } : {}),
+                ...(context.onStage ? { onStage: context.onStage } : {}),
+                ...(context.onPublished
+                    ? { onPublished: context.onPublished }
+                    : {}),
+                ...(context.onEvidence
+                    ? { onEvidence: context.onEvidence }
+                    : {}),
+                ...(context.collectEvidence === true
+                    ? { collectEvidence: true }
+                    : {}),
                 ...(context.onProgressLine
                     ? { onProgressLine: context.onProgressLine }
                     : {}),

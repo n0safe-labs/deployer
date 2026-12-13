@@ -1,13 +1,13 @@
 import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     notificationChannels,
     notificationDeliveries,
     notificationIncidentEscalations,
     notificationIncidents,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import {
     DatabasePort,
     storage,

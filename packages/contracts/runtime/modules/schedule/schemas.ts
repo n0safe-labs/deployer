@@ -36,6 +36,32 @@ export type ServiceScheduleRunTrigger = z.infer<
     typeof serviceScheduleRunTriggerSchema
 >
 
+/** What a due occurrence does when the clock missed its grace window. */
+export const serviceScheduleMissedRunPolicySchema = z.enum(['skip', 'run_once'])
+export type ServiceScheduleMissedRunPolicy = z.infer<
+    typeof serviceScheduleMissedRunPolicySchema
+>
+
+export const serviceScheduleRunAttemptStatusSchema = z.enum([
+    'running',
+    'success',
+    'failed',
+    'timeout',
+    'skipped',
+])
+export type ServiceScheduleRunAttemptStatus = z.infer<
+    typeof serviceScheduleRunAttemptStatusSchema
+>
+
+export const serviceScheduleRunLogStreamSchema = z.enum([
+    'stdout',
+    'stderr',
+    'system',
+])
+export type ServiceScheduleRunLogStream = z.infer<
+    typeof serviceScheduleRunLogStreamSchema
+>
+
 export const serviceScheduleStepStatusSchema = z.enum([
     'success',
     'failed',
@@ -129,6 +155,13 @@ export const serviceScheduleSchema = z.object({
     /** Ordered steps; null/empty means the single `command` is the whole schedule. */
     steps: z.array(serviceScheduleStepSchema).nullable(),
     retries: z.number().int().min(0),
+    /** A paused schedule never fires; a manual run is refused until it resumes. */
+    pausedAt: z.string().nullable(),
+    /** Who paused it (and why, when a reason was given); null while running. */
+    pausedBy: z.string().nullable(),
+    missedRunPolicy: serviceScheduleMissedRunPolicySchema,
+    /** Delay before a retry, doubled per attempt and capped by the executor. */
+    retryBackoffSeconds: z.number().int().min(0),
     timeoutSeconds: z.number().int().positive(),
     ttlSeconds: z.number().int().positive(),
     rowVersion: z.number().int().min(0),
@@ -161,6 +194,14 @@ export const serviceScheduleRunSchema = z.object({
     scheduleId: z.uuid(),
     status: serviceScheduleRunStatusSchema,
     trigger: serviceScheduleRunTriggerSchema,
+    /** The account that asked for a manual run; null for a clock/webhook run. */
+    actor: z.string().nullable(),
+    /** The occurrence this run consumed; null for a manual/peer run. */
+    scheduledFor: z.string().nullable(),
+    /** The execution attempt number, 1-based. */
+    attempt: z.number().int().min(1),
+    /** True when the run ledger holds at least one captured output line. */
+    hasLogs: z.boolean(),
     startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     exitCode: z.number().int().nullable(),
@@ -171,6 +212,75 @@ export const serviceScheduleRunSchema = z.object({
     createdAt: z.string(),
 })
 export type ServiceScheduleRun = z.infer<typeof serviceScheduleRunSchema>
+
+export const serviceScheduleRunAttemptSchema = z.object({
+    id: z.uuid(),
+    runId: z.uuid(),
+    stepName: z.string(),
+    attempt: z.number().int().min(1),
+    status: serviceScheduleRunAttemptStatusSchema,
+    exitCode: z.number().int().nullable(),
+    containerId: z.string().nullable(),
+    error: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    finishedAt: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type ServiceScheduleRunAttempt = z.infer<
+    typeof serviceScheduleRunAttemptSchema
+>
+
+/** One run plus the attempt ledger a detail panel reads. */
+export const serviceScheduleRunDetailSchema = z.object({
+    run: serviceScheduleRunSchema,
+    attempts: z.array(serviceScheduleRunAttemptSchema),
+})
+export type ServiceScheduleRunDetail = z.infer<
+    typeof serviceScheduleRunDetailSchema
+>
+
+export const serviceScheduleRunLogSchema = z.object({
+    sequence: z.number().int().min(0),
+    stepName: z.string(),
+    attempt: z.number().int().min(1),
+    stream: serviceScheduleRunLogStreamSchema,
+    chunk: z.string(),
+    truncated: z.boolean(),
+    createdAt: z.string(),
+})
+export type ServiceScheduleRunLog = z.infer<typeof serviceScheduleRunLogSchema>
+
+export const serviceScheduleRunLogsSchema = z.object({
+    data: z.array(serviceScheduleRunLogSchema),
+    /** The last sequence in `data`; null when no line was returned. */
+    nextSequence: z.number().int().min(0).nullable(),
+    /** More lines exist after `nextSequence`. */
+    truncated: z.boolean(),
+})
+export type ServiceScheduleRunLogs = z.infer<
+    typeof serviceScheduleRunLogsSchema
+>
+
+/** Ask the one parser whether a cron/interval expression is valid, and preview it. */
+export const serviceScheduleValidateInputSchema = z.object({
+    kind: serviceScheduleKindSchema,
+    expression: z.string().min(1).max(200),
+    timezone: z.string().min(1).max(64).optional(),
+})
+export type ServiceScheduleValidateInput = z.infer<
+    typeof serviceScheduleValidateInputSchema
+>
+
+export const serviceScheduleValidationSchema = z.object({
+    valid: z.boolean(),
+    /** The parser's refusal sentence when invalid; null otherwise. */
+    reason: z.string().nullable(),
+    /** The next occurrences, at most five, computed by the same parser. */
+    nextRuns: z.array(z.string()).max(5),
+})
+export type ServiceScheduleValidation = z.infer<
+    typeof serviceScheduleValidationSchema
+>
 
 export const serviceScheduleCreateBodySchema = z
     .object({
@@ -193,6 +303,11 @@ export const serviceScheduleCreateBodySchema = z
         /** Ordered steps; replaces `command` when present. */
         steps: serviceScheduleStepsSchema.optional(),
         retries: z.number().int().min(0).max(10).default(0),
+        /** What a clock-missed occurrence does; `catch_up` is deliberately absent. */
+        missedRunPolicy:
+            serviceScheduleMissedRunPolicySchema.default('run_once'),
+        /** Delay before a retry, doubled per attempt and capped at 300s. */
+        retryBackoffSeconds: z.number().int().min(0).max(3600).default(0),
         timeoutSeconds: z.number().int().min(1).max(86_400).default(600),
         /** The whole run's lifetime, all attempts included. */
         ttlSeconds: z.number().int().min(1).max(604_800).default(3600),
@@ -229,6 +344,8 @@ export const serviceScheduleUpdateBodySchema = z
         /** Replaces `command`; ordered steps. */
         steps: serviceScheduleStepsSchema.optional(),
         retries: z.number().int().min(0).max(10).optional(),
+        missedRunPolicy: serviceScheduleMissedRunPolicySchema.optional(),
+        retryBackoffSeconds: z.number().int().min(0).max(3600).optional(),
         timeoutSeconds: z.number().int().min(1).max(86_400).optional(),
         ttlSeconds: z.number().int().min(1).max(604_800).optional(),
         /** Optimistic concurrency: an edit made against a stale read is refused. */

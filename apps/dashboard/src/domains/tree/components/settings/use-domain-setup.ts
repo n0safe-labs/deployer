@@ -1,13 +1,18 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import { useNetworkDnsProviders } from '@/domains/network/hooks'
 import {
     useAttachServiceDomain,
     useDetachServiceDomain,
 } from '@/domains/services/hooks'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { treeEndpoints } from '../../endpoints'
+import { treeInvalidations } from '../../invalidations'
 
 /** The writes a project domain needs; the project service owns every rule. */
 export interface AddedDomain {
@@ -22,7 +27,9 @@ export interface AddedDomain {
 /** Every domain the platform records for the group's project. Real: `groups.domains`. */
 export function useGroupDomainRows(groupId: string) {
     return useQuery({
-        ...orpc.groups.domains.queryOptions({ input: { params: { groupId } } }),
+        ...treeEndpoints.groupsDomains.queryOptions({
+            input: { params: { groupId } },
+        }),
         enabled: groupId !== '',
     })
 }
@@ -33,36 +40,51 @@ export function useDnsAccounts() {
 }
 
 export function useAddProjectDomain(projectId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(treeEndpoints, treeInvalidations, qc)
     return useMutationToast({
         label: 'Add domain',
         success: 'Domain added',
         mutationFn: (body: { domain: string; isPrimary: boolean }) =>
-            orpcClient.projects.addDomain({ params: { projectId }, body }),
-        invalidate: [orpc.groups.key(), orpc.services.key()],
+            treeEndpoints.projectsAddDomain.call({
+                params: { projectId },
+                body,
+            }),
+        onSuccess: enhanced.projectsAddDomain.withInvalidationOnSuccess(
+            () => {}
+        ),
     })
 }
 
 export function useVerifyProjectDomain(projectId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(treeEndpoints, treeInvalidations, qc)
     return useMutationToast({
         label: 'Verify domain',
         success: (result) => result.message,
         mutationFn: (domainId: string) =>
-            orpcClient.projects.verifyDomain({
+            treeEndpoints.projectsVerifyDomain.call({
                 params: { projectId, domainId },
             }),
-        invalidate: [orpc.groups.key(), orpc.services.key()],
+        onSuccess: enhanced.projectsVerifyDomain.withInvalidationOnSuccess(
+            () => {}
+        ),
     })
 }
 
 export function useRemoveProjectDomain(projectId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(treeEndpoints, treeInvalidations, qc)
     return useMutationToast({
         label: 'Remove domain',
         success: 'Domain removed',
         mutationFn: (domainId: string) =>
-            orpcClient.projects.removeDomain({
+            treeEndpoints.projectsRemoveDomain.call({
                 params: { projectId, domainId },
             }),
-        invalidate: [orpc.groups.key(), orpc.services.key()],
+        onSuccess: enhanced.projectsRemoveDomain.withInvalidationOnSuccess(
+            () => {}
+        ),
     })
 }
 

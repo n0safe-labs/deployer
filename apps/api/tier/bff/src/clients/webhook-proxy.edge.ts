@@ -64,6 +64,12 @@ export function webhookProxyHandler(): RequestHandler {
                 'x-forgejo-event',
                 'x-forgejo-delivery',
                 'x-forgejo-signature',
+                // Bitbucket Cloud's delivery headers: the signature is built from
+                // `x-hub-signature` + `x-request-uuid`, and `x-event-key` names the event.
+                'x-event-key',
+                'x-hub-signature',
+                'x-hook-uuid',
+                'x-request-uuid',
                 'user-agent',
             ]) {
                 const value = req.headers[name]

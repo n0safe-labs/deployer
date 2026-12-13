@@ -9,7 +9,7 @@ import type {
     CreateCloudAccountInput,
     UpdateCloudAccountInput,
 } from '@deployer/fleet-contracts'
-import type { CloudAccountRow } from '@deployer/nest-schema/global/fleet/cloud'
+import type { CloudAccountRow } from '@deployer/schema/global/fleet/cloud'
 
 import { attempt, describeFailure } from '@/core/effects'
 import { FleetConflict, FleetNotFound } from '@/core/fleet.errors'

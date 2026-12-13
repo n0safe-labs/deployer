@@ -14,6 +14,9 @@ import {
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { CloudController } from './modules/cloud/controllers/cloud.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
+import { GitProviderConnectionsController } from './modules/git-providers/controllers/git-provider-connections.controller'
+import { PreviewsController } from './modules/git-providers/previews/controllers/previews.controller'
+import { GitProviderWebhooksController } from './modules/git-providers/previews/controllers/git-provider-webhooks.controller'
 import { IngressController } from './modules/ingress/controllers/ingress.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
@@ -44,6 +47,7 @@ function merge(...audits: AccessAudit[]): AccessAudit {
     return {
         declared: audits.flatMap((audit) => audit.declared),
         undeclared: audits.flatMap((audit) => audit.undeclared),
+        ambiguous: audits.flatMap((audit) => audit.ambiguous),
         publicSurface: audits.flatMap((audit) => audit.publicSurface),
         deferred: audits.flatMap((audit) => audit.deferred),
         delegated: audits.flatMap((audit) => audit.delegated),
@@ -92,6 +96,17 @@ const converted = new Map<string, AccessAudit>([
         'statusChecks',
         auditController(new StatusChecksController(), 'statusChecks'),
     ],
+    [
+        'gitProviders',
+        merge(
+            auditController(
+                new GitProviderConnectionsController(),
+                'gitProviders'
+            ),
+            auditController(new PreviewsController(), 'gitProviders'),
+            auditController(new GitProviderWebhooksController(), 'gitProviders')
+        ),
+    ],
 ])
 
 /** Namespaces still undeclared, with why. Closing one means auditing its controller here and deleting the entry. */
@@ -130,6 +145,7 @@ describe('fleet authz declarations', () => {
             'providers:providers.receive',
             'providers:providers.receiveGitlab',
             'statusChecks:statusChecks.publicView',
+            'gitProviders:gitProviders.webhook',
         ])
         // `mesh` is the separate router; every procedure declares, and the invite preview is the only public one.
         expect(mesh.declared).toHaveLength(14)
@@ -153,6 +169,8 @@ describe('fleet authz declarations', () => {
             ['secrets', 4],
             ['ingress', 25],
             ['statusChecks', 4],
+            // 9 connection procedures + 3 previews + 1 public webhook.
+            ['gitProviders', 13],
         ])
     })
 

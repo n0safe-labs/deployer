@@ -1,6 +1,5 @@
 'use client'
 
-import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
 import type { ComposeSnapshot, ComposeSource } from './compose-source'
@@ -8,6 +7,7 @@ import {
     composeReviewSourcePayload,
     type ServerComposeReviewView,
 } from './compose-review-server'
+import { topologyEndpoints } from './endpoints'
 
 /**
  * The server's compose review for one service. Disabled unless the caller knows
@@ -15,7 +15,7 @@ import {
  */
 export function useServiceComposeReview(serviceId: string, enabled: boolean) {
     return useQuery({
-        ...orpc.services.composeReview.get.queryOptions({
+        ...topologyEndpoints.composeReviewGet.queryOptions({
             input: { params: { serviceId } },
         }),
         enabled: enabled && serviceId !== '',
@@ -29,7 +29,7 @@ export function planServiceComposeReview(
     source: Pick<ComposeSource, 'appId' | 'owner' | 'repo' | 'branch' | 'path'>,
     snapshot: ComposeSnapshot
 ): Promise<ServerComposeReviewView> {
-    return orpcClient.services.composeReview.plan({
+    return topologyEndpoints.composeReviewPlan.call({
         params: { serviceId },
         body: {
             snapshot,
@@ -54,7 +54,7 @@ export function applyServiceComposeReview(
             new Error('The compose review has no fingerprint to accept.')
         )
     }
-    return orpcClient.services.composeReview.apply({
+    return topologyEndpoints.composeReviewApply.call({
         params: { serviceId },
         body: {
             expectedVersion: view.version,

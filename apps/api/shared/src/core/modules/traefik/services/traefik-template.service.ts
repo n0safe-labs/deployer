@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import {
     type CreateProviderTraefikTemplate,
     type CreateServiceTraefikTemplate,
-} from '@deployer/nest-schema/global'
+} from '@deployer/schema/global'
 
 import {
     TraefikTemplateCreateFailure,

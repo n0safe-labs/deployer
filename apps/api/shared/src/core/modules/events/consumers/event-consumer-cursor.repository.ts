@@ -4,8 +4,8 @@ import { Context, Effect } from 'effect'
 import {
     eventConsumerCursors,
     eventConsumerDeadLetters,
-} from '@deployer/nest-schema/global/platform/event-consumer-cursor'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/platform/event-consumer-cursor'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 
 import {
     DatabasePort,

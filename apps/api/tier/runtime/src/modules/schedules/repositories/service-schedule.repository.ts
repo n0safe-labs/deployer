@@ -1,19 +1,37 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, inArray, isNotNull, max, notInArray } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    desc,
+    eq,
+    gt,
+    inArray,
+    isNotNull,
+    isNull,
+    max,
+    notInArray,
+    sql,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+import { services } from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {
     serviceScheduleRuns,
     serviceSchedules,
     type ScheduleStepDefinition,
     type ScheduleStepResult,
-} from '@deployer/nest-schema/global/runtime/schedule'
+} from '@deployer/schema/global/runtime/schedule'
+import {
+    scheduleRunAttempts,
+    scheduleRunLogs,
+    type ScheduleRunAttemptRow,
+    type ScheduleRunLogRow,
+} from '@deployer/schema/global/runtime/schedule-run'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
@@ -38,6 +56,12 @@ export type ServiceSchedule = {
     /** Ordered steps; null means the single `command` is the whole schedule. */
     readonly steps: ScheduleStepDefinition[] | null
     readonly retries: number
+    /** Set while an operator holds the schedule; a paused schedule never fires. */
+    readonly pausedAt: Date | null
+    /** Who paused it, plus the optional reason; null while running. */
+    readonly pausedBy: string | null
+    readonly missedRunPolicy: 'skip' | 'run_once'
+    readonly retryBackoffSeconds: number
     readonly timeoutSeconds: number
     readonly ttlSeconds: number
     readonly rowVersion: number
@@ -55,6 +79,11 @@ export type ServiceScheduleRun = {
     readonly scheduleId: string
     readonly status: ServiceScheduleRunStatus
     readonly trigger: ServiceScheduleRunTrigger
+    /** The account that asked for a manual run; null for a clock/webhook run. */
+    readonly actor: string | null
+    /** The occurrence this run consumed; null for a manual/peer run. */
+    readonly scheduledFor: Date | null
+    readonly attempt: number
     readonly startedAt: Date | null
     readonly finishedAt: Date | null
     readonly exitCode: number | null
@@ -62,6 +91,39 @@ export type ServiceScheduleRun = {
     readonly error: string | null
     /** Per-step outcomes in execution order; null for single-command runs. */
     readonly stepResults: ScheduleStepResult[] | null
+    /** The last 2000 characters of captured output; null when nothing was captured. */
+    readonly logExcerpt: string | null
+    /** True when the ledger holds at least one output line. */
+    readonly hasLogs: boolean
+    readonly createdAt: Date
+}
+
+export type ServiceScheduleRunAttemptStatus =
+    'running' | 'success' | 'failed' | 'timeout' | 'skipped'
+
+export type ServiceScheduleRunAttempt = {
+    readonly id: string
+    readonly runId: string
+    readonly stepName: string
+    readonly attempt: number
+    readonly status: ServiceScheduleRunAttemptStatus
+    readonly exitCode: number | null
+    readonly containerId: string | null
+    readonly error: string | null
+    readonly startedAt: Date | null
+    readonly finishedAt: Date | null
+    readonly createdAt: Date
+}
+
+export type ServiceScheduleRunLogStream = 'stdout' | 'stderr' | 'system'
+
+export type ServiceScheduleRunLog = {
+    readonly sequence: number
+    readonly stepName: string
+    readonly attempt: number
+    readonly stream: ServiceScheduleRunLogStream
+    readonly chunk: string
+    readonly truncated: boolean
     readonly createdAt: Date
 }
 
@@ -91,6 +153,10 @@ const toSchedule = (row: ScheduleRow): ServiceSchedule => ({
     command: row.command,
     steps: row.steps ?? null,
     retries: row.retries,
+    pausedAt: row.pausedAt,
+    pausedBy: row.pausedBy,
+    missedRunPolicy: row.missedRunPolicy,
+    retryBackoffSeconds: row.retryBackoffSeconds,
     timeoutSeconds: row.timeoutSeconds,
     ttlSeconds: row.ttlSeconds,
     rowVersion: row.rowVersion,
@@ -98,19 +164,52 @@ const toSchedule = (row: ScheduleRow): ServiceSchedule => ({
     updatedAt: row.updatedAt,
 })
 
-const toRun = (row: RunRow): ServiceScheduleRun => ({
+const toRun = (row: RunRow, hasLogs = false): ServiceScheduleRun => ({
     id: row.id,
     scheduleId: row.scheduleId,
     status: row.status,
     trigger: row.trigger,
+    actor: row.actor,
+    scheduledFor: row.scheduledFor,
+    attempt: row.attempt,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
     exitCode: row.exitCode,
     containerId: row.containerId,
     error: row.error,
     stepResults: row.stepResults ?? null,
+    logExcerpt: row.logExcerpt,
+    hasLogs,
     createdAt: row.createdAt,
 })
+
+const toAttempt = (row: ScheduleRunAttemptRow): ServiceScheduleRunAttempt => ({
+    id: row.id,
+    runId: row.runId,
+    stepName: row.stepName,
+    attempt: row.attempt,
+    status: row.status,
+    exitCode: row.exitCode,
+    containerId: row.containerId,
+    error: row.error,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    createdAt: row.createdAt,
+})
+
+const toLog = (row: ScheduleRunLogRow): ServiceScheduleRunLog => ({
+    sequence: row.sequence,
+    stepName: row.stepName,
+    attempt: row.attempt,
+    stream: row.stream,
+    chunk: row.chunk,
+    truncated: row.truncated,
+    createdAt: row.createdAt,
+})
+
+/** One append never grows past this; the caller owns the run-wide budget. */
+const MAX_APPEND_ENTRIES = 500
+const MAX_LOG_CHUNK_CHARS = 8192
 
 /**
  * One durable event per run transition, written in the SAME transaction as the run row.
@@ -201,6 +300,8 @@ export type ServiceScheduleRepositoryShape = {
             | 'command'
             | 'steps'
             | 'retries'
+            | 'missedRunPolicy'
+            | 'retryBackoffSeconds'
             | 'timeoutSeconds'
             | 'ttlSeconds'
         >
@@ -225,6 +326,8 @@ export type ServiceScheduleRepositoryShape = {
                 | 'command'
                 | 'steps'
                 | 'retries'
+                | 'missedRunPolicy'
+                | 'retryBackoffSeconds'
                 | 'timeoutSeconds'
                 | 'ttlSeconds'
             >
@@ -237,6 +340,31 @@ export type ServiceScheduleRepositoryShape = {
     readonly remove: (
         id: string
     ) => Effect.Effect<boolean, DbError, ServiceScheduleRepositoryRequirements>
+    /**
+     * Hold the schedule's clock. `pausedBy` records the actor and, when given, the reason;
+     * nothing else about the configuration changes, so resuming restores it as it was.
+     */
+    readonly pause: (
+        id: string,
+        input: {
+            readonly actor: string
+            readonly reason: string | null
+            readonly now: Date
+        }
+    ) => Effect.Effect<
+        ServiceSchedule | null,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    /** Release the clock. A resume of a running schedule is a no-op write in the service. */
+    readonly resume: (
+        id: string,
+        now: Date
+    ) => Effect.Effect<
+        ServiceSchedule | null,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
     /** Every schedule (enabled and disabled — the tick reports a disabled one as skipped). */
     readonly listTickInputs: () => Effect.Effect<
         ScheduleTickInput[],
@@ -257,12 +385,21 @@ export type ServiceScheduleRepositoryShape = {
         DbError,
         ServiceScheduleRepositoryRequirements
     >
+    /**
+     * Null when the occurrence was already claimed: `(scheduleId, scheduledFor)` is unique
+     * among non-null slots, and a conflict is an already-fired occurrence, not an error.
+     */
     readonly createRun: (input: {
         readonly scheduleId: string
         readonly trigger: ServiceScheduleRunTrigger
         readonly status: ServiceScheduleRunStatus
+        readonly actor: string | null
+        readonly scheduledFor: Date | null
+        readonly attempt: number
+        /** Why the occurrence was skipped; null for a run that starts work. */
+        readonly error?: string | null
     }) => Effect.Effect<
-        ServiceScheduleRun,
+        ServiceScheduleRun | null,
         DbError,
         ServiceScheduleRepositoryRequirements
     >
@@ -281,6 +418,71 @@ export type ServiceScheduleRepositoryShape = {
         DbError,
         ServiceScheduleRepositoryRequirements
     >
+    /** One run of one schedule; null when the id belongs to another schedule. */
+    readonly findRun: (
+        scheduleId: string,
+        runId: string
+    ) => Effect.Effect<
+        ServiceScheduleRun | null,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    readonly listRunAttempts: (
+        runId: string
+    ) => Effect.Effect<
+        ServiceScheduleRunAttempt[],
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    /**
+     * Append output in bounded chunks. Sequence numbers are per run and assigned here;
+     * one call never writes more than 500 rows or keeps a chunk above 8 KiB.
+     */
+    readonly appendRunLogs: (
+        runId: string,
+        entries: readonly {
+            readonly stepName: string
+            readonly attempt: number
+            readonly stream: ServiceScheduleRunLogStream
+            readonly chunk: string
+            readonly truncated?: boolean
+        }[]
+    ) => Effect.Effect<number, DbError, ServiceScheduleRepositoryRequirements>
+    readonly listRunLogs: (
+        runId: string,
+        input: { readonly afterSequence: number; readonly limit: number }
+    ) => Effect.Effect<
+        {
+            readonly data: ServiceScheduleRunLog[]
+            readonly truncated: boolean
+        },
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    readonly startAttempt: (input: {
+        readonly runId: string
+        readonly stepName: string
+        readonly attempt: number
+        readonly startedAt: Date
+    }) => Effect.Effect<
+        ServiceScheduleRunAttempt,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    readonly finishAttempt: (
+        id: string,
+        patch: {
+            readonly status: Exclude<ServiceScheduleRunAttemptStatus, 'running'>
+            readonly exitCode?: number | null
+            readonly containerId?: string | null
+            readonly error?: string | null
+            readonly finishedAt: Date
+        }
+    ) => Effect.Effect<
+        ServiceScheduleRunAttempt | null,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
     readonly finishRun: (
         id: string,
         patch: {
@@ -291,6 +493,7 @@ export type ServiceScheduleRepositoryShape = {
             readonly containerId?: string | null
             readonly error?: string | null
             readonly stepResults?: ScheduleStepResult[] | null
+            readonly logExcerpt?: string | null
         }
     ) => Effect.Effect<
         ServiceScheduleRun | null,
@@ -382,6 +585,8 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     command: input.command,
                     steps: input.steps,
                     retries: input.retries,
+                    missedRunPolicy: input.missedRunPolicy,
+                    retryBackoffSeconds: input.retryBackoffSeconds,
                     timeoutSeconds: input.timeoutSeconds,
                     ttlSeconds: input.ttlSeconds,
                 })
@@ -426,6 +631,14 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     ...(patch.retries === undefined
                         ? {}
                         : { retries: patch.retries }),
+                    ...(patch.missedRunPolicy === undefined
+                        ? {}
+                        : { missedRunPolicy: patch.missedRunPolicy }),
+                    ...(patch.retryBackoffSeconds === undefined
+                        ? {}
+                        : {
+                              retryBackoffSeconds: patch.retryBackoffSeconds,
+                          }),
                     ...(patch.timeoutSeconds === undefined
                         ? {}
                         : { timeoutSeconds: patch.timeoutSeconds }),
@@ -456,12 +669,60 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
         })
     }
 
+    pause(
+        id: string,
+        input: Parameters<ServiceScheduleRepositoryShape['pause']>[1]
+    ): ReturnType<ServiceScheduleRepositoryShape['pause']> {
+        return this.use(async (db) => {
+            const reason = input.reason?.trim() ?? ''
+            const pausedBy =
+                reason.length === 0
+                    ? input.actor
+                    : `${input.actor}: ${reason.slice(0, 200)}`
+            const [row] = await db
+                .update(serviceSchedules)
+                .set({
+                    pausedAt: input.now,
+                    pausedBy,
+                    rowVersion: sql`${serviceSchedules.rowVersion} + 1`,
+                    updatedAt: input.now,
+                })
+                .where(eq(serviceSchedules.id, id))
+                .returning()
+            return row === undefined ? null : toSchedule(row)
+        })
+    }
+
+    resume(
+        id: string,
+        now: Date
+    ): ReturnType<ServiceScheduleRepositoryShape['resume']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .update(serviceSchedules)
+                .set({
+                    pausedAt: null,
+                    pausedBy: null,
+                    rowVersion: sql`${serviceSchedules.rowVersion} + 1`,
+                    updatedAt: now,
+                })
+                .where(eq(serviceSchedules.id, id))
+                .returning()
+            return row === undefined ? null : toSchedule(row)
+        })
+    }
+
     listTickInputs(): ReturnType<
         ServiceScheduleRepositoryShape['listTickInputs']
     > {
         return this.use(async (db) => {
             const [schedules, lastStarts, running] = await Promise.all([
-                db.select().from(serviceSchedules),
+                // A paused schedule is not part of the due scan: it never fires and must
+                // not produce a skipped row for every occurrence it sits out.
+                db
+                    .select()
+                    .from(serviceSchedules)
+                    .where(isNull(serviceSchedules.pausedAt)),
                 db
                     .select({
                         scheduleId: serviceScheduleRuns.scheduleId,
@@ -565,10 +826,17 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                         scheduleId: input.scheduleId,
                         trigger: input.trigger,
                         status: input.status,
+                        actor: input.actor,
+                        scheduledFor: input.scheduledFor,
+                        attempt: input.attempt,
+                        error: input.error ?? null,
                     })
+                    // A slot fires once even when two replicas wake for it: the partial
+                    // unique index turns the second insert into a no-op, and the caller
+                    // treats `null` as "already fired".
+                    .onConflictDoNothing()
                     .returning()
-                if (row === undefined)
-                    throw new Error('service schedule run wrote no row')
+                if (row === undefined) return null
                 // The run row and its event commit together: a crash cannot record a run
                 // that no consumer ever sees, or publish a run that does not exist.
                 await tx.insert(localEventOutbox).values(
@@ -597,7 +865,173 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                 .where(eq(serviceScheduleRuns.scheduleId, scheduleId))
                 .orderBy(desc(serviceScheduleRuns.createdAt))
                 .limit(limit)
-            return rows.map(toRun)
+            if (rows.length === 0) return []
+            const logged = await db
+                .selectDistinct({ runId: scheduleRunLogs.runId })
+                .from(scheduleRunLogs)
+                .where(
+                    inArray(
+                        scheduleRunLogs.runId,
+                        rows.map((row) => row.id)
+                    )
+                )
+            const withLogs = new Set(logged.map((row) => row.runId))
+            return rows.map((row) => toRun(row, withLogs.has(row.id)))
+        })
+    }
+
+    findRun(
+        scheduleId: string,
+        runId: string
+    ): ReturnType<ServiceScheduleRepositoryShape['findRun']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .select()
+                .from(serviceScheduleRuns)
+                .where(
+                    and(
+                        eq(serviceScheduleRuns.id, runId),
+                        eq(serviceScheduleRuns.scheduleId, scheduleId)
+                    )
+                )
+                .limit(1)
+            if (row === undefined) return null
+            const [logged] = await db
+                .select({ id: scheduleRunLogs.id })
+                .from(scheduleRunLogs)
+                .where(eq(scheduleRunLogs.runId, row.id))
+                .limit(1)
+            return toRun(row, logged !== undefined)
+        })
+    }
+
+    listRunAttempts(
+        runId: string
+    ): ReturnType<ServiceScheduleRepositoryShape['listRunAttempts']> {
+        return this.use(async (db) => {
+            const rows = await db
+                .select()
+                .from(scheduleRunAttempts)
+                .where(eq(scheduleRunAttempts.runId, runId))
+                .orderBy(
+                    asc(scheduleRunAttempts.createdAt),
+                    asc(scheduleRunAttempts.attempt)
+                )
+            return rows.map(toAttempt)
+        })
+    }
+
+    appendRunLogs(
+        runId: string,
+        entries: Parameters<ServiceScheduleRepositoryShape['appendRunLogs']>[1]
+    ): ReturnType<ServiceScheduleRepositoryShape['appendRunLogs']> {
+        return this.use((db) =>
+            db.transaction(async (tx) => {
+                const bounded = entries
+                    .slice(0, MAX_APPEND_ENTRIES)
+                    .map((entry) => ({
+                        ...entry,
+                        truncated:
+                            entry.truncated === true ||
+                            entry.chunk.length > MAX_LOG_CHUNK_CHARS,
+                        chunk:
+                            entry.chunk.length > MAX_LOG_CHUNK_CHARS
+                                ? entry.chunk.slice(0, MAX_LOG_CHUNK_CHARS)
+                                : entry.chunk,
+                    }))
+                if (bounded.length === 0) return 0
+                const [highest] = await tx
+                    .select({ sequence: max(scheduleRunLogs.sequence) })
+                    .from(scheduleRunLogs)
+                    .where(eq(scheduleRunLogs.runId, runId))
+                const base = highest?.sequence ?? 0
+                await tx.insert(scheduleRunLogs).values(
+                    bounded.map((entry, index) => ({
+                        runId,
+                        stepName: entry.stepName,
+                        attempt: entry.attempt,
+                        sequence: base + index + 1,
+                        stream: entry.stream,
+                        chunk: entry.chunk,
+                        truncated: entry.truncated,
+                    }))
+                )
+                return bounded.length
+            })
+        )
+    }
+
+    listRunLogs(
+        runId: string,
+        input: Parameters<ServiceScheduleRepositoryShape['listRunLogs']>[1]
+    ): ReturnType<ServiceScheduleRepositoryShape['listRunLogs']> {
+        return this.use(async (db) => {
+            const rows = await db
+                .select()
+                .from(scheduleRunLogs)
+                .where(
+                    and(
+                        eq(scheduleRunLogs.runId, runId),
+                        gt(scheduleRunLogs.sequence, input.afterSequence)
+                    )
+                )
+                .orderBy(asc(scheduleRunLogs.sequence))
+                .limit(input.limit + 1)
+            return {
+                data: rows.slice(0, input.limit).map(toLog),
+                truncated: rows.length > input.limit,
+            }
+        })
+    }
+
+    startAttempt(
+        input: Parameters<ServiceScheduleRepositoryShape['startAttempt']>[0]
+    ): ReturnType<ServiceScheduleRepositoryShape['startAttempt']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .insert(scheduleRunAttempts)
+                .values({
+                    runId: input.runId,
+                    stepName: input.stepName,
+                    attempt: input.attempt,
+                    status: 'running',
+                    startedAt: input.startedAt,
+                })
+                .returning()
+            if (row === undefined)
+                throw new Error('service schedule attempt wrote no row')
+            return toAttempt(row)
+        })
+    }
+
+    finishAttempt(
+        id: string,
+        patch: Parameters<ServiceScheduleRepositoryShape['finishAttempt']>[1]
+    ): ReturnType<ServiceScheduleRepositoryShape['finishAttempt']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .update(scheduleRunAttempts)
+                .set({
+                    status: patch.status,
+                    ...(patch.exitCode === undefined
+                        ? {}
+                        : { exitCode: patch.exitCode }),
+                    ...(patch.containerId === undefined
+                        ? {}
+                        : { containerId: patch.containerId }),
+                    ...(patch.error === undefined
+                        ? {}
+                        : { error: patch.error }),
+                    finishedAt: patch.finishedAt,
+                })
+                .where(
+                    and(
+                        eq(scheduleRunAttempts.id, id),
+                        eq(scheduleRunAttempts.status, 'running')
+                    )
+                )
+                .returning()
+            return row === undefined ? null : toAttempt(row)
         })
     }
 
@@ -618,7 +1052,7 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     )
                 )
                 .orderBy(desc(serviceScheduleRuns.createdAt))
-            return rows.map(toRun)
+            return rows.map((row) => toRun(row))
         })
     }
 
@@ -650,6 +1084,9 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                         ...(patch.stepResults === undefined
                             ? {}
                             : { stepResults: patch.stepResults }),
+                        ...(patch.logExcerpt === undefined
+                            ? {}
+                            : { logExcerpt: patch.logExcerpt }),
                     })
                     // The first terminal write wins. A retried result/TTL settle cannot
                     // overwrite a finished run or publish a second `finished` event.
@@ -659,13 +1096,16 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                             notInArray(serviceScheduleRuns.status, [
                                 'success',
                                 'failed',
+                                'skipped',
                             ])
                         )
                     )
                     .returning()
                 if (
                     row !== undefined &&
-                    (row.status === 'success' || row.status === 'failed')
+                    (row.status === 'success' ||
+                        row.status === 'failed' ||
+                        row.status === 'skipped')
                 ) {
                     await tx.insert(localEventOutbox).values(
                         scheduleRunEvent({

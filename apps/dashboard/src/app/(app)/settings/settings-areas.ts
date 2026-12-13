@@ -11,6 +11,7 @@ import {
     Globe,
     Hammer,
     KeyRound,
+    Layers,
     Mail,
     Package,
     PhoneCall,
@@ -104,6 +105,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
+        href: '/settings/workload-identity',
+        title: 'Workload identity',
+        description:
+            'Federated OIDC identities workloads exchange for a capped platform token.',
+        icon: Fingerprint,
+        group: 'platform',
+    },
+    {
         href: '/settings/email',
         title: 'Email',
         description:
@@ -181,6 +190,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         description:
             'The container registries images are pulled from, their credentials and a connection test.',
         icon: Package,
+        group: 'platform',
+    },
+    {
+        href: '/settings/environments',
+        title: 'Environments',
+        description:
+            'Declared environments, their variable matrix, secret bindings and drift — secret values are never shown, only names, refs and hashes.',
+        icon: Layers,
         group: 'platform',
     },
     {

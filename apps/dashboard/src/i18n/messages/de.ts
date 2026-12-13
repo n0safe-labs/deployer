@@ -22,6 +22,15 @@ export const de: Record<MessageKey, string> = {
     'nav.databases': 'Datenbanken',
     'nav.databases.description':
         'Verwaltete Postgres-, MySQL-, MariaDB-, MongoDB- und Redis-Instanzen',
+    'nav.storage': 'Speicher',
+    'nav.storage.description':
+        'Objektspeicher-Buckets, Zugangsdaten, Lebenszyklus und Nutzung',
+    'nav.builds': 'Builds',
+    'nav.builds.description':
+        'Builder-Läufe, Artefakte und die Projekt-Registry',
+    'nav.schedules': 'Zeitpläne',
+    'nav.schedules.description':
+        'Cron-Jobs und einmalige Aufgaben mit Pause, Wiederholungen und Verlauf',
     'nav.templates': 'Vorlagen',
     'nav.templates.description':
         'Apps und Datenbanken mit einem Klick, inklusive Prüfung und Upgrades',
@@ -73,6 +82,12 @@ export const de: Record<MessageKey, string> = {
     'nav.kubernetes': 'Kubernetes',
     'nav.kubernetes.description':
         'Cluster, in die die Runtime deployt, und ihr Standard',
+    'nav.approvals': 'Freigaben',
+    'nav.approvals.description':
+        'Anfragen, die auf eine zweite Person warten',
+    'nav.assistant': 'Assistent',
+    'nav.assistant.description':
+        'Frag die Plattform und bereite Vorschläge vor',
     'nav.inbox': 'Posteingang',
 
     // ── Navigation: palette groups ──────────────────────────────────────────
@@ -84,6 +99,8 @@ export const de: Record<MessageKey, string> = {
     'deep.group.network': 'Netzwerk',
     'deep.group.access': 'Zugriff',
     'deep.group.settings': 'Einstellungen',
+    'deep.chatops': 'ChatOps',
+    'deep.workloadIdentity': 'Workload-Identität',
 
     // ── Navigation: palette destinations ────────────────────────────────────
     'deep.infrastructure': 'Infrastrukturkarte',

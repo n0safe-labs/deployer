@@ -5,7 +5,7 @@ import type {
     SetupRunOperationRow,
     SetupRunRow,
     SetupRunStepRow,
-} from '@deployer/nest-schema/local'
+} from '@deployer/schema/local'
 import type { NodeConfigRow } from '@deployer/node-state'
 import type { SetupSnapshot } from '@deployer/setup-contracts'
 

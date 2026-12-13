@@ -127,6 +127,94 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.operations)
+    operations() {
+        return procedure(contract.operations)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.operations(input)
+            })
+    }
+
+    @Implement(contract.operation)
+    operation() {
+        return procedure(contract.operation)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.operation(input)
+            })
+    }
+
+    @Implement(contract.health)
+    health() {
+        return procedure(contract.health)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.health(input)
+            })
+    }
+
+    @Implement(contract.resize)
+    resize() {
+        return procedure(contract.resize)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.resize(input)
+            })
+    }
+
+    @Implement(contract.upgradeEngine)
+    upgradeEngine() {
+        return procedure(contract.upgradeEngine)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.upgradeEngine(input)
+            })
+    }
+
+    @Implement(contract.rotateCredentials)
+    rotateCredentials() {
+        return procedure(contract.rotateCredentials)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.rotateCredentials(input)
+            })
+    }
+
+    @Implement(contract.restore)
+    restore() {
+        return procedure(contract.restore)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.restore(input)
+            })
+    }
+
+    @Implement(contract.deletePlan)
+    deletePlan() {
+        return procedure(contract.deletePlan)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.deletePlan(input)
+            })
+    }
+
     @Implement(contract.importDump)
     importDump() {
         return procedure(contract.importDump)

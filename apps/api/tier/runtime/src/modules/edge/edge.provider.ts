@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { EdgeFunctionEnvRef } from '@deployer/nest-schema/global/runtime/edge-function'
+import type { EdgeFunctionEnvRef } from '@deployer/schema/global/runtime/edge-function'
 
 import { EDGE_PROVIDER_TIMEOUT_MS } from './edge.rules'
 

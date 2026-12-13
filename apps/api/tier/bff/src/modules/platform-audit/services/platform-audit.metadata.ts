@@ -1,4 +1,4 @@
-import type { PlatformAuditMetadata } from '@deployer/nest-schema/global/platform/platform-audit'
+import type { PlatformAuditMetadata } from '@deployer/schema/global/platform/platform-audit'
 
 import { canonicalAuditMetadata } from './platform-audit.hash'
 

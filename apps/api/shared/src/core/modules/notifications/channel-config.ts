@@ -2,7 +2,7 @@ import type {
     NotificationChannelConfig,
     NotificationChannelEventRule,
     NotificationSeverity,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 import type { ChannelKind } from './types'
 
@@ -10,7 +10,7 @@ export type {
     NotificationChannelConfig,
     NotificationChannelEventRule,
     NotificationSeverity,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 /**
  * Credentials a channel may hold.

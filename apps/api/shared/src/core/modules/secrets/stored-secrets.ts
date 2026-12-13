@@ -4,8 +4,8 @@ import {
     PgResealStore,
     type PgQueryable,
     type StoredKeyReport,
-} from '@deployer/nest-schema/codecs/reseal'
-import * as globalSchema from '@deployer/nest-schema/global'
+} from '@deployer/schema/codecs/reseal'
+import * as globalSchema from '@deployer/schema/global'
 
 /**
  * How many stored values sit under each key generation, across every encrypted column of the shared database.

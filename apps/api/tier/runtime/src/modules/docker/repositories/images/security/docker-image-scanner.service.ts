@@ -17,6 +17,7 @@ import {
     VULNERABILITY_SCAN_TIMEOUT_MS,
     VULNERABILITY_LOG_TAIL,
     DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM,
+    deriveScanStatus,
 } from './docker-image-scanner.types'
 import {
     buildScanEvent,
@@ -57,6 +58,48 @@ function withRemoteImageSource(command: readonly string[]): string[] {
     const target = command[command.length - 1]
     if (target === undefined) return [...command]
     return [...command.slice(0, -1), '--image-src', 'remote', target]
+}
+
+/**
+ * The argv a Dive run gets after the binary. `--highestUserWastedPercent 1` (100%) disables
+ * Dive's wasted-space gate, like `--lowestEfficiency 0` disables the efficiency gate: Dive
+ * reports metrics here, so `--ci` exits non-zero only on a real scan error.
+ */
+export function buildDiveCommand(candidate: string): string[] {
+    return [
+        '--ci',
+        '--lowestEfficiency',
+        '0',
+        '--highestUserWastedPercent',
+        '1',
+        candidate,
+    ]
+}
+
+const SCANNER_CACHE_ROOT = '/root/.cache'
+const DEFAULT_SCANNER_CACHE_VOLUME = 'deployer-scanner-cache'
+
+function configuredValue(value: string | undefined, fallback: string): string {
+    const trimmed = value?.trim() ?? ''
+    return trimmed.length > 0 ? trimmed : fallback
+}
+
+/**
+ * The cache variables a spawned scanner container gets. Trivy and Grype re-download their
+ * databases without them; both point into the mounted cache volume by default.
+ */
+export function scannerCacheEnvironment(
+    env: NodeJS.ProcessEnv = process.env
+): string[] {
+    return [
+        `TRIVY_CACHE_DIR=${configuredValue(env.TRIVY_CACHE_DIR, `${SCANNER_CACHE_ROOT}/trivy`)}`,
+        `GRYPE_DB_CACHE_DIR=${configuredValue(env.GRYPE_DB_CACHE_DIR, `${SCANNER_CACHE_ROOT}/grype`)}`,
+    ]
+}
+
+/** The named volume every spawned scanner mounts at `/root/.cache`, so its database survives the container. */
+export function scannerCacheBind(env: NodeJS.ProcessEnv = process.env): string {
+    return `${configuredValue(env.SCANNER_CACHE_VOLUME, DEFAULT_SCANNER_CACHE_VOLUME)}:${SCANNER_CACHE_ROOT}`
 }
 
 /**
@@ -381,22 +424,56 @@ export class DockerImageScannerService {
             layerEfficiency: diveResult.layerEfficiency,
         }
 
-        options.onEvent?.(
-            buildScanEvent({
-                imageId,
-                type: 'complete',
-                stage: 'completed',
-                scanner: null,
-                progress: 100,
-                message: 'Security scan completed',
-                logLine: null,
-                scanSummary: {
-                    ...scanSummary,
-                    cached: false,
-                },
-                vulnerabilities: mergedVulnerabilities,
-            })
-        )
+        const scanStatus = deriveScanStatus(scanSummary.scanners)
+        if (scanStatus === 'error') {
+            const failureDetail = scanSummary.scanners
+                .filter(
+                    (result) =>
+                        result.scanner === 'trivy' || result.scanner === 'grype'
+                )
+                .map(
+                    (result) =>
+                        `${result.scanner}: ${result.error ?? result.status}`
+                )
+                .join('; ')
+
+            options.onEvent?.(
+                buildScanEvent({
+                    imageId,
+                    type: 'error',
+                    stage: 'error',
+                    scanner: null,
+                    progress: null,
+                    message:
+                        'Security scan failed: no vulnerability scanner completed',
+                    logLine:
+                        failureDetail.length > 0
+                            ? failureDetail
+                            : 'No scanner reported a result',
+                    scanSummary: {
+                        ...scanSummary,
+                        cached: false,
+                    },
+                })
+            )
+        } else {
+            options.onEvent?.(
+                buildScanEvent({
+                    imageId,
+                    type: 'complete',
+                    stage: 'completed',
+                    scanner: null,
+                    progress: 100,
+                    message: 'Security scan completed',
+                    logLine: null,
+                    scanSummary: {
+                        ...scanSummary,
+                        cached: false,
+                    },
+                    vulnerabilities: mergedVulnerabilities,
+                })
+            )
+        }
 
         return {
             vulnerabilities: mergedVulnerabilities,
@@ -422,7 +499,7 @@ export class DockerImageScannerService {
                 '--severity',
                 'CRITICAL,HIGH,MEDIUM,LOW',
                 '--timeout',
-                '2m',
+                '10m',
                 target,
             ]
 
@@ -437,7 +514,7 @@ export class DockerImageScannerService {
                     '--severity',
                     'CRITICAL,HIGH,MEDIUM,LOW',
                     '--timeout',
-                    '2m',
+                    '10m',
                     target,
                 ],
             }
@@ -743,16 +820,13 @@ export class DockerImageScannerService {
             for (const candidate of targetCandidates) {
                 const command: string[] = [
                     'dive',
-                    '--ci',
-                    '--lowestEfficiency',
-                    '0',
-                    candidate,
+                    ...buildDiveCommand(candidate),
                 ]
 
                 const fallbackConfig: ScannerExecutionConfig = {
                     scanner: 'dive',
                     image: 'wagoodman/dive:latest',
-                    command: ['--ci', '--lowestEfficiency', '0', candidate],
+                    command: buildDiveCommand(candidate),
                 }
 
                 options?.onEvent?.(
@@ -1010,12 +1084,17 @@ export class DockerImageScannerService {
         }
 
         const socketBind = this.dockerHost.socketBind
-        const envVars: string[] = []
+        const envVars: string[] = [...scannerCacheEnvironment()]
 
         if (socketBind) {
             const hostPath = socketBind.split(':')[0]
-            envVars.push(`DOCKER_HOST=unix://${String(hostPath)}`)
+            envVars.unshift(`DOCKER_HOST=unix://${String(hostPath)}`)
         }
+
+        const binds = [socketBind, scannerCacheBind()].filter(
+            (bind): bind is string =>
+                typeof bind === 'string' && bind.length > 0
+        )
 
         const created = await runPromiseUnwrapped(
             this.dockerEngine.containers.create({
@@ -1025,7 +1104,7 @@ export class DockerImageScannerService {
                 Env: envVars.length > 0 ? envVars : undefined,
                 HostConfig: {
                     AutoRemove: false,
-                    Binds: socketBind ? [socketBind] : undefined,
+                    Binds: binds.length > 0 ? binds : undefined,
                 },
                 Tty: false,
             })

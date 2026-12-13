@@ -8,7 +8,7 @@ import type { DatabaseHandleShape } from '@deployer/database'
 import {
     projectCollaborators,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 
 import type { GlobalDatabase } from '../../database/services/global-database.service'
 

@@ -4,7 +4,7 @@ import type {
     ComplianceEvidenceBundleRow,
     DsarRequestRow,
     DsarSourceRecord,
-} from '@deployer/nest-schema/global/platform/compliance'
+} from '@deployer/schema/global/platform/compliance'
 import type {
     DatabasePort,
     StorageFailure,

@@ -1,8 +1,8 @@
 import type {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import type { environments } from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/project/deployment'
+import type { environments } from '@deployer/schema/global/project/environment'
 
 import { redactEnvironmentMap, redactSnapshot } from './config-snapshot'
 

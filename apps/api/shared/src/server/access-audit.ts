@@ -127,7 +127,12 @@ export function enforceAccessAudit(
                 : `, ${String(unauditable.length)} not auditable`)
     )
     if (verdict.violations.length > 0) {
-        log.debug(`undeclared: ${verdict.violations.join(', ')}`)
+        log.info(`undeclared: ${verdict.violations.join(', ')}`)
+    }
+    if (audit.deferred.length > 0) {
+        log.info(
+            `deferred (the boundary must decide): ${audit.deferred.join(', ')}`
+        )
     }
     if (
         mode === 'strict' &&

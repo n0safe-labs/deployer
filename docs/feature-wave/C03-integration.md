@@ -7,6 +7,10 @@ app modules, nav and the header. Nothing here is applied by the manager.
 Every claim below was implemented and tested inside the bundle's owned paths;
 the snippets are the wiring left, not a design proposal.
 
+**Status (integrated):** the primary applied §1 (schema barrel), §2
+(ownership entries) and §4 (header bell → `useBell`). The remaining sections are
+the record of what was wired, plus the ORPC-doc lines and the migration map.
+
 ---
 
 ## 1. Schema platform barrel

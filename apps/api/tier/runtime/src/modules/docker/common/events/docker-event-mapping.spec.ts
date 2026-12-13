@@ -44,6 +44,21 @@ describe('docker event mapping', () => {
         })
     })
 
+    it('maps an exec action to its verb and keeps the command on the event', () => {
+        const event = mapDockerEvent({
+            Type: 'container',
+            Action: 'exec_create: sh -c "echo hello"',
+            Actor: { ID: 'abc', Attributes: { name: 'api' } },
+            time: 1_700_000_000,
+        })
+        expect(event.source).toBe('container')
+        expect(event.action).toBe('exec_create')
+        expect(event.actorAttributes.execCommand).toBe('sh -c "echo hello"')
+        expect(event.raw).toMatchObject({
+            Action: 'exec_create: sh -c "echo hello"',
+        })
+    })
+
     it('maps an event of an unknown type to an unknown-source event rather than failing', () => {
         const event = mapDockerEvent({
             Type: 'plugin',

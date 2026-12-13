@@ -12,8 +12,8 @@ import {
     sql,
 } from 'drizzle-orm'
 
-import { requestEvents } from '@deployer/nest-schema/global/runtime/index'
-import { requestCaptures } from '@deployer/nest-schema/global/runtime/logs'
+import { requestEvents } from '@deployer/schema/global/runtime/index'
+import { requestCaptures } from '@deployer/schema/global/runtime/logs'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { retentionCutoff } from '../requests.retention'

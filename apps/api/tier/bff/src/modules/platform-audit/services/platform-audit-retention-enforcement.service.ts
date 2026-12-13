@@ -5,7 +5,7 @@ import type {
     RetentionEnforcementRun,
 } from '@deployer/bff-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import type { RetentionEnforcementRunRow } from '@deployer/nest-schema/global/platform/retention'
+import type { RetentionEnforcementRunRow } from '@deployer/schema/global/platform/retention'
 import type {
     DatabasePort,
     StorageFailure,

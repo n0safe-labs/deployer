@@ -8,6 +8,7 @@ import {
     cloudContract,
     clusterContract,
     eventSyncContract,
+    gitProvidersContract,
     ingressContract,
     meshContract,
     meshEnrollmentContract,
@@ -35,6 +36,7 @@ import {
 const contract = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
+    gitProviders: gitProvidersContract,
     ingress: ingressContract,
     nodes: nodesContract,
     platform: platformContract,

@@ -9,9 +9,13 @@ import type {
     DatabaseBranchMode,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
+import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { databasesEndpoints } from './endpoints'
+import { databasesInvalidations } from './invalidations'
 
 /**
  * The database detail screen's branch data.
@@ -22,11 +26,9 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * write. Nothing here polls: the panel is re-read after an action or refresh.
  */
 
-const DATABASES = [orpc.databases.key()] as const
-
 export function useDatabaseBranches(databaseId: string) {
     return useQuery({
-        ...orpc.databases.branches.listForSource.queryOptions({
+        ...databasesEndpoints.branchListForSource.queryOptions({
             input: {
                 params: { id: databaseId },
                 query: { limit: 100 },
@@ -39,7 +41,7 @@ export function useDatabaseBranches(databaseId: string) {
 
 export function useDatabaseBranch(branchId: string) {
     return useQuery({
-        ...orpc.databases.branches.get.queryOptions({
+        ...databasesEndpoints.branchGet.queryOptions({
             input: { params: { branchId } },
         }),
         placeholderData: keepPreviousData,
@@ -68,6 +70,11 @@ function assertBranchReady(branch: DatabaseBranch): DatabaseBranch {
 
 export function useCreateDatabaseBranch(databaseId: string) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast<
         DatabaseBranch,
         Error,
@@ -92,15 +99,16 @@ export function useCreateDatabaseBranch(databaseId: string) {
                     ? {}
                     : { pitrTargetAt: input.pitrTargetAt }),
             }
-            const branch = await orpcClient.databases.branches.create({
+            const branch = await databasesEndpoints.branchCreate.call({
                 params: { id: databaseId },
                 body,
             })
             return assertBranchReady(branch)
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.branchCreate.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
-            // A restore that ran and failed is still a row worth showing.
+            // Preserved error-path invalidation: a restore that ran and
+            // failed is still a row worth showing.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -109,19 +117,30 @@ export function useCreateDatabaseBranch(databaseId: string) {
 }
 
 export function useDeleteDatabaseBranch() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete branch',
         success: (result) => result.message,
         mutationFn: (branchId: string) =>
-            orpcClient.databases.branches.delete({
+            databasesEndpoints.branchDelete.call({
                 params: { branchId },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.branchDelete.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useCloneDatabaseBranch() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast<
         DatabaseBranch,
         Error,
@@ -133,7 +152,7 @@ export function useCloneDatabaseBranch() {
                 ? `${branch.name} cloned`
                 : `${branch.name} is ${branch.status}`,
         mutationFn: async (input) => {
-            const branch = await orpcClient.databases.branches.clone({
+            const branch = await databasesEndpoints.branchClone.call({
                 params: { branchId: input.branchId },
                 body: {
                     ...(input.name === undefined ? {} : { name: input.name }),
@@ -144,8 +163,9 @@ export function useCloneDatabaseBranch() {
             })
             return assertBranchReady(branch)
         },
-        invalidate: DATABASES,
+        onSuccess: enhanced.branchClone.withInvalidationOnSuccess?.(() => {}),
         onError: () => {
+            // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
                 queryKey: orpc.databases.key(),
             })
@@ -158,22 +178,28 @@ export function useCloneDatabaseBranch() {
  * runtime's periodic sweeper; this is the operator's on-demand read.
  */
 export function useExpireDatabaseBranches(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Expire branches',
         success: (result) =>
             `${String(result.expired)} expired · ${String(result.failed)} failed`,
         mutationFn: () =>
-            orpcClient.databases.branches.expire({
+            databasesEndpoints.branchExpire.call({
                 params: { id: databaseId },
             }),
-        invalidate: DATABASES,
+        onSuccess: enhanced.branchExpire.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 /** The backup choices the create dialog can restore from. */
 export function useBranchBackupChoices(databaseId: string) {
     return useQuery({
-        ...orpc.databases.backupExecutionList.queryOptions({
+        ...databasesEndpoints.backupExecutionList.queryOptions({
             input: { query: { databaseId, limit: 50 } },
         }),
         placeholderData: keepPreviousData,

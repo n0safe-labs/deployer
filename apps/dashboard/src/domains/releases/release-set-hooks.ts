@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     ReleaseSetInput,
@@ -8,12 +8,12 @@ import type {
     ReleaseSetRollbackResult,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-/** Every release and release-set query: invalidating it refreshes the lists and every set. */
-const ALL = [orpc.releases.key()] as const
+import { releasesEndpoints } from './endpoints'
+import { releasesInvalidations } from './invalidations'
 
 /**
  * The release-set list, one filtered page. A new filter keeps the rows on screen while the
@@ -21,7 +21,9 @@ const ALL = [orpc.releases.key()] as const
  */
 export function useReleaseSets(input: ReleaseSetListInput) {
     return useQuery({
-        ...orpc.releases.listSets.queryOptions({ input: { query: input } }),
+        ...releasesEndpoints.listSets.queryOptions({
+            input: { query: input },
+        }),
         placeholderData: keepPreviousData,
     })
 }
@@ -32,7 +34,7 @@ export function useReleaseSets(input: ReleaseSetListInput) {
  */
 export function useReleaseSet(id: string) {
     return useQuery({
-        ...orpc.releases.getSet.queryOptions({
+        ...releasesEndpoints.getSet.queryOptions({
             input: { params: { releaseSetId: id } },
         }),
         placeholderData: keepPreviousData,
@@ -49,13 +51,20 @@ export function useReleaseSet(id: string) {
 export function useStartReleaseSet(
     options: { onStarted?: (id: string) => void } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Start release set',
         success: 'Release set started',
         mutationFn: (input: ReleaseSetInput) =>
-            orpcClient.releases.createSet(input),
-        invalidate: ALL,
-        onSuccess: (started) => options.onStarted?.(started.id),
+            releasesEndpoints.createSet.call(input),
+        onSuccess: enhanced.createSet.withInvalidationOnSuccess((started) =>
+            options.onStarted?.((started as { id: string }).id)
+        ),
     })
 }
 
@@ -68,6 +77,12 @@ export function useRollbackReleaseSet(
         onRolledBack?: (result: ReleaseSetRollbackResult) => void
     } = {}
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Roll back release set',
         success: (result) =>
@@ -75,12 +90,13 @@ export function useRollbackReleaseSet(
                 ? 'Release set rolled back'
                 : 'Rollback finished; read the result',
         mutationFn: (input: { releaseSetId: string; reason?: string }) =>
-            orpcClient.releases.rollbackSet({
+            releasesEndpoints.rollbackSet.call({
                 params: { releaseSetId: input.releaseSetId },
                 body:
                     input.reason === undefined ? {} : { reason: input.reason },
             }),
-        invalidate: ALL,
-        onSuccess: (result) => options.onRolledBack?.(result),
+        onSuccess: enhanced.rollbackSet.withInvalidationOnSuccess((result) =>
+            options.onRolledBack?.(result as ReleaseSetRollbackResult)
+        ),
     })
 }

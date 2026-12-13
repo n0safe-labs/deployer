@@ -6,8 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FleetPlatformServices } from '@deployer/bff-contracts'
 
 import { useFleetContainers } from '@/domains/fleet/hooks'
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { topologyEndpoints } from './endpoints'
 
 import {
     groupInternal,
@@ -155,7 +156,7 @@ export function usePlatformServices(): InternalServices & {
     source: 'orchestrator' | 'fallback'
 } {
     const query = useQuery({
-        ...orpc.fleet.platformServices.queryOptions(),
+        ...topologyEndpoints.platformServices.queryOptions(),
         placeholderData: keepPreviousData,
         retry: (count, error) => !isMissingProcedure(error) && count < 2,
     })

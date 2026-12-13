@@ -4,9 +4,9 @@ import { Context, Effect } from 'effect'
 import {
     githubApps,
     githubWebhookEvents,
-} from '@deployer/nest-schema/global/fleet/github-provider'
-import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/fleet/github-provider'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
+import { services } from '@deployer/schema/global/project/deployment'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

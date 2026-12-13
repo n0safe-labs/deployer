@@ -6,7 +6,7 @@ import type {
     NotificationRouteScope,
     NotificationRouteSeverity,
 } from '@deployer/bff-contracts/modules/notifications'
-import type { AlertRuleScope } from '@deployer/nest-schema/global/platform/notifications'
+import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
 import {
     NOTIFIABLE_EVENT_TYPES,
     channelReadiness,

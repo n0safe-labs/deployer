@@ -23,6 +23,10 @@ import { DockerRepositoriesModule } from '../repositories/docker-repositories.mo
 import { DockerRepository } from '../repositories/facade/docker.repository'
 
 import { DockerRuntimeActivityPersistenceService } from './events/docker-runtime-activity-persistence.service'
+import {
+    DOCKER_RUNTIME_ACTIVITY_RETENTION_SCHEDULER,
+    startDockerRuntimeActivityRetentionScheduler,
+} from './events/docker-runtime-activity-retention.scheduler'
 import { DockerRuntimeEventsSourceService } from './events/docker-runtime-events-source.service'
 import {
     DockerRuntimeEventsStreamService,
@@ -71,6 +75,12 @@ export class DockerCommonModule extends createModuleContext({
             inject: [DockerRuntimeEventsStreamService, EffectHost],
         },
         {
+            // The other half of the writer's lifecycle: bound the table it writes to.
+            provide: DOCKER_RUNTIME_ACTIVITY_RETENTION_SCHEDULER,
+            useFactory: startDockerRuntimeActivityRetentionScheduler,
+            inject: [EffectHost],
+        },
+        {
             provide: DockerRuntimeStreamOrchestratorService,
             useFactory: (
                 events: DockerRuntimeEventsStreamShape,
@@ -91,8 +101,8 @@ export class DockerCommonModule extends createModuleContext({
                 DockerRepository,
             ],
         },
-        // Only the persistence has a lifetime now: the events stream is a description, so
-        // there is nothing to start, and only the writer needs to be forked and interrupted.
+        // The persistence is the one service lifetime here; the retention clock beside it owns its own
+        // forked fiber (and stops it in `onModuleDestroy`), so it is not registered through serviceLifecycle.
         serviceLifecycle(DockerRuntimeActivityPersistenceService),
     ],
     exports: [

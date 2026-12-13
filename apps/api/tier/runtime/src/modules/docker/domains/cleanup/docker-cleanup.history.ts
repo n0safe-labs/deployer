@@ -14,7 +14,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { dockerRuntimeActivities } from '@deployer/nest-schema/global/runtime/docker-runtime-activity'
+import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
 import {
     dockerCleanupRunSchema,
     type DockerCleanupRun,

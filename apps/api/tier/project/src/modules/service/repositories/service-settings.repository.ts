@@ -5,14 +5,14 @@ import {
     projectCollaborators,
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     groupBlueprints,
     groupSettingAllows,
     groupSettings,
     groups,
-} from '@deployer/nest-schema/global/project/group'
-import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
+} from '@deployer/schema/global/project/group'
+import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 
 import { attempt } from '@/modules/project/project-effects'
 

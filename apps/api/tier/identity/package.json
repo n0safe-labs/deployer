@@ -31,7 +31,7 @@
         "@n0safe-labs/logger": "^1.0.0",
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
-        "@deployer/nest-schema": "*",
+        "@deployer/schema": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/shared": "*",
         "@nestjs/common": "catalog:api:nest",

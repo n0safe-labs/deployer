@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { CdnPurgeKind } from '@deployer/nest-schema/global/runtime/cdn'
+import type { CdnPurgeKind } from '@deployer/schema/global/runtime/cdn'
 
 import { CDN_PURGE_TIMEOUT_MS } from './cdn.rules'
 

@@ -5,7 +5,7 @@ import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentRunResources,
     deploymentRuns,
-} from '@deployer/nest-schema/global/runtime/deployment-run'
+} from '@deployer/schema/global/runtime/deployment-run'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {

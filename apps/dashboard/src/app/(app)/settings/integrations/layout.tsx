@@ -16,6 +16,7 @@ import type { ReactNode } from 'react'
 const TABS = [
     { href: '/settings/integrations', label: 'Git providers', exact: true },
     { href: '/settings/integrations/notifications', label: 'Notifications' },
+    { href: '/settings/integrations/chatops', label: 'ChatOps' },
     { href: '/settings/integrations/webhooks', label: 'Webhooks' },
     { href: '/settings/integrations/deliveries', label: 'Delivery log' },
 ] as const

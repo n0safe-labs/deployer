@@ -17,11 +17,11 @@ import {
     alertRuleConditionStates,
     alertRuleConditions,
     alertRuleEscalationBindings,
-} from '@deployer/nest-schema/global/platform/alert-evaluator'
+} from '@deployer/schema/global/platform/alert-evaluator'
 import {
     alertRules,
     notificationEscalationPolicies,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import {
     DatabasePort,
     storage,

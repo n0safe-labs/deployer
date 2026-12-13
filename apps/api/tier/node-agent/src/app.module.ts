@@ -14,6 +14,7 @@ import { AgentLocalModule } from './local/agent-local.module'
 import { MeshDomainModule } from './modules/mesh/mesh.module'
 import { NodeAgentObservabilityModule } from './observability/observability.module'
 import { NodeAgentTransportModule } from './transport/mesh-transport.module'
+import { RuntimeTransportModule } from './transport/runtime-transport.module'
 
 /**
  * The node-agent service.
@@ -46,5 +47,6 @@ export class NodeAgentServiceModule extends createModuleContext({
         // The host is how a boundary (the oRPC transport here, a loop elsewhere) reaches the runtime as a service.
         MeshDomainModule,
         NodeAgentTransportModule,
+        RuntimeTransportModule,
     ],
 }) {}

@@ -35,6 +35,10 @@ const schedule = (
     command: 'bun run beat',
     steps: null,
     retries: 0,
+    pausedAt: null,
+    pausedBy: null,
+    missedRunPolicy: 'run_once',
+    retryBackoffSeconds: 0,
     timeoutSeconds: 60,
     ttlSeconds: 600,
     rowVersion: 0,
@@ -48,12 +52,17 @@ const run = (id: string, scheduleId: string): ServiceScheduleRun => ({
     scheduleId,
     status: 'queued',
     trigger: 'clock',
+    actor: null,
+    scheduledFor: null,
+    attempt: 1,
     startedAt: null,
     finishedAt: null,
     exitCode: null,
     containerId: null,
     error: null,
     stepResults: null,
+    logExcerpt: null,
+    hasLogs: false,
     createdAt: new Date(START),
 })
 
@@ -70,6 +79,11 @@ function harness(options?: {
     const lastRunAt = new Map<string, Date | null>()
     const starts: string[] = []
     const skips: string[] = []
+    const skipInputs: {
+        readonly scheduleId: string
+        readonly error?: string | null
+        readonly scheduledFor?: Date | null
+    }[] = []
     let inputs: ScheduleTickInput[] = []
     let holder: string | null = options?.leader === false ? 'other' : null
     let nodeConfigured = options?.nodeConfigured !== false
@@ -91,8 +105,11 @@ function harness(options?: {
                 readonly scheduleId: string
                 readonly trigger: string
                 readonly status: string
+                readonly error?: string | null
+                readonly scheduledFor?: Date | null
             }) => {
                 skips.push(input.scheduleId)
+                skipInputs.push(input)
                 return Effect.gen(function* () {
                     const now = yield* Clock.currentTimeMillis
                     lastRunAt.set(input.scheduleId, new Date(now))
@@ -178,6 +195,7 @@ function harness(options?: {
         wakeup,
         starts,
         skips,
+        skipInputs,
         setInputs,
         setNodeConfigured,
         current,
@@ -657,6 +675,146 @@ describe('ServiceScheduleScheduler — event-driven clock', () => {
         )
 
         expect(h.starts).toEqual([])
+    })
+
+    it('never fires or records a paused schedule', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({ pausedAt: new Date(START - MINUTE) }),
+                lastRunAt: null,
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual([])
+    })
+
+    it('writes one missed-run row when the policy is skip', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({
+                    expression: '1m',
+                    missedRunPolicy: 'skip',
+                    createdAt: new Date(START - 10 * MINUTE),
+                }),
+                lastRunAt: new Date(START - 10 * MINUTE),
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual(['schedule-1'])
+        expect(h.skipInputs[0]).toMatchObject({
+            status: 'skipped',
+            error: 'missed_run: skipped by policy',
+            scheduledFor: new Date(START - 9 * MINUTE),
+        })
+    })
+
+    it('does not label an overlap skip as a missed run under run_once', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({
+                    expression: '1m',
+                    missedRunPolicy: 'run_once',
+                    createdAt: new Date(START - 10 * MINUTE),
+                }),
+                lastRunAt: new Date(START - 10 * MINUTE),
+                running: [
+                    {
+                        id: 'run-live',
+                        startedAt: new Date(START - MINUTE),
+                        createdAt: new Date(START - 2 * MINUTE),
+                    },
+                ],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        // The slot is late, but the run was skipped because one is still
+        // running; `run_once` never promised to drop it as missed.
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual(['schedule-1'])
+        expect(h.skipInputs[0]?.error ?? null).toBeNull()
+    })
+
+    it('fires the latest missed slot once when the policy is run_once', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule({
+                    expression: '1m',
+                    missedRunPolicy: 'run_once',
+                    createdAt: new Date(START - 10 * MINUTE),
+                }),
+                lastRunAt: new Date(START - 10 * MINUTE),
+                running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual(['schedule-1'])
+        // Coalesced: one run for the newest occurrence, not one per missed minute.
+        expect(h.runner.startRun).toHaveBeenCalledWith(
+            expect.objectContaining({
+                scheduleId: 'schedule-1',
+                scheduledFor: new Date(START),
+            })
+        )
     })
 
     it('asks for its own named lease, never the default control-plane lease', async () => {

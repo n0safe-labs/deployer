@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
-import { user } from '@deployer/nest-schema/global/identity/auth'
-import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
-import { services } from '@deployer/nest-schema/global/project/deployment'
-import { projects } from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
+import { user } from '@deployer/schema/global/identity/auth'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
+import { services } from '@deployer/schema/global/project/deployment'
+import { projects } from '@deployer/schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,

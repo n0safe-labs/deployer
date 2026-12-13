@@ -18,12 +18,12 @@ import {
     type Ambient,
 } from '@n0safe-labs/effect-core'
 
-import { user } from '@deployer/nest-schema/global/identity/auth'
-import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
+import { user } from '@deployer/schema/global/identity/auth'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,

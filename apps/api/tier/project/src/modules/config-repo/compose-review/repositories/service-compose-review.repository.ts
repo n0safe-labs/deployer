@@ -4,8 +4,8 @@ import { Context, Effect } from 'effect'
 import {
     serviceComposeReviews,
     type ServiceComposeReviewRow,
-} from '@deployer/nest-schema/global/project/service-compose-review'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/service-compose-review'
+import { services } from '@deployer/schema/global/project/deployment'
 
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
 

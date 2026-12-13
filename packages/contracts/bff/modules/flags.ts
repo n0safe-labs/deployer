@@ -224,7 +224,7 @@ export type FeatureFlagEvaluateInput = z.output<
     typeof featureFlagEvaluateSchema
 >
 
-/** Mirrors the pure SDK evaluation in `@deployer/nest-schema`. */
+/** Mirrors the pure SDK evaluation in `@deployer/schema`. */
 export const featureFlagEvaluationSchema = z.object({
     key: z.string(),
     value: featureFlagValueSchema,

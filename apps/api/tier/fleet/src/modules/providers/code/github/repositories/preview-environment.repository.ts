@@ -1,13 +1,13 @@
 import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import {
     projects,
     serviceDependencies,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     previewDependencyModeSchema,
     previewDependencySeedSchema,

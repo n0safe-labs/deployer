@@ -5,7 +5,7 @@ import type { DbError } from '@deployer/effect-infra'
 import {
     dockerImageSecurityScanHistory,
     dockerImageSecurityScans,
-} from '@deployer/nest-schema/global/runtime/docker-security-scan'
+} from '@deployer/schema/global/runtime/docker-security-scan'
 import {
     decodeKeysetCursor,
     encodeKeysetCursor,
@@ -16,6 +16,7 @@ import {
     RuntimeDb,
 } from '../../../../../core/database/runtime-db'
 
+import { deriveScanStatus } from './docker-image-scanner.types'
 import { tolerateMissingScanTable } from './tolerate-missing-scan-table'
 
 import type { RawImageSecurityScan } from './docker-image-scanner.types'
@@ -221,6 +222,9 @@ export class DockerImageScansStore extends Context.Service<
                 database.use(async (db) => {
                     const now = new Date()
                     const { scan } = input
+                    const scanStatus = deriveScanStatus(
+                        scan.scanSummary.scanners
+                    )
 
                     await db
                         .insert(dockerImageSecurityScanHistory)
@@ -232,7 +236,7 @@ export class DockerImageScansStore extends Context.Service<
                             scanHash: input.scanHash,
                             vulnerabilities: scan.vulnerabilities,
                             scanSummary: scan.scanSummary,
-                            scanStatus: 'completed',
+                            scanStatus,
                             createdAt: now,
                         })
                         .onConflictDoNothing({
@@ -248,7 +252,7 @@ export class DockerImageScansStore extends Context.Service<
                             imageGeneration: input.imageGeneration,
                             vulnerabilities: scan.vulnerabilities,
                             scanSummary: scan.scanSummary,
-                            scanStatus: 'completed',
+                            scanStatus,
                             lastUpdated: now,
                             updatedAt: now,
                         })
@@ -262,7 +266,7 @@ export class DockerImageScansStore extends Context.Service<
                                 imageGeneration: input.imageGeneration,
                                 vulnerabilities: scan.vulnerabilities,
                                 scanSummary: scan.scanSummary,
-                                scanStatus: 'completed',
+                                scanStatus,
                                 lastUpdated: now,
                                 updatedAt: now,
                             },

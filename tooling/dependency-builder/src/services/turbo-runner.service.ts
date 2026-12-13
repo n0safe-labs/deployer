@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process'
 import {
     copyFileSync,
-    cpSync,
     existsSync,
     mkdirSync,
     readdirSync,
+    readlinkSync,
+    renameSync,
     rmSync,
+    statSync,
     symlinkSync,
     lstatSync,
     readFileSync,
@@ -104,6 +106,43 @@ export const BUILD_MARKER = '.initial-build-complete'
 export const BAKED_CACHE_DIR = '/opt/turbo-cache'
 
 /**
+ * How often {@link TurboRunner.watch} reconciles the published links.
+ *
+ * Turbo has no post-task hook, and a cache hit REPLAYS by replacing each
+ * `dist/` symlink with a real directory (measured: 40 of 40 packages were real
+ * directories after the first watch pass). The timer is what turns that silent
+ * detachment back into a published tree without restarting the builder.
+ */
+export const RELINK_INTERVAL_MS = 10_000
+
+/**
+ * A detached `dist/` younger than this is probably being written right now.
+ *
+ * Adopting it mid-write would publish a partial tree. The check is on the
+ * directory's own mtime — cheap, and it catches the moment a build clears or
+ * creates entries. A deeper write that leaves the root untouched is still
+ * possible; the next tick re-links and the volume converges.
+ */
+export const RELINK_SETTLE_MS = 2_000
+
+/** What {@link TurboRunner.relinkOutputs} changed, for logging and tests. */
+export interface RelinkReport {
+    /** Packages whose `dist/` was a real directory (or a wrong link) and was re-published. */
+    readonly relinked: readonly string[]
+    /** Packages whose `dist/` was missing and now links into the volume. */
+    readonly created: readonly string[]
+    /** Packages whose link was already correct. */
+    readonly unchanged: number
+}
+
+/** A published package older than the sources it claims to publish. */
+export interface StaleOutput {
+    readonly name: string
+    readonly newestSource: number
+    readonly newestPublished: number
+}
+
+/**
  * Points each union package's `dist/` at the shared output volume, builds, then
  * watches.
  *
@@ -169,18 +208,17 @@ export class TurboRunner {
             // would discard work the image already did and force a rebuild at
             // exactly the moment the operator is waiting on the stack.
             //
-            // Copying it into the volume first makes the image's build the only
-            // one: the artifacts are published, the symlink is created over the
-            // now-redundant directory, and no build is needed at all.
-            //
-            // Only into an EMPTY target, so a re-run never overwrites artifacts
-            // a previous run published (the volume outlives the container).
+            // It is merged into the volume first, newest file winning, so the
+            // image's build is published without rolling the volume back to an
+            // older artifact a previous run already served. That is also the
+            // restart-time repair for a `dist/` a cache replay detached: the
+            // build that landed there after the detach re-publishes, instead of
+            // being deleted in favour of the stale volume copy.
             if (
                 existing?.isDirectory() === true &&
-                !existing.isSymbolicLink() &&
-                this.isDirEmpty(target)
+                !existing.isSymbolicLink()
             ) {
-                cpSync(link, target, { recursive: true })
+                this.mergeInto(link, target)
                 this.logger.info(
                     `adopted image-built output for ${member.name} into the volume`
                 )
@@ -203,6 +241,278 @@ export class TurboRunner {
         this.publishResolutionContext(root, union, outputRoot)
 
         return allPublished
+    }
+
+    /**
+     * Re-publish every package whose `dist/` stopped being a symlink.
+     *
+     * ── THE FAILURE THIS REPAIRS ────────────────────────────────────────────
+     * Turbo restores a cached task by REPLACING its declared `outputs` with a
+     * real directory. When `outputs` is a `dist/` symlink into the shared
+     * volume, the link is destroyed: the build then writes into the package
+     * directory and every consumer keeps reading the artifacts adopted at
+     * startup. Nothing fails — the volume just silently stops changing.
+     *
+     * Measured on the dev stack: after the first `turbo watch` pass, 40 of 40
+     * packages had a real `dist/`, the volume had not been written since
+     * 23:22, and packages rebuilt at 00:26–00:56 never reached it. That is the
+     * outage this method exists to recover from.
+     *
+     * Called after a blocking build (which can replay too) and on a timer from
+     * {@link watch}. A real directory's contents are merged INTO the volume
+     * first (newer files win, so a stale replay cannot roll a newer publish
+     * back), then the directory is replaced by the link.
+     *
+     * `settleMs` skips a directory modified more recently than that window, so
+     * the timer does not adopt one a build is still writing. A caller whose
+     * child process has exited passes `0`: nothing can still be writing.
+     *
+     * ── WHAT IT DELIBERATELY DOES NOT DO ────────────────────────────────────
+     * It never deletes artifacts from the volume. A build that removed a chunk
+     * therefore leaves the old chunk behind: harmless for resolution, and much
+     * safer than emptying a directory consumer containers are reading.
+     */
+    relinkOutputs(
+        root: string,
+        union: readonly UnionMember[],
+        outputRoot: string,
+        settleMs = RELINK_SETTLE_MS
+    ): RelinkReport {
+        mkdirSync(outputRoot, { recursive: true })
+
+        const relinked: string[] = []
+        const created: string[] = []
+        let unchanged = 0
+
+        for (const member of union) {
+            const pkgPath = join(root, member.dir)
+            if (!existsSync(join(pkgPath, 'package.json'))) continue
+            if (!this.hasBuildScript(pkgPath)) continue
+
+            const published = join(outputRoot, 'packages', member.name)
+            const target = join(published, 'dist')
+            mkdirSync(target, { recursive: true })
+
+            const link = join(pkgPath, 'dist')
+            const existing = lstatSync(link, { throwIfNoEntry: false })
+
+            if (existing === undefined) {
+                mkdirSync(dirname(link), { recursive: true })
+                symlinkSync(target, link)
+                created.push(member.name)
+                this.publishResolutionContext(root, [member], outputRoot)
+                continue
+            }
+
+            // ── THE DETACH ──────────────────────────────────────────────────
+            // A real directory here is never the intended state once
+            // `linkOutputs` has run; it means Turbo replaced the link.
+            if (existing.isDirectory() && !existing.isSymbolicLink()) {
+                if (Date.now() - existing.mtimeMs < settleMs) {
+                    // A build is writing into it; the next tick retries.
+                    continue
+                }
+                this.logger.warn(
+                    `${member.dir}/dist is a REAL directory where a symlink into ${outputRoot} is expected — ` +
+                        'a Turbo cache replay detached it from the shared volume. Re-publishing its ' +
+                        'contents and re-linking; consumers read the previous volume tree until this completes.'
+                )
+                this.mergeInto(link, target)
+                rmSync(link, { recursive: true, force: true })
+                symlinkSync(target, link)
+                relinked.push(member.name)
+                this.publishResolutionContext(root, [member], outputRoot)
+                continue
+            }
+
+            if (existing.isSymbolicLink()) {
+                if (readlinkSync(link) === target) {
+                    // The link is right; only the copied manifest can drift
+                    // (a build may add an export subpath).
+                    this.syncManifest(pkgPath, published)
+                    unchanged += 1
+                    continue
+                }
+                rmSync(link, { force: true })
+                symlinkSync(target, link)
+                relinked.push(member.name)
+                this.publishResolutionContext(root, [member], outputRoot)
+                continue
+            }
+
+            // A regular file where `dist/` belongs — no contents to publish.
+            rmSync(link, { force: true })
+            symlinkSync(target, link)
+            relinked.push(member.name)
+            this.publishResolutionContext(root, [member], outputRoot)
+        }
+
+        return { relinked, created, unchanged }
+    }
+
+    /**
+     * Warn when the volume is older than the sources it is meant to publish.
+     *
+     * A warning, never a throw: the volume being stale is exactly the state the
+     * builder exists to repair, and refusing to boot would take the whole stack
+     * down for a condition the watch phase can still fix. The comparison is a
+     * bounded mtime sample, not a hash — precise enough to catch a detached
+     * package, cheap enough to run at startup, and never a gate.
+     */
+    assertFreshness(
+        root: string,
+        union: readonly UnionMember[],
+        outputRoot: string
+    ): StaleOutput[] {
+        const stale: StaleOutput[] = []
+
+        for (const member of union) {
+            const pkgPath = join(root, member.dir)
+            if (!existsSync(join(pkgPath, 'package.json'))) continue
+            if (!this.hasBuildScript(pkgPath)) continue
+
+            const newestPublished = this.newestMtime([
+                join(outputRoot, 'packages', member.name, 'dist'),
+            ])
+            if (newestPublished === 0) continue
+
+            const newestSource = this.newestMtime([
+                join(pkgPath, 'src'),
+                join(pkgPath, 'assets'),
+                join(pkgPath, 'package.json'),
+            ])
+            if (newestSource === 0 || newestSource <= newestPublished) continue
+
+            stale.push({ name: member.name, newestSource, newestPublished })
+            this.logger.warn(
+                `published output for ${member.name} is OLDER than its sources ` +
+                    `(${new Date(newestPublished).toISOString()} < ${new Date(newestSource).toISOString()}); ` +
+                    'a cache replay has probably detached dist/ from the volume — it will be re-linked ' +
+                    'after the next build'
+            )
+        }
+
+        if (stale.length > 0) {
+            this.logger.warn(
+                `${String(stale.length)} package(s) have stale published output; consumers must not ` +
+                    'trust the volume until the build/watch phase refreshes them'
+            )
+        }
+
+        return stale
+    }
+
+    /** Newest mtime under `seeds`, bounded. Symlinks are not followed. */
+    private newestMtime(seeds: readonly string[], budget = 5_000): number {
+        let newest = 0
+        let visited = 0
+        const stack = [...seeds]
+
+        while (stack.length > 0 && visited < budget) {
+            const current = stack.pop()
+            if (current === undefined) continue
+
+            const entry = lstatSync(current, { throwIfNoEntry: false })
+            if (entry === undefined) continue
+            visited += 1
+
+            // A link points into another container's tree (or back into this
+            // one); following it would measure the wrong tree or loop.
+            if (entry.isSymbolicLink()) continue
+
+            if (entry.isDirectory()) {
+                try {
+                    for (const name of readdirSync(current)) {
+                        if (name === 'node_modules' || name === '.git') continue
+                        stack.push(join(current, name))
+                    }
+                } catch {
+                    // Unreadable directory: the sample is incomplete, not wrong.
+                }
+                continue
+            }
+
+            if (entry.mtimeMs > newest) newest = entry.mtimeMs
+        }
+
+        return newest
+    }
+
+    /**
+     * Copy `from` over `to`, per file, letting the NEWER file win.
+     *
+     * Turbo's replay can install an older cache entry than an artifact a
+     * previous run already published, so a blind copy would roll the volume
+     * back. Files present only in `from` are added; files present only in `to`
+     * are left alone (see {@link relinkOutputs}).
+     */
+    private mergeInto(from: string, to: string): void {
+        for (const entry of readdirSync(from, { withFileTypes: true })) {
+            const source = join(from, entry.name)
+            const destination = join(to, entry.name)
+
+            if (entry.isDirectory()) {
+                mkdirSync(destination, { recursive: true })
+                this.mergeInto(source, destination)
+                continue
+            }
+
+            if (entry.isSymbolicLink()) {
+                // An older volume tree of a different shape must not wedge reconciliation.
+                this.removeIfDirectory(destination)
+                rmSync(destination, { force: true })
+                symlinkSync(readlinkSync(source), destination)
+                continue
+            }
+
+            const built = statSync(source, { throwIfNoEntry: false })
+            const published = statSync(destination, { throwIfNoEntry: false })
+            if (
+                built !== undefined &&
+                published !== undefined &&
+                published.mtimeMs >= built.mtimeMs
+            ) {
+                continue
+            }
+
+            this.replaceFile(source, destination)
+        }
+    }
+
+    /**
+     * Copy `from` to `to` through a temporary name and a rename.
+     *
+     * A consumer container resolves these files live, so an in-place copy can
+     * be read half-written. `rename` within the same volume is atomic: a reader
+     * sees the previous file or the new one, never a partial one.
+     */
+    private replaceFile(from: string, to: string): void {
+        const staging = `${to}.relink-tmp`
+        copyFileSync(from, staging)
+        // An older volume tree of a different shape must not wedge reconciliation.
+        this.removeIfDirectory(to)
+        renameSync(staging, to)
+    }
+
+    /** Remove `path` only when it is a directory; a file is replaced by `rename`. */
+    private removeIfDirectory(path: string): void {
+        if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
+            rmSync(path, { recursive: true, force: true })
+        }
+    }
+
+    /** Keep the volume's copied manifest in step with a rebuilt package. */
+    private syncManifest(pkgPath: string, published: string): void {
+        const from = join(pkgPath, 'package.json')
+        const to = join(published, 'package.json')
+
+        try {
+            if (readFileSync(to).equals(readFileSync(from))) return
+        } catch {
+            // Missing on either side: fall through to the copy.
+        }
+
+        this.replaceFile(from, to)
     }
 
     /**
@@ -340,7 +650,8 @@ export class TurboRunner {
     async buildOnce(
         root: string,
         union: readonly UnionMember[],
-        cacheDir: string
+        cacheDir: string,
+        outputRoot: string
     ): Promise<void> {
         const args = [
             'run',
@@ -352,6 +663,12 @@ export class TurboRunner {
 
         const code = await this.run(root, args)
         if (code !== 0) throw new BuildFailedError(args, code)
+
+        // A cache hit inside this run replays by replacing `outputs` with a
+        // directory, so the volume may have been detached even though the build
+        // "succeeded". Put the links back before the caller writes the marker.
+        // No settle wait: the child process has exited, nothing can still write.
+        this.relinkOutputs(root, union, outputRoot, 0)
     }
 
     /**
@@ -493,10 +810,18 @@ export class TurboRunner {
      * One watcher for the whole union means a change to a shared package
      * rebuilds it once, and every application consuming it sees the new output
      * through the shared volume.
+     *
+     * ── WHY A RECONCILIATION TIMER ──────────────────────────────────────────
+     * `turbo watch` has no post-task hook: a cache hit restores `outputs` while
+     * the watcher runs, and the restored `dist/` is a real directory, not the
+     * symlink {@link linkOutputs} created. The timer is the only place that can
+     * notice and repair it. Every tick is a handful of `lstat`s while the links
+     * are correct; a copy happens only for a package that was detached.
      */
     async watch(
         root: string,
         union: readonly UnionMember[],
+        outputRoot: string,
         cacheDir: string
     ): Promise<never> {
         const args = [
@@ -507,8 +832,31 @@ export class TurboRunner {
         ]
         this.logger.info(`entering watch mode: turbo ${args.join(' ')}`)
 
-        const code = await this.run(root, args)
-        throw new BuildFailedError(args, code)
+        const reconcile = setInterval(() => {
+            try {
+                const report = this.relinkOutputs(root, union, outputRoot)
+                if (report.relinked.length > 0 || report.created.length > 0) {
+                    this.logger.info(
+                        `reconciled published output: ${String(report.relinked.length)} re-linked, ` +
+                            `${String(report.created.length)} created, ` +
+                            `${String(report.unchanged)} unchanged`
+                    )
+                }
+            } catch (err: unknown) {
+                // A transient failure (a build mid-rename) must not take the
+                // watcher down; the next tick retries.
+                this.logger.warn(
+                    `output reconciliation failed, keeping the current tree: ${String(err)}`
+                )
+            }
+        }, RELINK_INTERVAL_MS)
+
+        try {
+            const code = await this.run(root, args)
+            throw new BuildFailedError(args, code)
+        } finally {
+            clearInterval(reconcile)
+        }
     }
 
     /**

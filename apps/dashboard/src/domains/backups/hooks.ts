@@ -7,10 +7,12 @@ import type {
     BackupsScheduleUpdate,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { backupsEndpoints } from './endpoints'
+import { backupsInvalidations } from './invalidations'
 import { scheduleIntervalLabel } from './model'
 
 /**
@@ -22,7 +24,7 @@ import { scheduleIntervalLabel } from './model'
  */
 export function useBackups() {
     return useQuery({
-        ...orpc.backups.list.queryOptions({ input: {} }),
+        ...backupsEndpoints.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -30,7 +32,7 @@ export function useBackups() {
 /** The stored schedule; the panel never infers it from the archive list. */
 export function useBackupSchedule() {
     return useQuery({
-        ...orpc.backups.schedule.queryOptions({ input: {} }),
+        ...backupsEndpoints.schedule.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -38,7 +40,7 @@ export function useBackupSchedule() {
 /** The control plane's attempt ledger, newest first. */
 export function useBackupRuns(limit = 20) {
     return useQuery({
-        ...orpc.backups.runs.queryOptions({ input: { query: { limit } } }),
+        ...backupsEndpoints.runs.queryOptions({ input: { query: { limit } } }),
         placeholderData: keepPreviousData,
     })
 }
@@ -51,7 +53,12 @@ export function useBackupRuns(limit = 20) {
  * the platform panel. The schedule and the ledger are the direct answers.
  */
 export function useUpdateBackupSchedule() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save backup schedule',
         success: (schedule) =>
@@ -59,68 +66,60 @@ export function useUpdateBackupSchedule() {
                 ? `Scheduled platform backups every ${scheduleIntervalLabel(schedule.intervalSeconds)}`
                 : 'Scheduled platform backups disabled',
         mutationFn: (input: BackupsScheduleUpdate) =>
-            orpcClient.backups.updateSchedule(input),
-        invalidate: [
-            orpc.backups.key(),
-            orpc.backups.schedule.key(),
-            orpc.backups.runs.key(),
-        ],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.schedule.key(),
-            })
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.runs.key(),
-            })
-        },
+            backupsEndpoints.updateSchedule.call(input),
+        onSuccess: enhanced.updateSchedule.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useCreatePlatformBackup() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Back up platform database',
         success: (backup) =>
             `Platform database backup ${backup.id.slice(0, 8)} created`,
-        mutationFn: () => orpcClient.backups.create({}),
-        invalidate: [orpc.backups.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-        },
+        mutationFn: () => backupsEndpoints.create.call({}),
+        onSuccess: enhanced.create.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useRestorePlatformBackup() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Restore platform database',
         success: (result) => result.message,
         mutationFn: (input: { backupId: string; confirm: boolean }) =>
-            orpcClient.backups.restore({
+            backupsEndpoints.restore.call({
                 params: { backupId: input.backupId },
                 body: { confirm: input.confirm },
             }),
-        invalidate: [orpc.backups.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-        },
+        onSuccess: enhanced.restore.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useCopyPlatformBackupToDestination() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Copy backup to destination',
         success: (result) => result.message,
         mutationFn: async (backupId: string) => {
-            const result = await orpcClient.backups.copy({
+            const result = await backupsEndpoints.copy.call({
                 params: { backupId },
             })
             // A resolved copy is not a success when no configured destination
@@ -137,18 +136,19 @@ export function useCopyPlatformBackupToDestination() {
             }
             return result
         },
-        invalidate: [orpc.backups.key()],
         onError: () => {
             // The throw above skips `onSuccess`; refresh the row states anyway.
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
+            // Error-path invalidation only: the enhanced success wrapper does
+            // not run on this path, so this manual refresh is preserved.
+            for (const queryKey of [
+                backupsEndpoints.list.key(),
+                backupsEndpoints.schedule.key(),
+                backupsEndpoints.runs.key(),
+            ]) {
+                void qc.invalidateQueries({ queryKey })
+            }
         },
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-        },
+        onSuccess: enhanced.copy.withInvalidationOnSuccess(() => undefined),
     })
 }
 
@@ -157,25 +157,30 @@ export function useCopyPlatformBackupToDestination() {
  * database and drops it. No confirmation flag is required or sent.
  */
 export function useDrillPlatformBackup() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Run restore drill',
         success: (result) => result.message,
         mutationFn: (backupId: string) =>
-            orpcClient.backups.drill({
+            backupsEndpoints.drill.call({
                 params: { backupId },
             }),
-        invalidate: [orpc.backups.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-        },
+        onSuccess: enhanced.drill.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useDeletePlatformBackup() {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        backupsEndpoints,
+        backupsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete platform database backup',
         // The runtime stops reporting once the local archive is gone and
@@ -187,13 +192,8 @@ export function useDeletePlatformBackup() {
                 ? 'Archive deleted from the off-host destination. Other configured copies are deleted only when the destination answers; check the destination.'
                 : 'Local archive deleted. Configured off-host copies are deleted only when the destination answers; check the destination.',
         mutationFn: (backupId: string) =>
-            orpcClient.backups.delete({ params: { backupId } }),
-        invalidate: [orpc.backups.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.backups.key(),
-            })
-        },
+            backupsEndpoints.remove.call({ params: { backupId } }),
+        onSuccess: enhanced.remove.withInvalidationOnSuccess(() => undefined),
     })
 }
 
@@ -207,7 +207,7 @@ export function useDownloadPlatformBackup() {
         label: 'Download platform database backup',
         success: (file) => `Downloaded ${file.filename}`,
         mutationFn: async (backupId: string) => {
-            const file = await orpcClient.backups.download({
+            const file = await backupsEndpoints.download.call({
                 params: { backupId },
             })
             saveBackupFile(file)

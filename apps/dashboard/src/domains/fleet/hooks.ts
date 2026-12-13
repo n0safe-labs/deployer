@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     ClusterTriggerNodeEvacuationInput,
@@ -11,36 +11,36 @@ import type {
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { liveOrpc } from '@/lib/live-orpc'
-import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { mergeActivityItems } from './activity-model'
+import { fleetEndpoints } from './endpoints'
 import { evacuationReason, evacuationSummarySentence } from './evacuation-model'
+import { fleetInvalidations } from './invalidations'
 import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './labels'
 
 /**
  * Data hooks for the Fleet section. Every list keeps its rows on screen while it refetches
- * (`keepPreviousData`). Node and container actions refetch the whole section (`orpc.fleet.key()`);
- * the evacuation sweep refreshes only its own status, because its decisions come from the fleet
- * service rather than the node inventory.
+ * (`keepPreviousData`). Node and container actions refetch the whole section (the declared
+ * key set lives in `invalidations.ts`); the evacuation sweep refreshes only its own status,
+ * because its decisions come from the fleet service rather than the node inventory.
  */
-
-const FLEET = [orpc.fleet.key()] as const
 
 // ─── Reads ──────────────────────────────────────────────────────────────────
 
 export function useFleetOverview() {
     return useQuery({
-        ...orpc.fleet.overview.queryOptions(),
+        ...fleetEndpoints.overview.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useFleetNode(nodeId: string) {
     return useQuery({
-        ...orpc.fleet.node.queryOptions({ input: { query: { nodeId } } }),
+        ...fleetEndpoints.node.queryOptions({ input: { query: { nodeId } } }),
         placeholderData: keepPreviousData,
     })
 }
@@ -49,7 +49,7 @@ export function useFleetAdmissions(
     status: 'pending' | 'approved' | 'rejected' | 'cancelled' | undefined
 ) {
     return useQuery({
-        ...orpc.fleet.admissions.queryOptions({
+        ...fleetEndpoints.admissions.queryOptions({
             input: { query: status === undefined ? {} : { status } },
         }),
         placeholderData: keepPreviousData,
@@ -59,7 +59,7 @@ export function useFleetAdmissions(
 export function useFleetMembership() {
     return useQuery({
         // No node selection: the contract keeps the whole input optional (scope/nodeIds empty).
-        ...orpc.fleet.membership.queryOptions({ input: {} }),
+        ...fleetEndpoints.membership.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -92,7 +92,7 @@ export function useFleetContainers(args: {
             ? args.status
             : undefined
     return useQuery({
-        ...orpc.fleet.containers.queryOptions({
+        ...fleetEndpoints.containers.queryOptions({
             input: {
                 query: {
                     limit: args.limit,
@@ -114,7 +114,7 @@ export function useFleetContainerLogs(
     tail: number
 ) {
     return useQuery({
-        ...orpc.fleet.containerLogs.queryOptions({
+        ...fleetEndpoints.containerLogs.queryOptions({
             input: { query: { containerId: containerId ?? '-', tail } },
         }),
         enabled: containerId !== null,
@@ -128,7 +128,7 @@ export function useFleetImages(args: {
     offset: number
 }) {
     return useQuery({
-        ...orpc.fleet.images.queryOptions({
+        ...fleetEndpoints.images.queryOptions({
             input: {
                 query: {
                     limit: args.limit,
@@ -147,7 +147,7 @@ export function useFleetVolumes(args: {
     offset: number
 }) {
     return useQuery({
-        ...orpc.fleet.volumes.queryOptions({
+        ...fleetEndpoints.volumes.queryOptions({
             input: {
                 query: {
                     limit: args.limit,
@@ -175,7 +175,7 @@ export function useFleetActivity(args: {
             ? args.status
             : undefined
     return useQuery({
-        ...orpc.fleet.activity.queryOptions({
+        ...fleetEndpoints.activity.queryOptions({
             input: {
                 query: {
                     limit: args.limit,
@@ -248,7 +248,7 @@ export function useFleetActivityStream(
  */
 export function useNodeEvacuation() {
     return useQuery({
-        ...orpc.fleet.nodeEvacuation.queryOptions(),
+        ...fleetEndpoints.nodeEvacuation.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -258,6 +258,12 @@ export function useNodeEvacuation() {
 /** One node lifecycle action. Mount it per action so the toast says the dialog's own verb. */
 export function useChangeNode(action: FleetNodeAction) {
     const copy = NODE_ACTION_COPY[action]
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: copy.button,
         success: (data) =>
@@ -265,12 +271,18 @@ export function useChangeNode(action: FleetNodeAction) {
                 ? `${copy.done}, but these steps did not finish: ${data.failedSteps.join(', ')}`
                 : copy.done,
         mutationFn: (nodeId: string) =>
-            orpcClient.fleet.changeNode({ nodeId, action }),
-        invalidate: FLEET,
+            fleetEndpoints.changeNode.call({ nodeId, action }),
+        onSuccess: enhanced.changeNode.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdateNode() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save node settings',
         success: 'Node settings saved',
@@ -279,12 +291,18 @@ export function useUpdateNode() {
             platformRole?: 'both' | 'control' | 'worker'
             ingress?: boolean
             labels?: Record<string, string | null>
-        }) => orpcClient.fleet.updateNode(body),
-        invalidate: FLEET,
+        }) => fleetEndpoints.updateNode.call(body),
+        onSuccess: enhanced.updateNode.withInvalidationOnSuccess(),
     })
 }
 
 export function useSetCapacity() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save ceiling',
         success: 'Ceiling saved',
@@ -292,12 +310,18 @@ export function useSetCapacity() {
             serverNodeId: string
             maxCpuMillicores: number | null
             maxMemoryMb: number | null
-        }) => orpcClient.fleet.setCapacity(body),
-        invalidate: FLEET,
+        }) => fleetEndpoints.setCapacity.call(body),
+        onSuccess: enhanced.setCapacity.withInvalidationOnSuccess(),
     })
 }
 
 export function useSaveAllocation() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save budget',
         success: 'Budget saved',
@@ -308,22 +332,34 @@ export function useSaveAllocation() {
             memoryMb: number
             maxServices: number | null
             isEnabled: boolean
-        }) => orpcClient.fleet.saveAllocation(body),
-        invalidate: FLEET,
+        }) => fleetEndpoints.saveAllocation.call(body),
+        onSuccess: enhanced.saveAllocation.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeleteAllocation() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Remove budget',
         success: 'Budget removed',
         mutationFn: (serverNodeId: string) =>
-            orpcClient.fleet.deleteAllocation({ serverNodeId }),
-        invalidate: FLEET,
+            fleetEndpoints.deleteAllocation.call({ serverNodeId }),
+        onSuccess: enhanced.deleteAllocation.withInvalidationOnSuccess(),
     })
 }
 
 export function useResolveAdmission(decision: 'approved' | 'rejected') {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: decision === 'approved' ? 'Approve request' : 'Reject request',
         success: (_data, variables) =>
@@ -334,76 +370,118 @@ export function useResolveAdmission(decision: 'approved' | 'rejected') {
             requestId: string
             reviewerNote?: string | null
             nodeId?: string | null
-        }) => orpcClient.fleet.resolveAdmission({ ...input, decision }),
-        invalidate: FLEET,
+        }) => fleetEndpoints.resolveAdmission.call({ ...input, decision }),
+        onSuccess: enhanced.resolveAdmission.withInvalidationOnSuccess(),
     })
 }
 
 export function useIssueJoinToken() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Issue join token',
         success: 'Join token issued',
         mutationFn: (body: { ttlMinutes?: number; nodeId?: string }) =>
-            orpcClient.fleet.issueJoinToken(body),
-        invalidate: FLEET,
+            fleetEndpoints.issueJoinToken.call(body),
+        onSuccess: enhanced.issueJoinToken.withInvalidationOnSuccess(),
     })
 }
 
 export function useRevokeJoinToken() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Revoke token',
         success: (data) =>
             data.ok ? 'Token revoked' : 'This node never issued that token',
-        mutationFn: (id: string) => orpcClient.fleet.revokeJoinToken({ id }),
-        invalidate: FLEET,
+        mutationFn: (id: string) => fleetEndpoints.revokeJoinToken.call({ id }),
+        onSuccess: enhanced.revokeJoinToken.withInvalidationOnSuccess(),
     })
 }
 
 export function useIssueGuest() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Issue guest admission',
         success: 'Guest admission issued',
         mutationFn: (body: { ttlMinutes?: number; nodeId?: string }) =>
-            orpcClient.fleet.issueGuest(body),
-        invalidate: FLEET,
+            fleetEndpoints.issueGuest.call(body),
+        onSuccess: enhanced.issueGuest.withInvalidationOnSuccess(),
     })
 }
 
 export function useRevokeGuest() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Revoke guest',
         success: 'Guest revoked',
         mutationFn: (nodeId: string) =>
-            orpcClient.fleet.revokeGuest({ nodeId }),
-        invalidate: FLEET,
+            fleetEndpoints.revokeGuest.call({ nodeId }),
+        onSuccess: enhanced.revokeGuest.withInvalidationOnSuccess(),
     })
 }
 
 export function useRetryOverlay() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Retry address',
         success: (data) =>
             data.ok
                 ? 'Address settled'
                 : 'Address retried, but another member still holds it',
-        mutationFn: () => orpcClient.fleet.retryOverlay(),
-        invalidate: FLEET,
+        mutationFn: () => fleetEndpoints.retryOverlay.call(),
+        onSuccess: enhanced.retryOverlay.withInvalidationOnSuccess(),
     })
 }
 
 /** One container action. Mount it per action so the toast says the dialog's own verb. */
 export function useContainerAction(action: FleetContainerAction) {
     const copy = CONTAINER_ACTION_COPY[action]
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: copy.button,
         success: copy.done,
         mutationFn: (containerId: string) =>
-            orpcClient.fleet.containerAction({ containerId, action }),
-        invalidate: FLEET,
+            fleetEndpoints.containerAction.call({ containerId, action }),
+        onSuccess: enhanced.containerAction.withInvalidationOnSuccess(),
     })
 }
 
 export function useRemoveVolume() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Remove volume',
         success: (data) => `Removed ${data.name}`,
@@ -411,42 +489,60 @@ export function useRemoveVolume() {
             nodeId: string
             name: string
             createdAt: string
-        }) => orpcClient.fleet.removeVolume(input),
-        invalidate: FLEET,
+        }) => fleetEndpoints.removeVolume.call(input),
+        onSuccess: enhanced.removeVolume.withInvalidationOnSuccess(),
     })
 }
 
 export function usePullImage() {
     const consoleNode = useConsoleNode()
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Pull image',
         success: (data) => `Pulled ${data.reference}`,
         mutationFn: (reference: string) =>
-            orpcClient.fleet.pullImage({
+            fleetEndpoints.pullImage.call({
                 reference,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        invalidate: FLEET,
+        onSuccess: enhanced.pullImage.withInvalidationOnSuccess(),
     })
 }
 
 export function usePruneImages() {
     const consoleNode = useConsoleNode()
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Remove unused images',
         success: (data) =>
             `Removed ${String(data.deleted)} ${data.deleted === 1 ? 'image' : 'images'}`,
         mutationFn: (all: boolean) =>
-            orpcClient.fleet.pruneImages({
+            fleetEndpoints.pruneImages.call({
                 all,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        invalidate: FLEET,
+        onSuccess: enhanced.pruneImages.withInvalidationOnSuccess(),
     })
 }
 
 /** One manual reconciliation pass; the fleet service applies the same policy and audit. */
 export function useTriggerNodeEvacuation() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Run evacuation sweep',
         success: (sweep) =>
@@ -454,7 +550,7 @@ export function useTriggerNodeEvacuation() {
                 ? `${sweep.dryRun ? 'Dry run finished' : 'Sweep finished'}: ${evacuationSummarySentence(sweep.summary)}`
                 : `Sweep skipped: ${evacuationReason(sweep.skippedReason) ?? sweep.skippedReason}`,
         mutationFn: (input: ClusterTriggerNodeEvacuationInput) =>
-            orpcClient.fleet.triggerNodeEvacuation(input),
-        invalidate: [orpc.fleet.nodeEvacuation.key()],
+            fleetEndpoints.triggerNodeEvacuation.call(input),
+        onSuccess: enhanced.triggerNodeEvacuation.withInvalidationOnSuccess(),
     })
 }

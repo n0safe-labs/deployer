@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     SecretsProviderHealth,
@@ -12,9 +12,12 @@ import type {
     SecretsProviderView,
 } from '@deployer/bff-contracts/modules/secrets-providers'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { secretsProvidersEndpoints } from './endpoints'
+import { secretsProvidersInvalidations } from './invalidations'
 
 /**
  * Data hooks for Settings → Secrets → Providers.
@@ -24,11 +27,9 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * same types, link and cookie as every other screen. A live status probe runs
  * on mount; it is never polled.
  */
-const SCOPE = [orpc.secretsProviders.key()] as const
-
 export function useSecretsProviders() {
     return useQuery({
-        ...orpc.secretsProviders.list.queryOptions({ input: {} }),
+        ...secretsProvidersEndpoints.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -36,7 +37,7 @@ export function useSecretsProviders() {
 /** One live probe of the saved configuration; it runs on mount, never on a poll. */
 export function useSecretsProviderStatus(provider: SecretsProviderKind) {
     return useQuery({
-        ...orpc.secretsProviders.status.queryOptions({
+        ...secretsProvidersEndpoints.status.queryOptions({
             input: { params: { provider } },
         }),
         placeholderData: keepPreviousData,
@@ -47,6 +48,12 @@ export function useSecretsProviderStatus(provider: SecretsProviderKind) {
 }
 
 export function useSaveSecretsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        secretsProvidersEndpoints,
+        secretsProvidersInvalidations,
+        qc
+    )
     return useMutationToast<
         SecretsProviderView,
         Error,
@@ -55,35 +62,53 @@ export function useSaveSecretsProvider() {
         label: 'Save secrets provider',
         success: (saved) => `${saved.name || 'Provider'} saved`,
         mutationFn: ({ provider, body }) =>
-            orpcClient.secretsProviders.upsert({
+            secretsProvidersEndpoints.upsert.call({
                 params: { provider },
                 body,
             }),
-        invalidate: SCOPE,
+        onSuccess: enhanced.upsert.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useDeleteSecretsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        secretsProvidersEndpoints,
+        secretsProvidersInvalidations,
+        qc
+    )
     return useMutationToast<{ deleted: true }, Error, SecretsProviderKind>({
         label: 'Delete secrets provider',
         success: 'Provider deleted',
         mutationFn: (provider) =>
-            orpcClient.secretsProviders.delete({ params: { provider } }),
-        invalidate: SCOPE,
+            secretsProvidersEndpoints.delete.call({ params: { provider } }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useTestSecretsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        secretsProvidersEndpoints,
+        secretsProvidersInvalidations,
+        qc
+    )
     return useMutationToast<SecretsProviderHealth, Error, SecretsProviderKind>({
         label: 'Test secrets provider',
         success: (result) => result.message,
         mutationFn: (provider) =>
-            orpcClient.secretsProviders.test({ params: { provider } }),
-        invalidate: SCOPE,
+            secretsProvidersEndpoints.test.call({ params: { provider } }),
+        onSuccess: enhanced.test.withInvalidationOnSuccess(() => undefined),
     })
 }
 
 export function useRotateSecretsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        secretsProvidersEndpoints,
+        secretsProvidersInvalidations,
+        qc
+    )
     return useMutationToast<
         SecretsProviderView,
         Error,
@@ -92,11 +117,11 @@ export function useRotateSecretsProvider() {
         label: 'Rotate provider credentials',
         success: 'Credentials rotated',
         mutationFn: ({ provider, body }) =>
-            orpcClient.secretsProviders.rotate({
+            secretsProvidersEndpoints.rotate.call({
                 params: { provider },
                 body,
             }),
-        invalidate: SCOPE,
+        onSuccess: enhanced.rotate.withInvalidationOnSuccess(() => undefined),
     })
 }
 
@@ -115,7 +140,7 @@ export function useSecretsProviderKeys() {
                 ? 'No keys at that path'
                 : `${String(result.keys.length)} key${result.keys.length === 1 ? '' : 's'} found`,
         mutationFn: ({ provider, body }) =>
-            orpcClient.secretsProviders.keys({
+            secretsProvidersEndpoints.keys.call({
                 params: { provider },
                 body,
             }),

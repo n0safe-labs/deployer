@@ -5,7 +5,7 @@ import type { DbError } from '@deployer/effect-infra'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     edgeFunctionDeployments,
     edgeFunctionVersions,
@@ -18,7 +18,7 @@ import {
     type EdgeFunctionRow,
     type EdgeFunctionSourceKind,
     type EdgeFunctionVersionRow,
-} from '@deployer/nest-schema/global/runtime/edge-function'
+} from '@deployer/schema/global/runtime/edge-function'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {

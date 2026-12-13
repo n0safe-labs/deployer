@@ -25,7 +25,7 @@ import type {
     AlertRuleConditionKind,
     AlertRuleRouting,
     AlertRuleScope,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 
 import { isValidEmailAddress, normalizeRecipients } from './channels/smtp'
 

@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
     TemplateInstallInput,
@@ -11,14 +15,14 @@ import type {
     TemplateNodeFacts,
     TemplateVersionMigrationApplyInput,
     TemplateVersionMigrationApplyResult,
-    TemplateVersionMigrationPreviewInput,
-    TemplateVersionMigrationPreviewResult,
 } from '@deployer/contracts-entities'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { templatesEndpoints } from './endpoints'
+import { templatesInvalidations } from './invalidations'
 import { toTemplateEntry, withTemplateVersions } from './model'
 
 /**
@@ -49,7 +53,7 @@ const CATALOGUE_QUERY = {
  */
 export function useTemplateCatalogue() {
     return useQuery({
-        ...orpc.template.catalogue.queryOptions({
+        ...templatesEndpoints.catalogue.queryOptions({
             input: { query: CATALOGUE_QUERY },
         }),
         select: (answer) => {
@@ -87,7 +91,7 @@ export function useTemplateCatalogue() {
  */
 export function useTemplates() {
     return useQuery({
-        ...orpc.template.catalogue.queryOptions({
+        ...templatesEndpoints.catalogue.queryOptions({
             input: { query: CATALOGUE_QUERY },
         }),
         select: (answer) =>
@@ -109,7 +113,7 @@ export function useTemplateDetail(
     target?: TemplateNodeFacts
 ) {
     return useQuery({
-        ...orpc.template.detail.queryOptions({
+        ...templatesEndpoints.detail.queryOptions({
             input: {
                 params: { templateId },
                 body: target === undefined ? {} : { target },
@@ -122,19 +126,26 @@ export function useTemplateDetail(
 
 /** A preview is a read: nothing is written until the apply is confirmed. */
 export function usePreviewTemplateMigration() {
-    return useMutation<
-        TemplateVersionMigrationPreviewResult,
-        Error,
-        TemplateVersionMigrationPreviewInput
-    >({
-        mutationFn: (input) =>
-            orpcClient.template.previewVersionMigration(input),
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutation({
+        ...enhanced.previewVersionMigration.mutationOptions(),
     })
 }
 
 export function useApplyTemplateMigration(
     onApplied?: (result: TemplateVersionMigrationApplyResult) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
     return useMutationToast<
         TemplateVersionMigrationApplyResult,
         Error,
@@ -143,30 +154,34 @@ export function useApplyTemplateMigration(
         label: 'Update template installation',
         success: (result) =>
             `Installation updated from ${result.previousVersion} to ${result.nextVersion}; running service unchanged`,
-        invalidate: [orpc.template.key()],
-        mutationFn: (input) => orpcClient.template.applyVersionMigration(input),
-        onSuccess: (result) => {
-            onApplied?.(result)
-        },
+        mutationFn: (input) =>
+            templatesEndpoints.applyVersionMigration.call(input),
+        onSuccess: enhanced.applyVersionMigration.withInvalidationOnSuccess(
+            (result) => {
+                onApplied?.(result as TemplateVersionMigrationApplyResult)
+            }
+        ),
     })
 }
 
 export function useInstallTemplate(
     onInstalled?: (installation: TemplateInstallation) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
     return useMutationToast<TemplateInstallation, Error, TemplateInstallInput>({
         label: 'Install template',
         success: (installation) => `${installation.name} installed`,
-        invalidate: [
-            orpc.template.key(),
-            orpc.projects.key(),
-            orpc.services.key(),
-            orpc.groups.key(),
-        ],
-        mutationFn: (input) => orpcClient.template.install(input),
-        onSuccess: (installation) => {
-            onInstalled?.(installation)
-        },
+        mutationFn: (input) => templatesEndpoints.install.call(input),
+        onSuccess: enhanced.install.withInvalidationOnSuccess(
+            (installation) => {
+                onInstalled?.(installation as TemplateInstallation)
+            }
+        ),
     })
 }
 
@@ -179,7 +194,7 @@ export interface TemplateProjectOption {
 /** Existing projects for the install sheet; installing without one creates a project. */
 export function useTemplateProjectChoices() {
     const projects = useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...templatesEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         placeholderData: keepPreviousData,

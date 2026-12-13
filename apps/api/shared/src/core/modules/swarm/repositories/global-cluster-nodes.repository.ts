@@ -20,7 +20,7 @@ import {
     clusterNodeMetrics,
     clusterNodes,
     type ClusterNodeResourceSample,
-} from '@deployer/nest-schema/global/fleet/cluster'
+} from '@deployer/schema/global/fleet/cluster'
 
 import {
     storage,

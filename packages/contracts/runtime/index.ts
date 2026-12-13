@@ -12,9 +12,11 @@ export * from './modules/database'
 export * from './modules/backups'
 export * from './modules/backup-destination'
 export * from './modules/build-servers'
+export * from './modules/builds'
 export * from './modules/observability'
 export * from './modules/logs'
 export * from './modules/schedule'
+export * from './modules/storage'
 export * from './modules/preview'
 export * from './modules/registry'
 export * from './modules/requests'
@@ -50,6 +52,7 @@ import { requestsContract } from './modules/requests'
 import { webhookContract } from './modules/webhooks'
 import { secretsProviderContract } from './modules/secrets-providers'
 import { scheduleContract } from './modules/schedule'
+import { storageProductContract } from './modules/storage'
 
 /**
  * The WHOLE runtime service, as one contract.
@@ -80,6 +83,7 @@ export const runtimeContract: {
     observability: typeof observabilityContract
     logs: typeof logsContract
     schedules: typeof scheduleContract
+    storageProducts: typeof storageProductContract
     registry: typeof embeddedRegistryContract
     kubernetesClusters: typeof kubernetesClusterContract
     runbooks: typeof runbookContract
@@ -100,6 +104,7 @@ export const runtimeContract: {
     observability: observabilityContract,
     logs: logsContract,
     schedules: scheduleContract,
+    storageProducts: storageProductContract,
     registry: embeddedRegistryContract,
     kubernetesClusters: kubernetesClusterContract,
     runbooks: runbookContract,

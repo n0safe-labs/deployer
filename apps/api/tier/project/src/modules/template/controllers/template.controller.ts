@@ -47,9 +47,9 @@ const Settings = defineResource('settings', { scope: 'platform' })
 
 /**
  * `accessRequired` types the platform requirement's input as an object, while an
- * inputless list procedure carries `undefined`. Re-type only the input so the
- * middleware's context (and therefore `context.auth`) stays intact; the runtime
- * middleware is unchanged.
+ * inputless list procedure carries `Record<string, never> | undefined`. Re-type
+ * only the input so the middleware's context (and therefore `context.auth`)
+ * stays intact; the runtime middleware is unchanged.
  */
 type InputlessMiddleware<M> =
     M extends Middleware<
@@ -59,7 +59,13 @@ type InputlessMiddleware<M> =
         infer TOutput,
         infer TErrorMap
     >
-        ? Middleware<TContextIn, TContextOut, undefined, TOutput, TErrorMap>
+        ? Middleware<
+              TContextIn,
+              TContextOut,
+              Record<string, never> | undefined,
+              TOutput,
+              TErrorMap
+          >
         : never
 
 function inputless<M>(middleware: M): InputlessMiddleware<M> {

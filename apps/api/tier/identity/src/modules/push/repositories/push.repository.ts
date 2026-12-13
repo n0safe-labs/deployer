@@ -5,7 +5,7 @@ import {
     pushSubscription,
     user,
     userVapidKeys,
-} from '@deployer/nest-schema/global/identity/auth'
+} from '@deployer/schema/global/identity/auth'
 import {
     allOf,
     relationPredicates,

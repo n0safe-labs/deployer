@@ -1,7 +1,7 @@
 import type {
     SecretRotationPolicyStatus,
     SecretRotationTargetKind,
-} from '@deployer/nest-schema/global/runtime/secret-rotation'
+} from '@deployer/schema/global/runtime/secret-rotation'
 
 /**
  * The pure decisions of scheduled secret rotation.

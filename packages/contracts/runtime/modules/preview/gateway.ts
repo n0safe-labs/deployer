@@ -44,7 +44,7 @@ const stateOps = standard.zod(
 export const previewGatewayStateContract = stateOps
     .read()
     .path('/preview/state')
-    .input((b) => b.params(z.object({})).query(previewGatewayStateInputSchema))
+    .input((b) => b.query(previewGatewayStateInputSchema))
     .output(previewGatewayStateOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -71,7 +71,7 @@ const wakeOps = standard.zod(
 export const previewGatewayWakeContract = wakeOps
     .create()
     .path('/preview/wake')
-    .input((b) => b.params(z.object({})).body(previewGatewayWakeInputSchema))
+    .input((b) => b.body(previewGatewayWakeInputSchema))
     .output(previewGatewayWakeOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

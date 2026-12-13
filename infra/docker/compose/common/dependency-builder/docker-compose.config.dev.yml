@@ -112,6 +112,9 @@ services:
       # Keeps the package builds from dereferencing the `dist/` symlink that
       # publishes artifacts to this volume. See the note in the image.
       PKG_BUILD_KEEP_DIST: "1"
+      # The 12 GiB Colima VM OOM-killed the builder once without this cap;
+      # turbo's default parallelism across the full union does not fit.
+      TURBO_CONCURRENCY: "2"
     # No `DEP_BUILDER_APPS`: the enabled set is DETECTED from COMPOSE_PROFILES,
     # not passed as flags. A second list here is how the union and the running
     # services drift apart — a service removed from a compose file would stay

@@ -15,6 +15,7 @@ export default build({
         'modules/automation.ts',
         'modules/secret-rotation.ts',
         'modules/storage-buckets.ts',
+        'modules/storage/index.ts',
     ],
     formats: ['esm'],
     flat: true,

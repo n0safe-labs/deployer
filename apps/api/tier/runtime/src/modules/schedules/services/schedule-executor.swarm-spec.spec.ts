@@ -57,6 +57,7 @@ const plan = (
     mounts: [],
     ttlMs: 600_000,
     attempts: 1,
+    retryBackoffSeconds: 0,
     swarm: true,
     ...overrides,
 })

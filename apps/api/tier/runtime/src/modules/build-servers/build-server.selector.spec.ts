@@ -245,4 +245,66 @@ describe('build server selection', () => {
             ),
         })
     })
+
+    it('selects the enabled server whose label the caller names', async () => {
+        const { selector, run } = harness({
+            state: 'ready',
+            config: config({ label: 'builder-eu' }),
+            stored: undefined as never,
+            updatedAt: null,
+        })
+        const decision = (await run(
+            selector.select({ label: 'builder-eu' })
+        )) as Extract<BuildServerDecision, { mode: 'remote' }>
+        expect(decision.mode).toBe('remote')
+        expect(decision.serverName).toBe('builder-eu')
+        await Effect.runPromise(decision.release)
+        await Effect.runPromise(decision.dispose)
+    })
+
+    it('refuses a mismatched label under fail and names the local fallback under local', async () => {
+        const fail = harness({
+            state: 'ready',
+            config: config({ label: 'builder-eu' }),
+            stored: undefined as never,
+            updatedAt: null,
+        })
+        await expect(
+            fail.run(fail.selector.select({ label: 'builder-us' }))
+        ).rejects.toMatchObject({
+            reason: expect.stringMatching(
+                /no enabled build server is labelled 'builder-us'.*fallback policy is 'fail'/
+            ),
+        })
+
+        const local = harness({
+            state: 'ready',
+            config: config({ label: 'builder-eu', fallbackPolicy: 'local' }),
+            stored: undefined as never,
+            updatedAt: null,
+        })
+        await expect(
+            local.run(local.selector.select({ label: 'builder-us' }))
+        ).resolves.toMatchObject({
+            mode: 'local',
+            fallback: true,
+            reason: expect.stringContaining("labelled 'builder-us'"),
+        })
+    })
+
+    it('uses the default server when the caller names no label', async () => {
+        const { selector, run } = harness({
+            state: 'ready',
+            config: config({ label: 'builder-eu' }),
+            stored: undefined as never,
+            updatedAt: null,
+        })
+        const decision = (await run(selector.select())) as Extract<
+            BuildServerDecision,
+            { mode: 'remote' }
+        >
+        expect(decision.serverName).toBe('builder-eu')
+        await Effect.runPromise(decision.release)
+        await Effect.runPromise(decision.dispose)
+    })
 })

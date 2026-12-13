@@ -12,7 +12,7 @@ import {
     type EncryptedTextKeyProvider,
     type EncryptedTextSealer,
     type TraefikConfigCodec,
-} from '@deployer/nest-schema/codecs/codec-registry'
+} from '@deployer/schema/codecs/codec-registry'
 
 import { TraefikConfigBuilder } from '../../core/modules/traefik/config-builder/builders'
 

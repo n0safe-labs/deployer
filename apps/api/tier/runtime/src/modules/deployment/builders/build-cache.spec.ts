@@ -91,6 +91,18 @@ describe('commit image tag (DEPLOY-050)', () => {
         ).not.toBe(createCommitImageTag(base))
     })
 
+    it('changes when the platform or target stage changes (C05)', () => {
+        expect(
+            createCommitImageTag({ ...base, platform: 'linux/arm64' })
+        ).not.toBe(createCommitImageTag(base))
+        expect(
+            createCommitImageTag({ ...base, targetStage: 'runtime' })
+        ).not.toBe(createCommitImageTag(base))
+        expect(createCommitImageTag({ ...base, platform: 'linux/arm64' })).toBe(
+            createCommitImageTag({ ...base, platform: 'linux/arm64' })
+        )
+    })
+
     it('changes when an applied patch changes (FEAT-046)', () => {
         const withPatch = createCommitImageTag({
             ...base,

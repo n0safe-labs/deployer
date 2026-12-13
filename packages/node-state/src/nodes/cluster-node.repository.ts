@@ -6,7 +6,7 @@ import {
     clusterMasterHistory,
     clusterNode,
     type ClusterNodeRow,
-} from '@deployer/nest-schema/local'
+} from '@deployer/schema/local'
 
 import {
     isMissingTable,

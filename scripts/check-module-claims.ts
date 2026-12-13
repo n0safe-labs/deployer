@@ -194,7 +194,9 @@ for (const file of SOURCES.flatMap((dir) => walk(dir))) {
 
 	for (const match of source.matchAll(/@Module\(\{([\s\S]*?)\n\}\)\n(?:export )?class (\w+)/g)) {
 		const [, options = "", name = ""] = match
-		if (source.includes(`declareModule(${name}`)) continue
+		// Whitespace-tolerant: the formatter wraps long calls as
+		// `declareModule(\n    Name, …)`, which a literal match would miss.
+		if (new RegExp(`declareModule\\(\\s*${name}\\b`).test(source)) continue
 		// `ConfigurableModuleClass` builds a fresh dynamic module per `forRoot` call: nothing to claim on the class.
 		const afterName = source.slice(match.index + match[0].length, match.index + match[0].length + 300)
 		if (/extends\s+ConfigurableModuleClass/.test(afterName)) continue

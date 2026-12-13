@@ -2,7 +2,7 @@ import type {
     PlatformAuditBrokenReason,
     PlatformAuditVerification,
 } from '@deployer/bff-contracts'
-import type { PlatformAuditMetadata } from '@deployer/nest-schema/global/platform/platform-audit'
+import type { PlatformAuditMetadata } from '@deployer/schema/global/platform/platform-audit'
 
 import {
     hashPlatformAuditCheckpoint,

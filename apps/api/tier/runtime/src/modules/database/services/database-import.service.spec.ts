@@ -49,6 +49,8 @@ function database(overrides: Partial<Credentials> = {}): Credentials {
         status: 'running',
         publicPort: null,
         publicPortExpiresAt: null,
+        cpuLimitMillicores: null,
+        memoryLimitMb: null,
         metadata: null,
         createdAt: NOW,
         updatedAt: NOW,

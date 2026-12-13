@@ -46,9 +46,13 @@ export type ServiceScheduleRunnerShape = {
     readonly startRun: (input: {
         readonly scheduleId: string
         readonly trigger: 'clock' | 'manual' | 'webhook'
+        /** The account that asked for a manual run; null for clock/webhook. */
+        readonly actor: string | null
+        /** The occurrence this run consumes; null for a manual/peer run. */
+        readonly scheduledFor: Date | null
         readonly replaceRunId?: string | null
     }) => Effect.Effect<
-        ServiceScheduleRun,
+        ServiceScheduleRun | null,
         never,
         | ServiceScheduleRepository
         | ServiceScheduleRepositoryRequirements
@@ -254,6 +258,7 @@ export class ServiceScheduleRunner extends Context.Service<
                         timeoutSeconds: schedule.timeoutSeconds,
                         ttlSeconds: schedule.ttlSeconds,
                         retries: schedule.retries,
+                        retryBackoffSeconds: schedule.retryBackoffSeconds,
                     },
                     settings,
                     workload,
@@ -303,8 +308,15 @@ export class ServiceScheduleRunner extends Context.Service<
                         scheduleId: input.scheduleId,
                         trigger: input.trigger,
                         status: 'queued',
+                        actor: input.actor,
+                        scheduledFor: input.scheduledFor,
+                        attempt: 1,
                     })
                     .pipe(Effect.orDie)
+
+                // The slot was already claimed (a peer woke for the same occurrence):
+                // the existing run is the record, so there is nothing to fork.
+                if (run === null) return null
 
                 host.fork(
                     `runtime/schedule-run/${run.id}`,
@@ -360,7 +372,7 @@ export class ServiceScheduleRunner extends Context.Service<
                             event: 'schedule.failed',
                             serviceId: schedule.serviceId,
                             environment: resolved.environment,
-                            scheduleId: input.runId,
+                            scheduleId: schedule.id,
                             status: 'failed',
                             message: resolved.reason,
                         })
@@ -378,6 +390,7 @@ export class ServiceScheduleRunner extends Context.Service<
                         containerId: result.containerId,
                         error: result.error,
                         stepResults: [...result.steps],
+                        logExcerpt: result.logExcerpt,
                     })
                     .pipe(Effect.ignore)
                 if (result.exitCode !== 0) {
@@ -386,7 +399,7 @@ export class ServiceScheduleRunner extends Context.Service<
                             event: 'schedule.failed',
                             serviceId: schedule.serviceId,
                             environment: resolved.environment,
-                            scheduleId: input.runId,
+                            scheduleId: schedule.id,
                             status: 'failed',
                             message: result.error ?? 'Scheduled run failed',
                         })

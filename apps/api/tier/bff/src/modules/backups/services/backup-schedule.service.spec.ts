@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
     PlatformBackupRunRow,
     PlatformBackupScheduleRow,
-} from '@deployer/nest-schema/global/platform/platform-backup'
+} from '@deployer/schema/global/platform/platform-backup'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { BackupRunRepository } from '../repositories/backup-run.repository'

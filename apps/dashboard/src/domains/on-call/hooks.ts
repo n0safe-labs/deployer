@@ -15,34 +15,39 @@ import type {
     OnCallScheduleUpdate,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 
-const SCOPE = [orpc.onCall.key()] as const
+import { onCallEndpoints } from './endpoints'
+import { onCallInvalidations } from './invalidations'
 
 /**
  * Settings → On-call.
  *
  * The whole page is one server read: schedules, overrides, policies, who is on
- * call now and what the worker attempted. A write invalidates that one scope; the
+ * call now and what the worker attempted. A write invalidates that one read; the
  * page never stitches together two generations of the same schedule.
  */
 export function useOnCallOverview() {
     return useQuery({
-        ...orpc.onCall.overview.queryOptions({ input: {} }),
+        ...onCallEndpoints.overview.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCreateSchedule(onSaved?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (input: OnCallScheduleCreate) =>
-            orpcClient.onCall.createSchedule(input),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.createSchedule.call(input),
+        onSuccess: enhanced.createSchedule.withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
@@ -50,94 +55,122 @@ export function useUpdateSchedule(
     editing: OnCallSchedule | null,
     onSaved?: () => void
 ) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (input: OnCallScheduleUpdate) => {
             if (editing === null)
                 throw new Error('no schedule selected to update')
-            return orpcClient.onCall.updateSchedule({
+            return onCallEndpoints.updateSchedule.call({
                 params: { id: editing.id },
                 body: input,
             })
         },
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+        onSuccess: enhanced.updateSchedule.withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
 export function useDeleteSchedule(onDeleted?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.onCall.deleteSchedule({ params: { id } }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.deleteSchedule.call({ params: { id } }),
+        onSuccess: enhanced.deleteSchedule.withInvalidationOnSuccess(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
 export function useCreateOverride(onSaved?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (input: OnCallOverrideCreate) =>
-            orpcClient.onCall.createOverride(input),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.createOverride.call(input),
+        onSuccess: enhanced.createOverride.withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
 export function useDeleteOverride(onDeleted?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.onCall.deleteOverride({ params: { id } }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.deleteOverride.call({ params: { id } }),
+        onSuccess: enhanced.deleteOverride.withInvalidationOnSuccess(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
 export function useCreatePolicy(onSaved?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (input: OnCallPolicyCreate) =>
-            orpcClient.onCall.createPolicy(input),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.createPolicy.call(input),
+        onSuccess: enhanced.createPolicy.withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
 export function useUpdatePolicy(onSaved?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (input: { id: string; body: OnCallPolicyUpdate }) =>
-            orpcClient.onCall.updatePolicy({
+            onCallEndpoints.updatePolicy.call({
                 params: { id: input.id },
                 body: input.body,
             }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+        onSuccess: enhanced.updatePolicy.withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
 export function useDeletePolicy(onDeleted?: () => void) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        onCallEndpoints,
+        onCallInvalidations,
+        qc
+    )
     return useMutation({
         mutationFn: (id: string) =>
-            orpcClient.onCall.deletePolicy({ params: { id } }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: SCOPE })
+            onCallEndpoints.deletePolicy.call({ params: { id } }),
+        onSuccess: enhanced.deletePolicy.withInvalidationOnSuccess(() => {
             onDeleted?.()
-        },
+        }),
     })
 }

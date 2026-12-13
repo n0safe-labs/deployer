@@ -25,6 +25,19 @@ import type {
 /** How many of the most recent activities a list filters, sorts and pages over. */
 const RECENT_ACTIVITY_WINDOW = 5000
 
+/** How long the activity feed keeps a row. A week explains an incident without the table growing forever. */
+export const DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS = 7
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The oldest instant the feed keeps; everything that occurred before it is pruned. */
+export function runtimeActivityRetentionCutoff(
+    now: Date,
+    days: number = DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS
+): Date {
+    return new Date(now.getTime() - days * DAY_MS)
+}
+
 type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 /** The database, and the store those reads and writes go through. */
@@ -50,6 +63,11 @@ export type DockerRuntimeActivitiesShape = {
         DbError,
         DockerRuntimeActivitiesRequirements
     >
+    /** Delete activities older than the retention window; returns how many rows were removed. */
+    readonly prune: (
+        now: Date,
+        days?: number
+    ) => Effect.Effect<number, DbError, DockerRuntimeActivitiesRequirements>
 }
 
 /**
@@ -93,6 +111,18 @@ export class DockerRuntimeActivities extends Context.Service<
                 const store = yield* DockerRuntimeActivitiesStore
                 const row = yield* store.findById(input.id)
                 return row === null ? null : toRuntimeActivityEntity(row)
+            })
+        }
+
+        prune(
+            now: Date,
+            days?: number
+        ): ReturnType<DockerRuntimeActivitiesShape['prune']> {
+            return Effect.gen(function* () {
+                const store = yield* DockerRuntimeActivitiesStore
+                return yield* store.deleteOlderThan(
+                    runtimeActivityRetentionCutoff(now, days)
+                )
             })
         }
     }

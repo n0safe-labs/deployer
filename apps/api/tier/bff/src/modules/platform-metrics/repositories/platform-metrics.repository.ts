@@ -8,13 +8,13 @@ import {
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { groups } from '@deployer/nest-schema/global/project/group'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/project/deployment'
+import { groups } from '@deployer/schema/global/project/group'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     deploymentDeadLetterJobs,
     deploymentQueueJobs,
-} from '@deployer/nest-schema/global/runtime/deployment-queue'
+} from '@deployer/schema/global/runtime/deployment-queue'
 import {
     DatabasePort,
     storage,

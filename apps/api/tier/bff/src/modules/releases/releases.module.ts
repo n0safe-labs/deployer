@@ -48,6 +48,9 @@ export class ReleasesModule extends createModuleContext(
                 useClass: ReleaseInsightsService.live,
             },
         ],
+        // C10: the AI module reads release facts through this service. The
+        // module still owns the reads; the assistant never queries a table.
+        exports: [ReleasesService],
     },
     DatabasePort,
     PlatformAuditRepository,

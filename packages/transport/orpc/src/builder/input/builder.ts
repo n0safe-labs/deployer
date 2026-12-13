@@ -19,6 +19,7 @@ import type {
 import { createPathParamBuilder } from '@deployer/orpc-utils/builder/core/params-builder'
 import { ProxyBuilderBase } from '@deployer/orpc-utils/builder/core/proxy-builder.base'
 import { DetailedInputBrand } from '@deployer/orpc-utils/builder/core/route-builder'
+import type { DeclaredInputPart } from '@deployer/orpc-utils/builder/plugin/base'
 import {
     BasePluginTransformer,
     StandardPluginTransformer,
@@ -234,6 +235,23 @@ type ParamsShapeOf<
 > = PluginParamsShapeOf<TP, TParams>
 
 /**
+ * Which input parts were EXPLICITLY declared through a builder accessor.
+ *
+ * Emptiness of the schema is not enough: `z.object({})` is a valid declared
+ * part. Defaults created by {@link createDetailedInputBuilder} are all-false,
+ * so a default builder still collapses to the raw body.
+ *
+ * Body is deliberately NOT tracked: a body-only builder already takes the
+ * direct-body path, and an empty declared body must stay omitted from the
+ * envelope exactly as it was before.
+ */
+export interface DeclaredInputParts {
+    params: boolean
+    query: boolean
+    headers: boolean
+}
+
+/**
  * Detailed input builder that handles input structure as:
  * { params, query, body, headers }
  *
@@ -268,6 +286,8 @@ export class DetailedInputBuilder<
     public _pendingPath?: string
     /** @internal Schema transformer plugin — drives ALL schema construction. */
     protected readonly _plugin: TPlugin
+    /** @internal Which parts were explicitly declared through an accessor. */
+    private _declared: DeclaredInputParts
 
     constructor(
         params: TParams,
@@ -276,7 +296,8 @@ export class DetailedInputBuilder<
         headers: THeaders,
         entitySchema?: TEntitySchema,
         pendingPath?: string,
-        plugin?: TPlugin
+        plugin?: TPlugin,
+        declared?: DeclaredInputParts
     ) {
         super()
         this._plugin =
@@ -288,6 +309,18 @@ export class DetailedInputBuilder<
         this.$entitySchema = (entitySchema ??
             this._plugin.voidSchema()) as TEntitySchema
         this._pendingPath = pendingPath
+        this._declared = declared ?? {
+            params: false,
+            query: false,
+            headers: false,
+        }
+    }
+
+    /**
+     * @internal Copy the declared flags and mark one part as declared.
+     */
+    private _declaredWith(part: keyof DeclaredInputParts): DeclaredInputParts {
+        return { ...this._declared, [part]: true }
     }
 
     /**
@@ -322,9 +355,26 @@ export class DetailedInputBuilder<
 
     private _isDirectBodySchemaMode(): boolean {
         return (
+            !this._declared.params &&
+            !this._declared.query &&
+            !this._declared.headers &&
             this._plugin.isEmpty(this.$params) &&
             this._plugin.isEmpty(this.$query) &&
             this._plugin.isEmpty(this.$headers)
+        )
+    }
+
+    /**
+     * A part is emitted when it was explicitly declared (even empty) or when
+     * the plugin keeps empty parts in the envelope.
+     */
+    private _includePart(
+        part: keyof DeclaredInputParts,
+        schema: AnySchema
+    ): boolean {
+        return (
+            this._declared[part] ||
+            !(this._plugin.omitEmptyParts() && this._plugin.isEmpty(schema))
         )
     }
 
@@ -465,7 +515,8 @@ export class DetailedInputBuilder<
                     this.$headers,
                     this.$entitySchema,
                     this._pendingPath,
-                    this._plugin
+                    this._plugin,
+                    this._declared
                 )
             }
             return new DetailedInputBuilder(
@@ -475,7 +526,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declared
             )
         }) as BodyCallable
 
@@ -497,7 +549,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declared
             )
         }
 
@@ -512,7 +565,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declared
             )
         }
 
@@ -544,7 +598,7 @@ export class DetailedInputBuilder<
         ) => TNewQuery
     ): DetailedInputBuilder<
         TParams,
-        TNewQuery,
+        DeclaredInputPart<TNewQuery>,
         TBody,
         THeaders,
         TEntitySchema,
@@ -554,7 +608,7 @@ export class DetailedInputBuilder<
         schema: TNewQuery
     ): DetailedInputBuilder<
         TParams,
-        TNewQuery,
+        DeclaredInputPart<TNewQuery>,
         TBody,
         THeaders,
         TEntitySchema,
@@ -575,7 +629,7 @@ export class DetailedInputBuilder<
               ) => TNewQuery)
     ): DetailedInputBuilder<
         TParams,
-        TNewQuery,
+        any,
         TBody,
         THeaders,
         TEntitySchema,
@@ -592,7 +646,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declaredWith('query')
             )
         }
         return new DetailedInputBuilder(
@@ -602,7 +657,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declaredWith('query')
         )
     }
 
@@ -647,17 +703,19 @@ export class DetailedInputBuilder<
             params: TNewParams
         }
     ): DetailedInputBuilder<
-        PluginObjectSchema<
-            TPlugin,
-            {
-                [
-                    K in keyof TCurrentShape | keyof TNewParamsShape
-                ]: K extends keyof TNewParamsShape
-                    ? TNewParamsShape[K]
-                    : K extends keyof TCurrentShape
-                      ? TCurrentShape[K]
-                      : never
-            }
+        DeclaredInputPart<
+            PluginObjectSchema<
+                TPlugin,
+                {
+                    [
+                        K in keyof TCurrentShape | keyof TNewParamsShape
+                    ]: K extends keyof TNewParamsShape
+                        ? TNewParamsShape[K]
+                        : K extends keyof TCurrentShape
+                          ? TCurrentShape[K]
+                          : never
+                }
+            >
         >,
         TQuery,
         TBody,
@@ -688,7 +746,7 @@ export class DetailedInputBuilder<
             template: string
         }
     ): DetailedInputBuilder<
-        PluginObjectSchema<TPlugin, TCombinedShape>,
+        DeclaredInputPart<PluginObjectSchema<TPlugin, TCombinedShape>>,
         TQuery,
         TBody,
         THeaders,
@@ -716,7 +774,7 @@ export class DetailedInputBuilder<
             TPlugin
         >
     ): DetailedInputBuilder<
-        TNewParams,
+        DeclaredInputPart<TNewParams>,
         TQuery,
         TBody,
         THeaders,
@@ -728,7 +786,7 @@ export class DetailedInputBuilder<
     params<TNewParams extends AnySchema>(
         schema: TNewParams
     ): DetailedInputBuilder<
-        TNewParams,
+        DeclaredInputPart<TNewParams>,
         TQuery,
         TBody,
         THeaders,
@@ -755,7 +813,7 @@ export class DetailedInputBuilder<
     >(
         newParams: TNewParamsDef
     ): DetailedInputBuilder<
-        PluginObjectSchema<TPlugin, TMergedShape>,
+        DeclaredInputPart<PluginObjectSchema<TPlugin, TMergedShape>>,
         TQuery,
         TBody,
         THeaders,
@@ -828,7 +886,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 result.template,
-                this._plugin
+                this._plugin,
+                this._declaredWith('params')
             )
         }
 
@@ -877,7 +936,8 @@ export class DetailedInputBuilder<
                     this.$headers,
                     this.$entitySchema,
                     templateResult.template,
-                    this._plugin
+                    this._plugin,
+                    this._declaredWith('params')
                 )
             }
 
@@ -907,7 +967,8 @@ export class DetailedInputBuilder<
                 this.$headers,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declaredWith('params')
             )
         }
 
@@ -919,7 +980,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declaredWith('params')
         )
     }
 
@@ -953,7 +1015,7 @@ export class DetailedInputBuilder<
         TParams,
         TQuery,
         TBody,
-        TNewHeaders,
+        DeclaredInputPart<TNewHeaders>,
         TEntitySchema,
         TPlugin
     >
@@ -963,7 +1025,7 @@ export class DetailedInputBuilder<
         TParams,
         TQuery,
         TBody,
-        TNewHeaders,
+        DeclaredInputPart<TNewHeaders>,
         TEntitySchema,
         TPlugin
     >
@@ -973,7 +1035,7 @@ export class DetailedInputBuilder<
         TParams,
         TQuery,
         TBody,
-        ObjectSchema<TNewShape>,
+        DeclaredInputPart<ObjectSchema<TNewShape>>,
         TEntitySchema,
         TPlugin
     >
@@ -1009,7 +1071,8 @@ export class DetailedInputBuilder<
                 newSchema,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declaredWith('headers')
             )
         }
 
@@ -1029,7 +1092,8 @@ export class DetailedInputBuilder<
                 schema,
                 this.$entitySchema,
                 this._pendingPath,
-                this._plugin
+                this._plugin,
+                this._declaredWith('headers')
             )
         }
 
@@ -1041,7 +1105,8 @@ export class DetailedInputBuilder<
             schemaOrFactoryOrShape as AnySchema,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declaredWith('headers')
         )
     }
 
@@ -1066,7 +1131,8 @@ export class DetailedInputBuilder<
             this.$headers,
             newSchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declared
         )
     }
 
@@ -1109,7 +1175,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declared
         )
     }
 
@@ -1149,7 +1216,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declared
         )
     }
 
@@ -1191,7 +1259,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declared
         )
     }
 
@@ -1223,7 +1292,8 @@ export class DetailedInputBuilder<
             this.$headers,
             this.$entitySchema,
             this._pendingPath,
-            this._plugin
+            this._plugin,
+            this._declared
         )
     }
 
@@ -1390,20 +1460,18 @@ export class DetailedInputBuilder<
         const headersOptional = shouldBeOptional(this.$headers)
 
         const shape: SchemaShape = {}
-        if (!(
-            this._plugin.omitEmptyParts() && this._plugin.isEmpty(this.$params)
-        )) {
+        if (this._includePart('params', this.$params)) {
             shape.params = paramsOptional
                 ? this._plugin.optional(this.$params)
                 : this.$params
         }
-        if (!(
-            this._plugin.omitEmptyParts() && this._plugin.isEmpty(this.$query)
-        )) {
+        if (this._includePart('query', this.$query)) {
             shape.query = queryOptional
                 ? this._plugin.optional(this.$query)
                 : this.$query
         }
+        // Body is never a "declared part": a body-only builder takes the
+        // direct-body path, and an empty body stays omitted from the envelope.
         if (!(
             this._plugin.omitEmptyParts() && this._plugin.isEmpty(this.$body)
         )) {
@@ -1411,9 +1479,7 @@ export class DetailedInputBuilder<
                 ? this._plugin.optional(this.$body)
                 : this.$body
         }
-        if (!(
-            this._plugin.omitEmptyParts() && this._plugin.isEmpty(this.$headers)
-        )) {
+        if (this._includePart('headers', this.$headers)) {
             shape.headers = headersOptional
                 ? this._plugin.optional(this.$headers)
                 : this.$headers

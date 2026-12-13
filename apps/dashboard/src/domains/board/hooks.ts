@@ -2,8 +2,9 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { boardEndpoints } from './endpoints'
 
 /**
  * The Board in one call (`GET /board`).
@@ -16,7 +17,7 @@ import { useQuery } from '@/lib/query'
  */
 export function useBoard() {
     return useQuery({
-        ...orpc.board.get.queryOptions(),
+        ...boardEndpoints.get.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }

@@ -175,6 +175,12 @@ export type UploadArchiveResult =
 /**
  * Send the bytes to the BFF preview store. Always resolves: a missing route or a
  * dead API is a preview notice, not an exception the form has to catch.
+ *
+ * Trio exception: this is a raw `FormData` fetch (`/uploads/archives`) and
+ * stays raw fetch — oRPC's JSON link cannot carry `FormData`. It gets no
+ * endpoint alias and no `wrapWithInvalidations` mutation in
+ * `domains/source/endpoints.ts` / `invalidations.ts`; only the release-policy
+ * oRPC ops there are migrated.
  */
 export async function uploadArchive(
     archiveId: string

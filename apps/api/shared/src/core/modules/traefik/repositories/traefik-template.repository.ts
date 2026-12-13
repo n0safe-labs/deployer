@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import {
     providerTraefikTemplates,
     serviceTraefikTemplates,
-} from '@deployer/nest-schema/global/traefik/index'
+} from '@deployer/schema/global/traefik/index'
 
 import { DatabasePort, storage } from '../../database/storage'
 

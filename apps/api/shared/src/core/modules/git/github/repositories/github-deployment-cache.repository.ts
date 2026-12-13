@@ -17,7 +17,7 @@
 import { eq, and, desc } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { deploymentCache } from '@deployer/nest-schema/global'
+import { deploymentCache } from '@deployer/schema/global'
 
 import {
     DatabasePort,

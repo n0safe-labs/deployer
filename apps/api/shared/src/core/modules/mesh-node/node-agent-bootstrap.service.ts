@@ -11,6 +11,8 @@
  * upgrade can tell which members still run the old build.
  */
 
+import { createConnection } from 'node:net'
+
 import { Context, Effect, Schedule } from 'effect'
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
@@ -20,7 +22,7 @@ import {
     isAgentDraining,
     NODE_DOOR_SOCKET_ENV,
     NODE_ID_LABEL,
-    nodeDoorFromEnv,
+    nodeDoor,
     type NodeDoorClient,
 } from '@deployer/mesh-client'
 import {
@@ -56,6 +58,82 @@ export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
 /** shortcut: matches the daemon error text, so a rewording of it brings the warning back; upgrade when the engine error carries a code. */
 export function isDockerSocketMissing(message: string): boolean {
     return message.includes('ENOENT') && message.includes('docker.sock')
+}
+
+/**
+ * The door's call deadline.
+ *
+ * The client's default is one second, which was shorter than the agent's own startup
+ * (and than a busy node's event loop) — the supervision pass therefore declared a
+ * starting agent dead and restarted it. Ten seconds covers a slow start without
+ * holding the half-minute pass for long.
+ */
+export const NODE_DOOR_PROBE_TIMEOUT_MS = 10_000
+
+/** How many consecutive unanswered passes before a restart counts as warranted. */
+export const DOOR_FAILURES_BEFORE_RESTART = 3
+
+/** The classification probe after a failed door call is a socket connect, not a full RPC. */
+const DOOR_CLASSIFY_TIMEOUT_MS = 2_000
+
+/** Why a socket-level probe failed, in the terms an operator needs to fix it. */
+export type DoorProbeFailure =
+    | 'timeout'
+    | 'refused'
+    | 'missing'
+    | 'unreachable'
+
+/** Map a `net` connection error to the one sentence the restart log carries. */
+export function classifyDoorProbeError(error: unknown): DoorProbeFailure {
+    const code =
+        typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code)
+            : ''
+    if (code === 'ETIMEDOUT') return 'timeout'
+    if (code === 'ECONNREFUSED') return 'refused'
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
+    return 'unreachable'
+}
+
+/**
+ * Probe the door's unix socket after its RPC did not answer.
+ *
+ * The client collapses every failure to `null`, so the reason (a timeout while the
+ * agent is busy versus a refused/stale socket) is lost by the time the supervisor
+ * sees it. A bare connect recovers that distinction for the log.
+ */
+function probeDoorSocket(
+    socketPath: string,
+    timeoutMs: number
+): Promise<DoorProbeFailure> {
+    return new Promise((resolve) => {
+        const socket = createConnection(socketPath)
+        let settled = false
+        const finish = (failure: DoorProbeFailure) => {
+            if (settled) return
+            settled = true
+            socket.destroy()
+            resolve(failure)
+        }
+        socket.setTimeout(timeoutMs, () => finish('timeout'))
+        // A listener accepted the socket, yet the door call still timed out: report
+        // the same deadline the caller waited on rather than inventing a new state.
+        socket.once('connect', () => finish('timeout'))
+        socket.once('error', (error) => finish(classifyDoorProbeError(error)))
+    })
+}
+
+function describeDoorFailure(failure: DoorProbeFailure): string {
+    switch (failure) {
+        case 'timeout':
+            return `timed out (no answer within ${String(NODE_DOOR_PROBE_TIMEOUT_MS)} ms)`
+        case 'refused':
+            return 'ECONNREFUSED (the socket exists but nothing listens on it)'
+        case 'missing':
+            return 'socket file missing (ENOENT — is the node-agent run volume mounted?)'
+        case 'unreachable':
+            return 'socket unreachable'
+    }
 }
 
 /**
@@ -107,6 +185,8 @@ export class NodeAgentBootstrap extends Context.Service<
         private readonly warnedDeclared = new Set<string>()
         /** A restart is a last resort: at most one per this window, so a permanently broken agent is not a restart loop. */
         private lastRestartAt = 0
+        /** Consecutive unanswered door probes; one answer clears the run. */
+        private consecutiveDoorFailures = 0
         private static readonly RESTART_EVERY_MS = 120_000
         private static readonly SUPERVISE_EVERY_MS = 30_000
 
@@ -294,8 +374,26 @@ export class NodeAgentBootstrap extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 yield* this.ensure()
                 if (isNodeAgentSwarmMode(this.settings.swarmMode())) return
-                if ((yield* Effect.promise(() => this.door.status())) !== null)
+                const status = yield* Effect.promise(() =>
+                    this.door.status()
+                )
+                if (status !== null) {
+                    this.consecutiveDoorFailures = 0
                     return
+                }
+
+                // One unanswered probe is a busy agent, not a dead one. Only a run of
+                // misses justifies the restart, and a dip below the budget logs INFO.
+                this.consecutiveDoorFailures += 1
+                if (
+                    this.consecutiveDoorFailures <
+                    DOOR_FAILURES_BEFORE_RESTART
+                ) {
+                    yield* Effect.logInfo(
+                        `Agent supervision: door did not answer (${String(this.consecutiveDoorFailures)}/${String(DOOR_FAILURES_BEFORE_RESTART)}) at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'}; not restarting yet`
+                    )
+                    return
+                }
 
                 const now = Date.now()
                 if (
@@ -323,10 +421,14 @@ export class NodeAgentBootstrap extends Context.Service<
                     return
 
                 this.lastRestartAt = now
+                const failure = yield* Effect.promise(() =>
+                    this.doorFailureReason()
+                )
                 yield* Effect.logWarning(
-                    `Agent supervision: the agent runs but its door does not answer at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'}; restarting ${NODE_AGENT_CONTAINER_NAME}`
+                    `Agent supervision: the agent runs but its door does not answer at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'} — ${failure}; restarting ${NODE_AGENT_CONTAINER_NAME}`
                 )
                 yield* this.docker.containers.restart(NODE_AGENT_CONTAINER_NAME)
+                this.consecutiveDoorFailures = 0
             }).pipe(
                 Effect.catchCause((cause) =>
                     Effect.logWarning(
@@ -334,6 +436,24 @@ export class NodeAgentBootstrap extends Context.Service<
                     )
                 )
             )
+        }
+
+        /**
+         * Why the door did not answer, for the restart log.
+         *
+         * The client reports every failure as `null`, so this classifies the socket
+         * itself: a timeout means the agent is listening but too slow, ECONNREFUSED a
+         * stale socket, ENOENT a missing mount. That is the difference between "raise
+         * the deadline / check load" and "fix the volume".
+         */
+        private doorFailureReason(): Promise<string> {
+            const socketPath = this.settings.doorSocket()
+            if (socketPath === undefined || socketPath === '')
+                return Promise.resolve('NODE_AGENT_SOCKET is unset')
+            return probeDoorSocket(
+                socketPath,
+                DOOR_CLASSIFY_TIMEOUT_MS
+            ).then((failure) => describeDoorFailure(failure))
         }
 
         /** This node's own roster labels: what the API published about it, as the agent stores them. */
@@ -374,19 +494,28 @@ export class NodeAgentBootstrap extends Context.Service<
             cluster: ClusterSettingsShape,
             nodeNetworkConfigs:
                 NodeNetworkConfigRepositoryShape | null | undefined
-        ) =>
-            new NodeAgentBootstrap.live(
+        ) => {
+            const socketPath = env.get(NODE_DOOR_SOCKET_ENV)
+            const door =
+                typeof socketPath === 'string' && socketPath !== ''
+                    ? nodeDoor({
+                          socketPath,
+                          timeoutMs: NODE_DOOR_PROBE_TIMEOUT_MS,
+                      })
+                    : nodeDoor({ timeoutMs: NODE_DOOR_PROBE_TIMEOUT_MS })
+            return new NodeAgentBootstrap.live(
                 docker,
                 nodeConfig,
                 nodeNetworkConfigs ?? null,
-                nodeDoorFromEnv(env),
+                door,
                 cluster,
                 {
                     swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
                     image: () => env.get('NODE_AGENT_IMAGE'),
                     doorSocket: () => env.get(NODE_DOOR_SOCKET_ENV),
                 }
-            ),
+            )
+        },
         inject: [
             DockerEngine,
             EnvService,

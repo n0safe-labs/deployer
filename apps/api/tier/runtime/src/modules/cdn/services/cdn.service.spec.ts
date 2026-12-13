@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
     CdnConfigurationRow,
     CdnPurgeRow,
-} from '@deployer/nest-schema/global/runtime/cdn'
+} from '@deployer/schema/global/runtime/cdn'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {

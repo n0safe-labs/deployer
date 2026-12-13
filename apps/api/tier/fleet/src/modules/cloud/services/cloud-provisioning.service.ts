@@ -18,7 +18,7 @@ import type {
 import type {
     CloudAccountRow,
     CloudServerRow,
-} from '@deployer/nest-schema/global/fleet/cloud'
+} from '@deployer/schema/global/fleet/cloud'
 
 import { attempt, describeFailure } from '@/core/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'

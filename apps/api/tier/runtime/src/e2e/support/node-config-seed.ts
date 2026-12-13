@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { Database } from 'bun:sqlite'
 
-import { LOCAL_MIGRATIONS_DIR } from '@deployer/nest-schema/migrations'
+import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 import type { SharedRuntimePlugin } from '@deployer/shared/e2e-harness/shared-api-runtime/types'
 
 /** `--> statement-breakpoint`, minus comment-only lines: the same split the app's local runner uses. */

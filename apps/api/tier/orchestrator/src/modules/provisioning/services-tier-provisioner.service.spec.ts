@@ -30,6 +30,12 @@ type CreatedSpec = {
         ContainerSpec: {
             Env: string[]
             Image: string
+            Mounts?: {
+                Type: string
+                Source: string
+                Target: string
+                ReadOnly: boolean
+            }[]
             HealthCheck?: {
                 Test?: string[]
                 Interval?: number
@@ -512,6 +518,57 @@ describe('ServicesTierProvisioner', () => {
             expect(relevantEnv(empty.envOf('svc-bff'))).toEqual([])
             expect(empty.envOf('svc-bff')).not.toContain(
                 'RATE_LIMIT_STORE=redis'
+            )
+        })
+    })
+
+    describe('the admin door (svc-fleet only)', () => {
+        const adminMount = {
+            Type: 'volume',
+            Source: 'deployer-node-agent-admin',
+            Target: '/run/deployer-node-admin',
+            ReadOnly: false,
+        }
+
+        it('gives svc-fleet the admin socket env and volume, and no other app', async () => {
+            const { created, envOf } = await schedule({})
+
+            expect(envOf('svc-fleet')).toContain(
+                'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
+            )
+            const fleet = created.find((s) => s.Name === 'svc-fleet')
+            expect(fleet?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
+            )
+
+            for (const name of ['svc-health', 'svc-bff']) {
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('NODE_AGENT_ADMIN_SOCKET=')
+                    )
+                ).toBe(false)
+                const spec = created.find((s) => s.Name === name)
+                expect(
+                    spec?.TaskTemplate.ContainerSpec.Mounts ?? []
+                ).not.toContainEqual(
+                    expect.objectContaining({
+                        Source: 'deployer-node-agent-admin',
+                    })
+                )
+            }
+        })
+
+        it('still gives a prefixed svc-fleet the admin door, by its bare name', async () => {
+            const { created, envOf } = await schedule({
+                DEPLOYER_PREFIX: 'acme',
+            })
+
+            expect(envOf('svc-fleet-acme')).toContain(
+                'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
+            )
+            const fleet = created.find((s) => s.Name === 'svc-fleet-acme')
+            expect(fleet?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
             )
         })
     })

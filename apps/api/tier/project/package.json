@@ -31,7 +31,7 @@
         "@deployer/fleet-contracts": "*",
         "@deployer/mesh-service": "*",
         "@deployer/nest-effect": "*",
-        "@deployer/nest-schema": "*",
+        "@deployer/schema": "*",
         "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",

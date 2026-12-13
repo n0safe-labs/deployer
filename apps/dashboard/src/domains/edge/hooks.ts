@@ -10,13 +10,13 @@ import type {
 } from '@deployer/bff-contracts/modules/edge'
 
 import { useTree } from '@/domains/tree/store'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { edgeClient, edgeOrpc } from './client'
+import { edgeEndpoints } from './endpoints'
+import { edgeInvalidations } from './invalidations'
 import { deployResultText } from './model'
-
-const SCOPE = [edgeOrpc.list.key()] as const
 
 /**
  * Data hooks for `/edge` → Functions.
@@ -27,14 +27,14 @@ const SCOPE = [edgeOrpc.list.key()] as const
  */
 export function useEdgeFunctions() {
     return useQuery({
-        ...edgeOrpc.list.queryOptions({ input: { query: {} } }),
+        ...edgeEndpoints.list.queryOptions({ input: { query: {} } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useEdgeFunctionVersions(id: string | null) {
     return useQuery({
-        ...edgeOrpc.versions.queryOptions({
+        ...edgeEndpoints.versions.queryOptions({
             input: { params: { id: id ?? ZERO_UUID } },
         }),
         enabled: id !== null,
@@ -43,7 +43,7 @@ export function useEdgeFunctionVersions(id: string | null) {
 
 export function useEdgeFunctionDeployments(id: string | null) {
     return useQuery({
-        ...edgeOrpc.deployments.queryOptions({
+        ...edgeEndpoints.deployments.queryOptions({
             input: { params: { id: id ?? ZERO_UUID }, query: { limit: 50 } },
         }),
         enabled: id !== null,
@@ -56,6 +56,11 @@ export function useSaveEdgeFunction(
     onSaved?: () => void
 ) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        edgeEndpoints,
+        edgeInvalidations,
+        queryClient
+    )
     return useMutationToast<
         EdgeFunction,
         Error,
@@ -65,32 +70,40 @@ export function useSaveEdgeFunction(
         success: (saved) => `${saved.name} saved`,
         mutationFn: (values) => {
             if (editing === null) {
-                return edgeClient.create(values as EdgeFunctionCreateBody)
+                return edgeEndpoints.create.call(
+                    values as EdgeFunctionCreateBody
+                )
             }
-            return edgeClient.update({
+            return edgeEndpoints.update.call({
                 params: { id: editing.id },
                 body: values as EdgeFunctionUpdateBody,
             })
         },
-        invalidate: SCOPE,
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: edgeOrpc.list.key(),
-            })
-            onSaved?.()
-        },
+        onSuccess: editing
+            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              })
+            : enhanced.create.withInvalidationOnSuccess?.(() => {
+                  onSaved?.()
+              }),
     })
 }
 
 export function useDeleteEdgeFunction(onDeleted?: () => void) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        edgeEndpoints,
+        edgeInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Delete edge function',
         success: 'Edge function deleted',
-        mutationFn: (id: string) => edgeClient.delete({ params: { id } }),
-        invalidate: SCOPE,
-        onSuccess: () => {
+        mutationFn: (id: string) =>
+            edgeEndpoints.delete.call({ params: { id } }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
@@ -100,6 +113,11 @@ export function useDeleteEdgeFunction(onDeleted?: () => void) {
  */
 export function useDeployEdgeFunction(onSettled?: () => void) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        edgeEndpoints,
+        edgeInvalidations,
+        queryClient
+    )
     return useMutationToast<
         EdgeFunctionDeploymentResult,
         Error,
@@ -109,14 +127,11 @@ export function useDeployEdgeFunction(onSettled?: () => void) {
         success: (result) => deployResultText(result),
         successWhen: (result) => result.outcome === 'deployed',
         failure: (result) => deployResultText(result),
-        mutationFn: (input) => edgeClient.deploy({ params: { id: input.id } }),
-        invalidate: [edgeOrpc.list.key(), edgeOrpc.deployments.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: edgeOrpc.versions.key(),
-            })
+        mutationFn: (input) =>
+            edgeEndpoints.deploy.call({ params: { id: input.id } }),
+        onSuccess: enhanced.deploy.withInvalidationOnSuccess?.(() => {
             onSettled?.()
-        },
+        }),
         onError: () => {
             onSettled?.()
         },
@@ -125,6 +140,11 @@ export function useDeployEdgeFunction(onSettled?: () => void) {
 
 export function useRollbackEdgeFunction(onSettled?: () => void) {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        edgeEndpoints,
+        edgeInvalidations,
+        queryClient
+    )
     return useMutationToast<
         EdgeFunctionDeploymentResult,
         Error,
@@ -135,17 +155,13 @@ export function useRollbackEdgeFunction(onSettled?: () => void) {
         successWhen: (result) => result.outcome === 'deployed',
         failure: (result) => deployResultText(result),
         mutationFn: (input) =>
-            edgeClient.rollback({
+            edgeEndpoints.rollback.call({
                 params: { id: input.id },
                 body: { version: input.version },
             }),
-        invalidate: [edgeOrpc.list.key(), edgeOrpc.deployments.key()],
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: edgeOrpc.versions.key(),
-            })
+        onSuccess: enhanced.rollback.withInvalidationOnSuccess?.(() => {
             onSettled?.()
-        },
+        }),
         onError: () => {
             onSettled?.()
         },

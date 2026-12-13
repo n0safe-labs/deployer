@@ -26,6 +26,10 @@ const schedule: ServiceSchedule = {
     command: 'node scripts/backup.js',
     steps: null,
     retries: 1,
+    pausedAt: null,
+    pausedBy: null,
+    missedRunPolicy: 'run_once',
+    retryBackoffSeconds: 0,
     timeoutSeconds: 600,
     ttlSeconds: 3600,
     rowVersion: 4,
@@ -105,7 +109,9 @@ describe('create input', () => {
             expression: '0 3 * * *',
             timezone: 'UTC',
             overlap: 'skip',
+            missedRunPolicy: 'run_once',
             retries: 0,
+            retryBackoffSeconds: 0,
             timeoutSeconds: 600,
             ttlSeconds: 3600,
             enabled: true,
@@ -129,6 +135,33 @@ describe('create input', () => {
         })
         expect(body.steps?.[1]?.image).toBeNull()
         expect(body.steps?.[1]?.timeoutSeconds).toBeNull()
+    })
+})
+
+describe('missed-run and retry fields', () => {
+    it('persists a non-default missed policy and backoff on create and update', () => {
+        const form = stepsForm()
+        form.missedRunPolicy = 'skip'
+        form.retryBackoffSeconds = '30'
+
+        expect(formToCreateInput(form)).toMatchObject({
+            missedRunPolicy: 'skip',
+            retryBackoffSeconds: 30,
+        })
+        expect(formToUpdateInput(form, 4)).toMatchObject({
+            missedRunPolicy: 'skip',
+            retryBackoffSeconds: 30,
+        })
+    })
+
+    it('reads the stored policy and backoff back into the form', () => {
+        const stored = scheduleToForm({
+            ...schedule,
+            missedRunPolicy: 'skip',
+            retryBackoffSeconds: 7,
+        })
+        expect(stored.missedRunPolicy).toBe('skip')
+        expect(stored.retryBackoffSeconds).toBe('7')
     })
 })
 

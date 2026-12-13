@@ -4,7 +4,7 @@ import {
     AUTHZ_TABLES,
     mayRead,
     mayWrite,
-} from '@deployer/nest-schema/ownership/table-ownership'
+} from '@deployer/schema/ownership/table-ownership'
 
 import { killSwitchFrom, modeForArea, parseAuthzModeRows } from './area-modes'
 import {

@@ -72,11 +72,13 @@ describe("node creation through the agent's local database", () => {
         const agent = await boot()
         const client = local(agent)
 
-        const fresh = await Effect.runPromise(client.node.state({}))
+        const fresh = await Effect.runPromise(client.node.statePublic({}))
         expect(fresh).toEqual({
             agentId: expect.stringMatching(/^node-/),
             configured: false,
-            config: null,
+            nodeId: null,
+            setupState: null,
+            strategy: null,
         })
 
         const configured = await Effect.runPromise(
@@ -102,7 +104,7 @@ describe("node creation through the agent's local database", () => {
     it("keeps the node's identity and configuration across a restart", async () => {
         const first = await boot()
         const client = local(first)
-        const { agentId } = await Effect.runPromise(client.node.state({}))
+        const { agentId } = await Effect.runPromise(client.node.statePublic({}))
         await Effect.runPromise(
             admin(first).node.configure({
                 nodeId: PLATFORM_NODE_ID,
@@ -112,12 +114,15 @@ describe("node creation through the agent's local database", () => {
         await stopAndForget(first)
 
         const again = await boot(first.dataDir)
-        const restarted = await Effect.runPromise(local(again).node.state({}))
+        const restarted = await Effect.runPromise(
+            local(again).node.statePublic({})
+        )
 
         expect(restarted).toMatchObject({
             agentId,
             configured: true,
-            config: { nodeId: PLATFORM_NODE_ID, setupState: 'setup_done' },
+            nodeId: PLATFORM_NODE_ID,
+            setupState: 'setup_done',
         })
     })
 
@@ -129,7 +134,9 @@ describe("node creation through the agent's local database", () => {
 
         // Same data directory, no pin: the node in the database wins, it is not created again.
         const unpinned = await boot(pinned.dataDir)
-        const state = await Effect.runPromise(local(unpinned).node.state({}))
+        const state = await Effect.runPromise(
+            local(unpinned).node.statePublic({})
+        )
 
         expect(state.agentId).toBe('node-dev-pin')
     })
@@ -205,9 +212,12 @@ describe("node creation through the agent's local database", () => {
             peers: [],
             blocked: [],
         })
-        expect(await Effect.runPromise(client.node.settings({}))).toEqual({
-            settings: [],
-        })
+        // `node.settings` is admin-door only: the service-door allowlist serves `statePublic`, not the full record.
+        expect(await Effect.runPromise(admin(agent).node.settings({}))).toEqual(
+            {
+                settings: [],
+            }
+        )
 
         const secret = await credentialOf(agent)
         const peer = pooledLink<ClientContext>({

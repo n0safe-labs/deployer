@@ -41,6 +41,22 @@ export const nodeAgentEnvSchema = z.object({
      * cannot join a swarm, rotate the secret or reconfigure the node.
      */
     NODE_AGENT_ADMIN_SOCKET: z.string().min(1).optional(),
+    /**
+     * DEPLOYMENT: whether the workload runtime door (the Unix socket workloads mount to reach this agent's runtime
+     * surface) is served at all. Only `true` and `1` count, and it is off by default: enabling it is a deployment
+     * decision stated explicitly, never inherited from a typo.
+     */
+    NODE_AGENT_RUNTIME_ENABLED: z.string().optional(),
+    /**
+     * DEPLOYMENT: where the workload runtime door binds. A deployment mount point, not node configuration: the run
+     * volume is shared with the workloads that reach the runtime surface here.
+     */
+    NODE_AGENT_RUNTIME_SOCKET: z.string().min(1).optional(),
+    /**
+     * DEPLOYMENT: where the workload token registry (hashed workload tokens) lives. Required when the runtime door is
+     * enabled — enforced where the door is wired, not in this parse, so a node with the door off needs no registry.
+     */
+    NODE_AGENT_RUNTIME_TOKENS_FILE: z.string().min(1).optional(),
     /** DEV: pin this node's id instead of the one generated on first boot. */
     MESH_NODE_ID: z.string().min(1).optional(),
     /** DEV: pin the credential instead of the generated one, so two dev agents can talk without a join. */
@@ -198,6 +214,9 @@ export const DEFAULT_DRAIN_TIMEOUT_MS = 10_000
 
 /** The one image a door may run: a `node.doors` setting that names anything else is refused. */
 export const DEFAULT_DOOR_IMAGE = PINNED_DOOR_IMAGE
+
+/** Where the workload runtime door binds unless the deployment names its own mount point. */
+export const DEFAULT_RUNTIME_SOCKET = '/run/deployer-runtime/runtime.sock'
 
 export function parseNodeAgentEnv(env: Record<string, unknown>): NodeAgentEnv {
     const parsed = nodeAgentEnvSchema.parse(env)
@@ -440,6 +459,23 @@ export function allowFloatingImages(
         env.NODE_AGENT_ALLOW_FLOATING_IMAGES === 'true' ||
         env.NODE_AGENT_ALLOW_FLOATING_IMAGES === '1'
     )
+}
+
+/** Only `true` and `1` enable the runtime door: a typo must not enable the door. */
+export function runtimeEnabled(
+    env: Pick<NodeAgentEnv, 'NODE_AGENT_RUNTIME_ENABLED'>
+): boolean {
+    return (
+        env.NODE_AGENT_RUNTIME_ENABLED === 'true' ||
+        env.NODE_AGENT_RUNTIME_ENABLED === '1'
+    )
+}
+
+/** The socket the workload runtime door binds: the deployment's mount point, or the default runtime socket. */
+export function resolveRuntimeSocketPath(
+    env: Pick<NodeAgentEnv, 'NODE_AGENT_RUNTIME_SOCKET'>
+): string {
+    return env.NODE_AGENT_RUNTIME_SOCKET ?? DEFAULT_RUNTIME_SOCKET
 }
 
 /**

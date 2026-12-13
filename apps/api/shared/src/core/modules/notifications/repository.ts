@@ -1,22 +1,22 @@
 import { and, desc, eq, notLike, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { serviceHealthConfigs } from '@deployer/nest-schema/global/health/health'
+import { serviceHealthConfigs } from '@deployer/schema/global/health/health'
 import {
     notificationChannels,
     notificationDeliveries,
     notificationIncidents,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import type {
     NotificationChannelConfig,
     NotificationChannelEventRule,
     NotificationSeverity,
-} from '@deployer/nest-schema/global/platform/notifications'
+} from '@deployer/schema/global/platform/notifications'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+} from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import { DatabasePort, storage, type StorageFailure } from '../database/storage'
 

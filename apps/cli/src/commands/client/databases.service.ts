@@ -182,7 +182,16 @@ class DatabasesCommandServiceImpl implements DatabasesCommandServiceShape {
         return Effect.gen(function* () {
             const bff = yield* BffClient
             const { client } = yield* bff.connect()
-            yield* client.databases.delete({ params: { id: databaseId } })
+            const plan = yield* client.databases.deletePlan({
+                params: { id: databaseId },
+            })
+            yield* client.databases.delete({
+                params: { id: databaseId },
+                body: {
+                    confirmationToken: plan.confirmationToken,
+                    keepVolume: true,
+                },
+            })
             return {
                 data: { ok: true },
                 human: `Deleted database ${databaseId} (the volume is kept).`,

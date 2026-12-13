@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { giteaApps } from '@deployer/nest-schema/global/fleet/gitea-provider'
+import { giteaApps } from '@deployer/schema/global/fleet/gitea-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
 
 import {

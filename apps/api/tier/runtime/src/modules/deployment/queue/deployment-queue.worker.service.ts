@@ -37,7 +37,7 @@ import type {
     EffectHostShape,
     ServiceLifecycleShape,
 } from '@deployer/nest-effect'
-import { serviceComposeReviews } from '@deployer/nest-schema/global/project/service-compose-review'
+import { serviceComposeReviews } from '@deployer/schema/global/project/service-compose-review'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'

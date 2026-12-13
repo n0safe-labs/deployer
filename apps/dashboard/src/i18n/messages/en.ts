@@ -26,6 +26,14 @@ export const en = {
     'nav.databases': 'Databases',
     'nav.databases.description':
         'Managed Postgres, MySQL, MariaDB, MongoDB and Redis',
+    'nav.storage': 'Storage',
+    'nav.storage.description':
+        'Object-storage buckets, credentials, lifecycle and usage',
+    'nav.builds': 'Builds',
+    'nav.builds.description': 'Builder runs, artifacts and the project registry',
+    'nav.schedules': 'Schedules',
+    'nav.schedules.description':
+        'Cron jobs and one-shot tasks with pause, retries and run history',
     'nav.templates': 'Templates',
     'nav.templates.description':
         'One-click apps and databases with validation and upgrades',
@@ -75,6 +83,11 @@ export const en = {
     'nav.kubernetes': 'Kubernetes',
     'nav.kubernetes.description':
         'Clusters the runtime deploys to, and their default',
+    'nav.approvals': 'Approvals',
+    'nav.approvals.description': 'Requests waiting for a second pair of eyes',
+    'nav.assistant': 'Assistant',
+    'nav.assistant.description':
+        'Ask about the platform and stage suggestions',
     'nav.inbox': 'Inbox',
 
     // ── Navigation: palette groups ──────────────────────────────────────────
@@ -86,6 +99,8 @@ export const en = {
     'deep.group.network': 'Network',
     'deep.group.access': 'Access',
     'deep.group.settings': 'Settings',
+    'deep.chatops': 'ChatOps',
+    'deep.workloadIdentity': 'Workload identity',
 
     // ── Navigation: palette destinations ────────────────────────────────────
     'deep.infrastructure': 'Infrastructure map',

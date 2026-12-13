@@ -6,7 +6,7 @@ import { defineRelations } from 'drizzle-orm'
 import { drizzle, type SQLiteBunDatabase } from 'drizzle-orm/bun-sqlite'
 import { Context, Effect, Layer, type Scope } from 'effect'
 
-import * as localSchema from '@deployer/nest-schema/local'
+import * as localSchema from '@deployer/schema/local'
 
 import { LocalDatabaseError } from './errors'
 import { runMigrations } from './migrations/run-migrations'

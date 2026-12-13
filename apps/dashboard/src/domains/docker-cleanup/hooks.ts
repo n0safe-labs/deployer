@@ -1,16 +1,18 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { DockerCleanupPolicy } from '@deployer/bff-contracts'
 import { formatBytes, formatNumber } from '@deployer/ui/dashboard'
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { dockerCleanupEndpoints } from './endpoints'
+import { dockerCleanupInvalidations } from './invalidations'
 import { cleanupPlanned, cleanupReason, cleanupRemoved } from './model'
 
 /**
@@ -19,18 +21,16 @@ import { cleanupPlanned, cleanupReason, cleanupRemoved } from './model'
  * status card, the policy and the history agree after a save or a run.
  */
 
-const CLEANUP = [orpc.dockerCleanup.key()] as const
-
 export function useDockerCleanupStatus() {
     return useQuery({
-        ...orpc.dockerCleanup.status.queryOptions({ input: {} }),
+        ...dockerCleanupEndpoints.status.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useDockerCleanupRuns(limit: number) {
     return useQuery({
-        ...orpc.dockerCleanup.runs.queryOptions({
+        ...dockerCleanupEndpoints.runs.queryOptions({
             input: { query: { limit } },
         }),
         placeholderData: keepPreviousData,
@@ -40,7 +40,7 @@ export function useDockerCleanupRuns(limit: number) {
 /** One run, read again when its sheet opens. The list row is complete, so this is a refresh. */
 export function useDockerCleanupRun(id: string | null) {
     return useQuery({
-        ...orpc.dockerCleanup.runDetail.queryOptions({
+        ...dockerCleanupEndpoints.runDetail.queryOptions({
             input: { params: { id: id ?? '' } },
         }),
         enabled: id !== null && id !== '',
@@ -49,21 +49,33 @@ export function useDockerCleanupRun(id: string | null) {
 
 export function useUpdateDockerCleanupPolicy() {
     const consoleNode = useConsoleNode()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        dockerCleanupEndpoints,
+        dockerCleanupInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save cleanup policy',
         success: 'Cleanup policy saved',
         // The policy is per node and the BFF checks the named one (409 NODE_SCOPE_UNSUPPORTED).
         mutationFn: (policy: DockerCleanupPolicy) =>
-            orpcClient.dockerCleanup.updatePolicy({
+            dockerCleanupEndpoints.updatePolicy.call({
                 ...policy,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        invalidate: CLEANUP,
+        onSuccess: enhanced.updatePolicy.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useRunDockerCleanup() {
     const consoleNode = useConsoleNode()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        dockerCleanupEndpoints,
+        dockerCleanupInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Run cleanup',
         success: (result) => {
@@ -78,10 +90,10 @@ export function useRunDockerCleanup() {
             return `Cleanup finished: ${formatBytes(run.reclaimedBytes)} reclaimed, ${formatNumber(cleanupRemoved(run.counts))} targets removed`
         },
         mutationFn: (input: { dryRun?: boolean }) =>
-            orpcClient.dockerCleanup.run({
+            dockerCleanupEndpoints.run.call({
                 ...input,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        invalidate: CLEANUP,
+        onSuccess: enhanced.run.withInvalidationOnSuccess?.(() => {}),
     })
 }

@@ -1,14 +1,13 @@
 'use client'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { useQueryClient } from '@tanstack/react-query'
+
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-const key = (groupId: string, envKind: string | null) =>
-    ['group-settings', groupId, envKind ?? '*'] as const
-
-const resourceKey = (projectId: string) =>
-    ['project-resource-config', projectId] as const
+import { groupSettingsEndpoints } from './endpoints'
+import { groupSettingsInvalidations } from './invalidations'
 
 /**
  * The project's service quota and resource defaults. A real project group carries the
@@ -16,7 +15,7 @@ const resourceKey = (projectId: string) =>
  */
 export function useProjectResourceConfig(projectId: string) {
     return useQuery({
-        ...orpc.projects.resourceConfig.read.queryOptions({
+        ...groupSettingsEndpoints.resourceConfigRead.queryOptions({
             input: { params: { projectId } },
         }),
         staleTime: 5_000,
@@ -25,6 +24,12 @@ export function useProjectResourceConfig(projectId: string) {
 
 /** Saves only the fields the panel changed; the project service validates the rest. */
 export function useUpdateProjectResourceConfig(projectId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        groupSettingsEndpoints,
+        groupSettingsInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save service limits',
         success: 'Service limits saved',
@@ -33,11 +38,11 @@ export function useUpdateProjectResourceConfig(projectId: string) {
             defaultCpuLimit?: string
             defaultMemoryLimit?: string
         }) =>
-            orpcClient.projects.resourceConfig.update({
+            groupSettingsEndpoints.resourceConfigUpdate.call({
                 params: { projectId },
                 body: input,
             }),
-        invalidate: [resourceKey(projectId)],
+        onSuccess: enhanced.resourceConfigUpdate.withInvalidationOnSuccess(),
     })
 }
 
@@ -47,7 +52,7 @@ export function useGroupSettings(
     envKind: string | null = null
 ) {
     return useQuery({
-        ...orpc.groups.settings.read.queryOptions({
+        ...groupSettingsEndpoints.groupSettingsRead.queryOptions({
             input: {
                 params: { groupId },
                 ...(envKind === null ? {} : { query: { envKind } }),
@@ -60,8 +65,14 @@ export function useGroupSettings(
 /** The only writer for group values; `enforced` locks the keys below the group. */
 export function usePatchGroupSettings(
     groupId: string,
-    envKind: string | null = null
+    _envKind: string | null = null
 ) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        groupSettingsEndpoints,
+        groupSettingsInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Save group settings',
         success: 'Group settings saved',
@@ -72,7 +83,7 @@ export function usePatchGroupSettings(
             expectedEtag: string | undefined
             envKind?: string | null
         }) =>
-            orpcClient.groups.settings.patch({
+            groupSettingsEndpoints.groupSettingsPatch.call({
                 params: { groupId },
                 body: {
                     set: input.set,
@@ -86,7 +97,7 @@ export function usePatchGroupSettings(
                         : { expectedEtag: input.expectedEtag }),
                 },
             }),
-        invalidate: [key(groupId, envKind)],
+        onSuccess: enhanced.groupSettingsPatch.withInvalidationOnSuccess(),
     })
 }
 
@@ -96,7 +107,7 @@ export function useGroupSettingExplanation(
     settingKey: string | null
 ) {
     return useQuery({
-        ...orpc.groups.settings.explain.queryOptions({
+        ...groupSettingsEndpoints.groupSettingsExplain.queryOptions({
             input: {
                 params: { groupId },
                 query: { key: settingKey ?? '' },

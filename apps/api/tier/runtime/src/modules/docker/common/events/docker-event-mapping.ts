@@ -114,10 +114,40 @@ export function buildUnknownEvent(
     })
 }
 
+/**
+ * Docker appends the executed command to an exec action (`exec_create: sh -c …`).
+ *
+ * The container action enum declares the bare verbs, so keeping the suffix turns the whole event into an
+ * `unknown` source AND puts a command of arbitrary length into the `action` column the activity table
+ * indexes (`(source, action)`, btree limit 8191 bytes). The command is returned separately, kept on the
+ * event as `execCommand` and in `raw`; only the verb becomes the action.
+ */
+export function normalizeDockerEventAction(action: string): {
+    action: string
+    execCommand: string | null
+} {
+    const separator = action.indexOf(':')
+    if (separator < 0) {
+        return { action, execCommand: null }
+    }
+
+    const verb = action.slice(0, separator).trim()
+    if (!verb.startsWith('exec_')) {
+        return { action, execCommand: null }
+    }
+
+    const execCommand = action.slice(separator + 1).trim()
+    return {
+        action: verb,
+        execCommand: execCommand.length > 0 ? execCommand : null,
+    }
+}
+
 export function mapDockerEvent(rawEvent: DockerRawEvent): DockerRuntimeEvent {
     const source = resolveEventSource(rawEvent.Type)
-    const action =
+    const { action, execCommand } = normalizeDockerEventAction(
         typeof rawEvent.Action === 'string' ? rawEvent.Action : 'unknown'
+    )
 
     const actor =
         typeof rawEvent.Actor === 'object' && rawEvent.Actor !== null
@@ -134,6 +164,12 @@ export function mapDockerEvent(rawEvent: DockerRawEvent): DockerRuntimeEvent {
             : {}
 
     const actorAttributes = toStringRecord(actorAttributesRaw)
+
+    // The exec command rides on the event instead of the action: the action is what the container schema
+    // enumerates and what the activity table indexes.
+    if (execCommand !== null) {
+        actorAttributes.execCommand = execCommand
+    }
 
     const timestampSeconds =
         typeof rawEvent.time === 'number'

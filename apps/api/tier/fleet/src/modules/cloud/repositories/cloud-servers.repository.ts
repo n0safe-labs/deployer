@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import {
     cloudServers,
     type CloudServerRow,
-} from '@deployer/nest-schema/global/fleet/cloud'
+} from '@deployer/schema/global/fleet/cloud'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

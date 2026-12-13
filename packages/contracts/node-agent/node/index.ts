@@ -17,7 +17,7 @@ import {
     meshNodeRotatePlatformSecretContract,
 } from './secrets'
 import { meshNodeSettingsContract } from './settings'
-import { meshNodeStateContract } from './state'
+import { meshNodeStateContract, meshNodeStatePublicContract } from './state'
 import { meshNodeStatusContract } from './status'
 
 /**
@@ -43,6 +43,7 @@ export const meshNodeContract = oc
         sealedSecret: meshNodeSealedSecretContract,
         settings: meshNodeSettingsContract,
         state: meshNodeStateContract,
+        statePublic: meshNodeStatePublicContract,
         status: meshNodeStatusContract,
     })
 

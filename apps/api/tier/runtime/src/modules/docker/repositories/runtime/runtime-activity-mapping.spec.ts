@@ -5,6 +5,7 @@ import {
     toRuntimeActivityEntity,
     inferRuntimeActivitySeverity,
     inferRuntimeActivityStatus,
+    RUNTIME_ACTIVITY_ACTION_MAX_LENGTH,
     toNullableNonEmptyString,
     toProgress,
     toTimestampDate,
@@ -76,6 +77,90 @@ describe('runtime activity mapping', () => {
                 now
             ).dependsOnFlowId
         ).toBeNull()
+    })
+
+    it('normalizes an exec action to its verb and keeps the command in the payload', () => {
+        const now = new Date('2026-10-02T00:00:00.000Z')
+        const event = {
+            type: 'docker_event',
+            eventId: 'e2',
+            scope: null,
+            from: null,
+            nodeId: null,
+            timestampNano: null,
+            source: 'unknown',
+            action: 'exec_create: sh -c "echo hello"',
+            actorId: 'c1',
+            timestamp: '2026-10-01T00:00:00.000Z',
+            actorAttributes: {},
+            payload: { entityId: 'c1', entityName: null },
+            raw: {},
+        } as never
+
+        const record = buildRuntimeActivityRecord(event, now)
+        expect(record.action).toBe('exec_create')
+        expect(record.status).toBe('running')
+        expect(record.payload).toMatchObject({
+            execCommand: 'sh -c "echo hello"',
+        })
+    })
+
+    it('reads the command the event mapper moved onto the actor attributes', () => {
+        const now = new Date('2026-10-02T00:00:00.000Z')
+        const event = {
+            type: 'docker_event',
+            eventId: 'e3',
+            scope: null,
+            from: null,
+            nodeId: null,
+            timestampNano: null,
+            source: 'container',
+            action: 'exec_start',
+            actorId: 'c1',
+            timestamp: '2026-10-01T00:00:00.000Z',
+            actorAttributes: { execCommand: 'sh -c "echo hello"' },
+            payload: {
+                containerId: 'c1',
+                containerName: null,
+                image: null,
+                exitCode: null,
+                signal: null,
+            },
+            raw: {},
+        } as never
+
+        const record = buildRuntimeActivityRecord(event, now)
+        expect(record.action).toBe('exec_start')
+        expect(record.payload).toMatchObject({
+            execCommand: 'sh -c "echo hello"',
+        })
+    })
+
+    it('caps the indexed action at 512 characters and keeps the full text in the payload', () => {
+        const now = new Date('2026-10-02T00:00:00.000Z')
+        const action = `custom_${'x'.repeat(700)}`
+        const event = {
+            type: 'docker_event',
+            eventId: 'e4',
+            scope: null,
+            from: null,
+            nodeId: null,
+            timestampNano: null,
+            source: 'unknown',
+            action,
+            actorId: 'c1',
+            timestamp: '2026-10-01T00:00:00.000Z',
+            actorAttributes: {},
+            payload: { entityId: 'c1', entityName: null },
+            raw: {},
+        } as never
+
+        const record = buildRuntimeActivityRecord(event, now)
+        expect(record.action).toHaveLength(RUNTIME_ACTIVITY_ACTION_MAX_LENGTH)
+        expect(record.action).toBe(
+            action.slice(0, RUNTIME_ACTIVITY_ACTION_MAX_LENGTH)
+        )
+        expect(record.payload).toMatchObject({ actionFull: action })
     })
 
     it('rehydrates a persisted row without live swarm state', () => {

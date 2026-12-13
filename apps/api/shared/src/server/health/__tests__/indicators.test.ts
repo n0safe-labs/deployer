@@ -221,6 +221,60 @@ describe('MemoryHealthIndicator', () => {
             expect(statusOf(result)).not.toBe('down')
         }
     })
+
+    /** A fake sample so the threshold is driven, not the worker's real heap. */
+    const sample = (ratio: number): NodeJS.MemoryUsage => ({
+        rss: 120,
+        heapTotal: 100,
+        heapUsed: ratio * 100,
+        external: 0,
+        arrayBuffers: 0,
+    })
+
+    const indicatorAt = (usage: () => NodeJS.MemoryUsage) =>
+        new MemoryHealthIndicator.live(usage, () => Promise.resolve(undefined))
+
+    it('stays up through two over-threshold samples, then reports down on the third', async () => {
+        const indicator = indicatorAt(() => sample(0.96))
+
+        const first = await Effect.runPromise(indicator.check())
+        const second = await Effect.runPromise(indicator.check())
+        const third = await Effect.runPromise(indicator.check())
+
+        expect(statusOf(first)).toBe('up')
+        expect(statusOf(second)).toBe('up')
+        expect(statusOf(third)).toBe('down')
+        expect(Object.values(third)[0]?.message).toContain('consecutive samples')
+    })
+
+    it('resets the counter when a sample is under the threshold', async () => {
+        let ratio = 0.96
+        const indicator = indicatorAt(() => sample(ratio))
+
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('up')
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('up')
+
+        // One healthy sample clears the run, so the two spikes after it are not enough.
+        ratio = 0.5
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('up')
+
+        ratio = 0.96
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('up')
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('up')
+        expect(
+            statusOf(await Effect.runPromise(indicator.check()))
+        ).toBe('down')
+    })
 })
 
 describe('DiskHealthIndicator', () => {

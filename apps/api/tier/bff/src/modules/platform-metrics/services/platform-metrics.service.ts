@@ -11,6 +11,11 @@ import { platformDbBackupContract } from '@deployer/runtime-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
+    backgroundApiKey,
+    isBackgroundFiber,
+} from '@/clients/service-auth-context'
+
+import {
     ALERT_DEPLOYMENT_WINDOW,
     derivePlatformAlerts,
     toApiTokenCounts,
@@ -31,8 +36,20 @@ import { PlatformMetricsClientsPort } from '../platform-metrics.ports'
 import {
     attemptSource,
     newPlatformMetricOutcomes,
+    skippedSource,
 } from '../platform-metrics.read-outcome'
 import { PlatformMetricsRepository } from '../repositories/platform-metrics.repository'
+
+/**
+ * The ONE warning a credential-less background fiber emits.
+ *
+ * A background tick has no request identity; without the provisioned key every
+ * service leg answers 401 once a minute. Naming the variable and the fix keeps
+ * that from looking like five unrelated outages, and the caller emits it once
+ * per process instead of once per tick.
+ */
+export const BACKGROUND_CREDENTIAL_MISSING =
+    'OBSERVABILITY_BACKGROUND_API_KEY is not set: the alert evaluator has no background identity, so the platform metric reads (nodes, engine, backups, certificates, apiTokens) are skipped as notChecked until it is provisioned by scripts/provision-observability-key.ts'
 
 /**
  * Composes the platform's operational snapshot.
@@ -51,6 +68,8 @@ import { PlatformMetricsRepository } from '../repositories/platform-metrics.repo
  * named `notChecked`/`denied` source and a `null` block, never a zero.
  */
 class PlatformMetricsServiceImpl {
+    constructor(private warned = false) {}
+
     /**
      * Compose one snapshot. `nowMs` is injectable so a test can state an
      * expiry window without depending on the wall clock.
@@ -62,20 +81,20 @@ class PlatformMetricsServiceImpl {
         never,
         PlatformMetricsClientsPort | PlatformMetricsRepository | DatabasePort
     > {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* PlatformMetricsClientsPort
             const repository = yield* PlatformMetricsRepository
-            const nodes = clients.effectFor('fleet', nodesContract)
-            const cluster = clients.effectFor('fleet', clusterContract)
-            const reachability = clients.effectFor(
-                'fleet',
-                reachabilityContract
-            )
-            const runtime = clients.effectFor(
-                'runtime',
-                platformDbBackupContract
-            )
-            const identity = clients.effectFor('identity', apiKeyContract)
+
+            // A request-context snapshot (the dashboard summary, the /metrics
+            // scrape) still fans out as the caller even with no background
+            // key. Only a true background fiber has no identity to use, and
+            // only that case degrades: never an anonymous request.
+            const degraded =
+                isBackgroundFiber() && backgroundApiKey() === undefined
+            if (degraded && !this.warned) {
+                this.warned = true
+                yield* Effect.logWarning(BACKGROUND_CREDENTIAL_MISSING)
+            }
 
             const outcomes = newPlatformMetricOutcomes()
             const [
@@ -107,19 +126,54 @@ class PlatformMetricsServiceImpl {
                         'inventory',
                         repository.inventoryCounts()
                     ),
-                    attemptSource(outcomes, 'nodes', nodes.listServers({})),
-                    attemptSource(
-                        outcomes,
-                        'engine',
-                        cluster.listNodes({ includeDown: true })
-                    ),
-                    attemptSource(outcomes, 'backups', runtime.list({})),
-                    attemptSource(
-                        outcomes,
-                        'certificates',
-                        reachability.listCertificates({})
-                    ),
-                    attemptSource(outcomes, 'apiTokens', identity.list({})),
+                    degraded
+                        ? skippedSource(outcomes, 'nodes')
+                        : attemptSource(
+                              outcomes,
+                              'nodes',
+                              clients
+                                  .effectFor('fleet', nodesContract)
+                                  .listServers({})
+                          ),
+                    degraded
+                        ? skippedSource(outcomes, 'engine')
+                        : attemptSource(
+                              outcomes,
+                              'engine',
+                              clients
+                                  .effectFor('fleet', clusterContract)
+                                  .listNodes({ includeDown: true })
+                          ),
+                    degraded
+                        ? skippedSource(outcomes, 'backups')
+                        : attemptSource(
+                              outcomes,
+                              'backups',
+                              clients
+                                  .effectFor(
+                                      'runtime',
+                                      platformDbBackupContract
+                                  )
+                                  .list({})
+                          ),
+                    degraded
+                        ? skippedSource(outcomes, 'certificates')
+                        : attemptSource(
+                              outcomes,
+                              'certificates',
+                              clients
+                                  .effectFor('fleet', reachabilityContract)
+                                  .listCertificates({})
+                          ),
+                    degraded
+                        ? skippedSource(outcomes, 'apiTokens')
+                        : attemptSource(
+                              outcomes,
+                              'apiTokens',
+                              clients
+                                  .effectFor('identity', apiKeyContract)
+                                  .list({})
+                          ),
                     attemptSource(
                         outcomes,
                         'slo',

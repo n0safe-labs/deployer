@@ -192,6 +192,77 @@ describe('NodeState', () => {
         })
     })
 
+    it('projects only the public facts in statePublic, never a secret', async () => {
+        const node = nodeFixture()
+        await node.run(
+            new NodeState.live().configure({
+                nodeId: PLATFORM_NODE_ID,
+                strategy: 'remote',
+                setupState: 'setup_done',
+                databaseUrl: 'postgres://db',
+                platformSecret: 'platform-value',
+                peerServiceToken: 'peer-token',
+                swarmConfig: {
+                    mode: 'join',
+                    policy: 'auto',
+                    advertiseAddr: null,
+                    joinToken: 'join-secret',
+                    joinAddrs: [],
+                },
+            } as never)
+        )
+
+        const publicState = await node.run(new NodeState.live().statePublic())
+
+        expect(Object.keys(publicState).sort()).toEqual([
+            'agentId',
+            'configured',
+            'nodeId',
+            'setupState',
+            'strategy',
+        ])
+        expect(publicState).toEqual({
+            agentId: 'node-a',
+            configured: true,
+            nodeId: PLATFORM_NODE_ID,
+            setupState: 'setup_done',
+            strategy: 'remote',
+        })
+        const serialized = JSON.stringify(publicState)
+        for (const secret of [
+            'platformSecret',
+            'databaseUrl',
+            'peerServiceToken',
+            'joinToken',
+            'swarmConfig',
+            // Quoted: `configured` itself contains the substring `config`.
+            '"config"',
+        ]) {
+            expect(serialized).not.toContain(secret)
+        }
+    })
+
+    it('answers statePublic with nulls on an unconfigured node', async () => {
+        const node = nodeFixture('node-fresh')
+
+        const publicState = await node.run(new NodeState.live().statePublic())
+
+        expect(Object.keys(publicState).sort()).toEqual([
+            'agentId',
+            'configured',
+            'nodeId',
+            'setupState',
+            'strategy',
+        ])
+        expect(publicState).toEqual({
+            agentId: 'node-fresh',
+            configured: false,
+            nodeId: null,
+            setupState: null,
+            strategy: null,
+        })
+    })
+
     it('creates the node by writing its config, and stamps when it was created', async () => {
         const node = nodeFixture()
 

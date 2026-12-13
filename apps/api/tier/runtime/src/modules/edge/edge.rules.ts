@@ -3,7 +3,7 @@ import type {
     EdgeFunctionEnvRef,
     EdgeFunctionReasonCode,
     EdgeFunctionRow,
-} from '@deployer/nest-schema/global/runtime/edge-function'
+} from '@deployer/schema/global/runtime/edge-function'
 
 import type { EdgeProviderOutcome } from './edge.provider'
 

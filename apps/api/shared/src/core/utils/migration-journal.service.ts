@@ -21,7 +21,7 @@ import { domainError } from '@n0safe-labs/effect-core'
 import {
     GLOBAL_MIGRATIONS_DIR,
     listGlobalMigrations,
-} from '@deployer/nest-schema'
+} from '@deployer/schema'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

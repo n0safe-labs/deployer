@@ -13,7 +13,7 @@ import type {
     AuditLegalHoldRow,
     RetentionEnforcementRunRow,
     RetentionPolicyRow,
-} from '@deployer/nest-schema/global/platform/retention'
+} from '@deployer/schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'

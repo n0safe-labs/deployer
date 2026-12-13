@@ -10,7 +10,7 @@ import type {
 import {
     incidentPostmortemActions,
     incidentPostmortems,
-} from '@deployer/nest-schema/global/platform/incident-postmortem'
+} from '@deployer/schema/global/platform/incident-postmortem'
 import {
     DatabasePort,
     storage,

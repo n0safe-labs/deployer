@@ -14,7 +14,7 @@ import {
     type BillingInvoiceActor,
     type BillingTaxBehavior,
     type BillingInvoiceRow,
-} from '@deployer/nest-schema/global/billing/invoice'
+} from '@deployer/schema/global/billing/invoice'
 import {
     DatabasePort,
     storage,

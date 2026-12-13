@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerInvalid } from '../errors/errors'
 
-import { makeScannerPool, type ScannerConfig } from './scanner-pool'
+import { makeScannerPool, scannerBuildContextCandidates, type ScannerConfig } from './scanner-pool'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -74,6 +74,63 @@ function pool(
         }),
     }
 }
+
+describe('scannerBuildContextCandidates', () => {
+    it('prefers the environment override, then the configured context, then the repo layout', () => {
+        const candidates = scannerBuildContextCandidates(
+            { ...config, buildContext: '/configured/scanner-runner' },
+            '/repo/apps/api',
+            { SCANNER_RUNNER_BUILD_CONTEXT: '/override/scanner-runner' }
+        )
+
+        expect(candidates[0]).toBe('/override/scanner-runner')
+        expect(candidates[1]).toBe('/configured/scanner-runner')
+        expect(candidates[2]).toBe(
+            '/repo/apps/api/infra/docker/scanner-runner'
+        )
+        expect(candidates[3]).toBe('/repo/apps/api/docker/scanner-runner')
+    })
+
+    it('probes the repo layout at every ancestor before the monorepo layout', () => {
+        const candidates = scannerBuildContextCandidates(
+            config,
+            '/repo/apps/api',
+            {}
+        )
+
+        expect(candidates).toContain('/repo/infra/docker/scanner-runner')
+        expect(candidates).toContain('/repo/docker/scanner-runner')
+        expect(candidates).toContain(
+            '/repo/products/internal/deployer/infra/docker/scanner-runner'
+        )
+        // The nearest directory wins; the monorepo layout is the last resort.
+        const apiRepoIndex = candidates.indexOf(
+            '/repo/apps/api/infra/docker/scanner-runner'
+        )
+        const repoIndex = candidates.indexOf('/repo/infra/docker/scanner-runner')
+        const monorepoIndex = candidates.indexOf(
+            '/repo/products/internal/deployer/infra/docker/scanner-runner'
+        )
+        expect(apiRepoIndex).toBeGreaterThanOrEqual(0)
+        expect(repoIndex).toBeGreaterThanOrEqual(0)
+        expect(apiRepoIndex).toBeLessThan(repoIndex)
+        expect(repoIndex).toBeLessThan(monorepoIndex)
+    })
+
+    it('deduplicates candidates and ignores blank environment overrides', () => {
+        const candidates = scannerBuildContextCandidates(
+            { ...config, buildContext: '/repo/infra/docker/scanner-runner' },
+            '/repo',
+            { SCANNER_RUNNER_BUILD_CONTEXT: '   ' }
+        )
+
+        expect(
+            candidates.filter(
+                (value) => value === '/repo/infra/docker/scanner-runner'
+            )
+        ).toHaveLength(1)
+    })
+})
 
 describe('ScannerPool', () => {
     it('starts nothing when auto-scan is disabled', async () => {

@@ -1,7 +1,11 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DockerRuntimeActivities } from './docker-runtime-activities'
+import {
+    DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS,
+    DockerRuntimeActivities,
+    runtimeActivityRetentionCutoff,
+} from './docker-runtime-activities'
 import { DockerRuntimeActivitiesStore } from './docker-runtime-activities.store'
 
 const at = new Date('2026-10-01T00:00:00.000Z')
@@ -117,5 +121,35 @@ describe('DockerRuntimeActivities', () => {
                 actorId: 'c1',
             })
         )
+    })
+
+    it('prunes everything older than the retention window', async () => {
+        const store = { deleteOlderThan: vi.fn(() => Effect.succeed(3)) }
+        const now = new Date('2026-12-08T12:00:00.000Z')
+
+        await expect(run(activities.prune(now), store)).resolves.toBe(3)
+        expect(store.deleteOlderThan).toHaveBeenCalledWith(
+            new Date('2026-12-01T12:00:00.000Z')
+        )
+    })
+})
+
+describe('runtimeActivityRetentionCutoff', () => {
+    it('keeps exactly the configured number of days', () => {
+        expect(
+            runtimeActivityRetentionCutoff(
+                new Date('2026-12-08T12:00:00.000Z')
+            ).toISOString()
+        ).toBe('2026-12-01T12:00:00.000Z')
+        expect(DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS).toBe(7)
+    })
+
+    it('accepts a shorter explicit window for a test or a policy change', () => {
+        expect(
+            runtimeActivityRetentionCutoff(
+                new Date('2026-12-08T12:00:00.000Z'),
+                1
+            ).toISOString()
+        ).toBe('2026-12-07T12:00:00.000Z')
     })
 })

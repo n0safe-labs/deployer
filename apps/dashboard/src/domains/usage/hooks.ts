@@ -1,28 +1,35 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { UsageRange } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { usageEndpoints } from './endpoints'
+import { usageInvalidations } from './invalidations'
 
 /**
  * Data hooks for the Usage screen. The screen reads everything in one call (consumption,
  * by-group, reports, schedules), so a report action refetches the whole section.
  */
 
-const USAGE = [orpc.usage.key()] as const
-
 export function useUsage(range: UsageRange) {
     return useQuery({
-        ...orpc.usage.get.queryOptions({ input: { query: { range } } }),
+        ...usageEndpoints.get.queryOptions({ input: { query: { range } } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useGenerateReport() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Generate report',
         success: 'Report is being generated',
@@ -30,18 +37,25 @@ export function useGenerateReport() {
             kind: 'usage' | 'deployments' | 'audit'
             range: UsageRange
             format: 'csv' | 'json'
-        }) => orpcClient.usage.reportGenerate(input),
-        invalidate: USAGE,
+        }) => usageEndpoints.reportGenerate.call(input),
+        onSuccess:
+            enhanced.reportGenerate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useDeleteReport() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete report',
         success: 'Report deleted',
         mutationFn: (reportId: string) =>
-            orpcClient.usage.reportDelete({ reportId }),
-        invalidate: USAGE,
+            usageEndpoints.reportDelete.call({ reportId }),
+        onSuccess: enhanced.reportDelete.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
@@ -51,7 +65,7 @@ export function useDownloadReport() {
         label: 'Download report',
         success: 'Report downloaded',
         mutationFn: async (reportId: string) => {
-            const file = await orpcClient.usage.reportFile({ reportId })
+            const file = await usageEndpoints.reportFile.call({ reportId })
             const url = URL.createObjectURL(
                 new Blob([file.text], { type: file.mediaType })
             )
@@ -67,6 +81,12 @@ export function useDownloadReport() {
 }
 
 export function useCreateSchedule() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Schedule report',
         success: 'Report scheduled',
@@ -75,12 +95,19 @@ export function useCreateSchedule() {
             cadence: 'weekly' | 'monthly'
             recipient: string
             format: 'csv' | 'pdf'
-        }) => orpcClient.usage.scheduleCreate(input),
-        invalidate: USAGE,
+        }) => usageEndpoints.scheduleCreate.call(input),
+        onSuccess:
+            enhanced.scheduleCreate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useUpdateSchedule() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update schedule',
         success: 'Schedule updated',
@@ -88,16 +115,25 @@ export function useUpdateSchedule() {
             id: string
             enabled: boolean
             cadence?: 'weekly' | 'monthly'
-        }) => orpcClient.usage.scheduleUpdate(input),
-        invalidate: USAGE,
+        }) => usageEndpoints.scheduleUpdate.call(input),
+        onSuccess:
+            enhanced.scheduleUpdate.withInvalidationOnSuccess?.(() => {}),
     })
 }
 
 export function useDeleteSchedule() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Remove schedule',
         success: 'Schedule removed',
-        mutationFn: (id: string) => orpcClient.usage.scheduleDelete({ id }),
-        invalidate: USAGE,
+        mutationFn: (id: string) =>
+            usageEndpoints.scheduleDelete.call({ id }),
+        onSuccess:
+            enhanced.scheduleDelete.withInvalidationOnSuccess?.(() => {}),
     })
 }

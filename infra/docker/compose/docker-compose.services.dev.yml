@@ -566,6 +566,12 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_dev
   api_uploads_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_uploads_dev
+  # The vulnerability-scanner databases (trivy/grype). The runtime binds this
+  # name into the ephemeral scanner containers it creates through the Docker
+  # API; the explicit `name:` keeps that lookup independent of the compose
+  # project prefix.
+  deployer_scanner_cache:
+    name: deployer-scanner-cache
   # ── The global Postgres data (COMPOSE-OWNED CLUSTER ONLY) ──────────────
   # Its own volume, NOT `deployer_postgres_data`. Sharing that name with the
   # swarm `deployer-postgres` service put two Postgres clusters on one data

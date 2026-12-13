@@ -1,27 +1,34 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { UsageRange } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { meteringEndpoints } from './endpoints'
+import { meteringInvalidations } from './invalidations'
 
 /**
  * Data hooks for the Metering screen. The runtime samples and the project quota
  * rows arrive in one call; saving a quota refetches the whole section.
  */
-const METERING = [orpc.metering.key()] as const
-
 export function useMetering(range: UsageRange) {
     return useQuery({
-        ...orpc.metering.get.queryOptions({ input: { query: { range } } }),
+        ...meteringEndpoints.get.queryOptions({ input: { query: { range } } }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useUpdateMeteringQuota() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        meteringEndpoints,
+        meteringInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save quota',
         success: 'Project quota saved',
@@ -33,7 +40,7 @@ export function useUpdateMeteringQuota() {
             maxReplicasPerService?: number | null
             maxServicesPerProject?: number
             maxStorageBytes?: number | null
-        }) => orpcClient.metering.quotaUpdate(input),
-        invalidate: METERING,
+        }) => meteringEndpoints.quotaUpdate.call(input),
+        onSuccess: enhanced.quotaUpdate.withInvalidationOnSuccess(() => {}),
     })
 }

@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { operationalReports } from '@deployer/nest-schema/global/platform/incident-postmortem'
+import { operationalReports } from '@deployer/schema/global/platform/incident-postmortem'
 import {
     DatabasePort,
     storage,

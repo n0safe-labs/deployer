@@ -915,7 +915,7 @@ const deletedOps = standard.zod(billingDeletedSchema, 'billingDeleted')
 export const billingMetaGetContract = metaOps
     .list()
     .path('/meta')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingMetaSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -967,7 +967,7 @@ export const billingPriceSheetArchiveContract = priceSheetOps
 export const billingCostCentreListContract = costCentreListOps
     .list()
     .path('/cost-centres')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingCostCentreListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1017,7 +1017,7 @@ export const billingCostCentreUnassignContract = deletedOps
 export const billingBudgetListContract = budgetListOps
     .list()
     .path('/budgets')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingBudgetListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1103,7 +1103,7 @@ export const billingPlanPriceSetContract = planPriceOps
 export const billingAccountGetContract = accountOps
     .list()
     .path('/account')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingAccountSchema.nullable())
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1127,7 +1127,7 @@ export const billingAccountUpdateContract = accountOps
 export const billingAccountPaymentMethodsContract = paymentMethodListOps
     .list()
     .path('/account/payment-methods')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingPaymentMethodListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1137,7 +1137,7 @@ export const billingAccountPaymentMethodsContract = paymentMethodListOps
 export const billingSubscriptionGetContract = subscriptionOps
     .list()
     .path('/subscription')
-    .input((input) => input.query(z.object({})))
+    .input(z.object({}).optional())
     .output(billingSubscriptionSchema.nullable())
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

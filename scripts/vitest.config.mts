@@ -12,7 +12,10 @@ export default defineConfig(
         test: {
             environment: 'node',
             globals: false,
-            include: ['scripts/check-dashboard-polling.spec.ts'],
+            include: [
+                'scripts/check-dashboard-polling.spec.ts',
+                'scripts/__tests__/check-design-tokens.spec.ts',
+            ],
         },
     })
 )

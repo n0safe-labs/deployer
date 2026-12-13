@@ -1,12 +1,15 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import { useReleaseInsights } from '@/domains/releases/hooks'
 import { useServiceSettings } from '@/domains/service-settings/hooks'
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { insightsEndpoints } from './endpoints'
+import { insightsInvalidations } from './invalidations'
 import { activityDays } from './model'
 import { promotionGateOf } from './promotion-gate'
 
@@ -62,11 +65,18 @@ export function usePromotionEligibility(serviceId: string) {
  * artifact this release already runs (no rebuild). A production target with approvals parks it.
  */
 export function usePromoteRelease(onStarted?: (releaseId: string) => void) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        insightsEndpoints,
+        insightsInvalidations,
+        queryClient
+    )
     return useMutationToast({
-        ...orpc.releases.promote.mutationOptions(),
+        ...insightsEndpoints.promote.mutationOptions(),
         label: 'Promote release',
         success: 'Promotion queued',
-        invalidate: [orpc.releases.key()],
-        onSuccess: (started) => onStarted?.(started.id),
+        onSuccess: enhanced.promote.withInvalidationOnSuccess((started) =>
+            onStarted?.((started as { id: string }).id)
+        ),
     })
 }

@@ -98,11 +98,46 @@ export const statusPageServiceSchema = z.object({
 })
 export type StatusPageService = z.output<typeof statusPageServiceSchema>
 
-/** An open incident as a visitor may see it: no resource key, no owner, no channel. */
+/** The lifecycle word of a persisted incident; the inbox ledger has no such word. */
+export const statusPageIncidentStatusSchema = z.enum([
+    'investigating',
+    'identified',
+    'monitoring',
+    'resolved',
+])
+export type StatusPageIncidentStatus = z.output<
+    typeof statusPageIncidentStatusSchema
+>
+
+/** One operator-authored update on a persisted incident, as a visitor may read it. */
+export const statusPageIncidentUpdateViewSchema = z.object({
+    kind: z.enum([
+        'investigating',
+        'identified',
+        'monitoring',
+        'resolved',
+        'note',
+    ]),
+    body: z.string(),
+    at: z.iso.datetime(),
+})
+export type StatusPageIncidentUpdateView = z.output<
+    typeof statusPageIncidentUpdateViewSchema
+>
+
+/**
+ * An open incident as a visitor may see it: no resource key, no owner, no channel.
+ *
+ * `status` and `updates` exist only for incidents persisted on the canonical
+ * `status_page_incidents` rows; inbox-ledger incidents answer without them. Neither
+ * carries an internal id, an author or a delivery fact.
+ */
 export const statusPageIncidentSchema = z.object({
     title: z.string(),
     severity: z.enum(['blocking', 'action']),
     openedAt: z.iso.datetime(),
+    status: statusPageIncidentStatusSchema.optional(),
+    updates: z.array(statusPageIncidentUpdateViewSchema).optional(),
 })
 export type StatusPageIncident = z.output<typeof statusPageIncidentSchema>
 
@@ -358,6 +393,184 @@ export const statusPageInvalidateContract = invalidateOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+//
+// ─── Persisted incidents, updates and subscriptions (C09) ────────────────────
+//
+// The canonical rows (`status_pages`, `status_page_incidents`, ...) sit beside the
+// legacy group-settings fallback above: when a canonical row exists it wins, and the
+// legacy path stays the answer for pages published before the tables existed. The
+// public subscribe/confirm/unsubscribe procedures are the only writes a visitor can
+// reach; every answer is token-free, and an unknown or spent token answers the same
+// typed refusal so the surface cannot be used to enumerate subscribers.
+//
+
+export const statusPageIncidentUpdateViewAdminSchema =
+    statusPageIncidentUpdateViewSchema.extend({
+        id: z.string(),
+        authorUserId: z.string().nullable(),
+    })
+export type StatusPageIncidentUpdateViewAdmin = z.output<
+    typeof statusPageIncidentUpdateViewAdminSchema
+>
+
+/** An operator's view of one persisted incident. Authenticated, so it may carry ids. */
+export const statusPageIncidentAdminSchema = z.object({
+    id: z.string(),
+    incidentKey: z.string(),
+    title: z.string(),
+    status: statusPageIncidentStatusSchema,
+    severity: z.enum(['blocking', 'action']),
+    openedAt: z.iso.datetime(),
+    updates: z.array(statusPageIncidentUpdateViewAdminSchema),
+})
+export type StatusPageIncidentAdmin = z.output<
+    typeof statusPageIncidentAdminSchema
+>
+
+export const statusPageIncidentsAdminSchema = z.object({
+    items: z.array(statusPageIncidentAdminSchema),
+})
+export type StatusPageIncidentsAdmin = z.output<
+    typeof statusPageIncidentsAdminSchema
+>
+
+export const statusPageIncidentCreateInputSchema = z.object({
+    rootId: z.uuid(),
+    title: z.string().trim().min(1).max(280),
+    severity: z.enum(['blocking', 'action']).default('action'),
+    status: statusPageIncidentStatusSchema.default('investigating'),
+})
+export type StatusPageIncidentCreateInput = z.output<
+    typeof statusPageIncidentCreateInputSchema
+>
+
+export const statusPageIncidentUpdateCreateInputSchema = z.object({
+    rootId: z.uuid(),
+    incidentId: z.string().min(1).optional(),
+    incidentKey: z.string().trim().min(1).max(128).optional(),
+    kind: z
+        .enum(['investigating', 'identified', 'monitoring', 'resolved', 'note'])
+        .default('note'),
+    body: z.string().trim().min(1).max(4000),
+})
+export type StatusPageIncidentUpdateCreateInput = z.output<
+    typeof statusPageIncidentUpdateCreateInputSchema
+>
+
+export const statusPageIncidentListInputSchema = z.object({
+    rootId: z.uuid(),
+})
+export type StatusPageIncidentListInput = z.output<
+    typeof statusPageIncidentListInputSchema
+>
+
+/** How a visitor asks to follow a page. The answer never carries a token. */
+export const statusPageSubscribeInputSchema = z.object({
+    channel: z.enum(['email', 'webhook']),
+    address: z.string().trim().min(3).max(2048),
+})
+export type StatusPageSubscribeInput = z.output<
+    typeof statusPageSubscribeInputSchema
+>
+
+export const statusPageSubscribedSchema = z.object({
+    subscribed: z.literal(true),
+    status: z.literal('pending'),
+})
+export type StatusPageSubscribed = z.output<typeof statusPageSubscribedSchema>
+
+export const statusPageSubscriptionTokenInputSchema = z.object({
+    token: z.string().trim().min(16).max(256),
+})
+export type StatusPageSubscriptionTokenInput = z.output<
+    typeof statusPageSubscriptionTokenInputSchema
+>
+
+const incidentOps = standard.zod(
+    statusPageIncidentAdminSchema,
+    'statusPageIncident'
+)
+const incidentsOps = standard.zod(
+    statusPageIncidentsAdminSchema,
+    'statusPageIncidents'
+)
+const updateOps = standard.zod(
+    statusPageIncidentUpdateViewAdminSchema,
+    'statusPageIncidentUpdate'
+)
+const subscribedOps = standard.zod(
+    statusPageSubscribedSchema,
+    'statusPageSubscribed'
+)
+
+/** The operator's persisted incidents for one root, newest first. */
+export const statusPageIncidentsListContract = incidentsOps
+    .list()
+    .path('/status-page/incidents')
+    .input((b) => b.body(statusPageIncidentListInputSchema))
+    .output(statusPageIncidentsAdminSchema)
+    .summary('Persisted incidents and their updates for a root')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Open a persisted incident on the caller's own root. */
+export const statusPageIncidentCreateContract = incidentOps
+    .create()
+    .path('/status-page/incidents/create')
+    .input((b) => b.body(statusPageIncidentCreateInputSchema))
+    .output(statusPageIncidentAdminSchema)
+    .summary('Open a persisted incident')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Append an update; confirmed subscribers are notified from this write. */
+export const statusPageIncidentUpdateCreateContract = updateOps
+    .create()
+    .path('/status-page/incident-updates/create')
+    .input((b) => b.body(statusPageIncidentUpdateCreateInputSchema))
+    .output(statusPageIncidentUpdateViewAdminSchema)
+    .summary('Append an incident update and notify subscribers')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** PUBLIC. Subscribe an email address or a webhook URL; the row starts `pending`. */
+export const statusPageSubscribeContract = subscribedOps
+    .create()
+    .path('/status/{slug}/subscribe')
+    .input((b) =>
+        b
+            .params(
+                z.object({
+                    slug: z.string().trim().min(1).max(63),
+                })
+            )
+            .body(statusPageSubscribeInputSchema)
+    )
+    .output(statusPageSubscribedSchema)
+    .summary('Subscribe to a published status page')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** PUBLIC. Spend a confirmation token inside its window. */
+export const statusPageConfirmSubscriptionContract = subscribedOps
+    .create()
+    .path('/status/subscriptions/confirm')
+    .input((b) => b.body(statusPageSubscriptionTokenInputSchema))
+    .output(z.object({ confirmed: z.literal(true) }))
+    .summary('Confirm a status page subscription')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** PUBLIC. Stop a subscription with its unsubscribe token. */
+export const statusPageUnsubscribeContract = subscribedOps
+    .create()
+    .path('/status/subscriptions/unsubscribe')
+    .input((b) => b.body(statusPageSubscriptionTokenInputSchema))
+    .output(z.object({ unsubscribed: z.literal(true) }))
+    .summary('Unsubscribe from a status page')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const statusPageContract = oc.router({
     get: statusPageGetContract,
     preview: statusPagePreviewContract,
@@ -366,4 +579,10 @@ export const statusPageContract = oc.router({
     checks: statusPageChecksGetContract,
     refreshChecks: statusPageChecksRefreshContract,
     setCheck: statusPageCheckUpdateContract,
+    incidentsList: statusPageIncidentsListContract,
+    incidentCreate: statusPageIncidentCreateContract,
+    incidentUpdateCreate: statusPageIncidentUpdateCreateContract,
+    subscribe: statusPageSubscribeContract,
+    confirmSubscription: statusPageConfirmSubscriptionContract,
+    unsubscribe: statusPageUnsubscribeContract,
 })

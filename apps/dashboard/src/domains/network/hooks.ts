@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useMutation } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
     NetworkDnsProvider,
@@ -8,9 +12,12 @@ import type {
 } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { networkEndpoints } from './endpoints'
+import { networkInvalidations } from './invalidations'
 
 import type { AdoptionStep } from './records'
 
@@ -18,25 +25,23 @@ import type { AdoptionStep } from './records'
  * The Network section's data.
  *
  * Reads keep their previous rows on screen while they refetch. Every write invalidates the whole
- * `network` scope: a lane change moves the exposure, the DNS rows and the teardown preview with it,
+ * network read set: a lane change moves the exposure, the DNS rows and the teardown preview with it,
  * and the section is small enough that one refetch is cheaper than a wrong dependency list.
  */
-
-const NETWORK = [orpc.network.key()] as const
 
 // ─── Reads ────────────────────────────────────────────────────────────────
 
 /** The lanes page in one call: link paths, doors and edge health, read on open or Refresh. */
 export function useNetworkOverview() {
     return useQuery({
-        ...orpc.network.overview.queryOptions(),
+        ...networkEndpoints.overview.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useNetworkTunnels(enabled = true) {
     return useQuery({
-        ...orpc.network.tunnels.queryOptions(),
+        ...networkEndpoints.tunnels.queryOptions(),
         enabled,
         placeholderData: keepPreviousData,
     })
@@ -44,7 +49,7 @@ export function useNetworkTunnels(enabled = true) {
 
 export function useNetworkDnsProviders(enabled = true) {
     return useQuery({
-        ...orpc.network.dnsProviders.queryOptions(),
+        ...networkEndpoints.dnsProviders.queryOptions(),
         enabled,
         placeholderData: keepPreviousData,
     })
@@ -56,7 +61,9 @@ export function useInspectDomain(
     enabled: boolean
 ) {
     return useQuery({
-        ...orpc.network.inspectDomain.queryOptions({ input: { query: input } }),
+        ...networkEndpoints.inspectDomain.queryOptions({
+            input: { query: input },
+        }),
         enabled: enabled && input.providerId !== '' && input.domain !== '',
         staleTime: 0,
         gcTime: 0,
@@ -66,7 +73,7 @@ export function useInspectDomain(
 /** The zones one account can manage. Idle until an account is chosen. */
 export function useNetworkDnsZones(providerId: string) {
     return useQuery({
-        ...orpc.network.dnsZones.queryOptions({
+        ...networkEndpoints.dnsZones.queryOptions({
             input: { query: { providerId } },
         }),
         enabled: providerId !== '',
@@ -86,7 +93,7 @@ export interface DnsRecordsFilter {
 /** One page of a zone's records. Idle until an account and a zone are chosen. */
 export function useNetworkDnsRecords(filter: DnsRecordsFilter) {
     return useQuery({
-        ...orpc.network.dnsRecords.queryOptions({
+        ...networkEndpoints.dnsRecords.queryOptions({
             input: {
                 query: {
                     providerId: filter.providerId,
@@ -116,7 +123,7 @@ export function useNetworkDnsRecordCheck(
     enabled: boolean
 ) {
     return useQuery({
-        ...orpc.network.dnsRecordCheck.queryOptions({
+        ...networkEndpoints.dnsRecordCheck.queryOptions({
             input: {
                 query: {
                     providerId: input.providerId,
@@ -145,7 +152,7 @@ export function useNetworkDnsRecordCheck(
 /** The address this API reaches the internet from; only read when asked for. */
 export function useNetworkPublicIp(enabled: boolean) {
     return useQuery({
-        ...orpc.network.publicIp.queryOptions(),
+        ...networkEndpoints.publicIp.queryOptions(),
         enabled,
     })
 }
@@ -153,8 +160,14 @@ export function useNetworkPublicIp(enabled: boolean) {
 // ─── Lane writes ──────────────────────────────────────────────────────────
 
 export function useSetPrivateLane() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.setPrivateLane.mutationOptions(),
+        ...enhanced.setPrivateLane.mutationOptions(),
         label: 'Change the private lane',
         success: (_, vars) =>
             vars.exposeOnLan !== undefined
@@ -164,19 +177,23 @@ export function useSetPrivateLane() {
                 : vars.enabled
                   ? 'Private lane turned on'
                   : 'Private lane turned off',
-        invalidate: NETWORK,
     })
 }
 
 export function useSetConsoleVisibility() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.setConsoleVisibility.mutationOptions(),
+        ...enhanced.setConsoleVisibility.mutationOptions(),
         label: 'Change console visibility',
         success: (_, vars) =>
             vars.visibility === 'public'
                 ? 'Console published on the public lane'
                 : 'Console withdrawn from the public lane',
-        invalidate: NETWORK,
     })
 }
 
@@ -185,50 +202,75 @@ export function useSetConsoleVisibility() {
  * Deployer's. Idempotent, so retrying after a pending activation is safe.
  */
 export function usePrepareDomain() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.prepareDomain.mutationOptions(),
+        ...enhanced.prepareDomain.mutationOptions(),
         label: 'Prepare the domain',
         success: (state) =>
             state.status === 'zone'
                 ? `${state.domain} is ready`
                 : `${state.domain} prepared`,
-        invalidate: NETWORK,
     })
 }
 
 export function useServePublicLane() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.servePublicLane.mutationOptions(),
+        ...enhanced.servePublicLane.mutationOptions(),
         label: 'Serve the public lane',
         success: 'Public lane serving',
-        invalidate: NETWORK,
     })
 }
 
 export function usePausePublicLane() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.pausePublicLane.mutationOptions(),
+        ...enhanced.pausePublicLane.mutationOptions(),
         label: 'Pause the public lane',
         success: 'Public lane paused',
-        invalidate: NETWORK,
     })
 }
 
 export function useResumePublicLane() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.resumePublicLane.mutationOptions(),
+        ...enhanced.resumePublicLane.mutationOptions(),
         label: 'Resume the public lane',
         success: 'Public lane resumed',
-        invalidate: NETWORK,
     })
 }
 
 export function useTeardownPublicLane() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.teardownPublicLane.mutationOptions(),
+        ...enhanced.teardownPublicLane.mutationOptions(),
         label: 'Tear down the public lane',
         success: 'Public lane torn down',
-        invalidate: NETWORK,
     })
 }
 
@@ -236,98 +278,158 @@ export function useTeardownPublicLane() {
 
 /** Probe one lane. Failures are reported by the caller, next to the lane. */
 export function useCheckLane() {
-    return useMutation(orpc.network.checkLane.mutationOptions())
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
+    return useMutation(enhanced.checkLane.mutationOptions())
 }
 
 export function useCheckHostname() {
-    return useMutation(orpc.network.checkHostname.mutationOptions())
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
+    return useMutation(enhanced.checkHostname.mutationOptions())
 }
 
 // ─── DNS accounts ─────────────────────────────────────────────────────────
 
 export function useCreateDnsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.createDnsProvider.mutationOptions(),
+        ...enhanced.createDnsProvider.mutationOptions(),
         label: 'Add DNS account',
         success: (provider: NetworkDnsProvider) => `Added ${provider.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useUpdateDnsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.updateDnsProvider.mutationOptions(),
+        ...enhanced.updateDnsProvider.mutationOptions(),
         label: 'Save DNS account',
         success: (provider: NetworkDnsProvider) => `Saved ${provider.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useRemoveDnsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.removeDnsProvider.mutationOptions(),
+        ...enhanced.removeDnsProvider.mutationOptions(),
         label: 'Remove DNS account',
         success: 'DNS account removed',
-        invalidate: NETWORK,
     })
 }
 
 export function useVerifyDnsProvider() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.verifyDnsProvider.mutationOptions(),
+        ...enhanced.verifyDnsProvider.mutationOptions(),
         label: 'Verify DNS account',
         success: (provider: NetworkDnsProvider) =>
             provider.tokenState === 'accepted'
                 ? `${provider.name} verified`
                 : `${provider.name} checked, token ${provider.tokenState === 'rejected' ? 'rejected' : 'not checked'}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useReplaceDnsToken() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.replaceDnsToken.mutationOptions(),
+        ...enhanced.replaceDnsToken.mutationOptions(),
         label: 'Replace token',
         success: (provider: NetworkDnsProvider) =>
             `Token replaced for ${provider.name}`,
-        invalidate: NETWORK,
     })
 }
 
 // ─── DNS records ──────────────────────────────────────────────────────────
 
 export function useCreateDnsRecord() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.createDnsRecord.mutationOptions(),
+        ...enhanced.createDnsRecord.mutationOptions(),
         label: 'Add record',
         success: (_, vars) => `Added ${vars.type} ${vars.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useUpdateDnsRecord() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.updateDnsRecord.mutationOptions(),
+        ...enhanced.updateDnsRecord.mutationOptions(),
         label: 'Save record',
         success: (_, vars) => `Saved ${vars.type} ${vars.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useRemoveDnsRecord() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.removeDnsRecord.mutationOptions(),
+        ...enhanced.removeDnsRecord.mutationOptions(),
         label: 'Delete record',
         success: 'Record deleted',
-        invalidate: NETWORK,
     })
 }
 
 /**
  * Delete several records of one zone, one request each. One toast for the whole batch; a record
  * that could not be deleted is named in it, and the ones that went through stay deleted.
+ * Composite hook: it borrows `removeDnsRecord`'s invalidation set (every network
+ * mutation refreshes the same read set).
  */
 export function useBulkRemoveDnsRecords() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete records',
         success: (result: { ok: number; failed: string[] }) =>
@@ -343,7 +445,7 @@ export function useBulkRemoveDnsRecords() {
             const failed: string[] = []
             for (const record of input.records) {
                 try {
-                    await orpcClient.network.removeDnsRecord({
+                    await networkEndpoints.removeDnsRecord.call({
                         providerId: input.providerId,
                         zoneId: input.zoneId,
                         id: record.id,
@@ -355,15 +457,23 @@ export function useBulkRemoveDnsRecords() {
             }
             return { ok, failed }
         },
-        invalidate: NETWORK,
+        onSuccess: enhanced.removeDnsRecord.withInvalidationOnSuccess(() => {}),
     })
 }
 
 /**
  * Write the records an adoption planned: updates in place, creates only where the name has nothing
  * of that type. One toast for the batch.
+ * Composite hook: it borrows `updateDnsRecord`'s invalidation set (every network
+ * mutation refreshes the same read set).
  */
 export function useAdoptLaneRecord() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Adopt record',
         success: (result: { written: number }) =>
@@ -375,7 +485,7 @@ export function useAdoptLaneRecord() {
         }) => {
             for (const step of input.steps) {
                 if (step.kind === 'create') {
-                    await orpcClient.network.createDnsRecord({
+                    await networkEndpoints.createDnsRecord.call({
                         providerId: input.providerId,
                         zoneId: input.zoneId,
                         type: step.type,
@@ -383,7 +493,7 @@ export function useAdoptLaneRecord() {
                         content: step.content,
                     })
                 } else {
-                    await orpcClient.network.updateDnsRecord({
+                    await networkEndpoints.updateDnsRecord.call({
                         providerId: input.providerId,
                         zoneId: input.zoneId,
                         id: step.id,
@@ -399,26 +509,36 @@ export function useAdoptLaneRecord() {
             }
             return { written: input.steps.length }
         },
-        invalidate: NETWORK,
+        onSuccess: enhanced.updateDnsRecord.withInvalidationOnSuccess(() => {}),
     })
 }
 
 // ─── Tunnels ──────────────────────────────────────────────────────────────
 
 export function useCreateTunnel() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.createTunnel.mutationOptions(),
+        ...enhanced.createTunnel.mutationOptions(),
         label: 'Create tunnel',
         success: (_, vars) => `Created tunnel ${vars.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useRemoveTunnel() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        networkEndpoints,
+        networkInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.removeTunnel.mutationOptions(),
+        ...enhanced.removeTunnel.mutationOptions(),
         label: 'Delete tunnel',
         success: 'Tunnel deleted',
-        invalidate: NETWORK,
     })
 }

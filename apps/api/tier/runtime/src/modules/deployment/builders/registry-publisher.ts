@@ -48,6 +48,22 @@ export type PublishArtifactInput = {
     readonly registryCredentials: readonly RegistryCredential[]
     /** C10: the sealed supply-chain policy; absent keeps the image unverified (legacy plans). */
     readonly supplyChain?: SupplyChainPolicy | undefined
+    /** C05: the executor's stage markers for failure attribution. */
+    readonly onStage?:
+        ((stage: 'push' | 'sbom' | 'finalize') => void) | undefined
+    /** C05: reported after the digest is recorded, for the attempt ledger. */
+    readonly onPublished?:
+        ((published: { image: string; digest: string }) => void) | undefined
+    /** C05: SBOM/signature evidence for the artifact record. */
+    readonly onEvidence?:
+        | ((evidence: {
+              readonly sbom: SupplyChainEvidence['sbom']
+              readonly cosign: SupplyChainEvidence['cosign'] | null
+              readonly document: Record<string, unknown> | null
+          }) => void)
+        | undefined
+    /** C05: collect an evidence-only SBOM when no supply-chain policy is sealed. */
+    readonly collectEvidence?: boolean | undefined
     readonly onProgressLine?: ((line: string) => void) | undefined
     readonly signal?: AbortSignal | undefined
 }
@@ -141,6 +157,7 @@ export class RegistryPublisher {
                 // Single node: the tag is the artifact, and the engine can still name the exact
                 // bytes (repo digest when the base was pulled, else the local image id), so the
                 // row gets a digest without a registry.
+                input.onStage?.('finalize')
                 const info = yield* engine.images.inspect(input.image)
                 published = {
                     image: input.image,
@@ -148,6 +165,7 @@ export class RegistryPublisher {
                 }
                 yield* this.record(input.deploymentId, published)
             } else {
+                input.onStage?.('push')
                 const { repository, tag } = splitImageReference(input.image)
                 const targetRepository = `${config.prefix}/${repository}`
                 const target = `${targetRepository}:${tag}`
@@ -169,32 +187,75 @@ export class RegistryPublisher {
                     ...(input.signal ? { signal: input.signal } : {}),
                 })
                 published = { image: pushed.image, digest: pushed.digest }
+                input.onStage?.('finalize')
                 yield* this.record(input.deploymentId, published)
             }
+            // C05: the executor records the same immutable reference on the attempt
+            // ledger. Reported only after the digest write, so a failed write never
+            // hands the caller an artifact the release manifest does not know.
+            input.onPublished?.(published)
             // C10: verify and persist the supply-chain evidence BEFORE the runner may
             // start these bytes. A `required` policy refuses here, with the previous
             // release still serving.
-            yield* this.verifySupplyChain(input, published)
+            yield* this.collectEvidence(input, published)
             return published.image
+        })
+    }
+
+    /**
+     * C05: report SBOM/signature evidence to the artifact ledger. When a policy
+     * ran, its own evidence is used (and a refusal has already failed here);
+     * otherwise, when the caller asked, the real generator runs without a
+     * refusal policy so a default deploy still gets an honest record.
+     */
+    private collectEvidence(
+        input: PublishArtifactInput,
+        published: { image: string; digest: string }
+    ): Effect.Effect<void, RuntimeInvalid> {
+        const supplyChain = this.supplyChain
+        return Effect.gen({ self: this }, function* () {
+            const verified = yield* this.verifySupplyChain(input, published)
+            if (verified !== null) {
+                input.onEvidence?.({
+                    sbom: verified.evidence.sbom,
+                    cosign: verified.evidence.cosign,
+                    document: verified.document,
+                })
+                return
+            }
+            if (input.collectEvidence !== true || supplyChain === null) return
+            input.onStage?.('sbom')
+            const evidence = yield* supplyChain.generateArtifactSbom({
+                image: published.image,
+                digest: published.digest,
+            })
+            input.onEvidence?.(evidence)
         })
     }
 
     private verifySupplyChain(
         input: PublishArtifactInput,
         published: { image: string; digest: string }
-    ): Effect.Effect<void, RuntimeInvalid> {
+    ): Effect.Effect<
+        {
+            readonly evidence: SupplyChainEvidence
+            readonly document: Record<string, unknown> | null
+        } | null,
+        RuntimeInvalid
+    > {
         const policy = input.supplyChain
         if (
             policy === undefined ||
             !policy.enabled ||
             this.supplyChain === null
         ) {
-            return Effect.void
+            return Effect.succeed(null)
         }
         const supplyChain = this.supplyChain
         const recorder = this.recorder
         const localImage = this.config === null
         return Effect.gen(function* () {
+            input.onStage?.('sbom')
             const verified = yield* supplyChain.verify({
                 deploymentId: input.deploymentId,
                 serviceId: input.serviceId ?? '',
@@ -240,6 +301,7 @@ export class RegistryPublisher {
                     )
                 )
             }
+            return verified
         })
     }
 

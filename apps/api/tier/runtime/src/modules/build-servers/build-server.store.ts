@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     buildServerConfigSchema,
     type BuildServerConfig,

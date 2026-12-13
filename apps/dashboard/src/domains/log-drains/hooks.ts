@@ -9,21 +9,22 @@ import type {
     LogDrainUpdateBody,
 } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-const SCOPE = [orpc.logDrains.key()] as const
+import { logDrainsEndpoints } from './endpoints'
+import { logDrainsInvalidations } from './invalidations'
 
 /**
  * Data hooks for Settings → Log drains.
  *
  * The runtime owns the rows, the queue and the delivery ledger. These hooks only read
- * the screen shape and invalidate the one scope after a write/test.
+ * the screen shape and invalidate the drain reads after a write/test.
  */
 export function useLogDrains() {
     return useQuery({
-        ...orpc.logDrains.list.queryOptions({ input: {} }),
+        ...logDrainsEndpoints.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -36,7 +37,7 @@ export function useLogDrainDeliveries(input: {
     enabled?: boolean
 }) {
     return useQuery({
-        ...orpc.logDrains.deliveries.queryOptions({
+        ...logDrainsEndpoints.deliveries.queryOptions({
             input: {
                 query: {
                     ...(input.drainId === undefined
@@ -61,7 +62,12 @@ export function useSaveLogDrain(
     editing: LogDrain | null,
     onSaved?: () => void
 ) {
-    const queryClient = useQueryClient()
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        logDrainsEndpoints,
+        logDrainsInvalidations,
+        qc
+    )
     return useMutationToast<
         LogDrain,
         Error,
@@ -71,58 +77,75 @@ export function useSaveLogDrain(
         success: (saved) => `${saved.name} saved`,
         mutationFn: (values) => {
             if (editing === null)
-                return orpcClient.logDrains.create(values as LogDrainCreateBody)
-            return orpcClient.logDrains.update({
+                return logDrainsEndpoints.create.call(
+                    values as LogDrainCreateBody
+                )
+            return logDrainsEndpoints.update.call({
                 params: { id: editing.id },
                 body: values,
             })
         },
-        invalidate: SCOPE,
-        onSuccess: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.logDrains.key(),
-            })
+        onSuccess: (editing
+            ? enhanced.update
+            : enhanced.create
+        ).withInvalidationOnSuccess(() => {
             onSaved?.()
-        },
+        }),
     })
 }
 
 export function useDeleteLogDrain(onDeleted?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        logDrainsEndpoints,
+        logDrainsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete log drain',
         success: 'Log drain deleted',
         mutationFn: (id: string) =>
-            orpcClient.logDrains.delete({ params: { id } }),
-        invalidate: SCOPE,
-        onSuccess: () => {
+            logDrainsEndpoints.delete.call({ params: { id } }),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
             onDeleted?.()
-        },
+        }),
     })
 }
 
 export function useTestLogDrain() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        logDrainsEndpoints,
+        logDrainsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.logDrains.test.mutationOptions(),
+        ...enhanced.test.mutationOptions(),
         label: 'Send test line',
         success: (result) =>
             result.delivered
                 ? 'The destination accepted the test line'
                 : 'The destination refused the test line',
-        invalidate: SCOPE,
     })
 }
 
 export function useToggleLogDrain() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        logDrainsEndpoints,
+        logDrainsInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Change log drain',
         success: (saved) =>
             saved.enabled ? `${saved.name} enabled` : `${saved.name} disabled`,
         mutationFn: (input: { id: string; enabled: boolean }) =>
-            orpcClient.logDrains.update({
+            logDrainsEndpoints.update.call({
                 params: { id: input.id },
                 body: { enabled: input.enabled },
             }),
-        invalidate: SCOPE,
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {}),
     })
 }
 
@@ -133,13 +156,13 @@ export function useToggleLogDrain() {
  */
 export function useLogDrainChoices() {
     const projects = useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...logDrainsEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         placeholderData: keepPreviousData,
     })
     const tree = useQuery({
-        ...orpc.groups.tree.queryOptions({ input: {} }),
+        ...logDrainsEndpoints.groupsTree.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
     const projectOptions = (projects.data?.items ?? []).map((project) => ({

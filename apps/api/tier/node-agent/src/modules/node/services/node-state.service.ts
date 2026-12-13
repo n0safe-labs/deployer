@@ -9,6 +9,7 @@ import {
     type MeshNodeConfigureInput,
     type MeshNodeSecrets,
     type MeshNodeState,
+    type MeshNodeStatePublic,
     meshNodeConfigSchema,
     withLegacyDefaults,
 } from '@deployer/node-agent-contracts'
@@ -55,6 +56,12 @@ export type NodeStateShape = {
     /** This node's id and configuration; `config` stays null until something configures the node. */
     readonly state: () => Effect.Effect<
         MeshNodeState,
+        NodeConfigUnreadable | AgentStoreError,
+        AgentStore | NodeIdentity
+    >
+    /** This node's public facts, without its full configuration. */
+    readonly statePublic: () => Effect.Effect<
+        MeshNodeStatePublic,
         NodeConfigUnreadable | AgentStoreError,
         AgentStore | NodeIdentity
     >
@@ -107,6 +114,19 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
     static readonly live = class NodeStateImpl implements NodeStateShape {
         state() {
             return readState()
+        }
+
+        statePublic() {
+            return Effect.gen(function* () {
+                const { agentId, configured, config } = yield* readState()
+                return {
+                    agentId,
+                    configured,
+                    nodeId: config?.nodeId ?? null,
+                    setupState: config?.setupState ?? null,
+                    strategy: config?.strategy ?? null,
+                }
+            })
         }
 
         secrets() {

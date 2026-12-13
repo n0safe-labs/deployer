@@ -7,9 +7,9 @@ import {
     decryptSecret,
     encryptSecret,
     isSealedValue,
-} from '@deployer/nest-schema/codecs/codec-registry'
-import { findEncryptedColumns } from '@deployer/nest-schema/codecs/reseal'
-import * as globalSchema from '@deployer/nest-schema/global'
+} from '@deployer/schema/codecs/codec-registry'
+import { findEncryptedColumns } from '@deployer/schema/codecs/reseal'
+import * as globalSchema from '@deployer/schema/global'
 
 import {
     bindEncryptionRoot,
@@ -209,7 +209,7 @@ describe('registerSchemaCodecs: compatibility with rows written by the old codec
 
 describe("the REAL schema's encrypted columns use the registry that registerSchemaCodecs configures", () => {
     /**
-     * Regression guard. When `nest-schema`'s built chunks imported the registry through the
+     * Regression guard. When `@deployer/schema`'s built chunks imported the registry through the
      * package's own name, Bun resolved that specifier to the SOURCE file (via the package's
      * tsconfig `paths`) while consumers got the DIST file: two copies of the module-level
      * registry, one configured and one not. Every real column then threw "used before the

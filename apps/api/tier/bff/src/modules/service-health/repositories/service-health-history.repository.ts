@@ -4,8 +4,8 @@ import { Context, Effect } from 'effect'
 import {
     healthChecks,
     serviceHealthConfigs,
-} from '@deployer/nest-schema/global/health/health'
-import { environments } from '@deployer/nest-schema/global/project/environment'
+} from '@deployer/schema/global/health/health'
+import { environments } from '@deployer/schema/global/project/environment'
 import {
     DatabasePort,
     storage,

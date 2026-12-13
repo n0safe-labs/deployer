@@ -15,8 +15,8 @@ import { Pool } from 'pg'
 import { Wait } from 'testcontainers'
 
 import { getMockEnv } from '@deployer/env/mock'
-import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
-import * as schema from '@deployer/nest-schema/global'
+import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
+import * as schema from '@deployer/schema/global'
 
 import {
     GLOBAL_DATABASE_CONNECTION,

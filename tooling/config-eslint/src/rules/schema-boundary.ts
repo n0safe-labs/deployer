@@ -39,7 +39,7 @@ const AUTH_TABLES = new Set([
 /** Directories every owner may read: app-wide config/versions and zod helpers. */
 const CROSS_CUTTING = new Set(['platform', 'utils'])
 
-const SCHEMA_PREFIX = '@deployer/nest-schema/global/'
+const SCHEMA_PREFIX = '@deployer/schema/global/'
 
 /** `userVapidKeys` -> `user_vapid_keys`, matching how the tables are declared. */
 const toTableName = (symbol: string): string =>
@@ -65,9 +65,9 @@ export function createSchemaBoundaryRule(
             schema: [],
             messages: {
                 unionBarrel:
-                    'Import the schema directory that declares the table, not the union barrel: `@deployer/nest-schema/global/<owner>/<file>`. The union barrel makes every table reachable regardless of ownership.',
+                    'Import the schema directory that declares the table, not the union barrel: `@deployer/schema/global/<owner>/<file>`. The union barrel makes every table reachable regardless of ownership.',
                 notReadable:
-                    '`{{table}}` is owned by `{{tableOwner}}` and `{{service}}` may not read it. Either claim it in TABLE_OWNERSHIP, or add a SHARED_TABLES entry naming {{service}} as a reader with a reason — reachable tables are declared in packages/nest/schema/src/ownership/table-ownership.ts, not chosen at the import site.',
+                    '`{{table}}` is owned by `{{tableOwner}}` and `{{service}}` may not read it. Either claim it in TABLE_OWNERSHIP, or add a SHARED_TABLES entry naming {{service}} as a reader with a reason — reachable tables are declared in packages/schema/src/ownership/table-ownership.ts, not chosen at the import site.',
             },
         },
 
@@ -91,7 +91,7 @@ export function createSchemaBoundaryRule(
                 const source = node.source.value
                 if (typeof source !== 'string') return
 
-                if (source === '@deployer/nest-schema/global') {
+                if (source === '@deployer/schema/global') {
                     context.report({
                         node: node as never,
                         messageId: 'unionBarrel',

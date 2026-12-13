@@ -36,7 +36,7 @@ import {
     type ClusterNodeLabelsPatch,
 } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
-import type { ClusterNodesRow } from '@deployer/nest-schema/local'
+import type { ClusterNodesRow } from '@deployer/schema/local'
 import {
     ingressFromLabels,
     platformRoleFromLabels,

@@ -1,12 +1,15 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { NetworkSwarmData } from '@deployer/bff-contracts'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { swarmEndpoints } from './endpoints'
+import { swarmInvalidations } from './invalidations'
 
 /**
  * Swarm secrets/configs.
@@ -16,59 +19,87 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
  * summary; that asymmetry is the point.
  */
 
-const NETWORK = [orpc.network.key()] as const
-
 export function useSwarmData() {
     return useQuery({
-        ...orpc.network.swarmData.queryOptions(),
+        ...swarmEndpoints.swarmData.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useCreateSwarmData() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        swarmEndpoints,
+        swarmInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.createSwarmData.mutationOptions(),
+        ...swarmEndpoints.swarmDataCreate.mutationOptions(),
+        onSuccess: enhanced.swarmDataCreate.withInvalidationOnSuccess?.(() => {}),
         label: 'Create swarm data',
         success: (row: NetworkSwarmData) => `Created ${row.kind} ${row.name}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useRotateSwarmData() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        swarmEndpoints,
+        swarmInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.rotateSwarmData.mutationOptions(),
+        ...swarmEndpoints.swarmDataRotate.mutationOptions(),
+        onSuccess: enhanced.swarmDataRotate.withInvalidationOnSuccess?.(() => {}),
         label: 'Rotate swarm data',
         success: (result) =>
             result.updatedServices.length === 0
                 ? `Created ${result.name}; no service mounted the old value`
                 : `Rotated to ${result.name} and repointed ${String(result.updatedServices.length)} ${result.updatedServices.length === 1 ? 'service' : 'services'}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useRemoveSwarmData() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        swarmEndpoints,
+        swarmInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.removeSwarmData.mutationOptions(),
+        ...swarmEndpoints.swarmDataRemove.mutationOptions(),
+        onSuccess: enhanced.swarmDataRemove.withInvalidationOnSuccess?.(() => {}),
         label: 'Remove swarm data',
         success: 'Removed',
-        invalidate: NETWORK,
     })
 }
 
 export function useMountSwarmData() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        swarmEndpoints,
+        swarmInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.mountSwarmData.mutationOptions(),
+        ...swarmEndpoints.swarmDataMount.mutationOptions(),
+        onSuccess: enhanced.swarmDataMount.withInvalidationOnSuccess?.(() => {}),
         label: 'Mount swarm data',
         success: (result) => `Mounted on ${result.serviceName}`,
-        invalidate: NETWORK,
     })
 }
 
 export function useUnmountSwarmData() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        swarmEndpoints,
+        swarmInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.network.unmountSwarmData.mutationOptions(),
+        ...swarmEndpoints.swarmDataUnmount.mutationOptions(),
+        onSuccess: enhanced.swarmDataUnmount.withInvalidationOnSuccess?.(() => {}),
         label: 'Unmount swarm data',
         success: (result) => `Unmounted from ${result.serviceName}`,
-        invalidate: NETWORK,
     })
 }

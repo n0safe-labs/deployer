@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     StorageFailure,

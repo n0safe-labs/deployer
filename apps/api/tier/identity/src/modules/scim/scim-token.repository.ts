@@ -6,7 +6,7 @@ import { Context, Effect } from 'effect'
 import {
     scimTokens,
     type ScimTokenRow,
-} from '@deployer/nest-schema/global/identity/scim'
+} from '@deployer/schema/global/identity/scim'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { nodeMeshConfig } from '@deployer/nest-schema/local'
+import { nodeMeshConfig } from '@deployer/schema/local'
 import type {
     LocalDatabaseError,
     LocalDatabaseShape,

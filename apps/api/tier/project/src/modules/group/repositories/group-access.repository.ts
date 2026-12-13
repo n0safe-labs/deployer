@@ -6,12 +6,12 @@ import { fromAbortable } from '@n0safe-labs/effect-core'
 import {
     projectCollaborators,
     projects,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     groupGrants,
     groups,
     type GroupGrantRow,
-} from '@deployer/nest-schema/global/project/group'
+} from '@deployer/schema/global/project/group'
 
 import { DatabasePort } from '@project/core/database/database.port'
 

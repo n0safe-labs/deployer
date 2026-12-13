@@ -7,10 +7,10 @@ import { useCallback, useEffect } from 'react'
 import type { GroupApplyView, GroupTreeView } from '@deployer/bff-contracts'
 import { notify, toast } from '@deployer/ui/dashboard'
 
-import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { createStore, useStore, type Store } from '@/lib/store'
 
+import { treeEndpoints } from './endpoints'
 import { popHistory, pushHistory } from './history'
 import { treeId } from './state'
 import { EMPTY_TREE, ROOT_ID, type TreeState } from './types'
@@ -266,7 +266,9 @@ export function useTree() {
     const state = useStore(tree)
     const undoable = useStore(historyStore())
     const queryClient = useQueryClient()
-    const query = useQuery(orpc.groups.tree.queryOptions({ input: {} }))
+    const query = useQuery({
+        ...treeEndpoints.groupsTree.queryOptions({ input: {} }),
+    })
 
     useEffect(() => {
         if (query.data !== undefined) tree.set(fromView(query.data, tree.get()))
@@ -276,23 +278,32 @@ export function useTree() {
      * Write `next`, then adopt what the API stored. On failure the browser goes back to `before`
      * and the promise rejects: a screen that owns a dialog or an inline error can say what broke,
      * and nobody is left reading a tree the server refused.
+     *
+     * This is an imperative write, not a TanStack mutation (`apply` /
+     * `applyPersisted` are fire-and-forget and awaited saves, not mutation
+     * hooks), so it calls `groupsSave` directly: success adopts the saved
+     * tree into the cache instead of invalidating it, and failure keeps the
+     * manual tree invalidation below. The declared `groupsSave` entry in
+     * `treeInvalidations` is for cross-domain callers.
      */
     const commit = useCallback(
         async (next: TreeState, before: TreeState) => {
             tree.set(next)
             try {
-                const saved = await orpcClient.groups.save(toApply(next))
+                const saved = await treeEndpoints.groupsSave.call(toApply(next))
                 // Keep the cache in step, or a screen mounted later would restore the old tree.
                 queryClient.setQueryData(
-                    orpc.groups.tree.queryOptions({ input: {} }).queryKey,
+                    treeEndpoints.groupsTree.queryOptions({ input: {} })
+                        .queryKey,
                     saved
                 )
                 tree.set(fromView(saved, tree.get()))
             } catch (error) {
                 tree.set(before)
                 void queryClient.invalidateQueries({
-                    queryKey: orpc.groups.tree.queryOptions({ input: {} })
-                        .queryKey,
+                    queryKey: treeEndpoints.groupsTree.queryOptions({
+                        input: {},
+                    }).queryKey,
                 })
                 throw error
             }

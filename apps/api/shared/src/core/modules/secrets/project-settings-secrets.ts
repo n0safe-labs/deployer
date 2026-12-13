@@ -2,8 +2,8 @@ import {
     decryptSecret,
     encryptSecret,
     isSealedValue,
-} from '@deployer/nest-schema/codecs/codec-registry'
-import type { PgQueryable } from '@deployer/nest-schema/codecs/reseal'
+} from '@deployer/schema/codecs/codec-registry'
+import type { PgQueryable } from '@deployer/schema/codecs/reseal'
 
 /**
  * PROJ-022: the two secrets that live in `projects.settings` JSONB.

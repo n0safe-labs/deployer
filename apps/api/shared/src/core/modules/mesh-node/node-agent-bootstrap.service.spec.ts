@@ -6,7 +6,9 @@ import type { NodeDoorClient } from '@deployer/mesh-client'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import {
+    classifyDoorProbeError,
     isDockerSocketMissing,
+    NODE_DOOR_PROBE_TIMEOUT_MS,
     NodeAgentBootstrap,
     supervisesNodeAgent,
 } from './node-agent-bootstrap.service'
@@ -187,6 +189,93 @@ describe('declared public address (NET-057)', () => {
 
         // The warning is the only surface here: the pass must still resolve, not fail over a declaration it cannot use.
         await expect(Effect.runPromise(shape.ensure())).resolves.toBeUndefined()
+    })
+})
+
+/**
+ * NET-047: a door that misses one probe is a busy agent, not a hung one. The
+ * supervision pass must see a RUN of misses before it restarts the container.
+ */
+describe('agent supervision restart budget', () => {
+    function fixture() {
+        const restart = vi.fn(() => Effect.void)
+        const startedAt = new Date(Date.now() - 10 * 60_000).toISOString()
+        const docker = {
+            containers: {
+                inspect: vi.fn(() =>
+                    Effect.succeed({
+                        Id: 'agent-1',
+                        State: { Running: true, StartedAt: startedAt },
+                        Config: { Image: 'agent:v2', Labels: {}, Env: [] },
+                    })
+                ),
+                create: vi.fn(() => Effect.succeed({ id: 'agent-1' })),
+                start: vi.fn(() => Effect.void),
+                removeIfExists: vi.fn(() => Effect.void),
+                restart,
+            },
+            images: {
+                exists: vi.fn(() => Effect.succeed(true)),
+                pull: vi.fn(() => Effect.void),
+            },
+            swarmNodes: { list: vi.fn(() => Effect.succeed([])) },
+        } as unknown as DockerEngineShape
+        const shape = new NodeAgentBootstrap.live(
+            docker,
+            {
+                find: () =>
+                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
+            } as unknown as NodeConfigRepositoryShape,
+            null,
+            {
+                labels: () => Promise.resolve({}),
+                view: () => Promise.resolve(null),
+                status: () => Promise.resolve(null),
+            } as unknown as NodeDoorClient,
+            {
+                read: () => Effect.succeed('agent:v2'),
+            } as unknown as ClusterSettingsShape,
+            {
+                swarmMode: () => 'false',
+                image: () => 'agent:v2',
+                doorSocket: () => '/run/node-agent.sock',
+            }
+        )
+        return { shape, restart }
+    }
+
+    it('does not restart on the first or second unanswered probe', async () => {
+        const { shape, restart } = fixture()
+
+        await Effect.runPromise(shape.supervise())
+        await Effect.runPromise(shape.supervise())
+
+        expect(restart).not.toHaveBeenCalled()
+    })
+
+    it('restarts on the third consecutive unanswered probe', async () => {
+        const { shape, restart } = fixture()
+
+        await Effect.runPromise(shape.supervise())
+        await Effect.runPromise(shape.supervise())
+        await Effect.runPromise(shape.supervise())
+
+        expect(restart).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('classifyDoorProbeError', () => {
+    it('gives a busy agent more than a second to answer its door', () => {
+        expect(NODE_DOOR_PROBE_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000)
+        expect(NODE_DOOR_PROBE_TIMEOUT_MS).toBeLessThanOrEqual(15_000)
+    })
+
+    it('separates a timeout from a refused socket for the restart log', () => {
+        expect(classifyDoorProbeError({ code: 'ETIMEDOUT' })).toBe('timeout')
+        expect(classifyDoorProbeError({ code: 'ECONNREFUSED' })).toBe(
+            'refused'
+        )
+        expect(classifyDoorProbeError({ code: 'ENOENT' })).toBe('missing')
     })
 })
 

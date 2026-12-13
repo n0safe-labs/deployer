@@ -51,6 +51,8 @@ const DATABASE: HaDatabaseRecord = {
     status: 'running',
     publicPort: null,
     publicPortExpiresAt: null,
+    cpuLimitMillicores: null,
+    memoryLimitMb: null,
     metadata: null,
     createdAt: NOW,
     updatedAt: NOW,

@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import { createModuleContext } from '@deployer/nest-effect'
-import type { PgQueryable } from '@deployer/nest-schema/codecs/reseal'
+import type { PgQueryable } from '@deployer/schema/codecs/reseal'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { GLOBAL_DATABASE_POOL } from '@deployer/shared/core/modules/database/database-connection'
 import { storedSecretsReport } from '@deployer/shared/core/modules/secrets/stored-secrets'

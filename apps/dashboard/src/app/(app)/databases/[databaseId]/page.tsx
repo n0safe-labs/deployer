@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import {
@@ -22,7 +22,6 @@ import {
 import { DatabaseBranchPanel } from '@/domains/databases/components/database-branch-panel'
 import {
     useDatabase,
-    useDeleteDatabase,
     useRestartDatabase,
     useStartDatabase,
     useStopDatabase,
@@ -37,11 +36,13 @@ import { BackupsTab } from './_components/backups-tab'
 import { ConnectionTab } from './_components/connection-tab'
 import { HaTab } from './_components/ha-tab'
 import { ImportDumpSheet } from './_components/import-dump-sheet'
+import { LifecycleTab } from './_components/lifecycle-tab'
 import { OverviewTab } from './_components/overview-tab'
 import { PitrTab } from './_components/pitr-tab'
 
 const TABS = [
     'overview',
+    'lifecycle',
     'connection',
     'backups',
     'branches',
@@ -50,7 +51,7 @@ const TABS = [
 ] as const
 const VIEW = { tab: param.oneOf(TABS, 'overview') }
 
-type Action = 'start' | 'stop' | 'restart' | 'delete'
+type Action = 'start' | 'stop' | 'restart'
 
 const COPY: Record<
     Action,
@@ -74,27 +75,17 @@ const COPY: Record<
             'The runtime stops the service and starts the same one again. Open connections drop for a few seconds; the data volume is kept.',
         confirm: 'Restart database',
     },
-    delete: {
-        title: (name) => `Delete ${name}?`,
-        consequence:
-            'The runtime attempts to remove the database Swarm service; Docker removal errors are swallowed, so the service may remain. The data volume is kept, so this is not a data-destruction step; remove the volume yourself when you are sure. The project service entry that lists the database is left in place.',
-        confirm: 'Delete database',
-    },
 }
 
 export default function DatabasePage() {
     const params = useParams<{ databaseId: string }>()
     const databaseId = params.databaseId
-    const router = useRouter()
     const queryClient = useQueryClient()
     const { state, set } = useUrlState(VIEW)
     const query = useDatabase(databaseId)
     const start = useStartDatabase()
     const stop = useStopDatabase()
     const restart = useRestartDatabase()
-    const remove = useDeleteDatabase(() => {
-        router.push('/databases')
-    })
     const [action, setAction] = useState<Action | null>(null)
     const [importOpen, setImportOpen] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
@@ -167,8 +158,7 @@ export default function DatabasePage() {
     }
 
     const database = query.data
-    const actionPending =
-        start.pending || stop.pending || restart.pending || remove.pending
+    const actionPending = start.pending || stop.pending || restart.pending
     const actionCopy = action === null ? null : COPY[action]
 
     const items = [
@@ -207,7 +197,9 @@ export default function DatabasePage() {
             separatorBefore: true,
             disabled: database.status === 'removing',
             onSelect: () => {
-                setAction('delete')
+                // A delete needs the plan's one-shot token; the lifecycle tab
+                // owns that flow, and no direct DELETE is routed from here.
+                set({ tab: 'lifecycle' })
             },
         },
     ]
@@ -260,6 +252,7 @@ export default function DatabasePage() {
                 }}
                 options={[
                     { value: 'overview', label: 'Overview' },
+                    { value: 'lifecycle', label: 'Lifecycle' },
                     { value: 'connection', label: 'Connection' },
                     { value: 'backups', label: 'Backup executions' },
                     { value: 'branches', label: 'Branches' },
@@ -270,6 +263,9 @@ export default function DatabasePage() {
 
             {state.tab === 'overview' ? (
                 <OverviewTab database={database} />
+            ) : null}
+            {state.tab === 'lifecycle' ? (
+                <LifecycleTab database={database} />
             ) : null}
             {state.tab === 'connection' ? (
                 <ConnectionTab
@@ -299,16 +295,9 @@ export default function DatabasePage() {
                         if (!open) setAction(null)
                     }}
                     title={actionCopy.title(database.name)}
-                    consequence={
-                        action === 'delete'
-                            ? `${actionCopy.consequence} The volume is ${database.volumeName}.`
-                            : actionCopy.consequence
-                    }
+                    consequence={actionCopy.consequence}
                     confirmLabel={actionCopy.confirm}
-                    destructive={action !== 'delete' ? false : undefined}
-                    confirmPhrase={
-                        action === 'delete' ? database.name : undefined
-                    }
+                    destructive={false}
                     pending={actionPending}
                     onConfirm={async () => {
                         if (action === null) return
@@ -316,10 +305,8 @@ export default function DatabasePage() {
                             await start.mutateAsync(database.id)
                         } else if (action === 'stop') {
                             await stop.mutateAsync(database.id)
-                        } else if (action === 'restart') {
-                            await restart.mutateAsync(database.id)
                         } else {
-                            await remove.mutateAsync(database.id)
+                            await restart.mutateAsync(database.id)
                         }
                         setAction(null)
                     }}

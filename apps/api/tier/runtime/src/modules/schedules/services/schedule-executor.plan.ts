@@ -51,6 +51,8 @@ export type ScheduleJobSpec = {
     readonly timeoutSeconds: number
     readonly ttlSeconds: number
     readonly retries: number
+    /** Base delay between attempts; the executor doubles it per attempt, capped. */
+    readonly retryBackoffSeconds?: number
 }
 
 export type ScheduleMountPlan = {
@@ -85,6 +87,8 @@ export type ScheduleContainerPlan = {
     readonly ttlMs: number
     /** 1 + `retries`, applied to each step. */
     readonly attempts: number
+    /** Base retry delay in seconds; 0 means retry immediately. */
+    readonly retryBackoffSeconds: number
     /**
      * True when this engine is an active Swarm manager: each step then runs as a
      * one-shot Swarm service instead of a node-local container. The decision lives
@@ -260,6 +264,10 @@ export function buildScheduleContainerPlan(input: {
             mounts,
             ttlMs: ttlSeconds * 1000,
             attempts: 1 + Math.max(0, Math.trunc(schedule.retries)),
+            retryBackoffSeconds: Math.min(
+                3600,
+                Math.max(0, Math.trunc(schedule.retryBackoffSeconds ?? 0))
+            ),
             swarm: input.swarmActive === true,
         },
     }

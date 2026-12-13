@@ -1,20 +1,20 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { registriesEndpoints } from './endpoints'
+import { registriesInvalidations } from './invalidations'
 import {
     countImages,
     type Registry,
     type RegistryProbe,
     type RegistryValues,
 } from './model'
-
-const REGISTRIES_SCOPE = [orpc.registries.key()] as const
 
 /**
  * Data hooks for Settings → Registries. Reads keep their rows while they refetch, and every
@@ -25,7 +25,7 @@ const REGISTRIES_SCOPE = [orpc.registries.key()] as const
 /** The saved credentials, as fleet holds them. */
 export function useRegistries() {
     return useQuery({
-        ...orpc.registries.list.queryOptions(),
+        ...registriesEndpoints.list.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -56,8 +56,18 @@ export function useRegistryImageCounts(
 export function useTestRegistry(
     onResult?: (id: string, probe: RegistryProbe) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.registries.check.mutationOptions(),
+        ...enhanced.check.mutationOptions({
+            onSuccess: (probe, variables) => {
+                onResult?.(variables.params.id, probe)
+            },
+        }),
         label: 'Test connection',
         success: (probe) =>
             `The registry answered${
@@ -70,9 +80,6 @@ export function useTestRegistry(
             (probe.status === null
                 ? 'The registry did not answer.'
                 : `The registry answered HTTP ${String(probe.status)}.`),
-        onSuccess: (probe, variables) => {
-            onResult?.(variables.params.id, probe)
-        },
     })
 }
 
@@ -81,6 +88,12 @@ export function useSaveRegistry(
     editing: Registry | null,
     onSaved?: () => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast<Registry, Error, RegistryValues>({
         label: editing ? 'Save registry' : 'Add registry',
         success: (saved) =>
@@ -93,12 +106,12 @@ export function useSaveRegistry(
                 isActive: values.isActive,
             }
             if (editing === null) {
-                return orpcClient.registries.create({
+                return registriesEndpoints.create.call({
                     ...base,
                     password: values.password,
                 })
             }
-            return orpcClient.registries.update({
+            return registriesEndpoints.update.call({
                 params: { id: editing.id },
                 body: {
                     ...base,
@@ -109,17 +122,23 @@ export function useSaveRegistry(
                 },
             })
         },
-        invalidate: REGISTRIES_SCOPE,
-        onSuccess: () => {
-            onSaved?.()
-        },
+        // create and update carry the identical registries-scope invalidation;
+        // the wrapper is picked for the branch this hook instance writes.
+        onSuccess:
+            editing === null
+                ? enhanced.create.withInvalidationOnSuccess(() => {
+                      onSaved?.()
+                  })
+                : enhanced.update.withInvalidationOnSuccess(() => {
+                      onSaved?.()
+                  }),
     })
 }
 
 /** Which services still pull from this host; the delete dialog names them. */
 export function useRegistryDependants(id: string | null) {
     return useQuery({
-        ...orpc.registries.dependants.queryOptions({
+        ...registriesEndpoints.dependants.queryOptions({
             input: { params: { id: id ?? '' } },
         }),
         enabled: id !== null && id !== '',
@@ -127,11 +146,16 @@ export function useRegistryDependants(id: string | null) {
 }
 
 export function useDeleteRegistry() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.registries.remove.mutationOptions(),
+        ...enhanced.remove.mutationOptions(),
         label: 'Delete registry',
         success: 'Registry deleted',
-        invalidate: REGISTRIES_SCOPE,
     })
 }
 
@@ -144,36 +168,60 @@ export function useDeleteRegistry() {
  */
 export function useEmbeddedRegistry() {
     return useQuery({
-        ...orpc.registries.embeddedStatus.queryOptions({ input: {} }),
+        ...registriesEndpoints.embeddedStatus.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
 
 export function useEnableEmbeddedRegistry() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Enable embedded registry',
         success: 'Embedded registry enabled',
-        mutationFn: () => orpcClient.registries.embeddedEnable({}),
-        invalidate: REGISTRIES_SCOPE,
+        mutationFn: () => registriesEndpoints.embeddedEnable.call({}),
+        onSuccess: enhanced.embeddedEnable.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useDisableEmbeddedRegistry() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Disable embedded registry',
         success: 'Embedded registry disabled',
-        mutationFn: () => orpcClient.registries.embeddedDisable({}),
-        invalidate: REGISTRIES_SCOPE,
+        mutationFn: () => registriesEndpoints.embeddedDisable.call({}),
+        onSuccess: enhanced.embeddedDisable.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 /** The answer carries the username and time only; the generated password is sealed. */
 export function useRotateEmbeddedRegistry() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registriesEndpoints,
+        registriesInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Rotate embedded registry credential',
         success: (result) => `Credential rotated for ${result.username}`,
-        mutationFn: () => orpcClient.registries.embeddedRotate({}),
-        invalidate: REGISTRIES_SCOPE,
+        mutationFn: () => registriesEndpoints.embeddedRotate.call({}),
+        onSuccess: enhanced.embeddedRotate.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -184,7 +232,7 @@ export function useTestEmbeddedRegistry() {
             result.reachable
                 ? 'The embedded registry answered'
                 : 'The embedded registry did not answer',
-        mutationFn: () => orpcClient.registries.embeddedTest({}),
+        mutationFn: () => registriesEndpoints.embeddedTest.call({}),
     })
 }
 
@@ -197,7 +245,7 @@ export function useTestEmbeddedRegistry() {
  */
 export function useRegistryRepositories(registryId: string | null, q: string) {
     return useInfiniteQuery({
-        ...orpc.registries.repositories.infiniteOptions({
+        ...registriesEndpoints.repositories.infiniteOptions({
             input: (cursor: string | undefined) => ({
                 query: {
                     id: registryId ?? '',
@@ -217,7 +265,7 @@ export function useRegistryRepositories(registryId: string | null, q: string) {
 /** Tags of one repository, paged by the registry's lexical cursor. */
 export function useRegistryTags(registryId: string | null, repository: string) {
     return useInfiniteQuery({
-        ...orpc.registries.tags.infiniteOptions({
+        ...registriesEndpoints.tags.infiniteOptions({
             input: (cursor: string | undefined) => ({
                 query: {
                     id: registryId ?? '',
@@ -244,7 +292,7 @@ export function useRegistryManifest(
     reference: string | null
 ) {
     return useQuery({
-        ...orpc.registries.manifest.queryOptions({
+        ...registriesEndpoints.manifest.queryOptions({
             input: {
                 query: {
                     id: registryId ?? '',

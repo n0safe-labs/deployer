@@ -10,8 +10,11 @@ import {
 } from '@deployer/bff-contracts/modules/group-access'
 import { toast } from '@deployer/ui/dashboard'
 
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
+
+import { treeEndpoints } from './endpoints'
+import { treeInvalidations } from './invalidations'
 
 import type { QueryKey } from '@tanstack/react-query'
 
@@ -19,7 +22,10 @@ import type { QueryKey } from '@tanstack/react-query'
  * Group access through the BFF's `groupAccess` namespace.
  *
  * `groupAccess.list` owns the grants set on one group; `groupAccess.effective` adds the ones
- * inherited from above. A write invalidates both.
+ * inherited from above. A write invalidates both: on success through
+ * `treeInvalidations`, and on failure through the manual call kept in each
+ * `onError` below (the old `onSettled` invalidation, preserved because a
+ * refused write must still refresh the list it optimistically changed).
  */
 export { groupRoleSchema }
 export type { GroupGrantView, GroupRole }
@@ -69,16 +75,18 @@ function optimisticId(): string {
 }
 
 function listKey(groupId: string): QueryKey {
-    return orpc.groupAccess.list.queryKey({ input: { params: { groupId } } })
+    return treeEndpoints.groupAccessList.queryKey({
+        input: { params: { groupId } },
+    })
 }
 
 /** The list, the inherited view and the person view all move when one grant changes. */
 function invalidateGroupAccess(queryClient: ReturnType<typeof useQueryClient>) {
     void queryClient.invalidateQueries({
-        queryKey: orpc.groupAccess.list.key(),
+        queryKey: treeEndpoints.groupAccessList.key(),
     })
     void queryClient.invalidateQueries({
-        queryKey: orpc.groupAccess.effective.key(),
+        queryKey: treeEndpoints.groupAccessEffective.key(),
     })
 }
 
@@ -86,23 +94,23 @@ function invalidateGroupAccess(queryClient: ReturnType<typeof useQueryClient>) {
 
 /** The grants held directly on this group. */
 export function useGroupAccessGrants(groupId: string) {
-    return useQuery(
-        orpc.groupAccess.list.queryOptions({
+    return useQuery({
+        ...treeEndpoints.groupAccessList.queryOptions({
             input: { params: { groupId } },
-        })
-    )
+        }),
+    })
 }
 
 /** What reaches this group: everyone when `userId` is omitted, one person otherwise. */
 export function useGroupEffectiveAccess(groupId: string, userId?: string) {
-    return useQuery(
-        orpc.groupAccess.effective.queryOptions({
+    return useQuery({
+        ...treeEndpoints.groupAccessEffective.queryOptions({
             input: {
                 params: { groupId },
                 query: userId === undefined || userId === '' ? {} : { userId },
             },
-        })
-    )
+        }),
+    })
 }
 
 // ── writes ───────────────────────────────────────────────────────────────────
@@ -113,8 +121,35 @@ export function useGroupEffectiveAccess(groupId: string, userId?: string) {
  */
 export function useGrantGroupAccess() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        treeEndpoints,
+        treeInvalidations,
+        queryClient
+    )
+    const createOptions = enhanced.groupAccessCreate.mutationOptions({
+        onSuccess: (grant, _input, context) => {
+            const createContext = context as CreateContext
+            queryClient.setQueryData<GroupGrantList>(
+                createContext.key,
+                (current) =>
+                    current === undefined
+                        ? current
+                        : {
+                              grants: current.grants.map((entry) =>
+                                  entry.id === createContext.id ? grant : entry
+                              ),
+                          }
+            )
+            toast.success('Access granted')
+        },
+    })
     return useMutation<GroupGrantView, Error, GroupGrantInput, CreateContext>({
-        ...orpc.groupAccess.create.mutationOptions(),
+        // `enhanced` erases the leaf's mutation-context generic, so only
+        // `mutationFn`/`onSuccess` are taken from it (typed by `useMutation`
+        // above); `onMutate`/`onError` sit beside them so `CreateContext`
+        // types the optimistic-update callbacks.
+        mutationFn: createOptions.mutationFn,
+        onSuccess: createOptions.onSuccess,
         onMutate: async (input) => {
             const key = listKey(input.groupId)
             await queryClient.cancelQueries({ queryKey: key })
@@ -155,20 +190,6 @@ export function useGrantGroupAccess() {
                 }
             }
             toast.error(error.message)
-        },
-        onSuccess: (grant, _input, context) => {
-            queryClient.setQueryData<GroupGrantList>(context.key, (current) =>
-                current === undefined
-                    ? current
-                    : {
-                          grants: current.grants.map((entry) =>
-                              entry.id === context.id ? grant : entry
-                          ),
-                      }
-            )
-            toast.success('Access granted')
-        },
-        onSettled: () => {
             invalidateGroupAccess(queryClient)
         },
     })
@@ -177,22 +198,34 @@ export function useGrantGroupAccess() {
 /** Change the role on one direct grant. The table's role cell moves immediately. */
 export function useUpdateGroupAccess() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        treeEndpoints,
+        treeInvalidations,
+        queryClient
+    )
     return useMutation<GroupGrantAck, Error, UpdateVariables, ListContext>({
-        ...orpc.groupAccess.update.mutationOptions(),
+        // As in `useGrantGroupAccess`: `onSuccess` goes through
+        // `mutationOptions` for invalidation; `onMutate`/`onError` sit
+        // beside the spread so `ListContext` types them.
+        ...enhanced.groupAccessUpdate.mutationOptions({
+            onSuccess: () => {
+                toast.success('Access changed')
+            },
+        }),
         onMutate: async (input) => {
             await queryClient.cancelQueries({
-                queryKey: orpc.groupAccess.list.key(),
+                queryKey: treeEndpoints.groupAccessList.key(),
             })
             const snapshots: GrantListSnapshot[] = queryClient
                 .getQueriesData<GroupGrantList>({
-                    queryKey: orpc.groupAccess.list.key(),
+                    queryKey: treeEndpoints.groupAccessList.key(),
                 })
                 .map(([key, data]) => ({ key, data }))
             const role = input.body.role
             if (role !== undefined) {
                 const updatedAt = new Date().toISOString()
                 queryClient.setQueriesData<GroupGrantList>(
-                    { queryKey: orpc.groupAccess.list.key() },
+                    { queryKey: treeEndpoints.groupAccessList.key() },
                     (current) =>
                         current === undefined
                             ? current
@@ -212,11 +245,6 @@ export function useUpdateGroupAccess() {
                 queryClient.setQueryData(snapshot.key, snapshot.data)
             }
             toast.error(error.message)
-        },
-        onSuccess: () => {
-            toast.success('Access changed')
-        },
-        onSettled: () => {
             invalidateGroupAccess(queryClient)
         },
     })
@@ -225,19 +253,31 @@ export function useUpdateGroupAccess() {
 /** Remove one direct grant. The row disappears before the request finishes. */
 export function useRemoveGroupAccess() {
     const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        treeEndpoints,
+        treeInvalidations,
+        queryClient
+    )
     return useMutation<GroupGrantAck, Error, RemoveVariables, ListContext>({
-        ...orpc.groupAccess.remove.mutationOptions(),
+        // As in `useGrantGroupAccess`: `onSuccess` goes through
+        // `mutationOptions` for invalidation; `onMutate`/`onError` sit
+        // beside the spread so `ListContext` types them.
+        ...enhanced.groupAccessRemove.mutationOptions({
+            onSuccess: () => {
+                toast.success('Access removed')
+            },
+        }),
         onMutate: async (input) => {
             await queryClient.cancelQueries({
-                queryKey: orpc.groupAccess.list.key(),
+                queryKey: treeEndpoints.groupAccessList.key(),
             })
             const snapshots: GrantListSnapshot[] = queryClient
                 .getQueriesData<GroupGrantList>({
-                    queryKey: orpc.groupAccess.list.key(),
+                    queryKey: treeEndpoints.groupAccessList.key(),
                 })
                 .map(([key, data]) => ({ key, data }))
             queryClient.setQueriesData<GroupGrantList>(
-                { queryKey: orpc.groupAccess.list.key() },
+                { queryKey: treeEndpoints.groupAccessList.key() },
                 (current) =>
                     current === undefined
                         ? current
@@ -254,11 +294,6 @@ export function useRemoveGroupAccess() {
                 queryClient.setQueryData(snapshot.key, snapshot.data)
             }
             toast.error(error.message)
-        },
-        onSuccess: () => {
-            toast.success('Access removed')
-        },
-        onSettled: () => {
             invalidateGroupAccess(queryClient)
         },
     })

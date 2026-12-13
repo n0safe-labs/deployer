@@ -11,13 +11,14 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { serviceConfigEndpoints } from './endpoints'
 
 /** The declared check, current container health and recent deployment outcomes. */
 export function useServiceHealth(serviceId: string) {
     return useQuery({
-        ...orpc.serviceHealth.health.queryOptions({
+        ...serviceConfigEndpoints.health.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
@@ -28,7 +29,7 @@ export function useServiceHealth(serviceId: string) {
 /** The processes, port mappings and containers of the service. */
 export function useServiceComponents(serviceId: string) {
     return useQuery({
-        ...orpc.serviceHealth.components.queryOptions({
+        ...serviceConfigEndpoints.components.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,

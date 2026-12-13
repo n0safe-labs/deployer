@@ -1,14 +1,14 @@
 import { and, asc, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm'
 
-import { appConfig } from '@deployer/nest-schema/global/platform/app-config'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
+} from '@deployer/schema/global/project/deployment'
 import {
     meteringRollups,
     meteringSamples,
-} from '@deployer/nest-schema/global/runtime/metering'
+} from '@deployer/schema/global/runtime/metering'
 import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 

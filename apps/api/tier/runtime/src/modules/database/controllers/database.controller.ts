@@ -11,6 +11,7 @@ import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 import { DatabaseBackupDrillService } from '../services/database-backup-drill.service'
 import { DatabaseBackupService } from '../services/database-backup.service'
+import { ManagedDatabaseLifecycleService } from '../services/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../services/managed-database.service'
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
@@ -166,12 +167,149 @@ export class DatabaseController {
             .use(accessDeferred(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
-                const databases = yield* ManagedDatabaseService
-                const removed = yield* databases.remove(input.params.id)
-                return {
-                    success: true,
-                    message: `Database removed; volume ${removed.volumeName} was kept`,
-                }
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.delete({
+                    databaseId: input.params.id,
+                    confirmationToken: input.body.confirmationToken,
+                    keepVolume: input.body.keepVolume,
+                    actor: callerId(context),
+                })
+            })
+    }
+
+    // ── Lifecycle ledger (C08) ──────────────────────────────────────────────
+
+    @Implement(databaseContract.operations)
+    operations() {
+        return procedure(databaseContract.operations)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.operations({
+                    databaseId: input.params.id,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(databaseContract.operation)
+    operation() {
+        return procedure(databaseContract.operation)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.operation({
+                    databaseId: input.params.id,
+                    operationId: input.params.operationId,
+                })
+            })
+    }
+
+    /** The engine probe is the only thing that may report `ready`. */
+    @Implement(databaseContract.health)
+    health() {
+        return procedure(databaseContract.health)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.health(input.params.id)
+            })
+    }
+
+    @Implement(databaseContract.resize)
+    resize() {
+        return procedure(databaseContract.resize)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.resize({
+                    databaseId: input.params.id,
+                    cpuMillicores: input.body.cpuMillicores,
+                    memoryMb: input.body.memoryMb,
+                    actor: callerId(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.upgradeEngine)
+    upgradeEngine() {
+        return procedure(databaseContract.upgradeEngine)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.upgradeEngine({
+                    databaseId: input.params.id,
+                    image: input.body.image,
+                    actor: callerId(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.rotateCredentials)
+    rotateCredentials() {
+        return procedure(databaseContract.rotateCredentials)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.rotateCredentials({
+                    databaseId: input.params.id,
+                    actor: callerId(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.restore)
+    restore() {
+        return procedure(databaseContract.restore)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.restore({
+                    databaseId: input.params.id,
+                    executionId: input.body.executionId,
+                    actor: callerId(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.deletePlan)
+    deletePlan() {
+        return procedure(databaseContract.deletePlan)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.deletePlan({
+                    databaseId: input.params.id,
+                    actor: callerId(context),
+                })
             })
     }
 
@@ -340,10 +478,11 @@ export class DatabaseController {
             .use(accessDeferred(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
-                const backups = yield* DatabaseBackupService
-                return yield* backups.runBackup({
+                const lifecycle = yield* ManagedDatabaseLifecycleService
+                return yield* lifecycle.backup({
                     databaseId: input.params.id,
                     scheduleId: input.body.scheduleId,
+                    actor: callerId(context),
                 })
             })
     }

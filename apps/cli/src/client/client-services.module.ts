@@ -6,6 +6,7 @@ import { BackupsCommandService } from '../commands/client/backups.service'
 import { ConfigCommandService } from '../commands/client/config.service'
 import { ContainersCommandService } from '../commands/client/containers.service'
 import { DatabasesCommandService } from '../commands/client/databases.service'
+import { DeclarativeCommandService } from '../commands/client/declarative.service'
 import { DeployConfigCommandService } from '../commands/client/deploy-config.service'
 import { DeploymentsCommandService } from '../commands/client/deployments.service'
 import { DomainsCommandService } from '../commands/client/domains.service'
@@ -97,6 +98,10 @@ export function clientServicesModule(config: DeployerConfig) {
                 useClass: DatabasesCommandService.live,
             },
             {
+                provide: DeclarativeCommandService,
+                useClass: DeclarativeCommandService.live,
+            },
+            {
                 provide: BackupsCommandService,
                 useClass: BackupsCommandService.live,
             },
@@ -126,6 +131,7 @@ export function clientServicesModule(config: DeployerConfig) {
             WhoamiCommandService,
             DomainsCommandService,
             DatabasesCommandService,
+            DeclarativeCommandService,
             BackupsCommandService,
             AccessCommandService,
             AuditCommandService,

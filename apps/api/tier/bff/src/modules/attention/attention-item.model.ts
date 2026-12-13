@@ -2,7 +2,7 @@ import type { InboxAttentionItem } from '@deployer/bff-contracts'
 import type {
     AttentionItemKind,
     AttentionItemSourceType,
-} from '@deployer/nest-schema/global/platform/attention-item'
+} from '@deployer/schema/global/platform/attention-item'
 
 /** The two levels the whole product renders; a third rendered no differently. */
 export type AttentionSeverity = 'blocking' | 'action'

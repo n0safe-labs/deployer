@@ -387,6 +387,7 @@ class DockerImageSecurityScanServiceImpl {
             }
 
             const completion = { seen: false }
+            const failure = { seen: false, error: null as string | null }
 
             yield* fromAbortable(
                 async (signal) => {
@@ -399,6 +400,19 @@ class DockerImageSecurityScanServiceImpl {
                                 onEvent: (event) => {
                                     if (signal.aborted) return
                                     this.emit(active, event)
+
+                                    // A session-level error (scanner === null), such as
+                                    // every vulnerability scanner failing, has no
+                                    // `complete` event behind it; the runtime activity
+                                    // must end in `scan_error`, not in the
+                                    // `scan_complete` fallback below.
+                                    if (
+                                        event.type === 'error' &&
+                                        event.scanner === null
+                                    ) {
+                                        failure.seen = true
+                                        failure.error = event.payload.error
+                                    }
 
                                     if (
                                         event.type !== 'complete' &&
@@ -454,11 +468,28 @@ class DockerImageSecurityScanServiceImpl {
             )
 
             if (!completion.seen) {
-                this.publishImageScanRuntimeEvent(imageId, 'scan_complete', {
-                    state: 'completed',
-                    cached: false,
-                    subscribers: String(active.subscriberCount),
-                })
+                if (failure.seen) {
+                    this.publishImageScanRuntimeEvent(imageId, 'scan_error', {
+                        state: 'error',
+                        cached: false,
+                        error: failure.error ?? 'Security scan failed',
+                        subscribers: String(active.subscriberCount),
+                        progress: null,
+                        stage: 'error',
+                        scanner: null,
+                        message: 'Security scan failed',
+                    })
+                } else {
+                    this.publishImageScanRuntimeEvent(
+                        imageId,
+                        'scan_complete',
+                        {
+                            state: 'completed',
+                            cached: false,
+                            subscribers: String(active.subscriberCount),
+                        }
+                    )
+                }
             }
         }).pipe(
             // The scan reports its failure as an event, so the stream ends normally:

@@ -49,6 +49,7 @@ const updateBody = z
 export const organizationListContract = organizationOps
     .list()
     .path('/organizations')
+    .input(z.object({}).optional())
     .output(
         z.object({
             data: z.array(organizationSchema),

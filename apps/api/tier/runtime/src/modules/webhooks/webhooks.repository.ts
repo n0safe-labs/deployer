@@ -4,7 +4,7 @@ import {
     webhookDeliveries,
     webhookDeliveryAttempts,
     webhookSubscriptions,
-} from '@deployer/nest-schema/global/runtime/webhook'
+} from '@deployer/schema/global/runtime/webhook'
 import type {
     WebhookDeliveryStatus,
     WebhookRetryPolicy,

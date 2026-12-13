@@ -4,13 +4,13 @@ import { eq, sql } from 'drizzle-orm'
 import { Effect, Exit, Fiber } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { DEFAULT_ORGANIZATION_ID } from '@deployer/nest-schema/global/identity/index'
+import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
 import {
     projects,
     services,
-} from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
-import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+} from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,

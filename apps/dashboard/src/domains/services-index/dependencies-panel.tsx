@@ -12,8 +12,9 @@ import {
     Select,
 } from '@deployer/ui/dashboard'
 
-import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+
+import { servicesIndexEndpoints } from './endpoints'
 
 import {
     useAddServiceDependency,
@@ -54,7 +55,7 @@ export function ServiceDependenciesPanel({
     const dependencies = useServiceDependencies(serviceId)
     const graph = useServiceDependencyGraph(serviceId)
     const siblings = useQuery({
-        ...orpc.projects.get.queryOptions({
+        ...servicesIndexEndpoints.projectsGet.queryOptions({
             input: { params: { projectId } },
         }),
         staleTime: 30_000,

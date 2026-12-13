@@ -6,7 +6,7 @@
  * A package's `exports` map is CLOSED: a subpath that is not declared does not
  * fall back to directory resolution, so
  *
- *   @deployer/nest-schema/global/runtime
+ *   @deployer/schema/global/runtime
  *
  * fails even though `dist/esm/global/runtime/` exists as a directory — the
  * wildcard expands to `dist/esm/global/runtime.mjs`, which is not a file.
@@ -219,7 +219,7 @@ function resolveExport(pkg: PackageExports, subpath: string): string | null {
 
 const packages = readPackages()
 
-/** `@deployer/nest-schema/global/runtime` -> `@deployer/nest-schema` + subpath. */
+/** `@deployer/schema/global/runtime` -> `@deployer/schema` + subpath. */
 function splitSpecifier(specifier: string): { pkg: string; subpath: string } {
     const parts = specifier.split('/')
     return {

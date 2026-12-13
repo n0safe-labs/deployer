@@ -10,15 +10,18 @@
  * both read real procedures now. Nothing here is a sample.
  */
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import type { ProjectServiceView } from '@deployer/bff-contracts'
 
 import { useService } from '@/domains/services/hooks'
-import { orpc, orpcClient } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { serviceConfigEndpoints } from './endpoints'
+import { serviceConfigInvalidations } from './invalidations'
 
 import type { ServiceIdentity } from './model'
 
@@ -55,7 +58,7 @@ export function useServiceIdentity(serviceId: string) {
 
 export function useRevisions(serviceId: string) {
     return useQuery({
-        ...orpc.services.historyRevisions.queryOptions({
+        ...serviceConfigEndpoints.historyRevisions.queryOptions({
             input: { params: { serviceId }, query: { limit: 50 } },
         }),
         placeholderData: keepPreviousData,
@@ -65,7 +68,7 @@ export function useRevisions(serviceId: string) {
 /** The selected revision's changes against its parent; idle until a row is picked. */
 export function useRevisionDiff(serviceId: string, revisionId: string | null) {
     return useQuery({
-        ...orpc.services.revisionDiff.queryOptions({
+        ...serviceConfigEndpoints.revisionDiff.queryOptions({
             input: { params: { serviceId, revisionId: revisionId ?? '' } },
         }),
         enabled: revisionId !== null,
@@ -73,28 +76,42 @@ export function useRevisionDiff(serviceId: string, revisionId: string | null) {
 }
 
 export function useRestoreRevision(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Restore revision',
         success: (restored) =>
             `Configuration restored as ${restored.revisionId}`,
         mutationFn: (revisionId: string) =>
-            orpcClient.services.restoreRevision({
+            serviceConfigEndpoints.restoreRevision.call({
                 params: { serviceId, revisionId },
             }),
-        invalidate: [orpc.services.key()],
+        onSuccess: enhanced.restoreRevision.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 /** The project manifest as YAML, generated from live state. */
 export function useDeclaredManifest(serviceId: string) {
     return useQuery({
-        ...orpc.services.manifest.queryOptions({
+        ...serviceConfigEndpoints.manifest.queryOptions({
             input: { params: { serviceId } },
         }),
     })
 }
 
 export function useApplyManifest(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Apply manifest',
         success: (result) =>
@@ -102,17 +119,19 @@ export function useApplyManifest(serviceId: string) {
                 ? 'Applied 1 change'
                 : `Applied ${String(result.applied)} changes`,
         mutationFn: (text: string) =>
-            orpcClient.services.applyManifest({
+            serviceConfigEndpoints.applyManifest.call({
                 params: { serviceId },
                 body: { text },
             }),
-        invalidate: [orpc.services.key()],
+        onSuccess: enhanced.applyManifest.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useDrift(serviceId: string, environmentId?: string) {
     return useQuery({
-        ...orpc.services.historyDrift.queryOptions({
+        ...serviceConfigEndpoints.historyDrift.queryOptions({
             input: {
                 params: { serviceId },
                 // The query object is required; the environment is optional, and
@@ -128,39 +147,69 @@ export function useDrift(serviceId: string, environmentId?: string) {
 
 export function useDeployHook(serviceId: string) {
     return useQuery({
-        ...orpc.services.deployHook.queryOptions({
+        ...serviceConfigEndpoints.deployHook.queryOptions({
             input: { params: { serviceId } },
         }),
     })
 }
 
 export function useCreateDeployHook(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create deploy hook',
         success:
             'Deploy hook created. Copy the token now; it is not shown again.',
         mutationFn: () =>
-            orpcClient.services.createDeployHook({ params: { serviceId } }),
-        invalidate: [orpc.services.key()],
+            serviceConfigEndpoints.createDeployHook.call({
+                params: { serviceId },
+            }),
+        onSuccess: enhanced.createDeployHook.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useRotateDeployHook(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Rotate token',
         success: 'Token rotated. Copy the new one now; it is not shown again.',
         mutationFn: () =>
-            orpcClient.services.createDeployHook({ params: { serviceId } }),
-        invalidate: [orpc.services.key()],
+            serviceConfigEndpoints.createDeployHook.call({
+                params: { serviceId },
+            }),
+        onSuccess: enhanced.createDeployHook.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useRevokeDeployHook(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Revoke deploy hook',
         success: 'Deploy hook revoked. Calls with the old token now fail.',
         mutationFn: () =>
-            orpcClient.services.revokeDeployHook({ params: { serviceId } }),
-        invalidate: [orpc.services.key()],
+            serviceConfigEndpoints.revokeDeployHook.call({
+                params: { serviceId },
+            }),
+        onSuccess: enhanced.revokeDeployHook.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }

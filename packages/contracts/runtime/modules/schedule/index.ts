@@ -6,9 +6,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     serviceScheduleCreateBodySchema,
+    serviceScheduleRunDetailSchema,
+    serviceScheduleRunLogsSchema,
     serviceScheduleRunSchema,
     serviceScheduleSchema,
     serviceScheduleUpdateBodySchema,
+    serviceScheduleValidateInputSchema,
+    serviceScheduleValidationSchema,
 } from './schemas'
 
 /**
@@ -105,6 +109,81 @@ export const scheduleTriggerContract = runOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * Preview an expression with the ONE parser the clock uses.
+ *
+ * A screen that wrote its own cron reader would accept what the server refuses; this
+ * procedure answers the exact sentence the parser produces, plus the next occurrences.
+ */
+const validationOps = standard.zod(
+    serviceScheduleValidationSchema,
+    'scheduleValidation'
+)
+export const scheduleValidateContract = validationOps
+    .create()
+    .path('/schedules/validate')
+    .input((b) => b.body(serviceScheduleValidateInputSchema))
+    .output(serviceScheduleValidationSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Hold the clock without deleting the configuration. Idempotent: pausing an already
+ * paused schedule answers it unchanged instead of bumping the row a second time.
+ */
+export const schedulePauseContract = scheduleOps
+    .create()
+    .path('/schedules/{id}/pause')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(z.object({ reason: z.string().max(200).optional() }))
+    )
+    .output(serviceScheduleSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const scheduleResumeContract = scheduleOps
+    .create()
+    .path('/schedules/{id}/resume')
+    .input((b) => b.params(z.object({ id: z.uuid() })).body(z.object({})))
+    .output(serviceScheduleSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const runDetailOps = standard.zod(
+    serviceScheduleRunDetailSchema,
+    'scheduleRunDetail'
+)
+export const scheduleGetRunContract = runDetailOps
+    .read({ idFieldName: 'runId', idSchema: z.uuid() })
+    .path('/schedules/{id}/runs/{runId}')
+    .input((b) => b.params(z.object({ id: z.uuid(), runId: z.uuid() })))
+    .output(serviceScheduleRunDetailSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const runLogsOps = standard.zod(serviceScheduleRunLogsSchema, 'scheduleRunLogs')
+export const scheduleRunLogsContract = runLogsOps
+    .read({ idFieldName: 'runId', idSchema: z.uuid() })
+    .path('/schedules/{id}/runs/{runId}/logs')
+    .input((b) =>
+        b.params(z.object({ id: z.uuid(), runId: z.uuid() })).query(
+            z.object({
+                afterSequence: z.number().int().min(0).optional(),
+                limit: z.number().int().min(1).max(500).default(200),
+            })
+        )
+    )
+    .output(serviceScheduleRunLogsSchema)
+    .tags('Schedules')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const scheduleContract = oc
     // Paths below are already absolute (`/schedules`, `/schedules/:id`); a prefix here would
     // produce `/schedules/schedules/...` in the OpenAPI walk.
@@ -117,6 +196,11 @@ export const scheduleContract = oc
         listRuns: scheduleListRunsContract,
         runNow: scheduleRunNowContract,
         trigger: scheduleTriggerContract,
+        validate: scheduleValidateContract,
+        pause: schedulePauseContract,
+        resume: scheduleResumeContract,
+        getRun: scheduleGetRunContract,
+        runLogs: scheduleRunLogsContract,
     })
 
 export type ScheduleContract = typeof scheduleContract

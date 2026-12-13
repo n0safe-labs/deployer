@@ -23,6 +23,7 @@ import {
 } from '@deployer/orpc-utils/builder/core/route-builder'
 import {
     BasePluginTransformer,
+    type IsDeclaredInputPart,
     type PluginInfer,
 } from '@deployer/orpc-utils/builder/plugin/base'
 import type {
@@ -89,27 +90,31 @@ export type ZodObjectSchemaOf<TShape extends Record<string, AnySchema>> =
 
 /** Empty-object detection for direct-body collapse. */
 export type ZodIsEmptyObjectSchemaType<T extends AnySchema> =
-    T extends z.ZodObject<infer S>
-        ? [keyof S] extends [never]
-            ? true
-            : false
-        : T extends z.ZodOptional<infer I extends z.ZodType>
-          ? ZodIsEmptyObjectSchemaType<I>
-          : T extends z.ZodUndefined | z.ZodNever
-            ? true
-            : false
+    IsDeclaredInputPart<T> extends true
+        ? false
+        : T extends z.ZodObject<infer S>
+          ? [keyof S] extends [never]
+              ? true
+              : false
+          : T extends z.ZodOptional<infer I extends z.ZodType>
+            ? ZodIsEmptyObjectSchemaType<I>
+            : T extends z.ZodUndefined | z.ZodNever
+              ? true
+              : false
 
 /** Empty-part detection (used to omit keys from the envelope). */
 export type ZodIsEmptyPart<T> =
-    T extends z.ZodObject<infer S>
-        ? [keyof S] extends [never]
-            ? true
-            : false
-        : T extends z.ZodOptional<infer I extends z.ZodType>
-          ? ZodIsEmptyPart<I>
-          : T extends z.ZodUndefined | z.ZodNever
-            ? true
-            : false
+    IsDeclaredInputPart<T> extends true
+        ? false
+        : T extends z.ZodObject<infer S>
+          ? [keyof S] extends [never]
+              ? true
+              : false
+          : T extends z.ZodOptional<infer I extends z.ZodType>
+            ? ZodIsEmptyPart<I>
+            : T extends z.ZodUndefined | z.ZodNever
+              ? true
+              : false
 
 /** Void sentinel. */
 export type ZodVoid = z.ZodUndefined
@@ -312,15 +317,17 @@ export type ZodPluginInfer = PluginInfer & {
     Void: z.ZodUndefined
     IsEmptyPart: <T extends AnySchema>(
         t: T
-    ) => T extends z.ZodObject<infer S>
-        ? [keyof S] extends [never]
-            ? true
-            : false
-        : T extends z.ZodOptional<infer I extends z.ZodType>
-          ? ZodIsEmptyObjectSchemaType<I>
-          : T extends z.ZodUndefined | z.ZodNever
-            ? true
-            : false
+    ) => IsDeclaredInputPart<T> extends true
+        ? false
+        : T extends z.ZodObject<infer S>
+          ? [keyof S] extends [never]
+              ? true
+              : false
+          : T extends z.ZodOptional<infer I extends z.ZodType>
+            ? ZodIsEmptyObjectSchemaType<I>
+            : T extends z.ZodUndefined | z.ZodNever
+              ? true
+              : false
     IsEmptyObjectSchemaType: <T extends AnySchema>(
         t: T
     ) => ZodIsEmptyObjectSchemaType<T>

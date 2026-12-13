@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 
 import type {
@@ -12,10 +12,12 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { usePeople } from '@/domains/access/hooks'
-import { orpc } from '@/lib/orpc'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { accessExtrasEndpoints } from './endpoints'
+import { accessExtrasInvalidations } from './invalidations'
 import {
     buildDirectory,
     resolveActor,
@@ -89,7 +91,6 @@ export function useActorNames(): ActorNames {
 // ── Access review (REAL: persisted campaigns) ────────────────────────────────
 
 /** Every review mutation refreshes the same scope: the list counters and the open detail. */
-const REVIEW_SCOPE = () => [orpc.access.review.key()]
 
 export interface AccessReviewFilters {
     status?: AccessReviewStatus | undefined
@@ -105,7 +106,7 @@ export interface AccessReviewFilters {
  */
 export function useAccessReviews(filters: AccessReviewFilters = {}) {
     return useQuery({
-        ...orpc.access.review.list.queryOptions({
+        ...accessExtrasEndpoints.reviewList.queryOptions({
             input: {
                 query: {
                     ...(filters.status === undefined
@@ -126,7 +127,7 @@ export function useAccessReviews(filters: AccessReviewFilters = {}) {
 /** One campaign with its frozen items. `null` disables the read (no campaign selected yet). */
 export function useAccessReview(campaignId: string | null) {
     return useQuery({
-        ...orpc.access.review.get.queryOptions({
+        ...accessExtrasEndpoints.reviewDetail.queryOptions({
             input: { params: { id: campaignId ?? '' } },
         }),
         enabled: campaignId !== null && campaignId !== '',
@@ -138,7 +139,7 @@ export function useAccessReview(campaignId: string | null) {
 /** The projects a project-scoped campaign can review. Same source as the key-scope picker. */
 export function useReviewProjects() {
     return useQuery({
-        ...orpc.projects.list.queryOptions({
+        ...accessExtrasEndpoints.projectsList.queryOptions({
             input: { query: { limit: 100, offset: 0 } },
         }),
         staleTime: 60_000,
@@ -148,69 +149,115 @@ export function useReviewProjects() {
 export function useCreateAccessReview(
     onCreated?: (campaign: AccessReviewCampaign) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.create.mutationOptions(),
+        ...accessExtrasEndpoints.createReview.mutationOptions(),
         label: 'Create access review',
         success: 'Access review created',
-        invalidate: REVIEW_SCOPE(),
-        onSuccess: (detail: AccessReviewDetail) => {
-            onCreated?.(detail.campaign)
-        },
+        onSuccess: enhanced.createReview.withInvalidationOnSuccess(
+            (detail) => {
+                onCreated?.((detail as AccessReviewDetail).campaign)
+            }
+        ),
     })
 }
 
 export function useStartAccessReview(
     onStarted?: (detail: AccessReviewDetail) => void
 ) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.start.mutationOptions(),
+        ...accessExtrasEndpoints.startReview.mutationOptions(),
         label: 'Start access review',
         success: 'Access review started',
-        invalidate: REVIEW_SCOPE(),
-        onSuccess: onStarted,
+        onSuccess: enhanced.startReview.withInvalidationOnSuccess(
+            (detail) => onStarted?.(detail as AccessReviewDetail)
+        ),
     })
 }
 
 export function useDecideReviewItem() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.decide.mutationOptions(),
+        ...accessExtrasEndpoints.decideReviewItem.mutationOptions(),
         label: 'Record decision',
         success: 'Decision recorded',
-        invalidate: REVIEW_SCOPE(),
+        onSuccess: enhanced.decideReviewItem.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useCompleteAccessReview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.complete.mutationOptions(),
+        ...accessExtrasEndpoints.completeReview.mutationOptions(),
         label: 'Complete access review',
         // A partial run is not a completion; the toast must say so even while it is a success.
         success: (result) =>
             result.outcome === 'completed'
                 ? 'Access review completed'
                 : `Review is still open — ${String(result.failed.length)} ${result.failed.length === 1 ? 'revoke' : 'revokes'} failed`,
-        invalidate: REVIEW_SCOPE(),
+        onSuccess: enhanced.completeReview.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useRetryAccessReview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.retry.mutationOptions(),
+        ...accessExtrasEndpoints.retryReview.mutationOptions(),
         label: 'Retry revocations',
         success: (result) =>
             result.outcome === 'completed'
                 ? 'Access review completed'
                 : `Retry incomplete — ${String(result.failed.length)} ${result.failed.length === 1 ? 'revoke still fails' : 'revokes still fail'}`,
-        invalidate: REVIEW_SCOPE(),
+        onSuccess: enhanced.retryReview.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
 export function useCancelAccessReview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...orpc.access.review.cancel.mutationOptions(),
+        ...accessExtrasEndpoints.cancelReview.mutationOptions(),
         label: 'Cancel access review',
         success: 'Access review cancelled',
-        invalidate: REVIEW_SCOPE(),
+        onSuccess: enhanced.cancelReview.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 
@@ -222,7 +269,7 @@ export function useCancelAccessReview() {
  */
 export function useExportAccessReview() {
     return useMutationToast({
-        ...orpc.access.review.export.mutationOptions(),
+        ...accessExtrasEndpoints.exportReview.mutationOptions(),
         label: 'Export access review',
         success: 'Export ready',
         onSuccess: (file: AccessReviewExport) => {
