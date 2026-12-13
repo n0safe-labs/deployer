@@ -1,5 +1,7 @@
 import { App } from '@/routes'
 
+import type { Route } from 'next'
+
 /**
  * Where a sign-in may land: an in-app path, never another origin.
  *
@@ -10,7 +12,7 @@ import { App } from '@/routes'
  */
 export function safeDestination(
     raw: string | string[] | undefined | null
-): string {
+): Route {
     const value = Array.isArray(raw) ? raw[0] : raw
     if (typeof value !== 'string' || value === '') return App()
     if (!value.startsWith('/')) return App()
@@ -25,7 +27,8 @@ export function safeDestination(
     try {
         const resolved = new URL(value, 'http://deployer.invalid')
         if (resolved.origin !== 'http://deployer.invalid') return App()
-        return value
+        // User-supplied ?next, validated same-origin/in-app above: this boundary earns the cast.
+        return value as Route
     } catch {
         return App()
     }

@@ -5,6 +5,7 @@ import {
     type RegisterableHotkeyChord,
     type UseHotkeyDefinition,
 } from '@tanstack/react-hotkeys'
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 
 import { ADMIN, INBOX, WORK } from '@/lib/nav'
@@ -36,7 +37,7 @@ export function useGoToKeys(disabled: boolean, onShowShortcuts?: () => void) {
     const pathname = usePathname()
 
     /** Same rules as a rail link: no bar when the target is the page already on screen. */
-    const goTo = (href: string) => {
+    const goTo = (href: Route) => {
         if (href !== pathname) startNavigation()
         router.push(href)
     }

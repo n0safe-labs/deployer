@@ -10,6 +10,7 @@ import {
     Plus,
     Trash2,
 } from 'lucide-react'
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import {
     useEffect,
@@ -382,12 +383,16 @@ export function GroupView({ groupId }: { groupId: string }) {
                 if (value !== null) params.set(key, value)
             }
         }
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+        // Runtime pathname from usePathname is an in-app route; query built dynamically, no builder covers arbitrary current pathname.
+        router.replace(`${pathname}?${params.toString()}` as Route, {
+            scroll: false,
+        })
     }
     const openSettings = (section: string) => {
         setTab('settings')
+        // Runtime pathname from usePathname is an in-app route; query built dynamically, no builder covers arbitrary current pathname.
         router.replace(
-            `${pathname}?${new URLSearchParams({ tab: 'settings', section }).toString()}`,
+            `${pathname}?${new URLSearchParams({ tab: 'settings', section }).toString()}` as Route,
             { scroll: false }
         )
     }

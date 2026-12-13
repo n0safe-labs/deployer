@@ -22,6 +22,8 @@ import { EMPTY_CONTEXT } from './schema/types'
 import { resolveSetting } from './settings'
 import { FALLBACK_DOMAIN, generatedRoutes } from './traefik'
 
+import type { Route } from 'next'
+
 import type {
     Exposure,
     GroupNode,
@@ -154,7 +156,7 @@ export const SETTINGS_PAGES = [
 export type SettingsPageId = (typeof SETTINGS_PAGES)[number]
 
 /** The settings page of a group or service, opened on one page. */
-export function settingsHref(path: string, page: SettingsPageId): string {
+export function settingsHref(path: string, page: SettingsPageId): Route {
     return GroupsPath(
         { path: path.split('/').filter((part) => part !== '') },
         { tab: 'settings', section: page }

@@ -1,5 +1,6 @@
 'use client'
 
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 
@@ -100,7 +101,10 @@ export function NetworkTab({
         const params = new URLSearchParams(window.location.search)
         params.set('tab', 'network')
         params.set('net', next)
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+        // Runtime pathname from usePathname is an in-app route; query built dynamically, no builder covers arbitrary current pathname.
+        router.replace(`${pathname}?${params.toString()}` as Route, {
+            scroll: false,
+        })
     }
 
     return (

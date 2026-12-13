@@ -10,6 +10,7 @@ import {
     FolderOpen,
     Lock,
 } from 'lucide-react'
+import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
 import {
     Fragment,
@@ -306,10 +307,11 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
         })
     }
 
-    const hrefOf = (row: Row): string => {
+    const hrefOf = (row: Row): Route => {
         if (row.group !== undefined)
             return groupHref(pathOfGroup(state, row.group.id))
-        if (row.service === undefined) return ''
+        // Pre-existing groupless-row fallback: '' preserved as-is.
+        if (row.service === undefined) return '' as Route
         return serviceHref(state, row.service)
     }
 

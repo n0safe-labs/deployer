@@ -13,9 +13,11 @@ import { Groups, GroupsPath, ServicesServiceId } from '@/routes'
 
 import { ancestorChain, pathOfGroup } from '../path'
 
+import type { Route } from 'next'
+
 import type { GroupNode, ServiceNode, TreeState } from '../types'
 
-export function groupHref(path: string): string {
+export function groupHref(path: string): Route {
     return GroupsPath({
         path: path.split('/').filter((part) => part !== ''),
     })
@@ -32,7 +34,7 @@ export function realProjectOf(
 }
 
 /** The service page when the service sits under a real project, otherwise its preview page. */
-export function serviceHref(_state: TreeState, service: ServiceNode): string {
+export function serviceHref(_state: TreeState, service: ServiceNode): Route {
     return ServicesServiceId({ serviceId: service.id })
 }
 

@@ -1,6 +1,7 @@
 'use client'
 
 import { useMutation } from '@tanstack/react-query'
+import type { Route } from 'next'
 import { useParams, useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
@@ -321,8 +322,11 @@ export default function InvitePage() {
                 email={invitation.email}
                 onDone={(redirectTo) => {
                     setCreated(true)
+                    // Server-supplied redirectTo; only the startsWith('/') guard exists.
                     router.replace(
-                        redirectTo.startsWith('/') ? redirectTo : Signin()
+                        (redirectTo.startsWith('/')
+                            ? redirectTo
+                            : Signin()) as Route
                     )
                 }}
             />

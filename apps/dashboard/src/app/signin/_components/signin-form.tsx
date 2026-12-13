@@ -1,6 +1,7 @@
 'use client'
 
 import { Fingerprint, KeyRound } from 'lucide-react'
+import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, type SyntheticEvent } from 'react'
 
@@ -56,7 +57,7 @@ function CodeForm({
     destination,
     onBack,
 }: {
-    destination: string
+    destination: Route
     onBack: () => void
 }) {
     const router = useRouter()
@@ -243,7 +244,7 @@ function SsoButtons({
     )
 }
 
-export function SignInForm({ next }: { next: string }) {
+export function SignInForm({ next }: { next: Route }) {
     const router = useRouter()
     const { data: session } = useSession()
     const [error, setError] = useState<string | null>(null)

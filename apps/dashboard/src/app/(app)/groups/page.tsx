@@ -1,6 +1,7 @@
 'use client'
 
 import { Plus } from 'lucide-react'
+import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -122,9 +123,10 @@ export default function GroupsPage() {
                 preset={preset}
                 onOpenChange={setGroupOpen}
                 onCreated={(path, landing) => {
+                    // groupHref(path) is a builder-derived in-app route; ?section=ownership is appended dynamically here.
                     router.push(
                         landing === 'settings'
-                            ? `${groupHref(path)}?section=ownership`
+                            ? `${groupHref(path)}?section=ownership` as Route
                             : groupHref(path)
                     )
                 }}

@@ -1,6 +1,7 @@
 'use client'
 
 import { Plug } from 'lucide-react'
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -44,8 +45,12 @@ export function GroupUses({
 
     const openSettings = (section: string) => {
         setOpen(false)
+        // Runtime pathname from usePathname is an in-app route; query built dynamically, no builder covers arbitrary current pathname.
         if (onOpenSettings !== undefined) onOpenSettings(section)
-        else router.push(`${pathname}?section=${encodeURIComponent(section)}`)
+        else
+            router.push(
+                `${pathname}?section=${encodeURIComponent(section)}` as Route
+            )
     }
 
     const button = (

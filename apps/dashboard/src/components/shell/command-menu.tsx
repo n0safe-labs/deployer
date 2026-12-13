@@ -1,6 +1,7 @@
 'use client'
 
 import { Box, Folder, Moon, Sun, SunMoon } from 'lucide-react'
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 
@@ -36,7 +37,7 @@ export function CommandMenu({
      * The palette can pick the page it is already on; that push changes no pathname, so there is
      * nothing to wait for and no bar to start.
      */
-    const go = (href: string) => {
+    const go = (href: Route) => {
         if (href !== pathname) startNavigation()
         router.push(href)
     }
