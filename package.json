@@ -336,6 +336,8 @@
         "check:access-requirements": "bun --bun scripts/check-access-requirements.ts",
         "check:design-tokens": "bun --bun scripts/check-design-tokens.ts",
         "check:design-tokens:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-design-tokens.spec.ts",
+        "check:a11y-audit": "bun --bun scripts/check-a11y-audit.ts",
+        "check:a11y-audit:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-a11y-audit.spec.ts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
         "check:contract-implementations": "bun --bun scripts/check-contract-implementations.ts",
