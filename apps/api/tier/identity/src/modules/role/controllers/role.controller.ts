@@ -53,6 +53,7 @@ export class RoleController {
                     description: input.description,
                     color: null,
                     permissions: input.permissions,
+                    template: input.template,
                 })
                 return created
             })

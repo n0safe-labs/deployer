@@ -59,6 +59,14 @@ export const authzRoles = pgTable(
          * resource kind is; the assignment's `scope_id` is the authoritative target.
          */
         resourceId: text('resource_id'),
+        /**
+         * Provenance only (`E06`): the slug of the template this role was cloned from, or
+         * null when it was built by hand. `permissions` above remains the RESOLVED set the
+         * editor submitted — the template slug records where the starting point came from,
+         * it is never re-expanded at read time. Deliberately no FK: a code-fallback template
+         * (see `fallbackTemplateViews`) may legitimately have no `authz_role_templates` row.
+         */
+        sourceTemplateSlug: text('source_template_slug'),
         /** Position in the platform hierarchy; a custom role is assigned below its creator. */
         rank: integer('rank').notNull().default(0),
         label: text('label'),

@@ -57,6 +57,8 @@ describe('role update contract body', () => {
             description: null,
             color: null,
             permissions: ['role:read'],
+            // Create-time provenance default: no template cloned.
+            template: null,
         })
     })
 })

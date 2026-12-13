@@ -34,13 +34,14 @@ import {
     roles,
     user,
 } from '@deployer/schema/global/identity/index'
+import { groupGrants, groups } from '@deployer/schema/global/project/group'
 
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@identity/core/database/database.port'
 
-import { conditionSummary } from './effective-access'
+import { conditionSummary, type GroupGrantRecord } from './effective-access'
 
 /** One role, as the tables store it. `source` says which table answered. */
 export type RoleRow = {
@@ -55,6 +56,12 @@ export type RoleRow = {
     readonly description: string | null
     readonly color: string | null
     readonly isSystem: boolean
+    /**
+     * Provenance: the slug of the template this role was cloned from at create
+     * time, or null when built by hand (always null for a built-in row).
+     * `permissions` remains the resolved set; the slug is never re-expanded.
+     */
+    readonly template: string | null
     readonly permissions: string[]
     /** Live custom assignments, plus the accounts holding a built-in role. */
     readonly assignedCount: number
@@ -62,11 +69,18 @@ export type RoleRow = {
     readonly source: 'builtin' | 'legacy' | 'custom'
 }
 
-/** A role without its generated id: what the seed and a custom-role editor write. */
+/**
+ * A role without its generated id: what the seed and a custom-role editor write.
+ * `template` is optional here so the boot seed (which clones nothing) needs neither
+ * field; only the editor's create path stamps it.
+ */
 export type RoleSeedRow = Omit<
     RoleRow,
-    'id' | 'resourceId' | 'assignedCount' | 'source'
-> & { readonly resourceId?: string | null }
+    'id' | 'resourceId' | 'assignedCount' | 'source' | 'template'
+> & {
+    readonly resourceId?: string | null
+    readonly template?: string | null
+}
 
 /** Fields an update may change. The name is the stable key and never changes. */
 export type RolePatch = {
@@ -271,6 +285,16 @@ export type RoleRepositoryShape = {
     readonly listSubjectGrants: (
         subjectId: string
     ) => Effect.Effect<SubjectGrantRow[], never, DatabasePort>
+    /**
+     * The subject's group grants: direct (`subjectType = 'user'`) plus every grant
+     * held by one of `roleNames` (`subjectType = 'role'`). Read-only — identity is a
+     * registered reader of `group_grants`/`groups`; the project service stays the
+     * only writer and the only resolver of the group ladder.
+     */
+    readonly listSubjectGroupGrants: (
+        subjectId: string,
+        roleNames: readonly string[]
+    ) => Effect.Effect<GroupGrantRecord[], never, DatabasePort>
     /** Append decisions and prune the oldest beyond `DECISION_LOG_LIMIT`, in one transaction. */
     readonly appendDecisions: (
         entries: readonly NewDecisionRow[]
@@ -311,10 +335,18 @@ export async function upsertRoles(
         await tx
             .insert(roles)
             .values(
-                rows.map(({ resourceId: _resourceId, ...row }) => ({
-                    ...row,
-                    permissions: [...row.permissions],
-                }))
+                // `template` is provenance on `authz_roles` only; the legacy `roles`
+                // table has no such column, so it is stripped here with `resourceId`.
+                rows.map(
+                    ({
+                        resourceId: _resourceId,
+                        template: _template,
+                        ...row
+                    }) => ({
+                        ...row,
+                        permissions: [...row.permissions],
+                    })
+                )
             )
             .onConflictDoUpdate({
                 target: [roles.scope, roles.name],
@@ -494,6 +526,8 @@ function toBuiltInRow(
         description: row.description,
         color: row.color,
         isSystem: row.isSystem,
+        // A built-in row was never cloned from a template in the editor.
+        template: null,
         permissions: [...row.permissions],
         assignedCount,
         source: row.isSystem ? 'builtin' : 'legacy',
@@ -515,6 +549,7 @@ function toCustomRow(
         description: row.description,
         color: row.color,
         isSystem: row.kind === 'system',
+        template: row.sourceTemplateSlug,
         permissions: [...row.permissions],
         assignedCount,
         source: 'custom',
@@ -875,6 +910,7 @@ export class RoleRepository extends Context.Service<
                                     permissions: row.permissions,
                                 }),
                                 resourceId: row.resourceId ?? null,
+                                sourceTemplateSlug: row.template ?? null,
                                 rank: row.rank,
                                 label: row.label,
                                 description: row.description,
@@ -1486,6 +1522,59 @@ export class RoleRepository extends Context.Service<
                             createdAt: row.createdAt,
                         }
                     })
+                })
+            })
+        }
+
+        listSubjectGroupGrants(
+            subjectId: string,
+            roleNames: readonly string[]
+        ): ReturnType<RoleRepositoryShape['listSubjectGroupGrants']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    // With no role names there is no role clause at all: an empty
+                    // `IN ()` would be invalid SQL, and it would ask for nothing.
+                    const condition =
+                        roleNames.length === 0
+                            ? and(
+                                  eq(groupGrants.subjectType, 'user'),
+                                  eq(groupGrants.subjectId, subjectId)
+                              )
+                            : or(
+                                  and(
+                                      eq(groupGrants.subjectType, 'user'),
+                                      eq(groupGrants.subjectId, subjectId)
+                                  ),
+                                  and(
+                                      eq(groupGrants.subjectType, 'role'),
+                                      inArray(groupGrants.subjectId, [
+                                          ...roleNames,
+                                      ])
+                                  )
+                              )
+                    const rows = await database.db
+                        .select({
+                            grantId: groupGrants.id,
+                            groupId: groupGrants.groupId,
+                            groupName: groups.name,
+                            role: groupGrants.role,
+                            subjectType: groupGrants.subjectType,
+                            subjectId: groupGrants.subjectId,
+                        })
+                        .from(groupGrants)
+                        .innerJoin(groups, eq(groups.id, groupGrants.groupId))
+                        .where(condition)
+                        .orderBy(groups.name, groupGrants.role)
+                    return rows.map((row): GroupGrantRecord => ({
+                        grantId: row.grantId,
+                        groupId: row.groupId,
+                        groupName: row.groupName,
+                        role: row.role,
+                        subjectType:
+                            row.subjectType === 'role' ? 'role' : 'user',
+                        subjectId: row.subjectId,
+                    }))
                 })
             })
         }

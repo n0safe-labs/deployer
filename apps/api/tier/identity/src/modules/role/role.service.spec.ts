@@ -38,6 +38,7 @@ const roleRow = (overrides: Partial<RoleRow> = {}): RoleRow => ({
     description: null,
     color: null,
     isSystem: true,
+    template: null,
     permissions: ['role:read'],
     assignedCount: 0,
     source: 'builtin',
@@ -127,6 +128,7 @@ describe('RoleService', () => {
         findTemplateBySlug: vi.fn(),
         seedTemplates: vi.fn(),
         listSubjectGrants: vi.fn(),
+        listSubjectGroupGrants: vi.fn(),
         appendDecisions: vi.fn(),
         recentDecisions: vi.fn(),
     }
@@ -175,6 +177,7 @@ describe('RoleService', () => {
         )
         repo.seedTemplates.mockImplementation(() => Effect.void)
         repo.listSubjectGrants.mockImplementation(() => Effect.succeed([]))
+        repo.listSubjectGroupGrants.mockImplementation(() => Effect.succeed([]))
         repo.appendDecisions.mockImplementation(() => Effect.void)
         repo.recentDecisions.mockImplementation(() => Effect.succeed([]))
         projectAccess.projectPermissions.mockImplementation((actorId: string) =>
@@ -305,6 +308,7 @@ describe('RoleService', () => {
             description: null,
             color: null,
             permissions: ['audit:read'],
+            template: null,
         }
 
         it('refuses an actor without `role:write`', async () => {
@@ -408,6 +412,41 @@ describe('RoleService', () => {
                     resourceId: null,
                 })
             )
+        })
+
+        it('records the template slug as provenance when creating from a known template', async () => {
+            // The default stub resolves any slug to the `deployer` template row.
+            await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) =>
+                    r.create({ ...body, template: 'deployer' })
+                )
+            )
+
+            expect(repo.findTemplateBySlug).toHaveBeenCalledWith('deployer')
+            expect(repo.create).toHaveBeenCalledWith(
+                expect.objectContaining({ template: 'deployer' })
+            )
+        })
+
+        it('refuses an unknown template slug and writes nothing', async () => {
+            // No stored row, and the slug is not a code-fallback template either.
+            repo.findTemplateBySlug.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.create({ ...body, template: 'nope-template' })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+            expect(outcome.publicMessage()).toBe(
+                'no role template named "nope-template"'
+            )
+            expect(repo.create).not.toHaveBeenCalled()
         })
     })
 
@@ -928,6 +967,49 @@ describe('RoleService', () => {
             )
 
             expect(explain.allowed).toBe(true)
+        })
+
+        it('reports a group grant as unattributed instead of folding it into permissions', async () => {
+            repo.listSubjectGroupGrants.mockImplementation(() =>
+                Effect.succeed([
+                    {
+                        grantId: 'gg-1',
+                        groupId: 'group-1',
+                        groupName: 'Platform',
+                        role: 'owner',
+                        subjectType: 'user',
+                        subjectId: 'u-target',
+                    },
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: null,
+                    })
+                )
+            )
+
+            // The subject's stored role (`user` in the default stub) is one of the
+            // role names whose group grants are gathered.
+            expect(repo.listSubjectGroupGrants).toHaveBeenCalledWith(
+                'u-target',
+                ['user']
+            )
+            expect(explain.unattributed).toEqual([
+                {
+                    source: 'group',
+                    detail: expect.stringContaining(
+                        'group "Platform" grants owner to user "u-target"'
+                    ),
+                    permissions: [],
+                },
+            ])
+            expect(explain.permissions).not.toContain('owner')
         })
     })
 

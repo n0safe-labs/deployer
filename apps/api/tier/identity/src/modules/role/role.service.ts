@@ -47,6 +47,7 @@ import {
     deniedPermissions,
     evaluatePermission,
     grantAppliesAt,
+    unattributedSources,
     type EvaluatedGrant,
     type PermissionDecision,
 } from './effective-access'
@@ -78,6 +79,12 @@ export type NewRole = {
     readonly description: string | null
     readonly color: string | null
     readonly permissions: readonly string[]
+    /**
+     * The template slug this role is cloned from, stored as provenance on the row.
+     * Validated against the template catalogue at create; null when built by hand.
+     * The stored `permissions` remain the resolved set — never re-expanded from it.
+     */
+    readonly template: string | null
 }
 
 /** The fields of a role an update may change. The name is immutable. */
@@ -94,6 +101,8 @@ export type RoleEdit = {
 /** A role in the product vocabulary: `global` is the stored `platform` scope. */
 export type RoleView = Omit<RoleRow, 'scope' | 'source'> & {
     readonly scope: RoleScope
+    /** The template slug recorded at create (provenance), or null when built by hand. */
+    readonly template: string | null
 }
 
 /** A live assignment in the product vocabulary. */
@@ -756,6 +765,28 @@ export class RoleService extends Context.Service<
                         })
                     )
                 }
+                // Provenance is validated like the diff path resolves it: the stored
+                // template row first, then the code fallback. An unknown slug is a
+                // caller error, never a silent null — recording provenance that does
+                // not exist would make the editor claim a lineage it cannot show.
+                // The submitted permissions are NOT forced to equal the template's:
+                // the editor may add or remove, and the stored array is the truth.
+                let templateSlug: string | null = null
+                if (role.template !== null) {
+                    const known =
+                        (yield* repository.findTemplateBySlug(role.template)) ??
+                        fallbackTemplateViews(undefined).find(
+                            (candidate) => candidate.slug === role.template
+                        )
+                    if (known === undefined) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: `no role template named "${role.template}"`,
+                            })
+                        )
+                    }
+                    templateSlug = role.template
+                }
                 yield* assertRank(
                     yield* actorRank(repository, actor.role),
                     role.rank
@@ -811,6 +842,7 @@ export class RoleService extends Context.Service<
                     color: role.color,
                     isSystem: false,
                     permissions: [...role.permissions],
+                    template: templateSlug,
                 })
 
                 const audit = yield* AuditService
@@ -823,6 +855,7 @@ export class RoleService extends Context.Service<
                         resourceId: role.resourceId,
                         rank: created.rank,
                         permissions: created.permissions,
+                        template: templateSlug,
                     },
                 })
                 yield* this.reloadCatalogue()
@@ -1558,6 +1591,27 @@ export class RoleService extends Context.Service<
                     subjectRole,
                     builtIn,
                 })
+                // What explain cannot attribute: group grants held via the subject
+                // or via any role the subject effectively holds, plus whatever the
+                // evaluated grants carry that the catalog does not declare (or a
+                // role row that no longer exists). Reported, never dropped.
+                const roleNames = [
+                    ...new Set(
+                        [
+                            subjectRole,
+                            ...grants.map((grant) => grant.role),
+                        ].filter((name): name is string => name !== null)
+                    ),
+                ]
+                const groupGrants = yield* repository.listSubjectGroupGrants(
+                    input.subjectId,
+                    roleNames
+                )
+                const unattributed = unattributedSources({
+                    grants,
+                    groupGrants,
+                    isDeclared: isPermission,
+                })
                 const catalog = catalogPermissionsAtScope(scope)
                 const requested = input.permission?.trim() ?? null
                 const toEvaluate =
@@ -1633,6 +1687,7 @@ export class RoleService extends Context.Service<
                     sources,
                     grants: grants.map(grantExplanationOf),
                     decisions,
+                    unattributed,
                 }
 
                 // The admin drawer reads this table; the append is also the retention write.
