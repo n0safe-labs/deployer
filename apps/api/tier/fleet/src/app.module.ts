@@ -30,6 +30,7 @@ import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { NodeOperationsModule } from './modules/fleet/node-operations.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
@@ -146,6 +147,7 @@ export class FleetServiceModule extends createModuleContext({
         ClusterModule,
         CloudModule,
         FleetModule,
+        NodeOperationsModule,
         // The mesh procedures this node serves itself: the ping, its metrics, the event streams and
         // controller's duplicate routes, which are the monolith's leftovers.
         // The event-sync procedures have no handler in `MeshCoreModule`; this

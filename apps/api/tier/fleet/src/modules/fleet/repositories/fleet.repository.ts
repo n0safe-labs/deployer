@@ -62,6 +62,7 @@ export class FleetRepository extends Context.Service<
                             swarmNodeId: clusterNodes.swarmNodeId,
                             maxCpuMillicores: clusterNodes.maxCpuMillicores,
                             maxMemoryMb: clusterNodes.maxMemoryMb,
+                            labels: clusterNodes.labels,
                         })
                         .from(clusterNodes)
                         .orderBy(asc(clusterNodes.displayName))
@@ -106,6 +107,7 @@ export class FleetRepository extends Context.Service<
                         const sample = byNode.get(server.nodeId)
                         return {
                             ...server,
+                            labels: server.labels ?? {},
                             cpuUsage: sample?.metrics ?? null,
                             reportedAt: sample?.reportedAt ?? null,
                         }
@@ -657,6 +659,27 @@ export class FleetRepository extends Context.Service<
                 })
             })
         }
+
+        updateNodeLabels(
+            nodeId: string,
+            labels: Record<string, string>
+        ): ReturnType<FleetRepositoryShape['updateNodeLabels']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .update(clusterNodes)
+                        .set({
+                            labels,
+                            labelsUpdatedAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(clusterNodes.nodeId, nodeId))
+                        .returning()
+                    return row ?? null
+                })
+            })
+        }
     }
 }
 
@@ -677,6 +700,7 @@ export type FleetRepositoryShape = {
             swarmNodeId: string | null
             maxCpuMillicores: number | null
             maxMemoryMb: number | null
+            labels: Record<string, string>
             /** The newest resource sample; null when the node never reported one. */
             cpuUsage: ClusterNodeResourceSample | null
             reportedAt: Date | null
@@ -828,4 +852,12 @@ export type FleetRepositoryShape = {
         actorUserId: string
         appliedAt: Date
     }) => Effect.Effect<NodeDrainStateRow | null, unknown, FleetDatabasePort>
+    readonly updateNodeLabels: (
+        nodeId: string,
+        labels: Record<string, string>
+    ) => Effect.Effect<
+        typeof clusterNodes.$inferSelect | null,
+        unknown,
+        FleetDatabasePort
+    >
 }

@@ -77,6 +77,9 @@ export const clusterNodes = pgTable(
         maxCpuMillicores: integer('max_cpu_millicores'),
         maxMemoryMb: integer('max_memory_mb'),
         metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+        /** Operator labels written through the nodes label API. The engine holds the scheduling truth; this is the read-model copy. */
+        labels: jsonb('labels').$type<Record<string, string>>(),
+        labelsUpdatedAt: timestamp('labels_updated_at'),
         enrolledAt: timestamp('enrolled_at')
             .$defaultFn(() => new Date())
             .notNull(),

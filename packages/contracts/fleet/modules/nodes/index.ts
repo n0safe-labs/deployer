@@ -4,6 +4,9 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { fleetNodeCapacityForecastContract } from './capacity'
+import { fleetNodeInventoryContract } from './inventory'
+import { fleetSetNodeLabelsContract } from './labels'
 import {
     fleetApplyNodeLifecycleContract,
     fleetPreviewNodeLifecycleContract,
@@ -27,6 +30,9 @@ export type {
     FleetNodeLifecycleReplacementCapacity,
     FleetNodeLifecycleState,
 } from './lifecycle'
+export * from './capacity'
+export * from './inventory'
+export * from './labels'
 
 /**
  * Nodes contract — the fleet view of the mesh. Every operation is
@@ -91,6 +97,8 @@ export const fleetServerSummarySchema = z.object({
     lastSeenAt: z.string().nullable(),
     maxCpuMillicores: z.number().int().min(0).nullable(),
     maxMemoryMb: z.number().int().min(0).nullable(),
+    /** The registry copy of the node's labels; `{}` when no label write has been recorded. The engine remains the scheduling truth. */
+    labels: z.record(z.string(), z.string()),
     metrics: fleetNodeMetricSchema.nullable(),
     allocationSummary: z.object({
         services: z.number().int().min(0),
@@ -366,6 +374,9 @@ export const nodesContract = oc
         resolveAdmissionRequest: fleetResolveAdmissionRequestContract,
         previewNodeLifecycle: fleetPreviewNodeLifecycleContract,
         applyNodeLifecycle: fleetApplyNodeLifecycleContract,
+        setNodeLabels: fleetSetNodeLabelsContract,
+        nodeInventory: fleetNodeInventoryContract,
+        nodeCapacity: fleetNodeCapacityForecastContract,
     })
 
 export type NodesContract = typeof nodesContract

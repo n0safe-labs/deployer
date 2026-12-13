@@ -60,6 +60,8 @@ function serverRow(overrides: Partial<ServerRow> = {}): ServerRow {
         maxCpuMillicores: 4000,
         maxMemoryMb: 8192,
         metadata: null,
+        labels: null,
+        labelsUpdatedAt: null,
         enrolledAt: iso('2026-12-01T00:00:00.000Z'),
         swarmNodeId: 'swarm-1',
         lastSeenAt: iso('2026-12-13T09:00:00.000Z'),

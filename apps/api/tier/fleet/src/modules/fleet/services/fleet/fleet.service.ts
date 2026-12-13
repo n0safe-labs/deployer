@@ -38,6 +38,7 @@ const toServerSummary = <M>(
         lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null,
         maxCpuMillicores: row.maxCpuMillicores,
         maxMemoryMb: row.maxMemoryMb,
+        labels: row.labels ?? {},
         metrics,
         allocationSummary: summary,
     }
@@ -107,6 +108,7 @@ export class FleetServiceImpl {
                     swarmNodeId: row.swarmNodeId ?? null,
                     maxCpuMillicores: row.maxCpuMillicores,
                     maxMemoryMb: row.maxMemoryMb,
+                    labels: row.labels ?? {},
                     // No sample and no timestamp is `null`, never a figure dated "now".
                     metrics:
                         sample !== null && row.reportedAt !== null
