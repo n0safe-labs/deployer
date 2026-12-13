@@ -29,19 +29,6 @@ function formatWith(
     }).format(date)
 }
 
-/** e.g. `Sep 14, 2026, 14:30 UTC` */
-export function formatDateTime(value: DateTimeInput): string {
-    const formatted = formatWith(value, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-    })
-    return formatted === undefined ? FALLBACK : `${formatted} UTC`
-}
-
 /** e.g. `Sep 14, 2026` */
 export function formatDate(value: DateTimeInput): string {
     return (
@@ -61,6 +48,18 @@ export function formatTime(value: DateTimeInput): string {
         hourCycle: 'h23',
     })
     return formatted === undefined ? FALLBACK : `${formatted} UTC`
+}
+
+/**
+ * e.g. `Sep 14, 2026, 14:30 UTC`
+ *
+ * Composed from the separate date/time forms rather than one combined
+ * `Intl.DateTimeFormat`, whose date/time separator varies by ICU version.
+ * `formatTime` already supplies the `UTC` suffix.
+ */
+export function formatDateTime(value: DateTimeInput): string {
+    if (!toDate(value)) return FALLBACK
+    return `${formatDate(value)}, ${formatTime(value)}`
 }
 
 /** Fixed-width 24-hour clock, e.g. `14:30:05` (always 8 chars when valid). */
