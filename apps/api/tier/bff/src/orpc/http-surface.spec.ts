@@ -34,6 +34,13 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     'GET /openapi/v1.json',
     'GET /reference',
 
+    // ChatOps receivers. Provider-facing webhooks (Discord, Slack, Teams post here), verified by
+    // each provider's own signature secret in the interpreter — not console procedures, so they
+    // cannot live in the oRPC contract and carry no session cookie.
+    'POST /chatops/webhooks/discord',
+    'POST /chatops/webhooks/slack',
+    'POST /chatops/webhooks/teams',
+
     // The setup wizard's backend (`modules/setup`). SERVICE-TO-SERVICE WIRE ROUTES, not part of the
     // dashboard contract: the orchestrator's wizard controller forwards the operator's wizard calls to
     // `SETUP_API_URL` (this process) with these exact paths, and the handover points `setup.<host>` at
