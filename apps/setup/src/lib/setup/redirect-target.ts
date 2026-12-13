@@ -59,3 +59,53 @@ export function resolvePostSetupRedirect(): string {
     if (typeof window === 'undefined') return '/'
     return postSetupRedirect(window.location)
 }
+
+/**
+ * The guided-first-project deep link for a dashboard destination.
+ *
+ * `?onboarding=guide` is ADVISORY intent for the Board: the guided flow mounts
+ * there and shows per server eligibility whether or not this parameter is read,
+ * so appending it can never invent first-run state. Existing search and hash
+ * are preserved (only the `onboarding` key is set). A relative destination
+ * stays relative; an absolute one must be http(s), anything else collapses to
+ * the board root with the guide intent. The caller applies this ONLY to a
+ * destination the server classified as `dashboard` — never to the API console.
+ */
+export function withOnboardingGuide(destinationUrl: string): string {
+    if (destinationUrl.startsWith('/')) {
+        const parsed = new URL(
+            sameOriginPath(destinationUrl),
+            'http://same-origin.invalid'
+        )
+        parsed.searchParams.set('onboarding', 'guide')
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    }
+    try {
+        const parsed = new URL(destinationUrl)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return '/?onboarding=guide'
+        }
+        parsed.searchParams.set('onboarding', 'guide')
+        return parsed.toString()
+    } catch {
+        return '/?onboarding=guide'
+    }
+}
+
+/**
+ * The Board root (`/`) for a dashboard destination, with any captured
+ * path/query/hash dropped. Same relative/absolute rules as
+ * `withOnboardingGuide`; the health sweep is run from the Board itself.
+ */
+export function postSetupBoardUrl(destinationUrl: string): string {
+    if (destinationUrl.startsWith('/')) return '/'
+    try {
+        const parsed = new URL(destinationUrl)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return '/'
+        }
+        return `${parsed.origin}/`
+    } catch {
+        return '/'
+    }
+}

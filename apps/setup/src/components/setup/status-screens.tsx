@@ -19,7 +19,11 @@ import {
     usePostSetupDestination,
     usePostSetupHints,
 } from '@/lib/setup/hooks'
-import { resolvePostSetupRedirect } from '@/lib/setup/redirect-target'
+import {
+    postSetupBoardUrl,
+    resolvePostSetupRedirect,
+    withOnboardingGuide,
+} from '@/lib/setup/redirect-target'
 
 /**
  * Shown until the server has said whether this node is configured and whether an install is
@@ -139,9 +143,15 @@ export function DoneScreen() {
     const pending = hints.data?.hintIds ?? []
     const url = destination.data?.url ?? resolvePostSetupRedirect()
     const isDashboard = destination.data?.kind === 'dashboard'
+    // Extend the one existing CTA into the guided hand-off when (and only
+    // when) the server says a dashboard exists; the API-console fallback
+    // keeps its old href and label. `?onboarding=guide` is advisory intent
+    // for the Board (see `withOnboardingGuide`).
+    const guideUrl = isDashboard ? withOnboardingGuide(url) : url
+    const boardUrl = isDashboard ? postSetupBoardUrl(url) : url
     const label = destination.data
         ? isDashboard
-            ? 'Open the dashboard'
+            ? 'Open the console — guided first project'
             : 'Open the API console'
         : 'Continue'
 
@@ -162,7 +172,7 @@ export function DoneScreen() {
                 description="This node already runs a platform. Setup runs once per node, so it cannot be started again here."
                 actions={
                     <Button variant="primary" size="lg" asChild>
-                        <a href={url}>{label}</a>
+                        <a href={guideUrl}>{label}</a>
                     </Button>
                 }
             />
@@ -219,6 +229,18 @@ export function DoneScreen() {
                         </div>
                     ) : null}
                 </Panel>
+            ) : null}
+            {isDashboard ? (
+                <p className="text-muted-foreground">
+                    Then run the post-setup health sweep from the Board —{' '}
+                    <a
+                        href={boardUrl}
+                        className="text-primary font-medium hover:underline"
+                    >
+                        open the Board
+                    </a>
+                    .
+                </p>
             ) : null}
             <p className="text-muted-foreground">
                 To change settings or add nodes, use the platform console.

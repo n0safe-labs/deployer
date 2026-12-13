@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { postSetupRedirect } from './redirect-target'
+import {
+    postSetupBoardUrl,
+    postSetupRedirect,
+    withOnboardingGuide,
+} from './redirect-target'
 
 const at = (hostname: string, search = '') => ({
     hostname,
@@ -57,6 +61,33 @@ describe('postSetupRedirect', () => {
                 at('setup.deployer.localhost', '?redirectTo=%2F%5Cevil.test')
             )
         ).toBe('http://web.deployer.localhost/')
+    })
+
+    it('appends the advisory guide intent to a dashboard destination', () => {
+        expect(withOnboardingGuide('http://web.deployer.localhost')).toBe(
+            'http://web.deployer.localhost/?onboarding=guide'
+        )
+        expect(withOnboardingGuide('/')).toBe('/?onboarding=guide')
+        expect(withOnboardingGuide('/?tab=1#top')).toBe(
+            '/?tab=1&onboarding=guide#top'
+        )
+        expect(withOnboardingGuide('https://web.example.com/?x=1')).toBe(
+            'https://web.example.com/?x=1&onboarding=guide'
+        )
+        // Off-origin and non-http(s) input never forwards an attacker's URL.
+        expect(withOnboardingGuide('//evil.test')).toBe('/?onboarding=guide')
+        expect(withOnboardingGuide('javascript:alert(1)')).toBe(
+            '/?onboarding=guide'
+        )
+        expect(withOnboardingGuide('not a url')).toBe('/?onboarding=guide')
+    })
+
+    it('reduces a dashboard destination to its board root', () => {
+        expect(
+            postSetupBoardUrl('http://web.deployer.localhost/?onboarding=guide')
+        ).toBe('http://web.deployer.localhost/')
+        expect(postSetupBoardUrl('/projects?tab=1')).toBe('/')
+        expect(postSetupBoardUrl('javascript:alert(1)')).toBe('/')
     })
 
     it('keeps the query and hash of a same-origin captured path', () => {
