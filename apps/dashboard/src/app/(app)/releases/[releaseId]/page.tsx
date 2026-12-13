@@ -70,6 +70,7 @@ import {
     useProbeRelease,
     useRejectRelease,
     useRelease,
+    useReleaseActionCentre,
     useReleaseLogs,
     useReleaseLogStream,
     useReleaseQueueJob,
@@ -95,8 +96,10 @@ import { useNow } from '@/lib/state/use-now'
 import { AccessInvitations, Releases, ReleasesReleaseId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
+import { DeploymentActionBar } from './_components/deployment-action-bar'
 import { PassportSheet } from './_components/passport-sheet'
 import { ReplicasPanel } from './_components/replicas-panel'
+import { ScaleControl } from './_components/scale-control'
 
 /** The role read failed, so a project decision must wait rather than guess the answer. */
 const ROLE_UNKNOWN_REASON =
@@ -218,6 +221,7 @@ function ReleaseView({
 
     const [cancelOpen, setCancelOpen] = useState(false)
     const [cancelReason, setCancelReason] = useState('')
+    const [retryOpen, setRetryOpen] = useState(false)
     const [rollbackOpen, setRollbackOpen] = useState(false)
     const [rollbackReason, setRollbackReason] = useState('')
     const [replayOpen, setReplayOpen] = useState(false)
@@ -240,7 +244,14 @@ function ReleaseView({
             setCancelReason('')
         },
     })
-    const retry = useRetryRelease({ onStarted: open })
+    const retry = useRetryRelease({
+        onStarted: (started) => {
+            setRetryOpen(false)
+            open(started)
+        },
+    })
+    // D01 Feature 3: per-action availability and consequences, from the server.
+    const actionCentreQuery = useReleaseActionCentre(release.id)
     const rollback = useRollbackRelease({
         onStarted: (started) => {
             setRollbackOpen(false)
@@ -306,7 +317,27 @@ function ReleaseView({
         rollbackTargets.find((target) => target.id === targetId) ??
         rollbackTargets[0]
     const rollbackUnread = release.notChecked.includes('rollbackTargets')
-    const canRollBack = !release.inFlight && chosenTarget !== undefined
+
+    // D01 Feature 3: the caller's project role as one stated reason per
+    // action (null when the role allows it). Cancel/retry keep the page's
+    // long-standing courtesy of showing the control while the role read is
+    // still unknown — the runtime decides on the write; rollback, as before,
+    // waits for a known deploying role. An unavailable action is never
+    // rendered as an unexplained disabled button: the action bar shows the
+    // centre's refusal (or this reason) as visible text.
+    const deployRoleBlocked =
+        authority.canDeploy || !promotion.roleKnown
+            ? null
+            : 'Your project role does not allow deployment actions.'
+    const rollbackRoleBlocked = authority.canDeploy
+        ? null
+        : promotion.roleKnown
+          ? 'Your project role does not allow deployment actions.'
+          : ROLE_UNKNOWN_REASON
+    const centre = actionCentreQuery.data
+    const cancelConsequence = centre?.cancel.consequence ?? null
+    const retryConsequence = centre?.retry.consequence ?? null
+    const rollbackConsequence = centre?.rollback.consequence ?? null
 
     const queueJob = queue.data?.job ?? null
     const queueReadable = queue.data?.readable ?? false
@@ -479,28 +510,6 @@ function ReleaseView({
                                 Diagnose failure
                             </Button>
                         ) : null}
-                        {release.canRetry &&
-                        (authority.canDeploy || !promotion.roleKnown) ? (
-                            <Button
-                                variant="primary"
-                                loading={retry.pending}
-                                onClick={() => {
-                                    retry.mutate({ id: release.id })
-                                }}
-                            >
-                                Retry deployment
-                            </Button>
-                        ) : null}
-                        {canRollBack && authority.canDeploy ? (
-                            <Button
-                                variant="secondary"
-                                onClick={() => {
-                                    setRollbackOpen(true)
-                                }}
-                            >
-                                {`Roll back to ${chosenTarget.name}`}
-                            </Button>
-                        ) : null}
                         {canReplayRelease(release, authority) ? (
                             <Button
                                 variant="secondary"
@@ -523,19 +532,29 @@ function ReleaseView({
                                 Promote to…
                             </Button>
                         ) : null}
-                        {release.canCancel &&
-                        (authority.canDeploy || !promotion.roleKnown) ? (
-                            <Button
-                                variant="danger"
-                                onClick={() => {
-                                    setCancelOpen(true)
-                                }}
-                            >
-                                Cancel deployment
-                            </Button>
-                        ) : null}
                     </>
                 }
+            />
+
+            <DeploymentActionBar
+                centre={centre}
+                loading={actionCentreQuery.isPending}
+                error={actionCentreQuery.error}
+                rollbackTargetName={chosenTarget?.name ?? null}
+                roleBlocked={{
+                    cancel: deployRoleBlocked,
+                    retry: deployRoleBlocked,
+                    rollback: rollbackRoleBlocked,
+                }}
+                onCancel={() => {
+                    setCancelOpen(true)
+                }}
+                onRetry={() => {
+                    setRetryOpen(true)
+                }}
+                onRollback={() => {
+                    setRollbackOpen(true)
+                }}
             />
 
             {release.notChecked.length > 0 ? (
@@ -1055,6 +1074,11 @@ function ReleaseView({
                 revision={revision}
             />
 
+            <ScaleControl
+                serviceId={release.serviceId}
+                serviceName={release.serviceName}
+            />
+
             <LogsPanel
                 key={`logs-${release.id}`}
                 releaseId={release.id}
@@ -1186,7 +1210,10 @@ function ReleaseView({
                     if (!next) setCancelReason('')
                 }}
                 title={`Cancel the deployment of ${releaseTitle(release)}?`}
-                consequence="The deployment stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
+                consequence={
+                    cancelConsequence?.summary ??
+                    'The deployment stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted.'
+                }
                 confirmLabel="Cancel deployment"
                 onConfirm={() =>
                     cancel.mutateAsync({
@@ -1198,6 +1225,18 @@ function ReleaseView({
                 }
                 pending={cancel.pending}
             >
+                {cancelConsequence?.stays !== undefined ? (
+                    <ul className="list-disc space-y-1 pl-5 text-sm">
+                        {cancelConsequence.stays.map((line) => (
+                            <li key={line}>{line}</li>
+                        ))}
+                    </ul>
+                ) : null}
+                {cancel.error !== null ? (
+                    <InlineAlert tone="danger" title="Cancel failed">
+                        {errorMessage(cancel.error)}
+                    </InlineAlert>
+                ) : null}
                 <Field
                     label="Reason"
                     optional
@@ -1248,6 +1287,23 @@ function ReleaseView({
                 }
                 pending={rollback.pending}
             >
+                {rollbackConsequence?.neverRestores !== undefined ? (
+                    <div className="space-y-1">
+                        <p className="text-sm font-medium">
+                            This rollback never restores:
+                        </p>
+                        <ul className="list-disc space-y-1 pl-5 text-sm">
+                            {rollbackConsequence.neverRestores.map((line) => (
+                                <li key={line}>{line}</li>
+                            ))}
+                        </ul>
+                    </div>
+                ) : null}
+                {rollback.error !== null ? (
+                    <InlineAlert tone="danger" title="Rollback failed">
+                        {errorMessage(rollback.error)}
+                    </InlineAlert>
+                ) : null}
                 {rollbackTargets.length > 1 ? (
                     <Field label="Restore">
                         <Select
@@ -1282,6 +1338,36 @@ function ReleaseView({
                         }}
                     />
                 </Field>
+            </ConfirmDialog>
+
+            <ConfirmDialog
+                open={retryOpen}
+                onOpenChange={setRetryOpen}
+                title={`Retry the deployment of ${releaseTitle(release)}?`}
+                consequence={
+                    retryConsequence?.summary ??
+                    'A new deployment is started from this deployment. This deployment keeps its own record and outcome.'
+                }
+                confirmLabel="Retry deployment"
+                destructive={false}
+                onConfirm={() => retry.mutateAsync({ id: release.id })}
+                pending={retry.pending}
+            >
+                {retryConsequence?.reuses !== undefined ? (
+                    <p className="text-sm">Reuses {retryConsequence.reuses}.</p>
+                ) : null}
+                {retryConsequence?.stays !== undefined ? (
+                    <ul className="list-disc space-y-1 pl-5 text-sm">
+                        {retryConsequence.stays.map((line) => (
+                            <li key={line}>{line}</li>
+                        ))}
+                    </ul>
+                ) : null}
+                {retry.error !== null ? (
+                    <InlineAlert tone="danger" title="Retry failed">
+                        {errorMessage(retry.error)}
+                    </InlineAlert>
+                ) : null}
             </ConfirmDialog>
 
             <FormSheet

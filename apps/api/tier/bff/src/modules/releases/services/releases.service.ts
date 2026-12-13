@@ -2,9 +2,11 @@ import { withEventMeta } from '@orpc/server'
 import { Context, Effect, Result, Stream } from 'effect'
 
 import type {
+    ReleaseActionCentre,
     ReleaseApprovals,
     ReleaseCanary,
     ReleaseCanaryResult,
+    ReleaseCommitMeta,
     ReleaseDecisionResult,
     ReleaseDetail,
     ReleaseDiagnosis,
@@ -15,6 +17,10 @@ import type {
     ReleasePassport,
     ReleasePassportRefusal,
     ReleasePassportTimelineEntry,
+    ReleaseRedeployPlan,
+    ReleaseRedeployResult,
+    ReleaseTimeline,
+    ReleaseTimelineComparison,
     ReleaseQueueDeadLetterSource,
     ReleaseQueueDeadLetters,
     ReleaseQueueDeadLetterReason,
@@ -23,6 +29,7 @@ import type {
     ReleaseQueueJobType,
     ReleaseQueueSnapshot,
     ReleaseQueueSource,
+    ReleaseScaleApplyResult,
     ReleaseStarted,
     ReleaseCancelResult,
     ReleaseTriggerInput,
@@ -37,6 +44,11 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/c
 import { projectServiceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import {
+    deploymentDepthRouter,
+    type DeploymentRedeployCommit,
+    type DeploymentTimeline,
+} from '@deployer/runtime-contracts/modules/deployment/depth'
 import { deploymentReleaseActionsRouter } from '@deployer/runtime-contracts/modules/deployment/passport'
 
 import {
@@ -44,6 +56,11 @@ import {
     ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
+import { commitInfoOf } from '../commit-info'
+import {
+    buildReleaseActions,
+    type ReleaseActionFacts,
+} from '../release-action-centre'
 import { compareReleases } from '../release-comparison'
 import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis'
 import {
@@ -66,7 +83,10 @@ import {
     ReleaseNotFoundError,
     ReleaseServiceNotFoundError,
 } from '../releases.errors'
-import { ReleasesClientsPort } from '../releases.ports'
+import {
+    ReleasesClientsPort,
+    runtimeScalePreviewRouter,
+} from '../releases.ports'
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
 
@@ -253,6 +273,39 @@ function passportTimelineOf(
         if (Number.isNaN(leftAt) || Number.isNaN(rightAt)) return 0
         return leftAt - rightAt
     })
+}
+
+/** The runtime's depth timeline, screen-shaped: `deploymentId` becomes `releaseId`. */
+function toReleaseTimeline(timeline: DeploymentTimeline): ReleaseTimeline {
+    return {
+        releaseId: timeline.deploymentId,
+        serviceId: timeline.serviceId,
+        environment: timeline.environment,
+        environmentId: timeline.environmentId,
+        status: timeline.status,
+        commit: timeline.commit,
+        createdAt: timeline.createdAt,
+        completedAt: timeline.completedAt,
+        wallClockMs: timeline.wallClockMs,
+        stages: timeline.stages,
+        recordedStages: timeline.recordedStages,
+        unrecordedStages: timeline.unrecordedStages,
+        generatedAt: timeline.generatedAt,
+    }
+}
+
+/** The runtime's redeploy commit, screen-shaped: its `authorReason` becomes `reason`. */
+function toReleaseCommitMeta(
+    commit: DeploymentRedeployCommit | null
+): ReleaseCommitMeta | null {
+    if (commit === null) return null
+    return {
+        sha: commit.sha,
+        url: commit.url,
+        authorName: commit.authorName,
+        authorKnown: commit.authorKnown,
+        reason: commit.authorReason,
+    }
 }
 
 /**
@@ -613,6 +666,11 @@ class ReleasesServiceImpl {
             const detail: ReleaseDetail = {
                 ...toReleaseRow(run, names),
                 ...toDetailFields(run),
+                commitMeta: commitInfoOf({
+                    source: run.sourceType,
+                    repositoryUrl: run.sourceConfig?.repositoryUrl ?? null,
+                    commit: run.sourceConfig?.commitSha ?? null,
+                }),
                 approval:
                     approval === null
                         ? null
@@ -1080,6 +1138,122 @@ class ReleasesServiceImpl {
     }
 
     /**
+     * D01 Feature 3 — what cancel, retry and rollback would do on this
+     * release, or why each is not offered.
+     *
+     * Read-only: the judgement (`release-action-centre.ts`) is computed from
+     * the detail this service already reads — status, approval, rollback
+     * targets, each named in `notChecked` when its block failed — plus the
+     * passport's sealed-manifest integrity, read here from the same runtime
+     * passport the passport screen uses. A passport read that fails leaves
+     * the integrity `null` (unread), and the judgement refuses the actions
+     * that depend on it rather than guess. The actions themselves stay on
+     * `cancel`/`retry`/`rollback` above; the runtime still decides on the
+     * write.
+     */
+    actionCentre(id: string, userId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor(
+                'runtime',
+                deploymentReleaseActionsRouter
+            )
+
+            const detail = yield* this.get(id, userId)
+            const passport = yield* actions
+                .getPassport({ params: { id } })
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+
+            const refusal = passport?.manifestRefusal ?? null
+            const facts: ReleaseActionFacts = {
+                status: detail.status,
+                approvalStatus: detail.approval?.status ?? null,
+                approvalUnread: detail.notChecked.includes('approval'),
+                rollbackTargets: detail.rollbackTargets,
+                rollbackUnread: detail.notChecked.includes('rollbackTargets'),
+                manifestIntegrity:
+                    passport === null
+                        ? null
+                        : passport.manifest === null
+                          ? passportIntegrity(false, refusal?.code ?? null)
+                          : passportIntegrity(
+                                passport.manifest.verified,
+                                refusal?.code ?? null
+                            ),
+                manifestRefusalReason: refusal?.reason ?? null,
+            }
+
+            const centre: ReleaseActionCentre = {
+                releaseId: detail.id,
+                serviceId: detail.serviceId,
+                status: detail.status,
+                ...buildReleaseActions(facts),
+                generatedAt: new Date().toISOString(),
+            }
+            return centre
+        })
+    }
+
+    /**
+     * D01 Feature 2 — what scaling this service to `replicas` would do.
+     *
+     * Forwarded to the runtime's scale preview, bound through its own
+     * one-procedure router until the aggregate deployment contract carries
+     * it (`releases.ports.ts`). The BFF computes no guardrail itself: the
+     * runtime gathers the facts and judges them with the same evaluator the
+     * apply path uses, proves read access, and writes nothing.
+     */
+    scalePreview(serviceId: string, replicas: number) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const preview = clients.effectFor(
+                'runtime',
+                runtimeScalePreviewRouter
+            )
+            return yield* preview.scalePreview({
+                params: { serviceId },
+                body: { replicas },
+            })
+        })
+    }
+
+    /**
+     * D01 Feature 2 — scale this service to `replicas`.
+     *
+     * Forwarded to the runtime's existing scale procedure, which proves
+     * write access, re-judges every guardrail and throws the same typed
+     * refusal the preview returned. `auditRecorded` (whether the manual
+     * scale was recorded on the deployment row after the engine write) is
+     * the runtime's to report; until its contract carries the field, the
+     * honest answer here is `null` — not reported, never a guessed `false`
+     * or `true`.
+     */
+    scaleApply(serviceId: string, replicas: number) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const done = yield* deployments.scale({
+                params: { serviceId },
+                body: { replicas },
+            })
+            const auditRecorded =
+                'auditRecorded' in done &&
+                typeof done.auditRecorded === 'boolean'
+                    ? done.auditRecorded
+                    : null
+            const result: ReleaseScaleApplyResult = {
+                serviceId: done.serviceId,
+                serviceName: done.serviceName,
+                replicas: done.replicas,
+                runningReplicas: done.runningReplicas,
+                message: done.message,
+                auditRecorded,
+            }
+            return result
+        })
+    }
+
+    /**
      * Queue this release again from its sealed manifest. Nothing is rebuilt.
      *
      * The procedure lives on its own runtime router (the deployment aggregate is at the
@@ -1236,6 +1410,90 @@ class ReleasesServiceImpl {
                     ]),
                 ],
                 generatedAt: iso(passport.generatedAt),
+            }
+            return result
+        })
+    }
+
+    /**
+     * E04 — the node-step timeline of one release.
+     *
+     * Forwarded to the runtime's depth router unchanged except for the id's name:
+     * what the runtime rows prove is recorded, what they do not is `not_recorded`
+     * with the reason named, never interpolated.
+     */
+    timeline(id: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor('runtime', deploymentDepthRouter)
+            const timeline = yield* actions.timeline({ params: { id } })
+            return toReleaseTimeline(timeline)
+        })
+    }
+
+    /** E04 — two releases of one service, stage by stage (`deltaMs` = right − left). */
+    compare(id: string, otherId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor('runtime', deploymentDepthRouter)
+            const comparison = yield* actions.compare({
+                params: { id, otherId },
+            })
+            const result: ReleaseTimelineComparison = {
+                serviceId: comparison.serviceId,
+                left: toReleaseTimeline(comparison.left),
+                right: toReleaseTimeline(comparison.right),
+                stages: comparison.stages,
+                wallClockDeltaMs: comparison.wallClockDeltaMs,
+                generatedAt: comparison.generatedAt,
+            }
+            return result
+        })
+    }
+
+    /**
+     * E04 — what a redeploy from the recorded source would reuse and rebuild, or
+     * why it refuses. The runtime owns the plan; the BFF only renames the id and
+     * the commit's reason field.
+     */
+    redeployPlan(id: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor('runtime', deploymentDepthRouter)
+            const plan = yield* actions.redeployPlan({ params: { id } })
+            const result: ReleaseRedeployPlan = {
+                releaseId: plan.deploymentId,
+                serviceId: plan.serviceId,
+                environment: plan.environment,
+                environmentId: plan.environmentId,
+                commit: toReleaseCommitMeta(plan.commit),
+                blocked: plan.blocked,
+                reused: plan.reused,
+                rebuilt: plan.rebuilt,
+                generatedAt: plan.generatedAt,
+            }
+            return result
+        })
+    }
+
+    /**
+     * E04 — queue a fresh release from the recorded source. The saved service
+     * configuration is reused as it stands; the runtime decides whether the
+     * recorded source can be replayed and its refusal reaches the caller unchanged.
+     */
+    redeploy(id: string, reason: string | undefined) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor('runtime', deploymentDepthRouter)
+            const done = yield* actions.redeploy({
+                params: { id },
+                body: reason === undefined ? {} : { reason },
+            })
+            const result: ReleaseRedeployResult = {
+                id: done.deploymentId,
+                message: done.message,
+                reused: done.reused,
+                rebuilt: done.rebuilt,
             }
             return result
         })

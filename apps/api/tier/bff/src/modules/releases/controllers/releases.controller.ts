@@ -20,6 +20,9 @@ const QUEUE_REASON =
 const FLEET_REASON =
     'svc-fleet owns previews and decides what the caller may extend or destroy; the BFF forwards the caller’s credentials'
 
+const SCALE_PREVIEW_REASON =
+    'svc-runtime judges replica-scale guardrails and proves read access to the service inside the preview; the BFF forwards the caller’s credentials and never re-implements the rule'
+
 const INSIGHTS_REASON =
     'svc-identity owns the analytics and decides what the caller may read; the BFF forwards the caller’s credentials'
 
@@ -192,6 +195,48 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.actionCentre)
+    actionCentre() {
+        return procedure(bffContract.releases.actionCentre)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ context, input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.actionCentre(
+                    input.params.id,
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.scalePreview)
+    scalePreview() {
+        return procedure(bffContract.releases.scalePreview)
+            .use(requireAuth())
+            .use(accessDelegated(SCALE_PREVIEW_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.scalePreview(
+                    input.params.serviceId,
+                    input.body.replicas
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.scaleApply)
+    scaleApply() {
+        return procedure(bffContract.releases.scaleApply)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.scaleApply(
+                    input.params.serviceId,
+                    input.body.replicas
+                )
+            })
+    }
+
     @Implement(bffContract.releases.replay)
     replay() {
         return procedure(bffContract.releases.replay)
@@ -230,6 +275,54 @@ export class ReleasesController {
                     input.params.id,
                     context.auth.requireAuth().user.id
                 )
+            })
+    }
+
+    @Implement(bffContract.releases.timeline)
+    timeline() {
+        return procedure(bffContract.releases.timeline)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.timeline(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.releases.timelineCompare)
+    timelineCompare() {
+        return procedure(bffContract.releases.timelineCompare)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.compare(
+                    input.params.id,
+                    input.params.otherId
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.redeployPlan)
+    redeployPlan() {
+        return procedure(bffContract.releases.redeployPlan)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.redeployPlan(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.releases.redeploy)
+    redeploy() {
+        return procedure(bffContract.releases.redeploy)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                const body = input.body ?? {}
+                return yield* releases.redeploy(input.params.id, body.reason)
             })
     }
 
@@ -394,7 +487,21 @@ export class ReleasesController {
             .use(accessDelegated(INSIGHTS_REASON))
             .effect(function* ({ input }) {
                 const insights = yield* ReleaseInsightsService
-                return yield* insights.get(input.query.range)
+                return yield* insights.get(
+                    input.query.range,
+                    input.query.groupBy
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.insightsCsv)
+    insightsCsv() {
+        return procedure(bffContract.releases.insightsCsv)
+            .use(requireAuth())
+            .use(accessDelegated(INSIGHTS_REASON))
+            .effect(function* ({ input }) {
+                const insights = yield* ReleaseInsightsService
+                return yield* insights.insightsCsv(input.query.range)
             })
     }
 
