@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSearch, param, readUrlState, withSearch } from './url-state'
+import {
+    buildSearch,
+    param,
+    readUrlState,
+    withSearch,
+} from '@/lib/query/search-params'
 
 const schema = {
     q: param.string(),
