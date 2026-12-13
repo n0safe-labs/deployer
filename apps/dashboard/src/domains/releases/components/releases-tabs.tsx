@@ -5,6 +5,13 @@ import { usePathname } from 'next/navigation'
 import { SectionTabs } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import {
+    Releases,
+    ReleasesInsights,
+    ReleasesPreviews,
+    ReleasesQueue,
+    ReleasesSets,
+} from '@/routes'
 
 /** The three views of the Releases section. Each has its own URL, so each is a tab. */
 export function ReleasesTabs({
@@ -20,17 +27,17 @@ export function ReleasesTabs({
             link={AppLink}
             items={[
                 {
-                    href: '/releases',
+                    href: Releases(),
                     label: 'Deployments',
                     exact: true,
                     ...(pendingApprovals === undefined || pendingApprovals === 0
                         ? {}
                         : { count: pendingApprovals }),
                 },
-                { href: '/releases/sets', label: 'Release sets' },
-                { href: '/releases/queue', label: 'Queue' },
-                { href: '/releases/previews', label: 'Previews' },
-                { href: '/releases/insights', label: 'Insights' },
+                { href: ReleasesSets(), label: 'Release sets' },
+                { href: ReleasesQueue(), label: 'Queue' },
+                { href: ReleasesPreviews(), label: 'Previews' },
+                { href: ReleasesInsights(), label: 'Insights' },
             ]}
         />
     )

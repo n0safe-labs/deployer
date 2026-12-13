@@ -13,6 +13,7 @@ import {
 } from '@/domains/source/model'
 import { describeRunner } from '@/domains/source/runner'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceIdComponents } from '@/routes'
 
 import { useProjectTopology } from '../store'
 import { EXPOSURE_LABEL, primitiveInfo } from '../types'
@@ -110,7 +111,9 @@ export function ServiceComponentsPanel({
                 meta={String(service.components.length)}
                 actions={
                     <Button asChild size="sm">
-                        <AppLink href={`/services/${serviceId}/components`}>
+                        <AppLink
+                            href={ServicesServiceIdComponents({ serviceId })}
+                        >
                             Manage components
                         </AppLink>
                     </Button>

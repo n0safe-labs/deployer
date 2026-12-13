@@ -1,6 +1,7 @@
 'use client'
 
 import { useQuery } from '@/lib/query'
+import { FleetNodesNodeId } from '@/routes'
 
 import { consoleNodeEndpoints } from './endpoints'
 import { resolveConsoleNode } from './model'
@@ -59,7 +60,7 @@ export function useConsoleNode(): ConsoleNodeState {
         name: resolution.kind === 'known' ? resolution.node.name : null,
         href:
             resolution.kind === 'known'
-                ? `/fleet/nodes/${resolution.node.id}`
+                ? FleetNodesNodeId({ nodeId: resolution.node.id })
                 : null,
         pending: fleet.isPending || settings.isPending,
         unread,

@@ -9,6 +9,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { ReleasesInsights } from '@/routes'
 
 import { useReleaseActivity } from '../hooks'
 import { activitySummary, windowSuccessRate, type ActivityDay } from '../model'
@@ -47,7 +48,7 @@ export function ReleaseActivityPanel() {
             meta="14 days"
             actions={
                 <AppLink
-                    href="/releases/insights"
+                    href={ReleasesInsights()}
                     className="text-primary text-sm font-medium hover:underline"
                 >
                     Insights

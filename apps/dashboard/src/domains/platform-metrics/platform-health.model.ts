@@ -6,6 +6,8 @@ import type {
     PlatformServiceHealth,
 } from '@deployer/bff-contracts'
 
+import { Fleet, NetworkRoutes, Releases } from '@/routes'
+
 /**
  * The platform-health screen's pure half.
  *
@@ -184,7 +186,7 @@ export function platformSubsystems(
             label: 'Ingress',
             state: 'configured',
             detail: ingressDetail(ingress),
-            href: '/network/routes',
+            href: NetworkRoutes(),
             address: null,
             partOfVerdict: false,
             note: 'configuration only',
@@ -196,7 +198,7 @@ export function platformSubsystems(
             label: 'Container engine',
             state: engineState(view.engine),
             detail: engineDetail(view.engine),
-            href: '/fleet',
+            href: Fleet(),
             address: null,
             partOfVerdict: false,
             note: 'not in the verdict',
@@ -208,7 +210,7 @@ export function platformSubsystems(
             label: 'Release artifacts',
             state: artifactsState(view.artifacts),
             detail: artifactsDetail(view.artifacts),
-            href: '/releases',
+            href: Releases(),
             address: null,
             partOfVerdict: false,
             note: 'not in the verdict',

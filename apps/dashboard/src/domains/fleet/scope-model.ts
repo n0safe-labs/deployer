@@ -2,6 +2,9 @@
  * Which nodes a screen is looking at. Static for now: the page-wide scope is always the whole
  * fleet. The mesh scope contract does not expose `scope/nodeIds` yet, so no screen narrows it.
  */
+
+import { FleetNodesNodeId } from '@/routes'
+
 export type NodeScope =
     { kind: 'all' } | { kind: 'node'; id: string; name: string }
 
@@ -21,5 +24,5 @@ export function scopeDescription(scope: NodeScope): string {
 
 /** The page that shows the scope; the whole fleet has no narrower page, so null. */
 export function scopeHref(scope: NodeScope): string | null {
-    return scope.kind === 'all' ? null : `/fleet/nodes/${scope.id}`
+    return scope.kind === 'all' ? null : FleetNodesNodeId({ nodeId: scope.id })
 }

@@ -6,6 +6,8 @@ import type {
     PullRequestPreviewStatus,
 } from '@deployer/bff-contracts/modules/previews'
 
+import { ReleasesReleaseId } from '@/routes'
+
 /**
  * The pull-request previews screen's vocabulary.
  *
@@ -159,7 +161,7 @@ export function deploymentHref(
 ): string | null {
     return preview.deploymentId === null
         ? null
-        : `/releases/${preview.deploymentId}`
+        : ReleasesReleaseId({ releaseId: preview.deploymentId })
 }
 
 /** `owner/repo#42`: the repository is part of the identity of a pull request. */

@@ -11,6 +11,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { FleetNodesNodeId } from '@/routes'
 
 import { gaugeTone, nodeUsage } from '../model'
 
@@ -120,7 +121,9 @@ export function ResourcesPanel({
                                     className="space-y-2 py-3 first:pt-0 last:pb-0"
                                 >
                                     <AppLink
-                                        href={`/fleet/nodes/${node.id}`}
+                                        href={FleetNodesNodeId({
+                                            nodeId: node.id,
+                                        })}
                                         className="text-sm font-medium hover:underline"
                                     >
                                         {node.name}

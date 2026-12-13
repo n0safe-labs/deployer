@@ -15,6 +15,7 @@ import {
 import { useReleaseApprovals } from '@/domains/releases/hooks'
 import { approvalProgressLabel } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
+import { AccessInvitations, ReleasesReleaseId } from '@/routes'
 
 /**
  * Production releases that are parked until a person approves them. It sits above the ledger
@@ -104,7 +105,11 @@ export function ApprovalsPanel() {
                                 </p>
                             </div>
                             <Button asChild variant="secondary" size="sm">
-                                <AppLink href={`/releases/${item.releaseId}`}>
+                                <AppLink
+                                    href={ReleasesReleaseId({
+                                        releaseId: item.releaseId,
+                                    })}
+                                >
                                     Review deployment
                                 </AppLink>
                             </Button>
@@ -116,7 +121,7 @@ export function ApprovalsPanel() {
                 <p className="text-muted-foreground border-border border-t px-4 py-3 text-sm">
                     You cannot approve your own request.{' '}
                     <AppLink
-                        href="/access/invitations"
+                        href={AccessInvitations()}
                         className="text-foreground font-medium underline underline-offset-2"
                     >
                         Invite a second approver

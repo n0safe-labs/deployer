@@ -7,6 +7,13 @@ import type {
     TraceSpanStatus,
 } from '@deployer/bff-contracts'
 
+import {
+    Releases,
+    Requests,
+    ServicesServiceIdLogs,
+    SettingsAlerts,
+} from '@/routes'
+
 /**
  * The observability vocabulary shared by the metrics, traces and dashboards
  * screens.
@@ -326,18 +333,18 @@ export function traceLinks(
         ...(serviceId === undefined
             ? {}
             : {
-                  serviceHref: `/services/${encodeURIComponent(serviceId)}/logs`,
+                  serviceHref: ServicesServiceIdLogs({ serviceId }),
               }),
         ...(deploymentId === undefined
             ? {}
             : {
-                  deploymentHref: `/releases?run=${encodeURIComponent(deploymentId)}`,
+                  deploymentHref: Releases({}, { run: deploymentId }),
               }),
-        ...(requestId === undefined ? {} : { requestsHref: '/requests' }),
+        ...(requestId === undefined ? {} : { requestsHref: Requests() }),
         ...(incidentId === undefined
             ? {}
             : {
-                  alertsHref: `/settings/alerts?incident=${encodeURIComponent(incidentId)}`,
+                  alertsHref: SettingsAlerts({}, { incident: incidentId }),
               }),
     }
 }

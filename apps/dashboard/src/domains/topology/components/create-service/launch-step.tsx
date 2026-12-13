@@ -37,6 +37,7 @@ import {
 import { useTemplates } from '@/domains/templates/hooks'
 import type { TemplateEntry, TemplateService } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
+import { SettingsIntegrations } from '@/routes'
 import { orpcClient } from '@/lib/orpc'
 
 import {
@@ -982,7 +983,7 @@ export function LaunchStep({
                         <InlineAlert tone="warn" title="No GitHub account">
                             Connect a GitHub app in{' '}
                             <AppLink
-                                href="/settings/integrations"
+                                href={SettingsIntegrations()}
                                 className="underline"
                             >
                                 Integrations

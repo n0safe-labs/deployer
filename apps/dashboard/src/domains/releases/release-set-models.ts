@@ -18,6 +18,8 @@ import type {
 } from '@deployer/bff-contracts'
 import type { Tone } from '@deployer/ui/dashboard'
 
+import { ReleasesReleaseId } from '@/routes'
+
 /**
  * The set's own status. A member can be live while the set is partial or failed, so the set
  * needs words of its own.
@@ -169,7 +171,9 @@ export function waveRows(set: {
                     deploymentHref:
                         member.deploymentId === null
                             ? null
-                            : `/releases/${member.deploymentId}`,
+                            : ReleasesReleaseId({
+                                  releaseId: member.deploymentId,
+                              }),
                     error: error === '' ? null : error,
                 }
             }),

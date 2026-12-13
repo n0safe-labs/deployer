@@ -42,6 +42,7 @@ import {
 import { UploadArchiveField } from '@/domains/source/upload/upload-archive-field'
 import { useTemplates } from '@/domains/templates/hooks'
 import { AppLink } from '@/lib/app-link'
+import { SettingsIntegrations, SettingsRegistries } from '@/routes'
 
 const FAMILIES: readonly { value: ProviderFamily; label: string }[] = [
     { value: 'git', label: 'Git host' },
@@ -472,8 +473,8 @@ export function SourceEditor({
                             <AppLink
                                 href={
                                     kind.connection === 'registry'
-                                        ? '/settings/registries'
-                                        : '/settings/integrations'
+                                        ? SettingsRegistries()
+                                        : SettingsIntegrations()
                                 }
                                 className="underline"
                             >

@@ -29,6 +29,11 @@ import {
     type RegistryProbe,
 } from '@/domains/registries/model'
 import { AppLink } from '@/lib/app-link'
+import {
+    SettingsIntegrationsDeliveries,
+    SettingsIntegrationsWebhooks,
+    SettingsRegistries,
+} from '@/routes'
 
 import {
     channelCapabilities,
@@ -505,7 +510,7 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
                 <ul className="space-y-2 text-sm">
                     <li>
                         <AppLink
-                            href="/settings/integrations/deliveries"
+                            href={SettingsIntegrationsDeliveries()}
                             className="underline underline-offset-2"
                         >
                             Webhook deliveries
@@ -515,7 +520,7 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
                     </li>
                     <li>
                         <AppLink
-                            href="/settings/integrations/webhooks"
+                            href={SettingsIntegrationsWebhooks()}
                             className="underline underline-offset-2"
                         >
                             Webhook endpoints
@@ -524,7 +529,7 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
                     </li>
                     <li>
                         <AppLink
-                            href="/settings/registries"
+                            href={SettingsRegistries()}
                             className="underline underline-offset-2"
                         >
                             Registries

@@ -1,3 +1,13 @@
+import {
+    Groups,
+    GroupsPath,
+    NetworkProviders,
+    ReleasesPreviews,
+    ServicesServiceId,
+    ServicesServiceIdComponents,
+    SettingsIntegrations,
+} from '@/routes'
+
 import { INTERNAL_PROJECT_ID, ORG_ID, nodeIds } from './types'
 
 import type {
@@ -142,7 +152,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
         parentId: null,
         scope: 'project',
         status: 'unknown',
-        href: '/groups',
+        href: Groups(),
     })
 
     // ── providers and externals sit at the top, shared by everything ───────────
@@ -157,8 +167,8 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
             status: provider.status,
             href:
                 provider.type === 'dns'
-                    ? '/network/providers'
-                    : '/settings/integrations',
+                    ? NetworkProviders()
+                    : SettingsIntegrations(),
             meta: { Type: provider.type },
         })
     }
@@ -247,7 +257,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 projectId: project.id,
                 environmentId: baseline?.id ?? null,
                 previewId: preview.id,
-                href: `/releases/previews`,
+                href: ReleasesPreviews(),
                 meta: {
                     Service: service.name,
                     'Cut from': baseline?.name ?? 'unknown',
@@ -374,7 +384,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 projectId: project.id,
                 environmentId,
                 envKind: env?.kind ?? null,
-                href: `/services/${service.id}/components`,
+                href: ServicesServiceIdComponents({ serviceId: service.id }),
                 meta: {
                     Primitive: component.primitive,
                     Source: component.source,
@@ -417,7 +427,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
             scope: 'project',
             status: 'unknown',
             projectId: project.id,
-            href: `/groups`,
+            href: Groups(),
             meta: {
                 Services: String(project.services.length),
                 'Base domain': project.baseDomain ?? 'none',
@@ -433,7 +443,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 scope: 'project',
                 status: project.network.mutualTls ? 'live' : 'idle',
                 projectId: project.id,
-                href: `/groups`,
+                href: Groups(),
                 meta: {
                     Range: project.network.cidr,
                     'Default stance': project.network.stance,
@@ -457,7 +467,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 projectId: project.id,
                 environmentId: env.id,
                 envKind: env.kind,
-                href: `/groups`,
+                href: Groups(),
                 meta: { Kind: env.kind },
             })
         }
@@ -474,7 +484,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                         : ('project' as const),
                 status: statusOf(service),
                 projectId: project.id,
-                href: `/services/${service.id}`,
+                href: ServicesServiceId({ serviceId: service.id }),
             }
             if (service.scope === 'global') {
                 addNode({
@@ -543,7 +553,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 projectId: project.id,
                 environmentId: env?.id ?? null,
                 envKind: env?.kind ?? null,
-                href: `/groups/domains`,
+                href: GroupsPath({ path: ['domains'] }),
             })
             // The domain depends on its DNS provider, so the edge points from the domain to it.
             if (domain.dnsProviderId)
@@ -575,7 +585,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 projectId: project.id,
                 environmentId: env?.id ?? null,
                 envKind: env?.kind ?? null,
-                href: `/groups`,
+                href: Groups(),
             })
             addEdge(domainNode, routerNode, 'routes', 'host')
             let last = routerNode
@@ -592,7 +602,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                     projectId: project.id,
                     environmentId: env?.id ?? null,
                     envKind: env?.kind ?? null,
-                    href: `/groups`,
+                    href: Groups(),
                 })
                 addEdge(routerNode, lbNode, 'routes', '')
                 last = lbNode
@@ -646,7 +656,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                 scope: tool.scope === 'global' ? 'global' : 'project',
                 status: tool.enabled ? 'live' : 'idle',
                 projectId: tool.scope === 'global' ? null : project.id,
-                href: `/groups/tools`,
+                href: GroupsPath({ path: ['tools'] }),
             })
             for (const targetId of tool.targetServiceIds) {
                 const entry = serviceIndex.get(targetId)
@@ -755,7 +765,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
             scope: 'platform',
             status: 'unknown',
             projectId: INTERNAL_PROJECT_ID,
-            href: '/groups',
+            href: Groups(),
         })
         for (const service of snapshot.platform) {
             addNode({
@@ -774,7 +784,7 @@ export function buildInfra(snapshot: InfraSnapshot): InfraGraph {
                             ? 'fault'
                             : 'motion',
                 projectId: INTERNAL_PROJECT_ID,
-                href: `/groups/_internal`,
+                href: GroupsPath({ path: ['_internal'] }),
                 meta: { Role: service.role },
             })
         }

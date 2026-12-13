@@ -15,6 +15,7 @@ import {
 import { pathOfGroup, slugOf } from '@/domains/tree/path'
 import { resolveSetting } from '@/domains/tree/settings'
 import type { TreeState } from '@/domains/tree/types'
+import { GroupsPath } from '@/routes'
 
 import { TIERS } from '../../manifest'
 
@@ -261,7 +262,10 @@ export function NameStep({
                 </dl>
                 {path === '' ? null : (
                     <Link
-                        href={`/groups/${path}?tab=settings&section=ownership`}
+                        href={GroupsPath(
+                            { path: path.split('/') },
+                            { tab: 'settings', section: 'ownership' }
+                        )}
                         className="text-primary inline-block text-sm font-medium hover:underline"
                     >
                         Change these defaults on the group

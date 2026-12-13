@@ -29,6 +29,7 @@ import {
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
 import { useNow } from '@/lib/use-now'
+import { ReleasesPreviews, ReleasesReleaseId } from '@/routes'
 
 import { PreviewInheritedSummary } from './inherited-summary'
 import { PreviewSimulator } from './simulator'
@@ -235,7 +236,7 @@ function ServicePreviews({
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
-                    href={`/releases/${row.releaseId}`}
+                    href={ReleasesReleaseId({ releaseId: row.releaseId })}
                     className="hover:underline"
                 >
                     <DeploymentStatusMark status={row.releaseStatus} />
@@ -322,7 +323,7 @@ function ServicePreviews({
                 description={`Temporary deployments of ${serviceName}, backed by a deployment. Open one from its address or follow its deployment.`}
                 actions={
                     <Button asChild variant="secondary" size="sm">
-                        <AppLink href="/releases/previews">
+                        <AppLink href={ReleasesPreviews()}>
                             Manage all previews
                         </AppLink>
                     </Button>
@@ -380,7 +381,7 @@ function ServicePreviews({
                                 hint="A preview appears when a change that matches the trigger rules above asks for one. Use the simulator to see what the stored policy would do once enforced."
                                 action={
                                     <Button asChild variant="secondary">
-                                        <AppLink href="/releases/previews">
+                                        <AppLink href={ReleasesPreviews()}>
                                             Manage all previews
                                         </AppLink>
                                     </Button>

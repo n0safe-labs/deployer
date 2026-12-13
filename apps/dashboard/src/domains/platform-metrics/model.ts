@@ -6,41 +6,50 @@ import type {
     PlatformSloState,
 } from '@deployer/bff-contracts'
 
+import {
+    AccessKeys,
+    Backups,
+    Metrics,
+    NetworkCertificates,
+    Releases,
+} from '@/routes'
+
 /** How an alert code reads on the page and where a person goes to act on it. */
 const ALERTS: Readonly<
     Record<PlatformAlertCode, { label: string; href: string }>
 > = {
+    // No `/fleet/nodes` builder exists yet (only the per-node route), so this stays literal.
     'node-down': { label: 'Node down', href: '/fleet/nodes' },
     'deployment-failure-streak': {
         label: 'Deployment failure streak',
-        href: '/releases',
+        href: Releases(),
     },
-    'backup-failed': { label: 'Backup failed', href: '/backups' },
-    'backup-overdue': { label: 'Backup overdue', href: '/backups' },
+    'backup-failed': { label: 'Backup failed', href: Backups() },
+    'backup-overdue': { label: 'Backup overdue', href: Backups() },
     'certificate-expiring': {
         label: 'Certificate expiring',
-        href: '/network/certificates',
+        href: NetworkCertificates(),
     },
     'certificate-expired': {
         label: 'Certificate expired',
-        href: '/network/certificates',
+        href: NetworkCertificates(),
     },
     'api-token-expiring': {
         label: 'API key expiring',
-        href: '/access/keys',
+        href: AccessKeys(),
     },
-    'api-token-expired': { label: 'API key expired', href: '/access/keys' },
+    'api-token-expired': { label: 'API key expired', href: AccessKeys() },
     'scanner-gate-blocked': {
         label: 'Scanner gate blocked',
-        href: '/releases',
+        href: Releases(),
     },
     'slo-budget-exhausted': {
         label: 'SLO budget exhausted',
-        href: '/metrics',
+        href: Metrics(),
     },
     'slo-burn-rate': {
         label: 'SLO burning too fast',
-        href: '/metrics',
+        href: Metrics(),
     },
 }
 

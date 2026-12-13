@@ -5,6 +5,7 @@ import { Button, Panel, StatusMark } from '@deployer/ui/dashboard'
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { AppLink } from '@/lib/app-link'
+import { Groups, SettingsIntegrations } from '@/routes'
 
 type Known = boolean | null
 
@@ -61,7 +62,7 @@ export function SetupChecklist({
                 : providerCount > 0,
             action: {
                 label: 'Open integrations',
-                href: '/settings/integrations',
+                href: SettingsIntegrations(),
             },
         },
         {
@@ -69,7 +70,7 @@ export function SetupChecklist({
             title: 'Create a group',
             hint: 'A group holds the services you ship together and their environments.',
             done: projectTotal > 0,
-            action: { label: 'Open groups', href: '/groups' },
+            action: { label: 'Open groups', href: Groups() },
         },
         {
             id: 'release',

@@ -3,6 +3,7 @@
 import { Button, InlineAlert } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { GroupsPath } from '@/routes'
 
 import { groupById, pathOfGroup } from '../../tree/path'
 import { nameOfNode } from '../../tree/policy'
@@ -280,7 +281,10 @@ export function PreviewInheritedSummary({
             {group !== undefined ? (
                 <Button asChild variant="secondary" size="sm">
                     <AppLink
-                        href={`/groups/${path}?tab=previews`}
+                        href={GroupsPath(
+                            { path: path.split('/') },
+                            { tab: 'previews' }
+                        )}
                     >{`Edit ${group.name}’s preview policy`}</AppLink>
                 </Button>
             ) : null}

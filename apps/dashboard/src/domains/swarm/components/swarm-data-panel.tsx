@@ -27,6 +27,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Audit } from '@/routes'
 
 import {
     useCreateSwarmData,
@@ -333,7 +334,7 @@ export function SwarmDataPanel({
 
             <p className="text-muted-foreground border-border border-t px-4 py-3 text-sm">
                 Every create, rotation, mount and removal is recorded in the{' '}
-                <AppLink href="/audit" className="underline">
+                <AppLink href={Audit()} className="underline">
                     platform audit log
                 </AppLink>
                 . The audit row names the object and the service, never the

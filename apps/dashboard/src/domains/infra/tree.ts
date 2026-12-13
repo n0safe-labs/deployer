@@ -11,6 +11,11 @@ import type {
     TreeState,
 } from '@/domains/tree/types'
 import { textValue } from '@/lib/text'
+import {
+    GroupsPath,
+    ServicesServiceId,
+    ServicesServiceIdComponents,
+} from '@/routes'
 
 import { nodeIds } from './types'
 
@@ -259,7 +264,7 @@ export function buildTreeInfra(input: TreeInfraInput): InfraGraph {
                 parentId: parent === undefined ? null : groupNodeId(parent),
                 scope: platform ? 'platform' : 'project',
                 status: 'unknown',
-                href: `/groups/${path}`,
+                href: GroupsPath({ path: path.split('/') }),
                 meta: {
                     Path: path,
                     ...(group.description !== ''
@@ -285,7 +290,10 @@ export function buildTreeInfra(input: TreeInfraInput): InfraGraph {
                 parentId: groupNodeId(group),
                 scope: platform ? 'platform' : 'project',
                 status: mutualTls?.value === true ? 'live' : 'idle',
-                href: `/groups/${path}?view=network`,
+                href: GroupsPath(
+                    { path: path.split('/') },
+                    { view: 'network' }
+                ),
                 meta: {
                     Stance: stanceWord,
                     'Mutual TLS': mutualTls?.value === true ? 'on' : 'off',
@@ -320,8 +328,8 @@ export function buildTreeInfra(input: TreeInfraInput): InfraGraph {
         const serviceNode = nodeIds.treeService(path)
         const href =
             service.projectId === null
-                ? `/groups/${groupPathHere}`
-                : `/services/${service.id}`
+                ? GroupsPath({ path: groupPathHere.split('/') })
+                : ServicesServiceId({ serviceId: service.id })
 
         addNode(
             {
@@ -382,8 +390,12 @@ export function buildTreeInfra(input: TreeInfraInput): InfraGraph {
                         envKind,
                         href:
                             service.projectId === null
-                                ? `/groups/${groupPathHere}`
-                                : `/services/${service.id}/components`,
+                                ? GroupsPath({
+                                      path: groupPathHere.split('/'),
+                                  })
+                                : ServicesServiceIdComponents({
+                                      serviceId: service.id,
+                                  }),
                         meta: {
                             Primitive: primitiveInfo(component.primitive).label,
                         },

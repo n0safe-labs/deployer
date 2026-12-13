@@ -15,6 +15,7 @@ import {
 
 import { bestDetection } from '@/domains/source/detect'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceIdComponents } from '@/routes'
 import { orpc, orpcClient } from '@/lib/orpc'
 
 import { composeServicesFromDetection } from '../compose'
@@ -438,7 +439,9 @@ function ComposeReviewSheet({
                         </div>
                     ))}
                     <AppLink
-                        href={`/services/${serviceId}/components`}
+                        href={ServicesServiceIdComponents({
+                            serviceId,
+                        })}
                         className="text-primary inline-block pt-1 text-sm font-medium hover:underline"
                     >
                         Open the components

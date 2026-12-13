@@ -39,6 +39,7 @@ import {
     treeId,
 } from '@/domains/tree/state'
 import { useTree } from '@/domains/tree/store'
+import { ServicesServiceId } from '@/routes'
 
 import { addCreatedService } from '../../create'
 import {
@@ -517,7 +518,7 @@ export function CreateServiceSheet({
             )
             reset()
             onOpenChange(false)
-            router.push(`/services/${service.id}`)
+            router.push(ServicesServiceId({ serviceId: service.id }))
         },
     })
 
@@ -574,7 +575,8 @@ export function CreateServiceSheet({
             reset()
             onOpenChange(false)
             const first = createdList[0]
-            if (first !== undefined) router.push(`/services/${first.id}`)
+            if (first !== undefined)
+                router.push(ServicesServiceId({ serviceId: first.id }))
         },
     })
 

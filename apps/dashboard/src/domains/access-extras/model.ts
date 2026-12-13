@@ -3,6 +3,8 @@
  * review, key expiry, plain-language role descriptions. No React, so they have a spec.
  */
 
+import { AccessUsersUserId } from '@/routes'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // ── Actor resolution ─────────────────────────────────────────────────────────
@@ -48,7 +50,7 @@ export function resolveActor(
                 label: user.name,
                 email: user.email,
                 known: true,
-                href: `/access/users/${actor.id}`,
+                href: AccessUsersUserId({ userId: actor.id }),
             }
         }
         return { label: actor.label, email: null, known: false, href: null }
@@ -70,7 +72,7 @@ export function resolveTarget(
         label: user.name,
         email: user.email,
         known: true,
-        href: `/access/users/${targetId}`,
+        href: AccessUsersUserId({ userId: targetId }),
     }
 }
 
