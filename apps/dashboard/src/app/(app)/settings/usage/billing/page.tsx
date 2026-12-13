@@ -18,7 +18,6 @@ import {
     PageHeader,
     Panel,
     ReadError,
-    Select,
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
@@ -29,15 +28,14 @@ import {
     useBillingMeta,
     useBillingSubscription,
     useCancelSubscription,
-    useChangePlan,
     useCreateCheckout,
     usePaymentMethods,
+    usePlanChangeHistory,
     useResumeSubscription,
 } from '@/domains/usage/billing/hooks'
 import {
     PROVIDER_LABELS,
     SUBSCRIPTION_STATUS_LABELS,
-    planPriceLabel,
 } from '@/domains/usage/billing/labels'
 import {
     formatMinor,
@@ -47,6 +45,10 @@ import {
 } from '@/domains/usage/billing/model'
 
 import { AccountSheet } from './_components/account-sheet'
+import {
+    PlanChangeControls,
+    PlanChangeHistory,
+} from './_components/plan-change'
 import { PlanPriceSheet } from './_components/plan-price-sheet'
 import { TenantLine } from './_components/tenant-line'
 
@@ -108,6 +110,10 @@ export default function BillingOverviewPage() {
     const account = useBillingAccount()
     const subscription = useBillingSubscription()
     const paymentMethods = usePaymentMethods()
+    // The subscription reply carries no seat count; the newest applied
+    // change (history is newest-first) is the last recorded seat count.
+    const planHistory = usePlanChangeHistory()
+    const currentSeats = planHistory.data?.changes[0]?.toSeats ?? null
 
     const [accountSheet, setAccountSheet] = useState(false)
     const [planPriceDraft, setPlanPriceDraft] = useState<{
@@ -117,17 +123,9 @@ export default function BillingOverviewPage() {
     const [checkout, setCheckout] = useState<BillingCheckoutSession | null>(
         null
     )
-    const [notice, setNotice] = useState<string | null>(null)
     const [cancelOpen, setCancelOpen] = useState(false)
     const [checkoutKey, setCheckoutKey] = useState(newCheckoutKey)
 
-    const changePlan = useChangePlan((changed) => {
-        if (changed.provider === 'manual') {
-            setNotice(manualInstructions({ manual: true, instructions: null }))
-        } else {
-            setNotice(null)
-        }
-    })
     const cancel = useCancelSubscription()
     const resume = useResumeSubscription()
     const createCheckout = useCreateCheckout((session) => {
@@ -445,42 +443,15 @@ export default function BillingOverviewPage() {
                                     />
                                 )}
 
+                                <PlanChangeControls
+                                    plans={plans}
+                                    currency={accountCurrency}
+                                    currentSeats={currentSeats}
+                                    selectedPlan={selectedPlan}
+                                    onPlanChange={setPlanChoice}
+                                />
+
                                 <div className="flex flex-wrap items-end gap-3">
-                                    <div className="min-w-56 flex-1">
-                                        <Select
-                                            aria-label="Plan"
-                                            value={selectedPlan}
-                                            onValueChange={setPlanChoice}
-                                            options={plans.map((plan) => {
-                                                const price = plan.prices.find(
-                                                    (entry) =>
-                                                        entry.currency ===
-                                                        (account.data
-                                                            ?.currency ??
-                                                            meta.data.currency)
-                                                )
-                                                return {
-                                                    value: plan.id,
-                                                    label:
-                                                        price === undefined
-                                                            ? plan.name
-                                                            : `${plan.name} · ${planPriceLabel(price)}`,
-                                                }
-                                            })}
-                                        />
-                                    </div>
-                                    <Button
-                                        variant="secondary"
-                                        loading={changePlan.pending}
-                                        disabled={selectedPlan === ''}
-                                        onClick={() => {
-                                            changePlan.mutate(selectedPlan)
-                                        }}
-                                    >
-                                        {currentPlanId === ''
-                                            ? 'Start this plan'
-                                            : 'Change plan'}
-                                    </Button>
                                     {stripeReady ? (
                                         <Button
                                             variant="secondary"
@@ -533,12 +504,6 @@ export default function BillingOverviewPage() {
                                     ) : null}
                                 </div>
 
-                                {notice === null ? null : (
-                                    <InlineAlert title="Manual change">
-                                        {notice}
-                                    </InlineAlert>
-                                )}
-
                                 {checkout === null ? null : checkout.manual ? (
                                     <InlineAlert title="Manual checkout">
                                         {manualCheckout}
@@ -576,6 +541,8 @@ export default function BillingOverviewPage() {
                     </div>
                 )}
             </Panel>
+
+            <PlanChangeHistory plans={plans} />
 
             <Panel
                 title="Plan prices"

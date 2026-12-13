@@ -22,6 +22,8 @@ import type {
     BillingInvoiceLineRow,
     BillingInvoiceRow,
 } from '@deployer/schema/global/billing/invoice'
+import type { BillingInvoiceArtifactRow } from '@deployer/schema/global/billing/invoice-artifact'
+import type { BillingPlanChangeRow } from '@deployer/schema/global/billing/plan-change'
 
 import type { ServiceClientRegistry } from '@/clients/service-registry'
 
@@ -29,6 +31,7 @@ import type { StripeProviderShape } from '../providers/stripe.provider'
 import type { BillingAccountRepositoryShape } from '../repositories/billing-account.repository'
 import type { CostAllocationRepositoryShape } from '../repositories/cost-allocation.repository'
 import type { InvoiceRepositoryShape } from '../repositories/invoice.repository'
+import type { SelfServeRepositoryShape } from '../repositories/self-serve.repository'
 
 /**
  * Test doubles for the billing specs.
@@ -377,6 +380,65 @@ export function dunningRow(
     }
 }
 
+export function planChangeRow(
+    overrides: Partial<BillingPlanChangeRow> = {}
+): BillingPlanChangeRow {
+    return {
+        id: 'plan-change-1',
+        organizationId: ORG,
+        billingAccountId: ACCOUNT,
+        fromPlanId: 'team',
+        toPlanId: 'enterprise',
+        fromSeats: 1,
+        toSeats: 5,
+        proratedChargeMinor: 1234,
+        currency: 'usd',
+        effectiveAt: AT,
+        provider: 'manual',
+        auditRef: '42',
+        actorUserId: 'user-1',
+        actorLabel: 'Ada',
+        createdAt: AT,
+        ...overrides,
+    }
+}
+
+export function invoiceArtifactRow(
+    overrides: Partial<BillingInvoiceArtifactRow> = {}
+): BillingInvoiceArtifactRow {
+    return {
+        id: 'artifact-1',
+        organizationId: ORG,
+        billingAccountId: ACCOUNT,
+        invoiceId: INVOICE,
+        number: 'INV-2026-ABC123',
+        filename: 'invoice-INV-2026-ABC123.pdf',
+        mediaType: 'application/pdf',
+        byteLength: 2048,
+        sha256: 'a'.repeat(64),
+        content: Buffer.from('%PDF-1.4 fake'),
+        sellerTaxId: 'SELLER-TAX-1',
+        buyerTaxId: 'BUYER-TAX-1',
+        createdAt: AT,
+        updatedAt: AT,
+        ...overrides,
+    }
+}
+
+export function fakeSelfServe(
+    overrides: Partial<SelfServeRepositoryShape> = {}
+): SelfServeRepositoryShape {
+    return {
+        findPlanLimits: stubbed(),
+        listPlanChanges: stubbed(),
+        insertPlanChange: stubbed(),
+        findAppConfigValue: stubbed(),
+        findInvoiceArtifactByInvoiceId: stubbed(),
+        upsertInvoiceArtifact: stubbed(),
+        ...overrides,
+    }
+}
+
 export function fakeCostAllocation(
     overrides: Partial<CostAllocationRepositoryShape> = {}
 ): CostAllocationRepositoryShape {
@@ -484,6 +546,7 @@ export function fakeStripe(
         verifyWebhook: () => ({ ok: true }),
         createCheckoutSession: stubbed(),
         cancelSubscription: stubbed(),
+        changeSubscription: stubbed(),
         payInvoice: stubbed(),
         ...overrides,
     }

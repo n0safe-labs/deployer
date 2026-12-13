@@ -14,19 +14,22 @@ import type {
     BillingCostCentreUpdateInput,
     BillingFile,
     BillingInvoiceStatus,
+    BillingPlanChange,
+    BillingPlanChangeInput,
     BillingPlanPriceInput,
     BillingPriceSheetCreateInput,
     BillingPriceSheetUpdateInput,
     BillingSubscription,
 } from '@deployer/bff-contracts/modules/billing'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { usageEndpoints } from '../endpoints'
 import { usageInvalidations } from '../invalidations'
-import { csvDownloadName } from './model'
+import { billing } from './client'
+import { csvDownloadName, decodePdfFileText, pdfDownloadName } from './model'
 
 import type { BillingRange, ShowbackGroup } from './labels'
 
@@ -741,6 +744,105 @@ export function useExportInvoice() {
         mutationFn: async (id: string) => {
             downloadBillingFile(
                 await usageEndpoints.billingInvoicesExportCsv.call({ id })
+            )
+        },
+    })
+}
+
+// ── D07 self-serve: plan/seat preview + apply, history, PDF, reconciliation ──
+//
+// These read the standalone billing client directly (`billing.plans.*`,
+// `billing.invoices.pdf|reconciliation`) because the flattened aliases in
+// `domains/usage/endpoints.ts` are a manager-owned barrel; the nested utils
+// keep the same `.call()`/`.queryOptions()` shapes. Every write invalidates
+// the whole billing scope (`billing.key()`), the same rule as the hooks
+// above. No polling: preview and PDF are operator-triggered mutations, the
+// history and reconciliation are plain reads.
+
+/**
+ * The prorated preview for a plan/seat change: stored-price reading only, it
+ * writes nothing. A `refusal` in the reply predicts the typed apply refusal
+ * exactly; the screen renders it instead of offering a confirm that cannot
+ * succeed.
+ */
+export function usePreviewPlanChange() {
+    return useMutationToast({
+        label: 'Preview plan change',
+        success: 'Preview calculated',
+        mutationFn: (input: BillingPlanChangeInput) =>
+            billing.plans.previewChange.call({ query: input }),
+    })
+}
+
+/**
+ * Apply a previewed plan/seat change. A downgrade below current usage comes
+ * back as the typed `CONFLICT` refusal (`error.data.exceeding`); the screen
+ * parses it with `planChangeExceedsFromUnknown`.
+ */
+export function useApplyPlanChange(
+    onApplied?: (record: BillingPlanChange) => void
+) {
+    return useMutationToast({
+        label: 'Apply plan change',
+        success: 'Plan change applied',
+        invalidate: [billing.key()],
+        mutationFn: (input: BillingPlanChangeInput) =>
+            billing.plans.applyChange.call(input),
+        onSuccess: (record) => {
+            onApplied?.(record)
+        },
+    })
+}
+
+/** The applied plan-change history (newest first), one page. */
+export function usePlanChangeHistory() {
+    return useQuery({
+        ...billing.plans.changeHistory.queryOptions({
+            input: { query: { offset: 0, limit: 100 } },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** One invoice's usage-to-invoice reconciliation lines. */
+export function useInvoiceReconciliation(id: string | null) {
+    return useQuery({
+        ...billing.invoices.reconciliation.queryOptions({
+            input: { query: { id: id ?? '' } },
+        }),
+        enabled: id !== null,
+    })
+}
+
+function savePdfBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob)
+    const anchor = window.document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    window.document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+}
+
+/**
+ * Download one invoice's PDF. The contract procedure renders and stores the
+ * document and returns its bytes base64-encoded (`contentBase64`); decoding
+ * them saves the exact PDF. A missing seller/buyer tax identity throws the
+ * typed `FAILED_DEPENDENCY` refusal, which the screen parses with
+ * `missingTaxIdentityFromUnknown` — no blank-identity PDF is ever saved.
+ */
+export function useDownloadInvoicePdf() {
+    return useMutationToast({
+        label: 'Download invoice PDF',
+        success: 'Invoice PDF downloaded',
+        mutationFn: async (id: string) => {
+            const pdf = await billing.invoices.pdf.call({ id })
+            savePdfBlob(
+                new Blob([decodePdfFileText(pdf.contentBase64)], {
+                    type: pdf.mediaType,
+                }),
+                pdfDownloadName(pdf.filename)
             )
         },
     })

@@ -3,8 +3,13 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
+import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
+import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
+
 import { BillingClientsPort } from './billing.ports'
 import { BillingAccountController } from './controllers/billing-account.controller'
+import { BillingSelfServeController } from './controllers/billing-self-serve.controller'
 import { BillingWebhookController } from './controllers/billing-webhook.controller'
 import { CostAllocationController } from './controllers/cost-allocation.controller'
 import { InvoiceController } from './controllers/invoice.controller'
@@ -12,7 +17,9 @@ import { StripeProvider } from './providers/stripe.provider'
 import { BillingAccountRepository } from './repositories/billing-account.repository'
 import { CostAllocationRepository } from './repositories/cost-allocation.repository'
 import { InvoiceRepository } from './repositories/invoice.repository'
+import { BillingSelfServeRepository } from './repositories/self-serve.repository'
 import { BillingAccountService } from './services/billing-account.service'
+import { BillingSelfServeService } from './services/billing-self-serve.service'
 import { BillingWebhookService } from './services/billing-webhook.service'
 import { CostAllocationService } from './services/cost-allocation.service'
 import { InvoiceService } from './services/invoice.service'
@@ -35,9 +42,11 @@ import { InvoiceService } from './services/invoice.service'
  */
 export class BillingModule extends createModuleContext(
     {
+        imports: [PlatformAuditModule],
         controllers: [
             CostAllocationController,
             BillingAccountController,
+            BillingSelfServeController,
             InvoiceController,
             BillingWebhookController,
         ],
@@ -59,6 +68,10 @@ export class BillingModule extends createModuleContext(
                 useClass: InvoiceRepository.live,
             },
             {
+                provide: BillingSelfServeRepository,
+                useClass: BillingSelfServeRepository.live,
+            },
+            {
                 provide: StripeProvider,
                 useClass: StripeProvider.live,
             },
@@ -78,6 +91,10 @@ export class BillingModule extends createModuleContext(
                 provide: BillingWebhookService,
                 useClass: BillingWebhookService.live,
             },
+            {
+                provide: BillingSelfServeService,
+                useClass: BillingSelfServeService.live,
+            },
         ],
     },
     DatabasePort,
@@ -85,9 +102,13 @@ export class BillingModule extends createModuleContext(
     CostAllocationRepository,
     BillingAccountRepository,
     InvoiceRepository,
+    BillingSelfServeRepository,
     StripeProvider,
     CostAllocationService,
     BillingAccountService,
     InvoiceService,
-    BillingWebhookService
+    BillingWebhookService,
+    BillingSelfServeService,
+    PlatformAuditRepository,
+    PlatformAuditService
 ) {}

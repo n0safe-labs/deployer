@@ -50,6 +50,25 @@ export type StripeCheckoutInput = {
     readonly billingAccountId: string
 }
 
+/**
+ * A plan/seat change on a LIVE provider subscription (D07 self-serve).
+ * `amountMinor` is the stored per-seat price of the target plan; Stripe
+ * prorates the subscription itself (`proration_behavior=always_invoice`),
+ * and the local preview figure is the operator-facing estimate recorded in
+ * the plan-change ledger.
+ */
+export type StripeSubscriptionChangeInput = {
+    readonly providerSubscriptionId: string
+    readonly planId: string
+    readonly planName: string
+    readonly currency: string
+    readonly amountMinor: number
+    readonly interval: 'month' | 'year'
+    readonly quantity: number
+    readonly organizationId: string
+    readonly billingAccountId: string
+}
+
 export type StripeCheckoutSession = {
     readonly providerSessionId: string
     readonly url: string
@@ -87,6 +106,12 @@ export type StripeProviderShape = {
     >
     readonly cancelSubscription: (
         providerSubscriptionId: string
+    ) => Effect.Effect<
+        void,
+        BillingDependencyMissingError | BillingProviderError
+    >
+    readonly changeSubscription: (
+        input: StripeSubscriptionChangeInput
     ) => Effect.Effect<
         void,
         BillingDependencyMissingError | BillingProviderError
@@ -405,6 +430,49 @@ class StripeProviderImpl implements StripeProviderShape {
                         ? error
                         : providerError(
                               'cancel the provider subscription',
+                              error instanceof Error ? error.message : 'Unknown'
+                          )
+            )
+        })
+    }
+
+    changeSubscription(
+        input: StripeSubscriptionChangeInput
+    ): Effect.Effect<
+        void,
+        BillingDependencyMissingError | BillingProviderError
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const form = new URLSearchParams()
+            form.set('proration_behavior', 'always_invoice')
+            form.set('items[0][price_data][currency]', input.currency)
+            form.set(
+                'items[0][price_data][unit_amount]',
+                String(input.amountMinor)
+            )
+            form.set(
+                'items[0][price_data][recurring][interval]',
+                input.interval
+            )
+            form.set('items[0][price_data][product_data][name]', input.planName)
+            form.set('items[0][quantity]', String(input.quantity))
+            form.set('metadata[plan_id]', input.planId)
+            form.set('metadata[organization_id]', input.organizationId)
+            form.set('metadata[billing_account_id]', input.billingAccountId)
+
+            yield* fromAbortable(
+                () =>
+                    this.request(
+                        'POST',
+                        `/v1/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`,
+                        form
+                    ),
+                (error) =>
+                    error instanceof BillingDependencyMissingError ||
+                    error instanceof BillingProviderError
+                        ? error
+                        : providerError(
+                              'change the provider subscription',
                               error instanceof Error ? error.message : 'Unknown'
                           )
             )
