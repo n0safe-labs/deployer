@@ -122,6 +122,8 @@ const imageRefBaseSchema = z
         key: platformImageKeySchema,
         repository: z.string().min(1),
         tag: z.string().min(1),
+        /** The version this image runs; absent means it inherits `release.version`. */
+        version: semverSchema.optional(),
         digest: sha256DigestSchema.nullable(),
         ref: z.string().min(1),
         imageId: z
@@ -187,6 +189,16 @@ const platformImagesSchema = z
     .strict()
 
 export type PlatformImages = z.infer<typeof platformImagesSchema>
+
+/**
+ * The version an image runs: its own `version` when the manifest names one, otherwise the
+ * release it ships in. `undefined` only when neither is known.
+ */
+export const imageVersion = (
+    images: Readonly<PlatformImages>,
+    key: PlatformImageKey,
+    releaseVersion: string | undefined
+): string | undefined => images[key].version ?? releaseVersion
 
 const releaseProtocolSchema = z
     .object({
@@ -362,6 +374,8 @@ export const versionInfoSchema = z.object({
         digest: z.string().nullable(),
     }),
     tier: platformImagesSchema,
+    /** Per-service image versions; absent in documents written before per-service versions. */
+    services: z.record(z.string(), semverSchema).optional(),
     nodeAgent: z.object({
         version: semverSchema,
         image: z.string().min(1),

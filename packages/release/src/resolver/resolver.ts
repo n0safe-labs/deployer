@@ -233,6 +233,7 @@ export const buildLocalManifest = (
 ): ReleaseManifest => {
     const builtAt = (options.builtAt ?? new Date()).toISOString()
     const platform = localPlatform()
+    const version = options.releaseVersion ?? '0.0.0-local'
     const images = Object.fromEntries(
         PLATFORM_IMAGE_KEYS.map((key) => {
             const repository = LOCAL_REPOSITORIES[key]
@@ -240,6 +241,7 @@ export const buildLocalManifest = (
                 key,
                 repository,
                 tag: 'local',
+                version,
                 digest: null,
                 ref: `${repository}:local`,
                 source: 'local-build',
@@ -252,7 +254,7 @@ export const buildLocalManifest = (
     const manifest: ReleaseManifest = {
         schema: 1,
         release: {
-            version: options.releaseVersion ?? '0.0.0-local',
+            version,
             channel: 'dev',
             createdAt: builtAt,
             gitSha: options.gitSha ?? '0'.repeat(40),

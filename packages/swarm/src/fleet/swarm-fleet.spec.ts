@@ -53,7 +53,8 @@ function makeFleet(overrides: {
         },
         swarmServices: {
             list: vi.fn(() => Effect.succeed([service])),
-            listAllTasks: overrides.listAllTasks,
+            listAllTasks:
+                overrides.listAllTasks ?? vi.fn(() => Effect.succeed([])),
         },
     }
     return {

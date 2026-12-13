@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 /**
  * The canonical hash an approval is bound to (`SEC-072`).
@@ -14,7 +14,5 @@ export function actionHash(
     procedure: string,
     ...parts: readonly (string | number)[]
 ): string {
-    return createHash('sha256')
-        .update([procedure, ...parts.map(String)].join('\u0000'))
-        .digest('hex')
+    return sha256Hex([procedure, ...parts.map(String)].join('\u0000'))
 }

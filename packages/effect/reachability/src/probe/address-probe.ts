@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 
 import { SafeHttp } from '@deployer/effect-infra'
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 
 import { AddressProbeResult, ProbeAddressOptions } from './types'
 
@@ -17,7 +18,7 @@ export const probeAddress = (
     options: ProbeAddressOptions
 ): Effect.Effect<AddressProbeResult, never, SafeHttp> =>
     Effect.gen(function* () {
-        const clean = address.trim().replace(/\/+$/, '')
+        const clean = trimTrailingSlash(address.trim())
         if (clean === '') return { valid: false, reason: 'Address is empty' }
 
         // The address may name a PREFIX (`https://console.example.com/api`), not just an

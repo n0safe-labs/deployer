@@ -10,6 +10,7 @@ import {
     registryManifestObject,
 } from '../__tests__/fixtures'
 import {
+    imageVersion,
     manifestProblems,
     releaseManifestSchema,
     versionInfoSchema,
@@ -99,6 +100,36 @@ describe('releaseManifestSchema', () => {
         expect(result.success).toBe(false)
         expect(issuePaths(result)).toContain('release.protocol.max')
     })
+
+    it('keeps the image version optional for older manifests', () => {
+        const raw = registryManifestObject()
+        const images = { ...raw.images } as Record<string, unknown>
+        delete (images.bff as Record<string, unknown>).version
+        const parsed = releaseManifestSchema.parse({ ...raw, images })
+        expect(parsed.images.bff.version).toBeUndefined()
+    })
+
+    it('rejects a non-semver image version', () => {
+        const raw = registryManifestObject()
+        raw.images.bff = { ...raw.images.bff, version: 'not-semver' }
+        const result = releaseManifestSchema.safeParse(raw)
+        expect(result.success).toBe(false)
+        expect(issuePaths(result)).toContain('images.bff.version')
+    })
+})
+
+describe('imageVersion', () => {
+    it('prefers the image version and falls back to the release version', () => {
+        const { images } = registryManifest()
+        expect(imageVersion(images, 'health', '9.9.9')).toBe('1.4.2')
+
+        const legacy = {
+            ...images,
+            health: { ...images.health, version: undefined },
+        }
+        expect(imageVersion(legacy, 'health', '9.9.9')).toBe('9.9.9')
+        expect(imageVersion(legacy, 'health', undefined)).toBeUndefined()
+    })
 })
 
 describe('manifestProblems', () => {
@@ -151,7 +182,7 @@ describe('versionInfoSchema', () => {
         const tier = Object.fromEntries(
             Object.entries(manifest.images).map(([key, image]) => [key, image])
         ) as typeof manifest.images
-        const info = versionInfoSchema.parse({
+        const identity = {
             deployment: {
                 version: manifest.release.version,
                 gitSha: manifest.release.gitSha,
@@ -185,7 +216,16 @@ describe('versionInfoSchema', () => {
                 global: '20261203120000_release',
                 minAppVersion: '1.0.0',
             },
-        })
+        }
+        const info = versionInfoSchema.parse(identity)
         expect(Object.keys(info.tier)).toHaveLength(12)
+        // Older documents predate per-service versions and must still parse.
+        expect(info.services).toBeUndefined()
+
+        const withServices = versionInfoSchema.parse({
+            ...identity,
+            services: { bff: '1.4.2', health: '1.4.0' },
+        })
+        expect(withServices.services).toEqual({ bff: '1.4.2', health: '1.4.0' })
     })
 })

@@ -12,7 +12,7 @@ export const OTHER_DIGEST = `sha256:${'b'.repeat(64)}`
 export const ARTIFACT_HASH = 'c'.repeat(64)
 export const GIT_SHA = 'd'.repeat(40)
 
-const registryImages = (): PlatformImages =>
+const registryImages = (version: string): PlatformImages =>
     Object.fromEntries(
         PLATFORM_IMAGE_KEYS.map((key: PlatformImageKey) => {
             const repository = `ghcr.io/acme/deployer/${key}`
@@ -22,6 +22,7 @@ const registryImages = (): PlatformImages =>
                     key,
                     repository,
                     tag: '1.4.2',
+                    version,
                     digest: DIGEST,
                     ref: `${repository}@${DIGEST}`,
                     source: 'registry',
@@ -46,7 +47,7 @@ const LOCAL_REPOSITORIES: Readonly<Record<PlatformImageKey, string>> = {
     scannerRunner: 'deployer-scanner-runner',
 }
 
-const localImages = (): PlatformImages =>
+const localImages = (version: string): PlatformImages =>
     Object.fromEntries(
         PLATFORM_IMAGE_KEYS.map((key: PlatformImageKey) => {
             const repository = LOCAL_REPOSITORIES[key]
@@ -56,6 +57,7 @@ const localImages = (): PlatformImages =>
                     key,
                     repository,
                     tag: 'local',
+                    version,
                     digest: null,
                     ref: `${repository}:local`,
                     imageId: DIGEST,
@@ -92,7 +94,7 @@ export const registryManifestObject = (
         kind: 'registry',
         registry: 'ghcr.io/acme/deployer',
     },
-    images: registryImages(),
+    images: registryImages(options.version ?? '1.4.2'),
     artifacts: {
         setupUi: {
             version: '1-0',
@@ -140,7 +142,7 @@ export const localManifestObject = (
         ],
         builtAt: '2026-12-03T10:00:00.000Z',
     },
-    images: localImages(),
+    images: localImages('1.4.2-local.abcdef12'),
     artifacts: {
         setupUi: {
             version: 'local',

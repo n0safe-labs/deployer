@@ -1,5 +1,7 @@
+import { PLATFORM_SERVICE_CATALOG } from '../catalog/services'
 import {
     PLATFORM_IMAGE_KEYS,
+    imageVersion,
     type ImageRef,
     type ImageSource,
     type PlatformImageKey,
@@ -36,6 +38,15 @@ export const PLATFORM_IMAGE_ENV: Readonly<
     nodeAgent: ['NODE_AGENT_IMAGE'],
     scannerRunner: ['DEPLOYER_SCANNER_RUNNER_IMAGE'],
 }
+
+/** Every variable the upgradeable services read for their own version, per manifest key. */
+export const PLATFORM_IMAGE_VERSION_ENV: Readonly<
+    Partial<Record<PlatformImageKey, string>>
+> = Object.fromEntries(
+    PLATFORM_SERVICE_CATALOG.map(
+        (service) => [service.imageKey, service.versionEnv] as const
+    )
+)
 
 /**
  * Compose services that own an `image:` and can be pulled/built by name. Producers exist
@@ -107,6 +118,10 @@ export const toComposeRelease = (
         const image: ImageRef = images[key]
         for (const variable of PLATFORM_IMAGE_ENV[key])
             env[variable] = image.ref
+        const versionVariable = PLATFORM_IMAGE_VERSION_ENV[key]
+        const version = imageVersion(images, key, options.releaseVersion)
+        if (versionVariable !== undefined && version !== undefined)
+            env[versionVariable] = version
         const service =
             action === 'pull'
                 ? COMPOSE_PULL_SERVICE[key]

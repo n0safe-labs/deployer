@@ -36,6 +36,7 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
+        "@deployer/shared-utils": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/server": "catalog:orpc",

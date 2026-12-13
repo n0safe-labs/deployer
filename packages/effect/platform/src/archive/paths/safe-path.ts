@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
 
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
+
 import { NestingTooDeep, UnsafePath } from '../errors'
 
 import type { ExtractLimits } from '../limits'
@@ -55,7 +57,7 @@ export const joinUnder = (
     segments: readonly string[],
     entry: string
 ): Effect.Effect<string, UnsafePath> => {
-    const full = `${root.replace(/\/+$/, '')}/${segments.join('/')}`
+    const full = `${trimTrailingSlash(root)}/${segments.join('/')}`
     return full !== root &&
         !full.startsWith(root.endsWith('/') ? root : `${root}/`)
         ? unsafe(entry, 'resolves outside the destination')

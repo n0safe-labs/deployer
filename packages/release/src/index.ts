@@ -4,8 +4,18 @@
  * key at composition time. No registry credentials or process env are read here.
  */
 export {
+    PLATFORM_SERVICE_CATALOG,
+    PLATFORM_SERVICE_ROLLOUT,
+    platformService,
+} from './catalog/services'
+export type {
+    PlatformService,
+    PlatformServiceName,
+} from './catalog/services'
+export {
     DEFAULT_LOCAL_BUILD_DOCKERFILES,
     PLATFORM_IMAGE_ENV,
+    PLATFORM_IMAGE_VERSION_ENV,
     toComposeRelease,
 } from './compose/compose'
 export type {
@@ -33,6 +43,7 @@ export {
     imagePlatformSchema,
     imageRefSchema,
     imageSourceSchema,
+    imageVersion,
     isPlatformImageKey,
     manifestProblems,
     parseSemver,

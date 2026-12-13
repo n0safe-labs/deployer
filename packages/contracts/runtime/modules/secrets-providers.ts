@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 
 /**
  * FEAT-143 — external secrets providers.
@@ -116,7 +117,7 @@ export function parseSecretsProviderUrl(
             problem: `The ${label} must not include a query or fragment`,
         }
     }
-    const pathname = url.pathname.replace(/\/+$/, '')
+    const pathname = trimTrailingSlash(url.pathname)
     return { url: `${url.origin}${pathname}`, problem: null }
 }
 

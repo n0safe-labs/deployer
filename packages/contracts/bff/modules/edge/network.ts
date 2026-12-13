@@ -1,6 +1,10 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    networkDnsRecordTypeSchema,
+    type NetworkDnsRecordType,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { networkSwarmContracts } from './swarm'
@@ -323,8 +327,7 @@ export const networkDomainQuerySchema = z.object({
 })
 export type NetworkDomainQuery = z.output<typeof networkDomainQuerySchema>
 
-export const networkDnsRecordTypeSchema = z.enum(['A', 'AAAA', 'CNAME', 'TXT'])
-export type NetworkDnsRecordType = z.output<typeof networkDnsRecordTypeSchema>
+export { networkDnsRecordTypeSchema, type NetworkDnsRecordType }
 
 export const networkDnsRecordSchema = z.object({
     id: z.string(),

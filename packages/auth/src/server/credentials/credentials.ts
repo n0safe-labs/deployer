@@ -1,9 +1,10 @@
 import {
-    createHash,
     createHmac,
     timingSafeEqual,
     verify as verifySignature,
 } from 'node:crypto'
+
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import {
     actorFromSession,
@@ -490,12 +491,6 @@ export function memoryReplayGuard(windowSeconds = 300): MeshReplayGuard {
     }
 }
 
-function bodyDigest(body: string | undefined): string {
-    return createHash('sha256')
-        .update(body ?? '', 'utf8')
-        .digest('hex')
-}
-
 /** The exact bytes an Ed25519 mesh signature covers (`AUTH-058`). */
 export function meshSignaturePayload(input: {
     readonly method: string
@@ -507,7 +502,7 @@ export function meshSignaturePayload(input: {
     return [
         input.method.toUpperCase(),
         input.path,
-        bodyDigest(input.body),
+        sha256Hex(input.body ?? ''),
         input.timestamp,
         input.nonce,
     ].join('\n')
@@ -600,7 +595,7 @@ export function meshSignatureVerifier(options: {
 
 /** SHA-256 of a setup-claim token, which is what the database stores (never the token). */
 export function hashSetupClaim(token: string): string {
-    return createHash('sha256').update(token, 'utf8').digest('hex')
+    return sha256Hex(token)
 }
 
 export interface SetupClaimStore {

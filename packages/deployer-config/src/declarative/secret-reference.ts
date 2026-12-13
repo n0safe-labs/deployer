@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 /**
  * Secret-reference parsing and hashing for the CLI.
@@ -33,5 +33,5 @@ export function parseSecretReference(
  * rotated without ever printing the value. One-way by construction.
  */
 export function hashSecretValue(value: string): string {
-    return createHash('sha256').update(value, 'utf8').digest('hex')
+    return sha256Hex(value)
 }

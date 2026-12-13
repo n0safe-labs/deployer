@@ -4,9 +4,10 @@ import { localManifest, registryManifest } from '../__tests__/fixtures'
 import {
     DEFAULT_LOCAL_BUILD_DOCKERFILES,
     PLATFORM_IMAGE_ENV,
+    PLATFORM_IMAGE_VERSION_ENV,
     toComposeRelease,
 } from './compose'
-import { PLATFORM_IMAGE_KEYS } from '../manifest/manifest'
+import { PLATFORM_IMAGE_KEYS, type PlatformImages } from '../manifest/manifest'
 
 describe('toComposeRelease', () => {
     it('maps every registry image to its existing Compose variable', () => {
@@ -88,5 +89,61 @@ describe('toComposeRelease', () => {
         expect(DEFAULT_LOCAL_BUILD_DOCKERFILES).toContain(
             'infra/docker/builder/node-agent/Dockerfile.svc-node-agent'
         )
+    })
+
+    it('declares a version variable for every upgradeable service only', () => {
+        expect(PLATFORM_IMAGE_VERSION_ENV).toEqual({
+            orchestrator: 'DEPLOYER_SVC_ORCHESTRATOR_VERSION',
+            bff: 'DEPLOYER_BFF_VERSION',
+            health: 'DEPLOYER_SVC_HEALTH_VERSION',
+            identity: 'DEPLOYER_SVC_IDENTITY_VERSION',
+            project: 'DEPLOYER_SVC_PROJECT_VERSION',
+            fleet: 'DEPLOYER_SVC_FLEET_VERSION',
+            runtime: 'DEPLOYER_SVC_RUNTIME_VERSION',
+        })
+    })
+
+    it('emits each service version from its image', () => {
+        const manifest = registryManifest()
+        const images = {
+            ...manifest.images,
+            health: { ...manifest.images.health, version: '1.5.0' },
+        }
+        const release = toComposeRelease(images, {
+            source: 'registry',
+            releaseVersion: manifest.release.version,
+        })
+
+        expect(release.env.DEPLOYER_SVC_HEALTH_VERSION).toBe('1.5.0')
+        expect(release.env.DEPLOYER_SVC_IDENTITY_VERSION).toBe('1.4.2')
+        expect(release.env.DEPLOYER_BFF_VERSION).toBe('1.4.2')
+        expect(release.env.DEPLOYER_SVC_ORCHESTRATOR_VERSION).toBe('1.4.2')
+        expect(release.env.DEPLOYER_RELEASE_VERSION).toBe('1.4.2')
+    })
+
+    it('falls back to the release version when an image has none', () => {
+        const manifest = registryManifest()
+        const images = {
+            ...manifest.images,
+            bff: { ...manifest.images.bff, version: undefined },
+        }
+        const release = toComposeRelease(images, {
+            source: 'registry',
+            releaseVersion: '2.0.0',
+        })
+        expect(release.env.DEPLOYER_BFF_VERSION).toBe('2.0.0')
+    })
+
+    it('omits version variables when neither the image nor the release names one', () => {
+        const manifest = registryManifest()
+        const images = Object.fromEntries(
+            Object.entries(manifest.images).map(([key, image]) => [
+                key,
+                { ...image, version: undefined },
+            ])
+        ) as PlatformImages
+        const release = toComposeRelease(images, { source: 'registry' })
+        expect(release.env.DEPLOYER_BFF_VERSION).toBeUndefined()
+        expect(release.env.DEPLOYER_RELEASE_VERSION).toBeUndefined()
     })
 })

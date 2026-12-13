@@ -9,31 +9,24 @@ import {
     index,
 } from 'drizzle-orm/pg-core'
 
-import { services } from '../project/deployment'
-import { environments } from '../project/environment'
-
 /**
  * Health probe history, written only by the fleet service-health probe runner.
  *
  * identity reads the latest row and the 24h probe ratio for analytics; the BFF reads
  * bounded history/uptime to compose the service Health tab. Neither writes a probe.
+ *
+ * `service_id` and `environment_id` are plain uuids: this database has no FK across
+ * service databases. Rows are removed by the `service.deleted` event consumer.
  */
 export const healthChecks = pgTable(
     'health_checks',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        serviceId: uuid('service_id')
-            .notNull()
-            .references(() => services.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id').notNull(),
         // The environment the latest successful deployment targeted. The fleet
         // runner writes it on every probe; null means the service had no
         // successful deployment (or an older row predates the attribution).
-        environmentId: uuid('environment_id').references(
-            () => environments.id,
-            {
-                onDelete: 'set null',
-            }
-        ),
+        environmentId: uuid('environment_id'),
         // Health check result data
         status: text('status', {
             enum: ['healthy', 'unhealthy', 'unknown', 'starting'],
@@ -80,15 +73,15 @@ export const healthChecks = pgTable(
  * The fleet probe runner is the single writer. The BFF reads alert state for the
  * service Health tab; the identity notification dispatcher reads `alertOnFailure`
  * and `alertWebhookUrl` through the existing planner when a probe fails.
+ *
+ * `service_id` is a plain uuid: this database has no FK across service databases.
+ * The `service.deleted` event consumer removes the row.
  */
 export const serviceHealthConfigs = pgTable(
     'service_health_configs',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        serviceId: uuid('service_id')
-            .notNull()
-            .unique()
-            .references(() => services.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id').notNull().unique(),
         // Basic configuration
         enabled: boolean('enabled').notNull().default(true),
         checkType: text('check_type', {

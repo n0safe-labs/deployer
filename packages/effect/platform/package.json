@@ -33,6 +33,7 @@
     "dependencies": {
         "@n0safe-labs/effect-core": "^1.0.0",
         "@deployer/effect-infra": "*",
+        "@deployer/shared-utils": "*",
         "effect": "catalog:effect"
     },
     "devDependencies": {

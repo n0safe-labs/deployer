@@ -91,6 +91,9 @@ describe('ReleaseResolver registry', () => {
         expect(result.compose.env.DEPLOYER_SVC_ORCHESTRATOR_IMAGE).toBe(
             manifest.images.orchestrator.ref
         )
+        expect(result.compose.env.DEPLOYER_BFF_VERSION).toBe(
+            manifest.release.version
+        )
     })
 
     it('reads a detached .sig file next to the manifest', async () => {
@@ -284,7 +287,9 @@ describe('ReleaseResolver local-build', () => {
         for (const image of Object.values(result.images)) {
             expect(image.ref.endsWith(':local')).toBe(true)
             expect(image.source).toBe('local-build')
+            expect(image.version).toBe('0.0.0-local')
         }
+        expect(result.compose.env.DEPLOYER_BFF_VERSION).toBe('0.0.0-local')
     })
 
     it('resolves a local manifest from a file and preserves image ids', async () => {

@@ -409,11 +409,13 @@ describe('installer steps', () => {
 
         expect(httpGet).toHaveBeenCalledWith(
             'http://127.0.0.1:80/setup/health',
-            'setup.deployer.localhost'
+            'setup.deployer.localhost',
+            expect.any(AbortSignal)
         )
         expect(httpGet).toHaveBeenCalledWith(
             'http://127.0.0.1:80/',
-            'web.deployer.localhost'
+            'web.deployer.localhost',
+            expect.any(AbortSignal)
         )
     })
 

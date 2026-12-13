@@ -1,3 +1,5 @@
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
+
 import type Docker from 'dockerode'
 
 /**
@@ -39,12 +41,13 @@ const DOCKER_HUB_SERVER_ADDRESS = 'https://index.docker.io/v1/'
  * every Docker Hub alias spelled `docker.io` (the host an image reference names).
  */
 export function normalizeRegistryHost(host: string): string {
-    const value = host
-        .trim()
-        .toLowerCase()
-        .replace(/^https?:\/\//, '')
-        .replace(/\/v1\/?$/, '')
-        .replace(/\/+$/, '')
+    const value = trimTrailingSlash(
+        host
+            .trim()
+            .toLowerCase()
+            .replace(/^https?:\/\//, '')
+            .replace(/\/v1\/?$/, '')
+    )
     return DOCKER_HUB_ALIASES.has(value) ? 'docker.io' : value
 }
 

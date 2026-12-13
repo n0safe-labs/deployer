@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeclarativeDiagnostic } from './diagnostics'
@@ -80,7 +79,7 @@ export function collectSecretReferences(
 
 /** SHA-256 of a value, hex. One-way: the value cannot be recovered from it. */
 export function hashSecretValue(value: string): string {
-    return createHash('sha256').update(value, 'utf8').digest('hex')
+    return sha256Hex(value)
 }
 
 /** The facts `validateMatrixRows` needs from an existing cell. */
@@ -414,7 +413,5 @@ export function matrixHash(viewRows: readonly MatrixHashRow[]): string {
                 })),
         }))
 
-    return createHash('sha256')
-        .update(JSON.stringify(canonical), 'utf8')
-        .digest('hex')
+    return sha256Hex(JSON.stringify(canonical))
 }

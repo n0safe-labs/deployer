@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import type {
     SupplyChainEvidence,
@@ -79,9 +79,7 @@ export function buildImageSpdxDocument(input: {
 }
 
 export function sbomDigest(document: unknown): string {
-    return createHash('sha256')
-        .update(JSON.stringify(document), 'utf8')
-        .digest('hex')
+    return sha256Hex(JSON.stringify(document))
 }
 
 export function syftArgs(image: string): string[] {

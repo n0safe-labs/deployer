@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import type { Actor, PrincipalKind, Scope } from '@deployer/auth/authz'
 
@@ -101,7 +101,7 @@ const PREFIX: Readonly<Record<PrincipalKind, string>> = {
 
 /** A short, stable, non-reversible handle for an id. Same id, same handle; the id cannot be recovered from it. */
 function handleOf(id: string): string {
-    return createHash('sha256').update(id).digest('hex').slice(0, 12)
+    return sha256Hex(id).slice(0, 12)
 }
 
 /**

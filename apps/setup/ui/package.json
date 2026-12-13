@@ -20,6 +20,7 @@
         "@deployer/contracts-entities": "*",
         "@deployer/setup-contracts": "*",
         "@deployer/setup-e2e": "*",
+        "@deployer/shared-utils": "*",
         "@deployer/ui": "*",
         "@n0safe-labs/logger": "^1.0.0",
         "@n0safe-labs/type-guards": "^1.0.0",
