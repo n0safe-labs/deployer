@@ -24,6 +24,7 @@ import type {
     AccessRoleTemplate,
     AccessSession,
     AccessSimulation,
+    AccessUnattributedAccess,
     AccessUserRow,
     AccessViewer,
 } from '@deployer/bff-contracts'
@@ -58,6 +59,8 @@ export interface CatalogueRole {
     rank: number
     isSystem: boolean
     permissions: readonly string[]
+    /** The template the role was created from; absent on a catalogue read that predates it. */
+    template?: string | null
     assignedCount?: number
 }
 
@@ -97,6 +100,7 @@ export function toRoleBase(role: CatalogueRole): AccessRoleBase {
         resourceId: role.resourceId ?? null,
         isSystem: role.isSystem,
         permissions: [...role.permissions],
+        template: role.template ?? null,
         assignedCount: role.assignedCount ?? 0,
     }
 }
@@ -819,6 +823,23 @@ export function toEffectiveDecision(
     }
 }
 
+/** Access identity found but could not pin on one grant, as its explain output reports it. */
+export interface IdentityUnattributedAccess {
+    source: AccessUnattributedAccess['source']
+    detail: string
+    permissions: readonly string[]
+}
+
+export function toUnattributedAccess(
+    entry: IdentityUnattributedAccess
+): AccessUnattributedAccess {
+    return {
+        source: entry.source,
+        detail: entry.detail,
+        permissions: [...entry.permissions],
+    }
+}
+
 export interface IdentityEffectiveExplain {
     subjectId: string
     scope: string
@@ -832,6 +853,11 @@ export interface IdentityEffectiveExplain {
     sources: readonly string[]
     grants: readonly IdentityRoleGrant[]
     decisions: readonly IdentityEffectiveDecision[]
+    /**
+     * Optional only so an identity build that predates the field still maps: its absence means
+     * "not reported", carried as an empty list rather than invented entries.
+     */
+    unattributed?: readonly IdentityUnattributedAccess[] | undefined
 }
 
 export function toRoleEffectiveExplain(
@@ -850,6 +876,7 @@ export function toRoleEffectiveExplain(
         sources: [...explain.sources],
         grants: explain.grants.map(toGrantExplanation),
         decisions: explain.decisions.map(toEffectiveDecision),
+        unattributed: (explain.unattributed ?? []).map(toUnattributedAccess),
     }
 }
 

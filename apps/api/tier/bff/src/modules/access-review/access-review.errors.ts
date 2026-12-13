@@ -118,6 +118,22 @@ export class AccessReviewIdentityUnavailableError extends domainError(
 }
 
 /**
+ * A role-scoped campaign was asked to revoke a grant with no reason recorded.
+ *
+ * `validation` (400): the review itself is the evidence for taking a role away, so a role
+ * revoke without a note would leave the export saying access vanished for no stated reason.
+ * Organization and project campaigns keep their existing optional-note behaviour.
+ */
+export class AccessReviewReasonRequiredError extends domainError(
+    'AccessReviewReasonRequiredError',
+    'validation'
+)() {
+    override publicMessage(): string {
+        return 'A revoke needs a reason: the review is the evidence.'
+    }
+}
+
+/**
  * The session has no active organization, so there is no tenant to review.
  *
  * `validation` (400): the caller must switch to an organization first. Reads answer an empty

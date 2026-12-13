@@ -163,8 +163,8 @@ export class AccessController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const roles = yield* AccessRolesService
-                // `input.template` is deliberately not forwarded: it is UI provenance, and
-                // identity derives the role from `permissions` alone.
+                // `input.template` is provenance: identity stores it on create, but still
+                // derives every grant from `permissions` alone.
                 return yield* roles.create({
                     name: input.name,
                     label: input.label,
@@ -173,6 +173,7 @@ export class AccessController {
                     scope: input.scope,
                     resourceId: input.resourceId,
                     permissions: input.permissions,
+                    template: input.template ?? null,
                 })
             })
     }

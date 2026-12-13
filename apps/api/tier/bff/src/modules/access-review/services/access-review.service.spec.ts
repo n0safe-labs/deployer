@@ -42,7 +42,13 @@ const grantSnapshot = {
     scopeId: null,
     effect: 'allow' as const,
     source: 'authz',
+    lastUsedAt: null,
+    revocable: true,
+    revokeBlockedReason: null,
 }
+
+const PLATFORM_ROLE_REASON =
+    'This holder keeps the role through the platform role on their account; change it on the person screen. The review cannot revoke it.'
 
 function campaignRow(
     overrides: Partial<AccessReviewCampaignRow> = {}
@@ -53,6 +59,8 @@ function campaignRow(
         name: 'Q4 owners',
         scope: 'organization',
         projectId: null,
+        roleId: null,
+        roleName: null,
         status: 'active',
         recurrence: 'none',
         dueAt: new Date('2026-12-20T00:00:00.000Z'),
@@ -117,6 +125,8 @@ function makeRepository(initial: {
                     name: row.name,
                     scope: row.scope,
                     projectId: row.projectId,
+                    roleId: row.roleId,
+                    roleName: row.roleName,
                     status: row.status,
                     recurrence: row.recurrence,
                     dueAt: row.dueAt,
@@ -290,6 +300,7 @@ interface AssignmentFixture {
     id: string
     subjectType: 'user' | 'organization'
     subjectId: string
+    roleId?: string
     roleName: string
     roleLabel: string
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
@@ -298,10 +309,38 @@ interface AssignmentFixture {
     createdAt: Date
 }
 
+interface RoleFixture {
+    id: string
+    name: string
+    label?: string
+    isSystem?: boolean
+    source?: string
+}
+
+interface DirectoryUserFixture {
+    id: string
+    name: string
+    email: string
+    role?: string
+}
+
+type UserListInputFixture = {
+    readonly query: {
+        readonly limit: number
+        readonly offset: number
+        readonly filter?: unknown
+    }
+}
+
 function makeIdentity(
     options: {
         members?: readonly MemberFixture[]
         assignments?: readonly AssignmentFixture[]
+        roles?: readonly RoleFixture[]
+        platformUsers?: readonly DirectoryUserFixture[]
+        userList?: (
+            input: UserListInputFixture
+        ) => Effect.Effect<unknown, unknown>
         remove?: () => Effect.Effect<unknown, unknown>
         unassign?: () => Effect.Effect<unknown, unknown>
         organizations?: readonly { id: string; name: string }[]
@@ -323,6 +362,29 @@ function makeIdentity(
         options.unassign ?? (() => Effect.succeed({ revoked: true as const }))
     const removeMock = vi.fn(remove)
     const unassignMock = vi.fn(unassign)
+    const roleListMock = vi.fn(() =>
+        Effect.succeed({ data: options.roles ?? [] })
+    )
+    const assignmentsMock = vi.fn(() =>
+        Effect.succeed({ data: options.assignments ?? [] })
+    )
+    /** Platform holders by default: the configured users, paged by offset/limit honestly. */
+    const userListMock = vi.fn(
+        options.userList ??
+            ((input: UserListInputFixture) => {
+                const all = options.platformUsers ?? []
+                const page = all.slice(
+                    input.query.offset,
+                    input.query.offset + input.query.limit
+                )
+                return Effect.succeed({
+                    data: page,
+                    meta: {
+                        hasMore: input.query.offset + page.length < all.length,
+                    },
+                })
+            })
+    )
     const effect = {
         organization: {
             list: vi.fn(() =>
@@ -345,16 +407,41 @@ function makeIdentity(
             },
         },
         role: {
-            assignments: vi.fn(() =>
-                Effect.succeed({ data: options.assignments ?? [] })
-            ),
+            list: roleListMock,
+            assignments: assignmentsMock,
             unassign: unassignMock,
+        },
+        user: {
+            list: userListMock,
         },
     }
     return {
         service: { effect } as unknown as IdentityReadsPort['Service'],
         remove: removeMock,
         unassign: unassignMock,
+        roleList: roleListMock,
+        assignments: assignmentsMock,
+        userList: userListMock,
+    }
+}
+
+/** The grouped usage read, answered from a fixed map (absent id = no recorded activity). */
+function makeLatestActivity(byActor: ReadonlyMap<string, Date> = new Map()) {
+    const latestActivityByActor = vi.fn((userIds: readonly string[]) =>
+        Effect.succeed(
+            new Map(
+                userIds.flatMap((id) => {
+                    const at = byActor.get(id)
+                    return at === undefined ? [] : [[id, at] as const]
+                })
+            )
+        )
+    )
+    return {
+        service: {
+            latestActivityByActor,
+        } as unknown as PlatformAuditRepository['Service'],
+        latestActivityByActor,
     }
 }
 
@@ -373,20 +460,28 @@ function makeService(input: {
     items?: readonly AccessReviewItemRow[]
     identity?: ReturnType<typeof makeIdentity>
     audit?: ReturnType<typeof makeAudit>
+    latestActivity?: ReadonlyMap<string, Date>
+    auditRepository?: ReturnType<typeof makeLatestActivity>
 }) {
     const store = makeRepository(input)
     const identity = input.identity ?? makeIdentity()
     const audit = input.audit ?? makeAudit()
+    const auditRepository =
+        input.auditRepository ??
+        makeLatestActivity(input.latestActivity ?? new Map())
     const service = provideTo(new AccessReviewService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(AccessReviewRepository, store.repository),
             Effect.provideService(IdentityReadsPort, identity.service),
             Effect.provideService(PlatformAuditService, audit.service),
-            Effect.provideService(PlatformAuditRepository, {} as never),
+            Effect.provideService(
+                PlatformAuditRepository,
+                auditRepository.service
+            ),
             Effect.provideService(DatabasePort, {} as never)
         )
     )
-    return { service, store, identity, audit }
+    return { service, store, identity, audit, auditRepository }
 }
 
 describe('AccessReviewService completion', () => {
@@ -798,6 +893,618 @@ describe('AccessReviewService list', () => {
             applied: 1,
         })
         expect(page.items[0]?.overdue).toBe(false)
+    })
+})
+
+describe('AccessReviewService role-scoped campaigns', () => {
+    const roleCampaign = (
+        overrides: Partial<AccessReviewCampaignRow> = {}
+    ): AccessReviewCampaignRow =>
+        campaignRow({
+            scope: 'role',
+            projectId: null,
+            roleId: 'role-1',
+            roleName: 'release-manager',
+            ...overrides,
+        })
+
+    it('resolves the role at create and persists its id, slug and a null project', async () => {
+        const identity = makeIdentity({
+            roles: [
+                {
+                    id: 'role-1',
+                    name: 'release-manager',
+                    label: 'Release manager',
+                    isSystem: false,
+                },
+            ],
+        })
+        const { service, store } = makeService({
+            campaign: campaignRow(),
+            identity,
+        })
+        const detail = await Effect.runPromise(
+            service.create(
+                { id: 'u-admin', label: 'Admin' },
+                {
+                    name: 'Release managers',
+                    scope: 'role',
+                    roleId: 'role-1',
+                    recurrence: 'none',
+                    reviewerUserIds: [],
+                }
+            )
+        )
+        expect(identity.roleList).toHaveBeenCalledWith({ query: {} })
+        expect(detail.campaign).toMatchObject({
+            scope: 'role',
+            projectId: null,
+            roleId: 'role-1',
+            roleName: 'release-manager',
+            status: 'draft',
+        })
+        const inserted = store.state.campaigns.find(
+            (row) => row.id !== 'campaign-1'
+        )
+        expect(inserted).toMatchObject({
+            scope: 'role',
+            projectId: null,
+            roleId: 'role-1',
+            roleName: 'release-manager',
+        })
+    })
+
+    it('refuses an unknown role at create, before writing anything', async () => {
+        const identity = makeIdentity({
+            roles: [{ id: 'role-1', name: 'release-manager', isSystem: false }],
+        })
+        const { service, store } = makeService({
+            campaign: campaignRow(),
+            identity,
+        })
+        const outcome = await Effect.runPromise(
+            Effect.result(
+                service.create(
+                    { id: 'u-admin', label: 'Admin' },
+                    {
+                        name: 'Ghost role',
+                        scope: 'role',
+                        roleId: 'ghost-role',
+                        recurrence: 'none',
+                        reviewerUserIds: [],
+                    }
+                )
+            )
+        )
+        expect(Result.isFailure(outcome)).toBe(true)
+        if (Result.isFailure(outcome)) {
+            expect(outcome.failure._tag).toBe('AccessReviewNotFoundError')
+        }
+        expect(store.repository.insertCampaign).not.toHaveBeenCalled()
+        expect(store.state.campaigns).toHaveLength(1)
+    })
+
+    it('snapshots a custom role from its assignments, with usage and revocable rows', async () => {
+        const identity = makeIdentity({
+            roles: [
+                {
+                    id: 'role-1',
+                    name: 'release-manager',
+                    label: 'Release manager',
+                    isSystem: false,
+                },
+            ],
+            members: [
+                {
+                    userId: 'u-2',
+                    name: 'Grace Hopper',
+                    email: 'grace@example.com',
+                    role: 'member',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-3',
+                    name: 'Alan Turing',
+                    email: 'alan@example.com',
+                    role: 'member',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+            assignments: [
+                {
+                    id: 'grant-1',
+                    subjectType: 'user',
+                    subjectId: 'u-2',
+                    roleId: 'role-1',
+                    roleName: 'release-manager',
+                    roleLabel: 'Release manager',
+                    scope: 'global',
+                    scopeId: null,
+                    effect: 'allow',
+                    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    id: 'grant-2',
+                    subjectType: 'user',
+                    subjectId: 'u-3',
+                    roleId: 'role-1',
+                    roleName: 'release-manager',
+                    roleLabel: 'Release manager',
+                    scope: 'global',
+                    scopeId: null,
+                    effect: 'allow',
+                    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+        })
+        const { service, auditRepository } = makeService({
+            campaign: roleCampaign({ status: 'draft', startedAt: null }),
+            identity,
+            latestActivity: new Map([
+                ['u-2', new Date('2026-12-05T10:00:00.000Z')],
+            ]),
+        })
+        const detail = await Effect.runPromise(
+            service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(identity.assignments).toHaveBeenCalledWith({
+            query: { roleId: 'role-1' },
+        })
+        // `user.role` holders are always enumerated now: a custom authz role can never
+        // appear there, so the (empty) read adds no items — but it is still asked, because
+        // a legacy platform role's catalogue row cannot be trusted to say so up front.
+        expect(identity.userList).toHaveBeenCalledWith({
+            query: {
+                limit: 100,
+                offset: 0,
+                filter: {
+                    role: { operator: 'eq', value: 'release-manager' },
+                },
+            },
+        })
+        expect(auditRepository.latestActivityByActor).toHaveBeenCalledWith([
+            'u-2',
+            'u-3',
+        ])
+        expect(detail.items).toHaveLength(2)
+        const grace = detail.items.find((item) => item.subjectUserId === 'u-2')
+        const alan = detail.items.find((item) => item.subjectUserId === 'u-3')
+        expect(grace?.grantSnapshot).toMatchObject({
+            kind: 'role_grant',
+            scope: 'platform',
+            source: 'authz',
+            lastUsedAt: '2026-12-05T10:00:00.000Z',
+            revocable: true,
+            revokeBlockedReason: null,
+        })
+        // No audit row is "no recorded activity", never a guessed date.
+        expect(alan?.grantSnapshot.lastUsedAt).toBeNull()
+        expect(alan?.grantSnapshot.revocable).toBe(true)
+    })
+
+    it('snapshots user.role holders of a non-system legacy platform role', async () => {
+        // The defect this pins: a legacy `roles` row has `isSystem: false`, yet accounts
+        // can hold it through `user.role`. The snapshot must still freeze those holders;
+        // gating enumeration on `isSystem` silently listed none of them.
+        const identity = makeIdentity({
+            roles: [
+                {
+                    id: 'role-legacy',
+                    name: 'operator',
+                    label: 'Operator',
+                    isSystem: false,
+                },
+            ],
+            members: [],
+            assignments: [],
+            platformUsers: [
+                {
+                    id: 'u-9',
+                    name: 'Legacy Holder',
+                    email: 'legacy@example.com',
+                    role: 'operator',
+                },
+            ],
+        })
+        const { service } = makeService({
+            campaign: roleCampaign({
+                status: 'draft',
+                startedAt: null,
+                roleId: 'role-legacy',
+                roleName: 'operator',
+            }),
+            identity,
+        })
+        const detail = await Effect.runPromise(
+            service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(identity.userList).toHaveBeenCalledWith({
+            query: {
+                limit: 100,
+                offset: 0,
+                filter: { role: { operator: 'eq', value: 'operator' } },
+            },
+        })
+        expect(detail.items).toHaveLength(1)
+        expect(detail.items[0]?.grantKind).toBe('platform_role')
+        expect(detail.items[0]?.subjectUserId).toBe('u-9')
+        expect(detail.items[0]?.grantSnapshot).toMatchObject({
+            kind: 'platform_role',
+            role: 'operator',
+            roleLabel: 'Operator',
+            name: 'Legacy Holder',
+            email: 'legacy@example.com',
+            scope: 'platform',
+            source: 'user.role',
+            revocable: false,
+            revokeBlockedReason: PLATFORM_ROLE_REASON,
+        })
+        expect(detail.items[0]?.grantRef).toEqual({
+            organizationId: 'org-1',
+            role: 'operator',
+            scopeType: 'platform',
+            scopeId: null,
+            grantId: null,
+        })
+    })
+
+    it('still enumerates user.role holders by the campaign role name when the role row is gone', async () => {
+        const identity = makeIdentity({
+            roles: [],
+            members: [],
+            assignments: [],
+            platformUsers: [
+                {
+                    id: 'u-10',
+                    name: 'Gone Role Holder',
+                    email: 'gone@example.com',
+                    role: 'legacy-operator',
+                },
+            ],
+        })
+        const { service } = makeService({
+            campaign: roleCampaign({
+                status: 'draft',
+                startedAt: null,
+                roleId: 'role-gone',
+                roleName: 'legacy-operator',
+            }),
+            identity,
+        })
+        const detail = await Effect.runPromise(
+            service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(identity.userList).toHaveBeenCalledWith({
+            query: {
+                limit: 100,
+                offset: 0,
+                filter: {
+                    role: { operator: 'eq', value: 'legacy-operator' },
+                },
+            },
+        })
+        expect(detail.items).toHaveLength(1)
+        expect(detail.items[0]?.grantKind).toBe('platform_role')
+        expect(detail.items[0]?.grantSnapshot.role).toBe('legacy-operator')
+    })
+
+    it('also freezes platform-role holders of a system role, paged, without double-counting', async () => {
+        const identity = makeIdentity({
+            roles: [
+                { id: 'role-1', name: 'admin', label: 'Admin', isSystem: true },
+            ],
+            members: [
+                {
+                    userId: 'u-1',
+                    name: 'Ada Lovelace',
+                    email: 'ada@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-2',
+                    name: 'Grace Hopper',
+                    email: 'grace@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+            assignments: [
+                {
+                    id: 'grant-1',
+                    subjectType: 'user',
+                    subjectId: 'u-1',
+                    roleId: 'role-1',
+                    roleName: 'admin',
+                    roleLabel: 'Admin',
+                    scope: 'global',
+                    scopeId: null,
+                    effect: 'allow',
+                    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+            userList: (input) =>
+                Effect.succeed(
+                    input.query.offset === 0
+                        ? {
+                              data: [
+                                  {
+                                      id: 'u-1',
+                                      name: 'Ada Lovelace',
+                                      email: 'ada@example.com',
+                                      role: 'admin',
+                                  },
+                              ],
+                              meta: { hasMore: true },
+                          }
+                        : {
+                              data: [
+                                  {
+                                      id: 'u-2',
+                                      name: 'Grace Hopper',
+                                      email: 'grace@example.com',
+                                      role: 'admin',
+                                  },
+                              ],
+                              meta: { hasMore: false },
+                          }
+                ),
+        })
+        const { service } = makeService({
+            campaign: roleCampaign({
+                status: 'draft',
+                startedAt: null,
+                roleName: 'admin',
+            }),
+            identity,
+            latestActivity: new Map([
+                ['u-2', new Date('2026-12-06T09:00:00.000Z')],
+            ]),
+        })
+        const detail = await Effect.runPromise(
+            service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(identity.userList).toHaveBeenNthCalledWith(1, {
+            query: {
+                limit: 100,
+                offset: 0,
+                filter: { role: { operator: 'eq', value: 'admin' } },
+            },
+        })
+        expect(identity.userList).toHaveBeenNthCalledWith(2, {
+            query: {
+                limit: 100,
+                offset: 1,
+                filter: { role: { operator: 'eq', value: 'admin' } },
+            },
+        })
+        // Ada holds the role both ways: two legitimate rows, distinct keys, no dedupe.
+        expect(detail.items).toHaveLength(3)
+        expect(new Set(detail.items.map((item) => item.grantKey)).size).toBe(3)
+        const platformItems = detail.items.filter(
+            (item) => item.grantKind === 'platform_role'
+        )
+        expect(platformItems.map((item) => item.subjectUserId).sort()).toEqual([
+            'u-1',
+            'u-2',
+        ])
+        for (const item of platformItems) {
+            expect(item.grantRef).toEqual({
+                organizationId: 'org-1',
+                role: 'admin',
+                scopeType: 'platform',
+                scopeId: null,
+                grantId: null,
+            })
+            expect(item.grantSnapshot).toMatchObject({
+                kind: 'platform_role',
+                role: 'admin',
+                scope: 'platform',
+                source: 'user.role',
+                revocable: false,
+                revokeBlockedReason: PLATFORM_ROLE_REASON,
+            })
+        }
+        const gracePlatform = platformItems.find(
+            (item) => item.subjectUserId === 'u-2'
+        )
+        expect(gracePlatform?.grantSnapshot.lastUsedAt).toBe(
+            '2026-12-06T09:00:00.000Z'
+        )
+        const adaGrant = detail.items.find(
+            (item) => item.grantKind === 'role_grant'
+        )
+        expect(adaGrant?.grantSnapshot.revocable).toBe(true)
+        expect(adaGrant?.grantSnapshot.lastUsedAt).toBeNull()
+    })
+
+    it('refuses a platform-holder listing that never ends, instead of paging forever', async () => {
+        const identity = makeIdentity({
+            roles: [
+                { id: 'role-1', name: 'admin', label: 'Admin', isSystem: true },
+            ],
+            userList: () =>
+                Effect.succeed({
+                    data: [
+                        {
+                            id: 'u-1',
+                            name: 'Ada Lovelace',
+                            email: 'ada@example.com',
+                            role: 'admin',
+                        },
+                    ],
+                    meta: { hasMore: true },
+                }),
+        })
+        const { service, store } = makeService({
+            campaign: roleCampaign({
+                status: 'draft',
+                startedAt: null,
+                roleName: 'admin',
+            }),
+            identity,
+        })
+        const outcome = await Effect.runPromise(
+            Effect.result(
+                service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+            )
+        )
+        expect(Result.isFailure(outcome)).toBe(true)
+        if (Result.isFailure(outcome)) {
+            expect(outcome.failure._tag).toBe(
+                'AccessReviewIdentityUnavailableError'
+            )
+        }
+        expect(identity.userList).toHaveBeenCalledTimes(100)
+        expect(store.state.items).toHaveLength(0)
+        expect(store.state.campaigns[0]?.status).toBe('draft')
+    })
+
+    it('refuses a role-scope revoke with no reason, and records one when given', async () => {
+        const { service, store } = makeService({
+            campaign: roleCampaign(),
+            items: [itemRow({ decision: null })],
+        })
+        for (const note of [undefined, '   '] as const) {
+            const outcome = await Effect.runPromise(
+                Effect.result(
+                    service.decide(
+                        { id: 'u-admin', label: 'Admin' },
+                        'campaign-1',
+                        'item-1',
+                        { decision: 'revoke', note }
+                    )
+                )
+            )
+            expect(Result.isFailure(outcome)).toBe(true)
+            if (Result.isFailure(outcome)) {
+                expect(outcome.failure._tag).toBe(
+                    'AccessReviewReasonRequiredError'
+                )
+            }
+            expect(store.state.items[0]?.decision).toBeNull()
+        }
+        const decided = await Effect.runPromise(
+            service.decide(
+                { id: 'u-admin', label: 'Admin' },
+                'campaign-1',
+                'item-1',
+                { decision: 'revoke', note: 'Left the release team' }
+            )
+        )
+        expect(decided.decision).toBe('revoke')
+        expect(decided.note).toBe('Left the release team')
+    })
+
+    it('still allows an organization-scope revoke without a note', async () => {
+        const { service } = makeService({
+            campaign: campaignRow(),
+            items: [itemRow({ decision: null })],
+        })
+        const decided = await Effect.runPromise(
+            service.decide(
+                { id: 'u-admin', label: 'Admin' },
+                'campaign-1',
+                'item-1',
+                { decision: 'revoke' }
+            )
+        )
+        expect(decided.decision).toBe('revoke')
+        expect(decided.note).toBeNull()
+    })
+})
+
+describe('AccessReviewService platform_role revokes', () => {
+    const platformItem = (
+        overrides: Partial<AccessReviewItemRow> = {}
+    ): AccessReviewItemRow =>
+        itemRow({
+            grantKind: 'platform_role',
+            grantRef: {
+                organizationId: 'org-1',
+                role: 'admin',
+                scopeType: 'platform',
+                scopeId: null,
+                grantId: null,
+            },
+            grantSnapshot: {
+                ...grantSnapshot,
+                kind: 'platform_role',
+                role: 'admin',
+                roleLabel: 'Admin',
+                scope: 'platform',
+                source: 'user.role',
+                revocable: false,
+                revokeBlockedReason: PLATFORM_ROLE_REASON,
+            },
+            decision: 'revoke',
+            note: 'no longer an administrator',
+            ...overrides,
+        })
+
+    const roleCampaignRow = (): AccessReviewCampaignRow =>
+        campaignRow({
+            scope: 'role',
+            projectId: null,
+            roleId: 'role-1',
+            roleName: 'admin',
+        })
+
+    it('writes the blocked reason, calls no identity write, and stays partial', async () => {
+        const identity = makeIdentity()
+        const { service, store, audit } = makeService({
+            campaign: roleCampaignRow(),
+            items: [platformItem()],
+            identity,
+        })
+        const result = await Effect.runPromise(
+            service.complete({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(result.outcome).toBe('partial')
+        expect(result.failed).toEqual([
+            {
+                itemId: 'item-1',
+                subjectLabel: 'Ada Lovelace',
+                error: PLATFORM_ROLE_REASON,
+            },
+        ])
+        expect(store.state.items[0]?.applyError).toBe(PLATFORM_ROLE_REASON)
+        expect(store.state.items[0]?.appliedAt).toBeNull()
+        expect(result.campaign.status).toBe('active')
+        expect(identity.unassign).not.toHaveBeenCalled()
+        expect(identity.remove).not.toHaveBeenCalled()
+        expect(audit.recordQuietly).not.toHaveBeenCalled()
+    })
+
+    it('falls back to the plain block when the snapshot froze no reason', async () => {
+        const identity = makeIdentity()
+        const { service, store } = makeService({
+            campaign: roleCampaignRow(),
+            items: [
+                platformItem({
+                    grantSnapshot: {
+                        ...grantSnapshot,
+                        kind: 'platform_role',
+                        role: 'admin',
+                        roleLabel: 'Admin',
+                        scope: 'platform',
+                        source: 'user.role',
+                        revocable: false,
+                        revokeBlockedReason: null,
+                    },
+                }),
+            ],
+            identity,
+        })
+        const result = await Effect.runPromise(
+            service.complete({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(result.outcome).toBe('partial')
+        expect(store.state.items[0]?.applyError).toBe(
+            'the platform role cannot be revoked from a review'
+        )
+        expect(identity.unassign).not.toHaveBeenCalled()
+        expect(identity.remove).not.toHaveBeenCalled()
     })
 })
 

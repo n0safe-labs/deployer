@@ -22,6 +22,7 @@ const role = {
     color: null as string | null,
     isSystem: false,
     permissions: ['service:deploy'],
+    template: 'project-starter' as string | null,
     assignedCount: 2,
 }
 
@@ -64,6 +65,7 @@ function makeService() {
         })
     )
     const create = vi.fn(() => Effect.succeed(role))
+    const update = vi.fn(() => Effect.succeed(role))
     const assign = vi.fn(() => Effect.succeed(assignment))
     const service = provideTo(new AccessRolesService.live(), (effect) =>
         effect
@@ -77,7 +79,7 @@ function makeService() {
                             create,
                             assign,
                             unassign: vi.fn(),
-                            update: vi.fn(),
+                            update,
                             delete: vi.fn(),
                         },
                         user: {
@@ -93,7 +95,15 @@ function makeService() {
                 Effect.provideService(ServiceClients, {} as never)
             )
     )
-    return { service, list, assignments, effective, create, assign }
+    return {
+        service,
+        list,
+        assignments,
+        effective,
+        create,
+        update,
+        assign,
+    }
 }
 
 describe('AccessRolesService', () => {
@@ -108,6 +118,7 @@ describe('AccessRolesService', () => {
                 scope: 'project',
                 resourceId: 'p-1',
                 holders: 2,
+                template: 'project-starter',
             }),
         ])
         expect(answer.catalog.length).toBeGreaterThan(0)
@@ -137,6 +148,43 @@ describe('AccessRolesService', () => {
             label: 'Release manager',
             description: null,
             permissions: ['service:deploy'],
+            template: null,
+        })
+    })
+
+    it('forwards the creating template on create, and maps it back from identity', async () => {
+        const { service, create } = makeService()
+
+        const created = await Effect.runPromise(
+            service.create({
+                name: 'release-manager',
+                label: 'Release manager',
+                rank: 0,
+                description: null,
+                scope: 'project',
+                resourceId: 'p-1',
+                permissions: ['service:deploy'],
+                template: 'project-starter',
+            })
+        )
+
+        expect(create).toHaveBeenCalledWith(
+            expect.objectContaining({ template: 'project-starter' })
+        )
+        expect(created.template).toBe('project-starter')
+    })
+
+    it('never sends a template on the patch path', async () => {
+        const { service, update } = makeService()
+
+        await Effect.runPromise(
+            service.update('r-1', { label: 'Release managers' })
+        )
+
+        // Exact body equality: a `template` key here would fail this assertion.
+        expect(update).toHaveBeenCalledWith({
+            params: { id: 'r-1' },
+            body: { label: 'Release managers' },
         })
     })
 

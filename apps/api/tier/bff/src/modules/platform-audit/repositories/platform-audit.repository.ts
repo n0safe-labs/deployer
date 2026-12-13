@@ -6,8 +6,10 @@ import {
     eq,
     gte,
     ilike,
+    inArray,
     lt,
     lte,
+    max,
     not,
     or,
     sql,
@@ -187,6 +189,17 @@ export type PlatformAuditRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
+
+    /**
+     * The newest event instant per actor, in one grouped read.
+     *
+     * Read-only and best-effort by shape: an actor with no event is simply absent from the
+     * map, so a caller can say "no recorded activity" without inventing a date. An empty id
+     * list answers an empty map without touching the database.
+     */
+    readonly latestActivityByActor: (
+        userIds: readonly string[]
+    ) => Effect.Effect<ReadonlyMap<string, Date>, StorageFailure, DatabasePort>
 
     /** The newest `limit` checkpoints, oldest first, and whether an older one exists. */
     readonly checkpoints: (
@@ -495,6 +508,42 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                     checkpointCount: checkpointCount[0]?.value ?? 0,
                     latestCheckpoint: latest[0] ?? null,
                 }
+            })
+        })
+    }
+
+    latestActivityByActor(
+        userIds: readonly string[]
+    ): ReturnType<PlatformAuditRepositoryShape['latestActivityByActor']> {
+        const ids = [...new Set(userIds)]
+        if (ids.length === 0) {
+            return Effect.succeed(new Map<string, Date>())
+        }
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const rows = await db
+                    .select({
+                        actorUserId: platformAuditEvents.actorUserId,
+                        latest: max(platformAuditEvents.occurredAt),
+                    })
+                    .from(platformAuditEvents)
+                    .where(inArray(platformAuditEvents.actorUserId, ids))
+                    .groupBy(platformAuditEvents.actorUserId)
+                const latest = new Map<string, Date>()
+                for (const row of rows) {
+                    if (row.actorUserId === null || row.latest === null) {
+                        continue
+                    }
+                    const at =
+                        row.latest instanceof Date
+                            ? row.latest
+                            : new Date(row.latest)
+                    if (!Number.isNaN(at.getTime())) {
+                        latest.set(row.actorUserId, at)
+                    }
+                }
+                return latest
             })
         })
     }

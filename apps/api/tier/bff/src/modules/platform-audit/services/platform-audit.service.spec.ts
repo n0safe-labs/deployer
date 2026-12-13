@@ -253,6 +253,25 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
         })
     }
 
+    latestActivityByActor(
+        userIds: readonly string[]
+    ): ReturnType<PlatformAuditRepositoryShape['latestActivityByActor']> {
+        return Effect.sync(() => {
+            const wanted = new Set(userIds)
+            const latest = new Map<string, Date>()
+            for (const row of this.rows) {
+                if (row.actorUserId === null || !wanted.has(row.actorUserId)) {
+                    continue
+                }
+                const current = latest.get(row.actorUserId)
+                if (current === undefined || row.occurredAt > current) {
+                    latest.set(row.actorUserId, row.occurredAt)
+                }
+            }
+            return latest
+        })
+    }
+
     prune(
         input: PruneInput
     ): ReturnType<PlatformAuditRepositoryShape['prune']> {

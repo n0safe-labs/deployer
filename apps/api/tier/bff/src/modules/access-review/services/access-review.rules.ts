@@ -115,10 +115,21 @@ export function nextOccurrence(
  * Canonical JSON (sorted keys) is what makes the key stable across writers and restarts.
  */
 export function grantKeyOf(
-    kind: 'organization_member' | 'role_grant',
-    grantRef: AccessReviewGrantRef
+    kind: 'organization_member' | 'role_grant' | 'platform_role',
+    grantRef: AccessReviewGrantRef,
+    subjectUserId?: string
 ): string {
-    return sha256Hex(canonicalJson({ grantKind: kind, grantRef }))
+    // A `platform_role` ref deliberately carries no grant id and no subject: every holder of
+    // the same system role would hash identically and collapse into one item. Passing the
+    // subject for that kind keeps one key per holder while the two-argument form (every
+    // pre-existing kind) hashes exactly as it always has.
+    return sha256Hex(
+        canonicalJson(
+            subjectUserId === undefined
+                ? { grantKind: kind, grantRef }
+                : { grantKind: kind, grantRef, subjectUserId }
+        )
+    )
 }
 
 /**
@@ -173,6 +184,8 @@ export interface ReviewExportCampaign {
     readonly name: string
     readonly scope: AccessReviewCampaign['scope']
     readonly projectId: string | null
+    readonly roleId: string | null
+    readonly roleName: string | null
     readonly status: AccessReviewCampaign['status']
     readonly recurrence: AccessReviewCampaign['recurrence']
     readonly dueAt: string | null
@@ -208,6 +221,8 @@ export function exportCampaignOf(
         name: campaign.name,
         scope: campaign.scope,
         projectId: campaign.projectId,
+        roleId: campaign.roleId,
+        roleName: campaign.roleName,
         status: campaign.status,
         recurrence: campaign.recurrence,
         dueAt: campaign.dueAt,
@@ -227,7 +242,7 @@ export function reviewExportHash(body: ReviewExportBody): string {
     return sha256Hex(canonicalJson(body))
 }
 
-function csvCell(value: string | number | null): string {
+function csvCell(value: string | number | boolean | null): string {
     if (value === null) return ''
     let cell = String(value)
     // A leading formula marker is quoted as text, the same guard the audit export uses.
@@ -256,6 +271,8 @@ const CSV_HEADER = [
     'note',
     'applied_at',
     'apply_error',
+    'last_used_at',
+    'revocable',
     'grant_key',
     'content_hash',
 ] as const
@@ -295,6 +312,8 @@ export function reviewExportCsv(
                 item.note,
                 item.appliedAt,
                 item.applyError,
+                item.grantSnapshot.lastUsedAt,
+                item.grantSnapshot.revocable,
                 item.grantKey,
                 contentHash,
             ]

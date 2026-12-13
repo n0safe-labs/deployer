@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type {
-    AccessReviewCampaign,
-    AccessReviewItem,
+import {
+    accessReviewCreateBodySchema,
+    type AccessReviewCampaign,
+    type AccessReviewItem,
 } from '@deployer/bff-contracts'
 
 import {
@@ -46,6 +47,9 @@ const item = (overrides: Partial<AccessReviewItem> = {}): AccessReviewItem => ({
         scopeId: null,
         effect: 'allow',
         source: 'authz',
+        lastUsedAt: null,
+        revocable: true,
+        revokeBlockedReason: null,
     },
     grantKey: 'key-1',
     decision: 'keep',
@@ -64,6 +68,8 @@ const campaign: AccessReviewCampaign = {
     name: 'Q4 owners',
     scope: 'organization',
     projectId: null,
+    roleId: null,
+    roleName: null,
     status: 'completed',
     recurrence: 'monthly',
     dueAt: '2026-12-31T09:00:00.000Z',
@@ -181,6 +187,87 @@ describe('grantKeyOf', () => {
             grantKeyOf('role_grant', { ...grantRef, grantId: 'grant-2' })
         ).not.toBe(grantKeyOf('role_grant', grantRef))
     })
+
+    it('keeps a platform_role holder apart from a role_grant for the same person', () => {
+        // Both rows are legitimate reviewable facts: the assignment can be revoked, the
+        // platform role cannot, and the keys must differ so neither dedupes the other away.
+        const platformRef = {
+            organizationId: 'org-1',
+            role: 'admin',
+            scopeType: 'platform' as const,
+            scopeId: null,
+            grantId: null,
+        }
+        expect(grantKeyOf('platform_role', platformRef, 'u-1')).not.toBe(
+            grantKeyOf('role_grant', grantRef)
+        )
+        // Two platform holders share one ref; the subject is what keeps their keys apart.
+        expect(grantKeyOf('platform_role', platformRef, 'u-1')).not.toBe(
+            grantKeyOf('platform_role', platformRef, 'u-2')
+        )
+        expect(grantKeyOf('platform_role', platformRef, 'u-1')).toBe(
+            grantKeyOf('platform_role', platformRef, 'u-1')
+        )
+    })
+})
+
+describe('accessReviewCreateBodySchema scope rules', () => {
+    const base = { name: 'Q1 owners', recurrence: 'none' as const }
+
+    it('requires projectId for a project review and roleId for a role review', () => {
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'project',
+            }).success
+        ).toBe(false)
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'role',
+            }).success
+        ).toBe(false)
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'role',
+                roleId: null,
+            }).success
+        ).toBe(false)
+    })
+
+    it('refuses a role review that also names a project', () => {
+        const parsed = accessReviewCreateBodySchema.safeParse({
+            ...base,
+            scope: 'role',
+            roleId: 'role-1',
+            projectId: 'project-1',
+        })
+        expect(parsed.success).toBe(false)
+    })
+
+    it('accepts each scope on its own terms', () => {
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'organization',
+            }).success
+        ).toBe(true)
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'project',
+                projectId: 'project-1',
+            }).success
+        ).toBe(true)
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                ...base,
+                scope: 'role',
+                roleId: 'role-1',
+            }).success
+        ).toBe(true)
+    })
 })
 
 describe('canonical JSON and evidence hash', () => {
@@ -249,6 +336,39 @@ describe('reviewExportCsv', () => {
         expect(lines[2]).toContain('"Zoe, the second"')
         expect(lines[2]).toContain('i-2')
         expect(lines[0]).toContain('campaign_id')
+    })
+
+    it('carries last_used_at and revocable as columns, and the campaign role in the evidence', () => {
+        const roleCampaign: AccessReviewCampaign = {
+            ...campaign,
+            scope: 'role',
+            roleId: 'role-1',
+            roleName: 'release-manager',
+        }
+        expect(exportCampaignOf(roleCampaign)).toMatchObject({
+            scope: 'role',
+            roleId: 'role-1',
+            roleName: 'release-manager',
+        })
+        const busy = item({
+            grantSnapshot: {
+                ...item().grantSnapshot,
+                kind: 'platform_role',
+                source: 'user.role',
+                lastUsedAt: '2026-12-01T10:00:00.000Z',
+                revocable: false,
+                revokeBlockedReason: 'change it on the person screen',
+            },
+        })
+        const csv = reviewExportCsv(
+            { campaign: exportCampaignOf(roleCampaign), items: [busy] },
+            'hash-1'
+        )
+        const [header, row] = csv.trimEnd().split('\n')
+        expect(header).toContain('last_used_at')
+        expect(header).toContain('revocable')
+        expect(row).toContain('2026-12-01T10:00:00.000Z')
+        expect(row).toContain('false')
     })
 
     it('never changes row order between two calls', () => {
