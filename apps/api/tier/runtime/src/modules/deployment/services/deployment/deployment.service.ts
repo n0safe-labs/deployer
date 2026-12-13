@@ -113,6 +113,11 @@ import {
 import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 import {
+    buildDeploymentTimeline,
+    compareDeploymentTimelines as compareDeploymentTimelinesPure,
+} from '../deployment-timeline/deployment-timeline'
+import { buildRedeploySourcePlan } from '../deployment-redeploy/deployment-redeploy'
+import {
     clampLogText,
     formatLogLine,
     MAX_LOG_DOWNLOAD_BYTES,
@@ -206,6 +211,7 @@ import {
 import { PreviewTeardownService } from './preview-teardown.service'
 import { decidePromotion } from './promotion-decision'
 import { resolveSecretEnvironment } from './secret-environment'
+import { resolveSecretReferencesInEnvironment } from '../secret-environment/secret-reference-resolution'
 import {
     resolveDeploymentDryRun,
     type DeploymentDryRunLiveRelease,
@@ -236,6 +242,8 @@ type ResolvedEnvironment = {
     name: string
     type: RequestedEnvironment
     kind: 'stable' | 'preview' | 'ephemeral'
+    /** E04: the paused guard in `resolveDeploymentEnvironment` refuses `false`. */
+    isActive: boolean
     requireApproval: boolean
     /** B05: `rules.trafficPolicy.allowCrossRegionFailover` is authoritative for the deploy. */
     rules: Record<string, unknown> | null
@@ -645,6 +653,29 @@ function dryRunSourceInput(
             return { sourceType: 'bitbucket', repositoryUrl, ...refs }
         default:
             return undefined
+    }
+}
+
+/**
+ * E04: the trigger source a redeploy re-runs — the recorded source with its
+ * commit pinned to the sha the original attempt built, so the branch head
+ * moving since then cannot change what gets deployed. Without a coerced
+ * recorded source there is nothing to pin, and the trigger path resolves the
+ * saved service's source as it does for any source-less trigger.
+ */
+function redeployTriggerSourceOf(
+    recorded: DeploymentTriggerSource | null,
+    commitSha: string | null
+): DeploymentTriggerSource | undefined {
+    if (recorded === null) return undefined
+    switch (recorded.sourceType) {
+        case 'github':
+        case 'gitlab':
+        case 'gitea':
+        case 'bitbucket':
+            return commitSha === null ? recorded : { ...recorded, commitSha }
+        default:
+            return recorded
     }
 }
 
@@ -1365,6 +1396,12 @@ export class DeploymentServiceImpl {
         if (!environment) {
             throw new RuntimeNotFound({
                 reason: `Environment '${reference}' not found in this service's project`,
+            })
+        }
+        // E03 owns pause semantics; today `isActive === false` is the paused state.
+        if (environment.isActive === false) {
+            throw new RuntimeConflict({
+                reason: `Environment '${environment.name}' is paused; resume it in the project's environments before deploying.`,
             })
         }
         return environment
@@ -2830,6 +2867,11 @@ export class DeploymentServiceImpl {
         // value and the worker must never receive a literal `vault://…`. The
         // runtime environment is resolved later, at workload start, from the same
         // provider documents.
+        // E07: registry references (`${{secrets.NAME}}`, whole-value) are
+        // deliberately NOT resolved into this build-secrets map — they are a
+        // runtime-only grammar, substituted at workload start in
+        // `resolveJobEnvironment`. A build-scoped key holding one stays the
+        // literal reference for the builder; that is unsupported on purpose.
         const resolvedBuildSecrets = await resolveSecretEnvironment(
             buildInputs.buildSecrets
         )
@@ -6415,6 +6457,167 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * E04 — the node-step timeline of one attempt: queued, source pulled, built,
+     * scheduled, started, health checked, promoted. Only what the rows prove is
+     * recorded; the rest is named `not_recorded` by the pure builder.
+     */
+    getDeploymentTimeline(deploymentId: string) {
+        return attempt(() => this.buildDeploymentTimelineRun(deploymentId))
+    }
+
+    private async buildDeploymentTimelineRun(deploymentId: string) {
+        const deployment = await this.getDeploymentByIdRun(deploymentId)
+        const [logs, queueJobs, buildAttempts, promotion] = await Promise.all([
+            this.deploymentRepository.findLogs(deploymentId, 500, 0),
+            this.deploymentRepository.findDeploymentQueueAttempts(deploymentId),
+            this.deploymentRepository.findDeploymentBuildAttempts(deploymentId),
+            this.deploymentRepository.findDeploymentPromotionForTarget(
+                deploymentId
+            ),
+        ])
+        return buildDeploymentTimeline({
+            deployment,
+            queueJobs,
+            buildAttempts,
+            logs,
+            promotion,
+        })
+    }
+
+    /**
+     * E04 — two attempts of ONE service, stage by stage. Attempts of different
+     * services answer different questions, so the comparison refuses them
+     * instead of subtracting one service's timings from another's.
+     */
+    compareDeploymentTimelines(leftId: string, rightId: string) {
+        return attempt(async () => {
+            const [left, right] = await Promise.all([
+                this.buildDeploymentTimelineRun(leftId),
+                this.buildDeploymentTimelineRun(rightId),
+            ])
+            if (left.serviceId !== right.serviceId) {
+                throw new RuntimeInvalid({
+                    reason: `Deployments '${leftId}' and '${rightId}' belong to different services; only two attempts of the same service can be compared.`,
+                })
+            }
+            return compareDeploymentTimelinesPure(left, right)
+        })
+    }
+
+    /**
+     * E04 — what a redeploy from the recorded source would reuse and rebuild,
+     * or why it refuses. Read access is asserted here (the controller asserts
+     * the same scope, exactly like the passport read).
+     */
+    getRedeploySourcePlan(
+        id: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        return attempt(async () => {
+            await this.assertReadAccessRun(
+                { deploymentId: id },
+                userId,
+                actorPlatformRole
+            )
+            const deployment = await this.getDeploymentByIdRun(id)
+            const plan = buildRedeploySourcePlan({ deployment })
+            return {
+                deploymentId: deployment.id,
+                serviceId: deployment.serviceId,
+                environment: deployment.environment,
+                environmentId: deployment.environmentId,
+                commit: plan.commit,
+                blocked: plan.blocked,
+                reused: plan.reused,
+                rebuilt: plan.rebuilt,
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+
+    /**
+     * E04 — queue a fresh attempt from the recorded source: the pinned commit
+     * for a git source, the stored upload for an upload source. The saved
+     * service configuration is reused through the normal trigger path (with its
+     * approval/freeze/capacity gates); only the image and release plan rebuild.
+     * The target environment is re-resolved, so a paused environment refuses
+     * here exactly as it refuses a fresh trigger.
+     *
+     * `_reason` is accepted for contract symmetry with the other deployment
+     * actions; the trigger path records the actor and source on the new row,
+     * and the result message names the source that was re-run.
+     */
+    redeployFromSource(
+        id: string,
+        userId: string,
+        _reason: string | undefined,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        return attempt(async () => {
+            const deployment = await this.getDeploymentByIdRun(id)
+            await this.assertDeploymentServiceAccess(
+                deployment.serviceId,
+                userId,
+                ['owner', 'maintainer', 'deployer'],
+                actorPlatformRole
+            )
+            const plan = buildRedeploySourcePlan({ deployment })
+            if (plan.blocked !== null) {
+                if (plan.blocked.code === 'status_running') {
+                    throw new RuntimeConflict({
+                        reason: plan.blocked.reason,
+                    })
+                }
+                throw new RuntimeInvalid({ reason: plan.blocked.reason })
+            }
+
+            const environment = await this.resolveDeploymentEnvironment(
+                deployment.serviceId,
+                deployment.environmentId ?? deployment.environment
+            )
+            const source = redeployTriggerSourceOf(
+                deployment.sourceConfig,
+                plan.commit?.sha ?? null
+            )
+            const created = await this.queueTriggeredDeployment(
+                source === undefined
+                    ? {
+                          serviceId: deployment.serviceId,
+                          environmentId: environment.id,
+                      }
+                    : {
+                          serviceId: deployment.serviceId,
+                          environmentId: environment.id,
+                          source,
+                      },
+                userId,
+                null,
+                environment,
+                undefined,
+                actorPlatformRole
+            )
+
+            const label =
+                plan.commit !== null
+                    ? plan.commit.sha.slice(0, 12)
+                    : deployment.sourceConfig?.sourceType === 'upload'
+                      ? (deployment.sourceConfig.fileName ??
+                        deployment.sourceConfig.uploadId)
+                      : id
+            return {
+                deploymentId: created.id,
+                status: created.status,
+                message: `Redeploy from ${label} queued`,
+                sourceDeploymentId: id,
+                commit: plan.commit,
+                reused: plan.reused,
+                rebuilt: plan.rebuilt,
+            }
+        })
+    }
+
     getRollbackHistory(deploymentId: string) {
         return attempt(async () => {
             await this.getDeploymentByIdRun(deploymentId) // verify exists
@@ -7273,8 +7476,20 @@ export class DeploymentServiceImpl {
         // the deployment naming the provider and the key; an empty string is never substituted.
         const resolvedEnvironment =
             await resolveSecretEnvironment(runtimeEnvironment)
-        return Object.keys(resolvedEnvironment).length > 0
-            ? resolvedEnvironment
+        // E07: whole-value registry references (`${{secrets.NAME}}`) on FIXED
+        // rows are substituted LAST, after the external pass, so a bound
+        // plaintext is never reinterpreted as another reference grammar. The
+        // lookup is scoped to this service's project and runs here — the one
+        // place the runtime map is assembled for the runner — never on a read.
+        // A missing or empty binding refuses with SECRET_REFERENCE_UNRESOLVED.
+        const environmentWithSecretReferences = await this.host.runUnwrapped(
+            resolveSecretReferencesInEnvironment(
+                resolvedEnvironment,
+                seed.projectId
+            )
+        )
+        return Object.keys(environmentWithSecretReferences).length > 0
+            ? environmentWithSecretReferences
             : null
     }
 

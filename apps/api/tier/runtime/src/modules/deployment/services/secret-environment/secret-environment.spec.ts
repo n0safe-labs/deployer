@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import type { SecretProvider } from '@deployer/capabilities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     registerExternalSecretProviders,
     type ExternalSecretProvider,
-} from '../../secrets-providers/external-secret-reference'
+} from '../../../secrets-providers/external-secret-reference'
 
 import {
     defaultSecretProviders,
