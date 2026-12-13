@@ -63,6 +63,6 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
 - **Accessibility.** jsx-a11y enforced rules fail lint; the backlog warns and may only
   shrink by moving a rule to the enforced list in `tooling/config-eslint-org/src/nextjs.ts`.
 - **No `process.env` in business code** except build-time `NODE_ENV`; read the
-  app config module. No `console.*` except the documented `global-error` case;
-  use the logger facade in `src/lib/logger.ts`. Formatters live in
+  app config module. No `console.*` anywhere in `src/` (error boundaries
+  included); use the logger facade in `src/lib/logger.ts`. Formatters live in
   `src/lib/format/*`.
