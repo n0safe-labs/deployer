@@ -152,6 +152,17 @@ describe('TraefikIngressConfigService', () => {
         expect(loadBalancerUrl(http.services['platform-web-console-svc'])).toBe(
             'http://deployer-api:3005'
         )
+        expect(http.routers['platform-web-console-local']?.rule).toBe(
+            '(Host(`api.deployer.localhost`) || Host(`web.deployer.localhost`)) && PathPrefix(`/manage/web-app`)'
+        )
+        // With no managed web, the stable console URL is the API's own HTML console.
+        expect(
+            http.middlewares?.['platform-setup-redirect']
+        ).toMatchObject({
+            redirectRegex: {
+                replacement: 'http://api.deployer.localhost/manage/web-app',
+            },
+        })
     })
 
     const publicLanes = (surfaces: IngressLanes['surfaces']): IngressLanes => ({
@@ -389,7 +400,12 @@ describe('TraefikIngressConfigService', () => {
         expect(http.routers['platform-api-local']?.rule).toBe(
             'Host(`api.deployer.localhost`)'
         )
-        expect(http.routers['platform-web-console-local']?.priority).toBe(2000)
+        // The managed web app is the console: it is served at its host root, so the
+        // legacy API-console prefix must not be published against it.
+        expect(http.routers['platform-web-console-local']).toBeUndefined()
+        expect(http.routers['platform-web-local']?.rule).toBe(
+            'Host(`web.deployer.localhost`)'
+        )
     })
 
     describe('published lane documents', () => {
@@ -484,7 +500,11 @@ describe('TraefikIngressConfigService', () => {
             expect(http.routers['platform-setup-redirect-local']).toMatchObject(
                 { middlewares: ['platform-setup-redirect'], priority: 3100 }
             )
-            expect(http.middlewares?.['platform-setup-redirect']).toBeDefined()
+            expect(http.middlewares?.['platform-setup-redirect']).toMatchObject({
+                redirectRegex: {
+                    replacement: 'http://web.deployer.localhost',
+                },
+            })
         })
 
         it('belongs to the API when the handover file targets the done page via replacePath', async () => {

@@ -452,24 +452,30 @@ class TraefikIngressConfigServiceImpl {
             }
 
             // One console URL, two visuals: the web app when it runs, the API's HTML console when it does not.
-            services[SERVICES.console] =
-                consoleEnabled && webBackend !== null ? webBackend : apiUrl
-            routes.push({
-                name: 'platform-web-console',
-                labels: ['api', 'web'],
-                publicHosts: [
-                    ...(apiHost === null ? [] : [apiHost]),
-                    ...(consoleHost === null ? [] : [consoleHost]),
-                    ...extraWebHosts,
-                ],
-                ...(apiHost === null && consoleHost === null
-                    ? {}
-                    : { publicHostOnly: true }),
-                visibility: consoleVisibility,
-                service: SERVICES.console,
-                ruleSuffix: `&& PathPrefix(\`${PLATFORM_WEB_CONSOLE_PATH}\`)`,
-                priority: PRIORITY.console,
-            })
+            //
+            // The legacy `/manage/web-app` prefix exists only for the API's own console. The managed web app is a
+            // Next.js app served at its host root; proxying `/manage/web-app` to it would answer 404 (assets and
+            // in-app links are absolute), so the prefix is published only when the API console is the backend.
+            const webConsoleServed = webBackend !== null && consoleEnabled
+            services[SERVICES.console] = webConsoleServed ? webBackend : apiUrl
+            if (!webConsoleServed) {
+                routes.push({
+                    name: 'platform-web-console',
+                    labels: ['api', 'web'],
+                    publicHosts: [
+                        ...(apiHost === null ? [] : [apiHost]),
+                        ...(consoleHost === null ? [] : [consoleHost]),
+                        ...extraWebHosts,
+                    ],
+                    ...(apiHost === null && consoleHost === null
+                        ? {}
+                        : { publicHostOnly: true }),
+                    visibility: consoleVisibility,
+                    service: SERVICES.console,
+                    ruleSuffix: `&& PathPrefix(\`${PLATFORM_WEB_CONSOLE_PATH}\`)`,
+                    priority: PRIORITY.console,
+                })
+            }
 
             const setup = yield* this.setupTarget(apiUrl)
             services[SERVICES.setup] = setup.url
@@ -486,11 +492,14 @@ class TraefikIngressConfigServiceImpl {
                 // After onboarding: a RELOAD of the wizard URL goes to the console, while the done page itself still renders.
                 //
                 // The redirect MUST cross hosts: a bare path would be resolved by the browser against `setup.<host>`, which does not
-                // serve the console (a 401). Naming the API origin makes it an absolute redirect onto the host that serves it.
+                // serve the console (a 401). With the managed web app running, the dashboard is the console and lives at its own
+                // host root; the legacy API-console prefix is used only when the API's HTML console is the backend.
                 middlewares[SETUP_REDIRECT_MIDDLEWARE] = {
                     redirectRegex: {
                         regex: '^https?://[^/]+/?$',
-                        replacement: `${this.hostnames.apiOrigin()}${PLATFORM_WEB_CONSOLE_PATH}`,
+                        replacement: webConsoleServed
+                            ? this.hostnames.webOrigin()
+                            : `${this.hostnames.apiOrigin()}${PLATFORM_WEB_CONSOLE_PATH}`,
                         permanent: true,
                     },
                 }
