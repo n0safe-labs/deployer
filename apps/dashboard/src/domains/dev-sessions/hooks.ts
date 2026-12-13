@@ -33,7 +33,7 @@ export function useCurrentDevSession(
 ) {
     return useQuery({
         ...devSessionsEndpoints.current.queryOptions({
-            input: { serviceId },
+            input: { query: { serviceId } },
         }),
         placeholderData: keepPreviousData,
         enabled: options.enabled ?? serviceId !== '',
@@ -62,7 +62,7 @@ export function useStartDevSession(
             data.alreadyRunning
                 ? 'Dev session already running'
                 : 'Dev session started',
-        mutationFn: () => devSessionsEndpoints.start.call({ serviceId }),
+        mutationFn: () => devSessionsEndpoints.start.call({ body: { serviceId } }),
         onSuccess: enhanced.start.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),
@@ -82,7 +82,7 @@ export function useStopDevSession(
     return useMutationToast<StopDevSessionResult, Error, void>({
         label: 'Stop dev session',
         success: 'Dev session stopped',
-        mutationFn: () => devSessionsEndpoints.stop.call({ serviceId }),
+        mutationFn: () => devSessionsEndpoints.stop.call({ body: { serviceId } }),
         onSuccess: enhanced.stop.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),
@@ -109,7 +109,8 @@ export function useHeartbeatDevSession(done?: Done<HeartbeatDevSessionResult>) {
     >({
         label: 'Send heartbeat',
         success: 'Heartbeat recorded',
-        mutationFn: (input) => devSessionsEndpoints.heartbeat.call(input),
+        mutationFn: (input) =>
+            devSessionsEndpoints.heartbeat.call({ body: input }),
         onSuccess: enhanced.heartbeat.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),
@@ -135,7 +136,9 @@ export function useSetDevSessionCapability(
         label: 'Update development capability',
         success: 'Development capability updated',
         mutationFn: (body) =>
-            devSessionsEndpoints.setCapability.call({ serviceId, ...body }),
+            devSessionsEndpoints.setCapability.call({
+                body: { serviceId, ...body },
+            }),
         onSuccess: enhanced.setCapability.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),

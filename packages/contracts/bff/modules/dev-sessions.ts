@@ -163,11 +163,19 @@ const devSessionsSetCapabilityOps = standard.zod(
     'devSessionsSetCapability'
 )
 
-/** Start the dev session of one service. The token is in this answer only. */
+/**
+ * Start the dev session of one service. The token is in this answer only.
+ *
+ * The declared empty `query` part is deliberate: a body-only standard
+ * `create()` collapses to a flat input, while the dashboard calls these
+ * procedures with the detailed envelope (`call({ body })`) — the same shape
+ * every params+body procedure has. Declaring the empty part forces the
+ * detailed envelope without adding a params requirement.
+ */
 export const devSessionsStartContract = devSessionsStartOps
     .create()
     .path('/dev-sessions/start')
-    .input((b) => b.body(startDevSessionRequestSchema))
+    .input((b) => b.query(z.object({})).body(startDevSessionRequestSchema))
     .output(startDevSessionResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -176,7 +184,7 @@ export const devSessionsStartContract = devSessionsStartOps
 export const devSessionsStopContract = devSessionsStopOps
     .create()
     .path('/dev-sessions/stop')
-    .input((b) => b.body(stopDevSessionRequestSchema))
+    .input((b) => b.query(z.object({})).body(stopDevSessionRequestSchema))
     .output(stopDevSessionResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -189,14 +197,21 @@ export const devSessionsStopContract = devSessionsStopOps
 export const devSessionsHeartbeatContract = devSessionsHeartbeatOps
     .create()
     .path('/dev-sessions/heartbeat')
-    .input((b) => b.body(devSessionsHeartbeatInputSchema))
+    .input((b) => b.query(z.object({})).body(devSessionsHeartbeatInputSchema))
     .output(heartbeatDevSessionResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** The service's current session and its capability row, in one read. */
+/**
+ * The service's current session and its capability row, in one read.
+ *
+ * Built with `list()`, not `read()`: `read()` always contributes an
+ * `{ id }` params part this collection-level query does not carry, which
+ * would make the client demand `{ params: { id }, query }`. `list()` starts
+ * with no input, so the declared query alone defines `{ query }`.
+ */
 export const devSessionsCurrentContract = devSessionsCurrentOps
-    .read()
+    .list()
     .path('/dev-sessions/current')
     .input((b) => b.query(devSessionsCurrentInputSchema))
     .output(devSessionsCurrentSchema)
@@ -210,7 +225,9 @@ export const devSessionsCurrentContract = devSessionsCurrentOps
 export const devSessionsSetCapabilityContract = devSessionsSetCapabilityOps
     .create()
     .path('/dev-sessions/capability')
-    .input((b) => b.body(devSessionsSetCapabilityInputSchema))
+    .input((b) =>
+        b.query(z.object({})).body(devSessionsSetCapabilityInputSchema)
+    )
     .output(setServiceEnvironmentCapabilityResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

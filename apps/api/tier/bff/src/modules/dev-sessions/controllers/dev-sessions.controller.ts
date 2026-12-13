@@ -29,8 +29,8 @@ export class DevSessionsController {
             .use(accessDelegated(RUNTIME_REASON))
             .effect(function* ({ context, input }) {
                 const sessions = yield* DevSessionsService
-                // Body-only contract: the input IS the body (releases pattern).
-                const body = input
+                // The contract composes writes as `{ body }` (the diagnostics precedent).
+                const body = input.body
                 return yield* sessions.start(
                     body.serviceId,
                     context.auth.requireAuth().user.id,
@@ -54,7 +54,7 @@ export class DevSessionsController {
             .effect(function* ({ context, input }) {
                 const sessions = yield* DevSessionsService
                 const stopped = yield* sessions.stop(
-                    input.serviceId,
+                    input.body.serviceId,
                     context.auth.requireAuth().user.id
                 )
                 return { session: stopped }
@@ -68,7 +68,7 @@ export class DevSessionsController {
             .use(accessDelegated(RUNTIME_REASON))
             .effect(function* ({ context, input }) {
                 const sessions = yield* DevSessionsService
-                const body = input
+                const body = input.body
                 // Strict { sessionId, token }: forwarded once for hash
                 // comparison at the runtime, never logged or persisted here.
                 const answer = yield* sessions.heartbeat(
@@ -101,7 +101,7 @@ export class DevSessionsController {
             .use(accessDelegated(RUNTIME_REASON))
             .effect(function* ({ context, input }) {
                 const sessions = yield* DevSessionsService
-                const body = input
+                const body = input.body
                 const capability = yield* sessions.setCapability(
                     {
                         serviceId: body.serviceId,

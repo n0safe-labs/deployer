@@ -90,9 +90,15 @@ export const heartbeatDevSessionContract = heartbeatOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** GET /dev-sessions/current — the service's live session, if any. */
+/**
+ * GET /dev-sessions/current — the service's live session, if any.
+ *
+ * `list()`, not `read()`: `read()` always contributes an `{ id }` params part
+ * this query-only read does not carry; `list()` starts with no input, so the
+ * declared query alone defines `{ query }`.
+ */
 export const getDevSessionContract = getOps
-    .read()
+    .list()
     .path('/dev-sessions/current')
     .summary('Read the current development session of a service')
     .input((b) => b.query(getDevSessionRequestSchema))
@@ -112,9 +118,12 @@ export const reapDevSessionsContract = reapOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** GET /dev-sessions/capability — one service/environment row, or deny. */
+/**
+ * GET /dev-sessions/capability — one service/environment row, or deny.
+ * `list()` for the same reason as `getDevSession` above: no phantom params.
+ */
 export const getServiceEnvironmentCapabilityContract = getCapabilityOps
-    .read()
+    .list()
     .path('/dev-sessions/capability')
     .summary('Read one service environment capability row')
     .input((b) => b.query(getServiceEnvironmentCapabilityRequestSchema))
