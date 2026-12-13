@@ -1,8 +1,9 @@
 import './globals.css'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
+import { cn } from '@deployer/ui/dashboard'
+
 import { Providers } from '@/components/providers'
-import { cn } from '@/lib/utils'
 
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'

@@ -9,19 +9,19 @@ import {
     AccessRolesCommand,
     AccessUserCommand,
     AccessUsersCommand,
-} from './access.command'
+} from './access/access.command'
 import {
     DeployAliasCommand,
     ExecAliasCommand,
     RollbackAliasCommand,
-} from './aliases.command'
+} from './aliases/aliases.command'
 import {
     AuditCommand,
     AuditExportCommand,
     AuditListCommand,
     AuditRetentionCommand,
     AuditVerifyCommand,
-} from './audit.command'
+} from './audit/audit.command'
 import {
     BackupsCommand,
     BackupsCopyCommand,
@@ -30,15 +30,15 @@ import {
     BackupsDrillCommand,
     BackupsListCommand,
     BackupsRestoreCommand,
-} from './backups.command'
+} from './backups/backups.command'
 import {
     ConfigCommand,
     ConfigDiffCommand,
     ConfigExportCommand,
     ConfigGetCommand,
     ConfigSetCommand,
-} from './config.command'
-import { ContainersCommand, ContainersExecCommand } from './containers.command'
+} from './config/config.command'
+import { ContainersCommand, ContainersExecCommand } from './containers/containers.command'
 import {
     DatabasesBackupsCommand,
     DatabasesCommand,
@@ -50,18 +50,18 @@ import {
     DatabasesShowCommand,
     DatabasesStartCommand,
     DatabasesStopCommand,
-} from './databases.command'
+} from './databases/databases.command'
 import {
     DeclarativeApplyCommand,
     DeclarativeCommand,
     DeclarativeDriftCommand,
     DeclarativeHistoryCommand,
     DeclarativePlanCommand,
-} from './declarative.command'
+} from './declarative/declarative.command'
 import {
     DeployConfigApplyCommand,
     DeployConfigPlanCommand,
-} from './deploy-config.command'
+} from './deploy-config/deploy-config.command'
 import {
     DeploymentsApprovalsCommand,
     DeploymentsApproveCommand,
@@ -83,23 +83,23 @@ import {
     DeploymentsSetsListCommand,
     DeploymentsSetsRollbackCommand,
     DeploymentsSetsShowCommand,
-} from './deployments.command'
+} from './deployments/deployments.command'
 import {
     DomainsAddCommand,
     DomainsCommand,
     DomainsListCommand,
     DomainsRemoveCommand,
     DomainsVerifyCommand,
-} from './domains.command'
+} from './domains/domains.command'
 import {
     EnvCommand,
     EnvListCommand,
     EnvSetCommand,
     EnvUnsetCommand,
-} from './env.command'
-import { EventsCommand } from './events.command'
-import { LoginCommand } from './login.command'
-import { LogoutCommand } from './logout.command'
+} from './env/env.command'
+import { EventsCommand } from './events/events.command'
+import { LoginCommand } from './login/login.command'
+import { LogoutCommand } from './logout/logout.command'
 import {
     MeshAdmissionCommand,
     MeshAdmissionsCommand,
@@ -113,26 +113,26 @@ import {
     MeshGuestsListCommand,
     MeshGuestsRevokeCommand,
     MeshRetryAdmissionCommand,
-} from './mesh.command'
-import { HealthCommand, NodesCommand, UsersCommand } from './ops.commands'
+} from './mesh/mesh.command'
+import { HealthCommand, NodesCommand, UsersCommand } from './ops/ops.commands'
 import {
     PlatformLogsCommand,
     PlatformRestartCommand,
-} from './platform.commands'
+} from './platform/platform.commands'
 import {
     ProjectsCommand,
     ProjectsCreateCommand,
     ProjectsListCommand,
     ProjectsLogsCommand,
     ProjectsShowCommand,
-} from './projects.command'
+} from './projects/projects.command'
 import {
     ServicesCommand,
     ServicesCreateCommand,
     ServicesListCommand,
     ServicesRedeployCommand,
-} from './services.command'
-import { WhoamiCommand } from './whoami.command'
+} from './services/services.command'
+import { WhoamiCommand } from './whoami/whoami.command'
 
 /** Nest discovery surface: command classes only. */
 export class ClientCommandsModule extends createModuleContext({

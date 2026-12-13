@@ -1,5 +1,5 @@
 import { stripBrackets } from '../address'
-import { classifyAddress, type AddressClass } from '../ip-policy'
+import { classifyAddress, type AddressClass } from '../ip-policy/ip-policy'
 
 import { EgressDenied } from './errors'
 import { EgressPolicy } from './policy'

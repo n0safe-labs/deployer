@@ -2,7 +2,7 @@ import {
     MCP_PROTOCOL_VERSION,
     MCP_SERVER_NAME,
     MCP_SERVER_VERSION,
-} from '../protocol'
+} from '../server/protocol'
 
 import type { ToolDefinition } from './types'
 

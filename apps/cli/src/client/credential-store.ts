@@ -14,7 +14,9 @@ import { dirname, join } from 'node:path'
 
 import { Context, Effect } from 'effect'
 
-import { CliAuthError, CliConfigError, CliError } from '../runtime/errors'
+import { nonEmptyString } from '@n0safe-labs/type-guards'
+
+import { CliAuthError, CliConfigError, CliError } from '../runtime/output-errors/errors'
 
 export type TokenKind = 'session' | 'api_token'
 export type CredentialSource = 'flag' | 'env' | 'profile' | 'default'
@@ -367,11 +369,8 @@ function emptyCredentialFile(): CredentialFile {
     return { version: 2, defaultProfile: 'default', profiles: {} }
 }
 
-function nonEmpty(value: string | undefined): string | undefined {
-    return value === undefined || value.trim().length === 0
-        ? undefined
-        : value.trim()
-}
+const nonEmpty = (value: string | undefined): string | undefined =>
+    nonEmptyString(value) ?? undefined
 
 async function readCredentialFile(
     path: string

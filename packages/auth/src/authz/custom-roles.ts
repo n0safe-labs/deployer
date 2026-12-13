@@ -4,7 +4,7 @@ import {
     normalizeRoleScope,
     roleScopeOfKind,
     type RoleScope,
-} from './custom-role-scope'
+} from './custom-role-scope/custom-role-scope'
 import {
     SYSTEM_ROLES,
     SYSTEM_ROLES_TABLE,

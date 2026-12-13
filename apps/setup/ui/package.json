@@ -22,6 +22,7 @@
         "@deployer/setup-e2e": "*",
         "@deployer/ui": "*",
         "@n0safe-labs/logger": "^1.0.0",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",

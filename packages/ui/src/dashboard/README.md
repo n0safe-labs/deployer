@@ -188,7 +188,7 @@ or an image: which fields exist, which are required and which rules apply all de
 each field `visible(values)`, `required(values)`, `rules`, and an optional `note`; then `form.visible('image')` renders the field
 only where it exists, `form.required('port')` marks it in that state, hidden fields are **cleared** on change (so a stale
 repository cannot be resubmitted after switching to an image), validation skips them, and `form.payload()` returns only the
-fields that exist. `normalizeForm`, `validateSpec`, `payloadOf`, `isVisible` are the pure parts (`lib/form-spec.ts`). Prefer one
+fields that exist. `normalizeForm`, `validateSpec`, `payloadOf`, `isVisible` are the pure parts (`lib/form-spec/form-spec.ts`). Prefer one
 extra typed control (engine picker, cron builder, image/reference picker) over a text input that accepts anything.
 `Form` and `FormActions` give the house rhythm for a form outside a sheet.
 
@@ -608,7 +608,7 @@ already use:
 Development builds mount one `<TanStackDevtools>` host in `apps/dashboard/src/components/devtools.tsx`
 with the **Table, Form, Pacer, Hotkeys** and **Query** panels. Charts, Virtual
 and Highlight have no official devtools packages, so their components publish a record to
-`lib/devtools-registry.ts` and the dashboard renders **Charts**, **Virtual** and **Highlight**
+`lib/devtools-registry/devtools-registry.ts` and the dashboard renders **Charts**, **Virtual** and **Highlight**
 panels in the same shell (`devtools-custom.tsx`). The host and its plugins are absent from
 production builds.
 

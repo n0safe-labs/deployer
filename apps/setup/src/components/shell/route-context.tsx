@@ -10,7 +10,7 @@ import {
     type ReactNode,
 } from 'react'
 
-import type { StepId } from '@/lib/setup/machine'
+import type { StepId } from '@/lib/setup/machine/machine'
 
 /**
  * The install's route, shared between the wizard (which owns the steps) and the shell (which draws

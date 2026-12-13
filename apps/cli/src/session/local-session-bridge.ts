@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 
 import { Context, Effect } from 'effect'
 
-import { CliError } from '../runtime/errors'
+import { CliError } from '../runtime/output-errors/errors'
 
 /**
  * The local browser bridge.

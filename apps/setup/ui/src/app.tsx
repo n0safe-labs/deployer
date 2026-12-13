@@ -8,16 +8,16 @@ import {
     Spinner,
 } from '@deployer/ui/dashboard'
 
-import { PreflightBlocked, ServerFacts } from '@/components/setup/preflight'
-import { RunningScreen } from '@/components/setup/running-screen'
+import { PreflightBlocked, ServerFacts } from '@/components/setup/screens/preflight'
+import { RunningScreen } from '@/components/setup/screens/running-screen'
 import {
     ConnectionProblem,
     FinalScreen,
     LoadingScreen,
     PairingCodeScreen,
     type RunIdentity,
-} from '@/components/setup/status-screens'
-import { Wizard } from '@/components/setup/wizard'
+} from '@/components/setup/screens/status-screens'
+import { Wizard } from '@/components/setup/wizard/wizard'
 import { SetupShell } from '@/components/shell/setup-shell'
 import {
     clearSetupDraft,

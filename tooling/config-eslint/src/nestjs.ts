@@ -2,10 +2,10 @@ import { defineConfig } from 'eslint/config'
 import workspaceNestjs from '@deployer/config-eslint-org/nestjs'
 
 import { bindDefaults } from './options'
-import { createModuleContextRule } from './rules/module-context'
-import { createNestRoleRules } from './rules/nest-roles'
-import { readLedger, ROLE_RULE_NAMES } from './rules/nest-roles-ledger'
-import { createNoInjectableServiceRule } from './rules/no-injectable-service'
+import { createModuleContextRule } from './rules/nest/module-context'
+import { createNestRoleRules } from './rules/nest/nest-roles'
+import { readLedger, ROLE_RULE_NAMES } from './rules/nest/nest-roles-ledger'
+import { createNoInjectableServiceRule } from './rules/nest/no-injectable-service'
 import { createSchemaBoundaryRule } from './rules/schema-boundary'
 
 const nestjs = bindDefaults(workspaceNestjs, '@deployer/config-eslint/nestjs')

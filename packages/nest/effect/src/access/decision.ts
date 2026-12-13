@@ -8,8 +8,8 @@ import {
     type ScopeKind,
 } from '@deployer/auth/authz'
 
-import { noteAccessMode } from './access-mode'
-import { recordAccessDecision } from './decision-log'
+import { noteAccessMode } from './access-mode/access-mode'
+import { recordAccessDecision } from './decision-log/decision-log'
 import { AccessDenied } from './errors'
 import { AccessPolicy } from './policy'
 

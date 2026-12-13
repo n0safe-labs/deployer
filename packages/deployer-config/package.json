@@ -34,6 +34,7 @@
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
+        "@n0safe-labs/type-guards": "^1.0.0",
         "yaml": "catalog:utils",
         "zod": "catalog:utils"
     },

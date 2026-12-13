@@ -1,4 +1,4 @@
-import { BffError, describeBffError } from '../errors'
+import { BffError, describeBffError } from '../lib/errors'
 
 import { encodeSegment, resolvedProjectId } from './args'
 import {

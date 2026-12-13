@@ -2,7 +2,7 @@ import { createAuthEndpoint } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import * as z from 'zod/v4'
 
-import { bearerToken, secretsMatch } from '../secrets'
+import { bearerToken, secretsMatch } from '../secrets/secrets'
 
 import type { BetterAuthPlugin } from 'better-auth'
 

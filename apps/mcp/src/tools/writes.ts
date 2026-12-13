@@ -3,8 +3,8 @@ import {
     type BffWrite,
     type PlanTarget,
     type WriteToolName,
-} from '../plans'
-import { redactSecrets, safeMessage } from '../redact'
+} from '../lib/plans'
+import { redactSecrets, safeMessage } from '../lib/redact'
 
 import {
     encodeSegment,

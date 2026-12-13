@@ -1,4 +1,4 @@
-import { SetupApp } from '@/components/setup/setup-app'
+import { SetupApp } from '@/components/setup/wizard/setup-app'
 import { SetupShell } from '@/components/shell/setup-shell'
 
 /**

@@ -15,6 +15,11 @@ import {
     readTokenFile,
     resolveRuntimeOptions,
 } from './options'
+import {
+    combineSignals,
+    timeoutSignal,
+} from '@deployer/orpc-utils/client/fetch-with-timeout'
+
 import { unixSocketFetch } from './transport/unix-fetch'
 
 import type { RuntimeAppClient } from './contract'
@@ -31,15 +36,8 @@ export type RuntimeWhoami = Awaited<
 >
 export type RuntimeInfo = Awaited<ReturnType<RuntimeAppClient['meta']['info']>>
 
-type AbortSignalStatics = {
-    readonly any?: ((signals: AbortSignal[]) => AbortSignal) | undefined
-    readonly timeout?: ((milliseconds: number) => AbortSignal) | undefined
-}
-
 /** The one transport shape with a lifetime the SDK can end. */
 type ClosableFetch = FetchLike & { readonly close: () => void }
-
-const abortSignalStatics = (): AbortSignalStatics => AbortSignal
 
 /**
  * Only an SDK-created transport has `close()`; a caller's fetch may not, and
@@ -57,40 +55,6 @@ function isUnixSocket(path: string): boolean {
         // ENOTDIR all answer the same question the same way: not usable now.
         return false
     }
-}
-
-/**
- * Combine the client's lifecycle signal with the caller's.
- *
- * `AbortSignal.any` is the path every supported runtime takes, and it keeps the
- * caller's abort reason. The fallback covers an older 20.x: it forwards the
- * first reason and drops its listeners as soon as either source aborts. Its
- * listeners on the long-lived lifecycle signal survive a call that completes
- * without aborting, which is why the native combinator is preferred.
- */
-function combineSignals(signals: readonly AbortSignal[]): AbortSignal {
-    const first = signals[0]
-    if (first === undefined) return new AbortController().signal
-    if (signals.length === 1) return first
-
-    const combine = abortSignalStatics().any
-    if (combine !== undefined) return combine([...signals])
-
-    const controller = new AbortController()
-    for (const signal of signals) {
-        if (signal.aborted) {
-            controller.abort(signal.reason)
-            return controller.signal
-        }
-        signal.addEventListener(
-            'abort',
-            () => {
-                controller.abort(signal.reason)
-            },
-            { once: true }
-        )
-    }
-    return controller.signal
 }
 
 /**
@@ -306,28 +270,18 @@ export class RuntimeClient {
         // applied by the client, otherwise injecting a fetch would silently
         // remove the deadline.
         let deadline: AbortSignal | undefined
-        let timer: ReturnType<typeof setTimeout> | undefined
         if (!this.ownsTransport && this.timeoutMs > 0) {
-            const statics = abortSignalStatics()
-            const withTimeout = statics.timeout
-            if (withTimeout !== undefined) {
-                deadline = withTimeout(this.timeoutMs)
-            } else {
-                const controller = new AbortController()
-                timer = setTimeout(() => {
-                    controller.abort(
-                        new DOMException(
-                            `The Deployer Runtime API did not answer within ${String(this.timeoutMs)}ms.`,
-                            'TimeoutError'
-                        )
-                    )
-                }, this.timeoutMs)
-                deadline = controller.signal
-            }
+            // `timeoutSignal` is `AbortSignal.timeout` where the runtime has
+            // it (which keeps the TimeoutError reason) and a guarded
+            // controller fallback elsewhere.
+            deadline = timeoutSignal(this.timeoutMs)
             signals.push(deadline)
         }
 
-        const signal = combineSignals(signals)
+        // The shared combinator forwards the aborting source's reason and
+        // removes its fallback listeners on cleanup, so a completed call
+        // leaves nothing registered on the long-lived lifecycle signal.
+        const { signal, cleanup } = combineSignals(...signals)
         try {
             return await this.transport(url, { ...init, headers, signal })
         } catch (error) {
@@ -342,7 +296,7 @@ export class RuntimeClient {
                 callerSignal,
             })
         } finally {
-            if (timer !== undefined) clearTimeout(timer)
+            cleanup()
         }
     }
 }

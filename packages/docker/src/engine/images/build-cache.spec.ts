@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Build, type BuildImageOptions } from './build'
+import { Build, type BuildImageOptions } from './build/build'
 
 /**
  * DEPLOY-050 cache flag assembly: the Engine API takes `cachefrom`/`cacheto` as JSON-encoded

@@ -7,12 +7,12 @@ export {
     DEFAULT_LOCAL_BUILD_DOCKERFILES,
     PLATFORM_IMAGE_ENV,
     toComposeRelease,
-} from './compose'
+} from './compose/compose'
 export type {
     ComposeAction,
     ComposeRelease,
     ComposeReleaseOptions,
-} from './compose'
+} from './compose/compose'
 export {
     CliTooOld,
     ImageNotDigestPinned,
@@ -41,7 +41,7 @@ export {
     releaseManifestSchema,
     semverSchema,
     versionInfoSchema,
-} from './manifest'
+} from './manifest/manifest'
 export type {
     ChannelIndex,
     ChannelRelease,
@@ -59,8 +59,8 @@ export type {
     ReleaseManifest,
     ReleaseSignature,
     VersionInfo,
-} from './manifest'
-export { ReleaseResolver, buildLocalManifest } from './resolver'
+} from './manifest/manifest'
+export { ReleaseResolver, buildLocalManifest } from './resolver/resolver'
 export type {
     LocalManifestOptions,
     ManifestOrigin,
@@ -69,7 +69,7 @@ export type {
     ReleaseResolverIo,
     ReleaseResolverOptions,
     ReleaseResolverShape,
-} from './resolver'
+} from './resolver/resolver'
 export {
     canonicalJson,
     hashManifest,
@@ -79,9 +79,9 @@ export {
     signingBytes,
     verifyChannelIndexSignature,
     verifyManifestSignature,
-} from './signature'
+} from './signature/signature'
 export type {
     Ed25519Key,
     SignatureVerification,
     VerifySignatureOptions,
-} from './signature'
+} from './signature/signature'

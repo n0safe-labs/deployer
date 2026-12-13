@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 import { createInterface } from 'node:readline'
 
-import { McpConfigError, readMcpConfig } from './config'
-import { McpServer } from './server'
+import { McpConfigError, readMcpConfig } from './config/config'
+import { McpServer } from './server/server'
 
 /**
  * stdio is the protocol: stdout carries JSON-RPC lines and nothing else, and

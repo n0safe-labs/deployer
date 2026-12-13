@@ -2,7 +2,7 @@ import {
     RateLimiter,
     type RateLimiterShape,
     type SlidingWindowOptions,
-} from './sliding-window'
+} from './sliding-window/sliding-window'
 
 import type { RateLimitStoreShape, RateLimitStoreState } from './shared-store'
 

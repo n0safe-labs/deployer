@@ -1,5 +1,5 @@
 import { readSetupEnv } from '@/lib/env'
-import { buildUpstreamUrl, forward } from '@/lib/server/forward'
+import { buildUpstreamUrl, forward } from '@/lib/server/forward/forward'
 
 import type { NextRequest } from 'next/server'
 

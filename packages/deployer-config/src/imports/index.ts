@@ -16,7 +16,7 @@ export { importHerokuAppJson, mapHerokuAppJson } from './heroku'
 export { importRenderYaml, mapRenderBlueprint } from './render-yaml'
 export { importVercelConfig, mapVercelConfig } from './vercel'
 export { importFlyConfig, mapFlyModel, type FlyLiveModel } from './fly'
-export { importConfigToManifest, type ImportManifestDocument } from './manifest'
+export { importConfigToManifest, type ImportManifestDocument } from './manifest/manifest'
 export { detectImportSource } from './detect'
 export {
     TomlParseError,
@@ -24,7 +24,7 @@ export {
     type TomlIssue,
     type TomlTable,
     type TomlValue,
-} from './toml'
+} from './toml/toml'
 export {
     IMPORT_APPLY_PHASES,
     IMPORT_CUTOVER_STATEMENT,
@@ -42,7 +42,7 @@ export {
     type ImportCutoverStep,
     type ImportRollbackStep,
     type ImportRollbackStrategy,
-} from './apply-plan'
+} from './apply-plan/apply-plan'
 export {
     importDeployerConfig,
     importedConfigPlan,

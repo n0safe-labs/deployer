@@ -5,7 +5,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     releasePolicyRecordSchema,
     releasePolicyWriteSchema,
-} from './release-policy'
+} from './release-policy/release-policy'
 
 /**
  * The release policy of one service, as a read/write pair.

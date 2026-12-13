@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { DeployerClient } from './client'
+import { DeployerClient } from './client/client'
 import {
     DeployerAbortError,
     DeployerHttpError,
     DeployerStreamError,
-} from './errors'
-import { parseSse } from './sse'
+} from './transport/errors'
+import { parseSse } from './transport/sse'
 
-import type { ReleaseLogLine, ServiceLogLine } from './types'
+import type { ReleaseLogLine, ServiceLogLine } from './types/types'
 
 const RELEASE_ID = '7f1f0a3e-5c8d-4f3a-9b2e-6d4c8a1e0b72'
 const SERVICE_ID = '89a0b1c2-d3e4-4f50-8123-456789abcdef'

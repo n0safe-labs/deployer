@@ -1,7 +1,7 @@
-import { cappedApiKeyRole } from '../authz/api-key-ceiling'
+import { cappedApiKeyRole } from '../authz/api-key-ceiling/api-key-ceiling'
 import { isPermission } from '../authz/definition'
 
-import type { CredentialConstraint } from '../authz/actor'
+import type { CredentialConstraint } from '../authz/actor/actor'
 import type { Permission } from '../authz/definition'
 
 /**

@@ -1,7 +1,7 @@
 'use client'
 
 import { cn } from '../lib/cn'
-import { shortId } from '../lib/format'
+import { shortId } from '../lib/format/format'
 
 import { CopyButton } from './copy-button'
 

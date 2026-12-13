@@ -6,7 +6,7 @@ export {
     type PermissionCatalogue,
     type PermissionStore,
 } from './permission-store'
-export { compileScopeFilter } from './visibility'
+export { compileScopeFilter } from './visibility/visibility'
 export {
     evaluate,
     expandGrant,
@@ -76,4 +76,4 @@ export {
     type GuardrailRequirement,
     type GuardrailTraceEntry,
     type GuardrailVerdict,
-} from './guardrail'
+} from './guardrail/guardrail'

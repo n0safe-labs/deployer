@@ -8,7 +8,7 @@ import { assertRequirementsMet } from '@deployer/nest-effect'
 
 import { RelayModule } from './app.module'
 import { RELAY_VERSION, RelayConfig } from './config/relay-config'
-import { TunnelGateway } from './tunnel/tunnel.gateway'
+import { TunnelGateway } from './tunnel/gateway/tunnel.gateway'
 
 import type { RelayConfigShape } from './config/relay-config'
 import type { NestExpressApplication } from '@nestjs/platform-express'

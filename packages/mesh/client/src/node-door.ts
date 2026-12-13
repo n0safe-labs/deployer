@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 
-import { createMeshClient } from './mesh-client'
-import { type PooledLink } from './pooled-link'
-import { agentLink, nodeAgentAdminLink, nodeAgentLink } from './service-link'
+import { createMeshClient } from './mesh-client/mesh-client'
+import { type PooledLink } from './pooled-link/pooled-link'
+import { agentLink, nodeAgentAdminLink, nodeAgentLink } from './service-link/service-link'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

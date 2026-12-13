@@ -7,12 +7,12 @@ import type { LocalDatabaseError } from '@deployer/node-state'
 import { deriveNodeState, exitCodeForState } from '@deployer/shared/server'
 import type { NodeState } from '@deployer/shared/server'
 
-import { OrchestratorClient } from '../../local/orchestrator-client'
-import { DeploymentMode } from '../../runtime/deployment-mode'
+import { OrchestratorClient } from '../../local/clients/orchestrator-client'
+import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { CLI_PROTOCOL_VERSION, CLI_VERSION } from '../../runtime/version'
 
-import type { CommandResult } from '../../runtime/cli-output'
-import type { DeployerEnvironment, ImageSource } from '../../runtime/config'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { DeployerEnvironment, ImageSource } from '../../runtime/config/config'
 
 export type StatusReport = {
     readonly state: NodeState

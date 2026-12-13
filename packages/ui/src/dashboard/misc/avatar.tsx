@@ -3,7 +3,7 @@
 import { Avatar as AvatarPrimitive } from 'radix-ui'
 
 import { cn } from '../lib/cn'
-import { initials } from '../lib/format'
+import { initials } from '../lib/format/format'
 
 const SIZE = {
     sm: 'size-6 text-xs',

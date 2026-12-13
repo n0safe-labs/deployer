@@ -1,4 +1,4 @@
-import { flattenGroups } from './builder'
+import { flattenGroups } from './builder/builder'
 import {
     BUNDLES,
     PERMISSIONS,

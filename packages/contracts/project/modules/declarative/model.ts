@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { DeclarativeDiagnostic } from './diagnostics'
 import type { MatrixScope, MatrixValueType } from './schemas'
 
@@ -34,10 +36,6 @@ export function parseSecretReference(
 }
 
 export type CollectedSecretReference = { name: string; usedBy: string[] }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function compareText(left: string, right: string): number {
     if (left < right) return -1

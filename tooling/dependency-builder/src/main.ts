@@ -8,7 +8,7 @@ import {
     isObjectWithMessage,
 } from '@n0safe-labs/type-guards'
 
-import { scopedLogger } from './logger'
+import { scopedLogger } from './core/logger'
 import { DependencyBuilderModule } from './modules/dependency-builder.module'
 
 /**

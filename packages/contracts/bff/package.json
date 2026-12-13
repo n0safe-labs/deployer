@@ -10,6 +10,351 @@
             "import": "./index.ts",
             "default": "./index.ts"
         },
+        "./modules/setup/*": {
+            "types": "./dist/types/modules/setup/*.d.ts",
+            "import": "./modules/setup/*.ts",
+            "default": "./modules/setup/*.ts"
+        },
+        "./modules/template/*": {
+            "types": "./dist/types/modules/template/*.d.ts",
+            "import": "./modules/template/*.ts",
+            "default": "./modules/template/*.ts"
+        },
+        "./modules/access": {
+            "types": "./dist/types/modules/access/access.d.ts",
+            "import": "./modules/access/access.ts",
+            "default": "./modules/access/access.ts"
+        },
+        "./modules/ai": {
+            "types": "./dist/types/modules/ai/ai.d.ts",
+            "import": "./modules/ai/ai.ts",
+            "default": "./modules/ai/ai.ts"
+        },
+        "./modules/alerts": {
+            "types": "./dist/types/modules/alerts/alerts.d.ts",
+            "import": "./modules/alerts/alerts.ts",
+            "default": "./modules/alerts/alerts.ts"
+        },
+        "./modules/attention": {
+            "types": "./dist/types/modules/attention/attention.d.ts",
+            "import": "./modules/attention/attention.ts",
+            "default": "./modules/attention/attention.ts"
+        },
+        "./modules/auth": {
+            "types": "./dist/types/modules/auth/auth.d.ts",
+            "import": "./modules/auth/auth.ts",
+            "default": "./modules/auth/auth.ts"
+        },
+        "./modules/backups": {
+            "types": "./dist/types/modules/backups/backups.d.ts",
+            "import": "./modules/backups/backups.ts",
+            "default": "./modules/backups/backups.ts"
+        },
+        "./modules/billing": {
+            "types": "./dist/types/modules/billing/billing.d.ts",
+            "import": "./modules/billing/billing.ts",
+            "default": "./modules/billing/billing.ts"
+        },
+        "./modules/board": {
+            "types": "./dist/types/modules/releases/board.d.ts",
+            "import": "./modules/releases/board.ts",
+            "default": "./modules/releases/board.ts"
+        },
+        "./modules/build-servers": {
+            "types": "./dist/types/modules/builds/build-servers.d.ts",
+            "import": "./modules/builds/build-servers.ts",
+            "default": "./modules/builds/build-servers.ts"
+        },
+        "./modules/builds": {
+            "types": "./dist/types/modules/builds/builds.d.ts",
+            "import": "./modules/builds/builds.ts",
+            "default": "./modules/builds/builds.ts"
+        },
+        "./modules/cdn": {
+            "types": "./dist/types/modules/cdn/cdn.d.ts",
+            "import": "./modules/cdn/cdn.ts",
+            "default": "./modules/cdn/cdn.ts"
+        },
+        "./modules/chatops": {
+            "types": "./dist/types/modules/chatops/chatops.d.ts",
+            "import": "./modules/chatops/chatops.ts",
+            "default": "./modules/chatops/chatops.ts"
+        },
+        "./modules/config": {
+            "types": "./dist/types/modules/config/config.d.ts",
+            "import": "./modules/config/config.ts",
+            "default": "./modules/config/config.ts"
+        },
+        "./modules/containers": {
+            "types": "./dist/types/modules/containers/containers.d.ts",
+            "import": "./modules/containers/containers.ts",
+            "default": "./modules/containers/containers.ts"
+        },
+        "./modules/databases": {
+            "types": "./dist/types/modules/databases/databases.d.ts",
+            "import": "./modules/databases/databases.ts",
+            "default": "./modules/databases/databases.ts"
+        },
+        "./modules/declarative": {
+            "types": "./dist/types/modules/declarative/declarative.d.ts",
+            "import": "./modules/declarative/declarative.ts",
+            "default": "./modules/declarative/declarative.ts"
+        },
+        "./modules/docker-cleanup": {
+            "types": "./dist/types/modules/containers/docker-cleanup.d.ts",
+            "import": "./modules/containers/docker-cleanup.ts",
+            "default": "./modules/containers/docker-cleanup.ts"
+        },
+        "./modules/edge": {
+            "types": "./dist/types/modules/edge/edge.d.ts",
+            "import": "./modules/edge/edge.ts",
+            "default": "./modules/edge/edge.ts"
+        },
+        "./modules/email": {
+            "types": "./dist/types/modules/email/email.d.ts",
+            "import": "./modules/email/email.ts",
+            "default": "./modules/email/email.ts"
+        },
+        "./modules/flags": {
+            "types": "./dist/types/modules/config/flags.d.ts",
+            "import": "./modules/config/flags.ts",
+            "default": "./modules/config/flags.ts"
+        },
+        "./modules/fleet": {
+            "types": "./dist/types/modules/fleet/fleet.d.ts",
+            "import": "./modules/fleet/fleet.ts",
+            "default": "./modules/fleet/fleet.ts"
+        },
+        "./modules/group-access": {
+            "types": "./dist/types/modules/groups/group-access.d.ts",
+            "import": "./modules/groups/group-access.ts",
+            "default": "./modules/groups/group-access.ts"
+        },
+        "./modules/groups": {
+            "types": "./dist/types/modules/groups/groups.d.ts",
+            "import": "./modules/groups/groups.ts",
+            "default": "./modules/groups/groups.ts"
+        },
+        "./modules/i18n": {
+            "types": "./dist/types/modules/i18n/i18n.d.ts",
+            "import": "./modules/i18n/i18n.ts",
+            "default": "./modules/i18n/i18n.ts"
+        },
+        "./modules/identity-sso": {
+            "types": "./dist/types/modules/identity/identity-sso.d.ts",
+            "import": "./modules/identity/identity-sso.ts",
+            "default": "./modules/identity/identity-sso.ts"
+        },
+        "./modules/inbox": {
+            "types": "./dist/types/modules/attention/inbox.d.ts",
+            "import": "./modules/attention/inbox.ts",
+            "default": "./modules/attention/inbox.ts"
+        },
+        "./modules/ingress": {
+            "types": "./dist/types/modules/edge/ingress.d.ts",
+            "import": "./modules/edge/ingress.ts",
+            "default": "./modules/edge/ingress.ts"
+        },
+        "./modules/integrations": {
+            "types": "./dist/types/modules/integrations/integrations.d.ts",
+            "import": "./modules/integrations/integrations.ts",
+            "default": "./modules/integrations/integrations.ts"
+        },
+        "./modules/kubernetes": {
+            "types": "./dist/types/modules/fleet/kubernetes.d.ts",
+            "import": "./modules/fleet/kubernetes.ts",
+            "default": "./modules/fleet/kubernetes.ts"
+        },
+        "./modules/log-drains": {
+            "types": "./dist/types/modules/logs/log-drains.d.ts",
+            "import": "./modules/logs/log-drains.ts",
+            "default": "./modules/logs/log-drains.ts"
+        },
+        "./modules/logs": {
+            "types": "./dist/types/modules/logs/logs.d.ts",
+            "import": "./modules/logs/logs.ts",
+            "default": "./modules/logs/logs.ts"
+        },
+        "./modules/mesh": {
+            "types": "./dist/types/modules/fleet/mesh.d.ts",
+            "import": "./modules/fleet/mesh.ts",
+            "default": "./modules/fleet/mesh.ts"
+        },
+        "./modules/mesh-view": {
+            "types": "./dist/types/modules/fleet/mesh-view.d.ts",
+            "import": "./modules/fleet/mesh-view.ts",
+            "default": "./modules/fleet/mesh-view.ts"
+        },
+        "./modules/metering": {
+            "types": "./dist/types/modules/usage/metering.d.ts",
+            "import": "./modules/usage/metering.ts",
+            "default": "./modules/usage/metering.ts"
+        },
+        "./modules/network": {
+            "types": "./dist/types/modules/edge/network.d.ts",
+            "import": "./modules/edge/network.ts",
+            "default": "./modules/edge/network.ts"
+        },
+        "./modules/notifications": {
+            "types": "./dist/types/modules/notifications/notifications.d.ts",
+            "import": "./modules/notifications/notifications.ts",
+            "default": "./modules/notifications/notifications.ts"
+        },
+        "./modules/on-call": {
+            "types": "./dist/types/modules/notifications/on-call.d.ts",
+            "import": "./modules/notifications/on-call.ts",
+            "default": "./modules/notifications/on-call.ts"
+        },
+        "./modules/organizations": {
+            "types": "./dist/types/modules/identity/organizations.d.ts",
+            "import": "./modules/identity/organizations.ts",
+            "default": "./modules/identity/organizations.ts"
+        },
+        "./modules/platform-audit": {
+            "types": "./dist/types/modules/platform/platform-audit.d.ts",
+            "import": "./modules/platform/platform-audit.ts",
+            "default": "./modules/platform/platform-audit.ts"
+        },
+        "./modules/platform-health": {
+            "types": "./dist/types/modules/platform/platform-health.d.ts",
+            "import": "./modules/platform/platform-health.ts",
+            "default": "./modules/platform/platform-health.ts"
+        },
+        "./modules/platform-metrics": {
+            "types": "./dist/types/modules/platform/platform-metrics.d.ts",
+            "import": "./modules/platform/platform-metrics.ts",
+            "default": "./modules/platform/platform-metrics.ts"
+        },
+        "./modules/previews": {
+            "types": "./dist/types/modules/previews/previews.d.ts",
+            "import": "./modules/previews/previews.ts",
+            "default": "./modules/previews/previews.ts"
+        },
+        "./modules/projects": {
+            "types": "./dist/types/modules/projects/projects.d.ts",
+            "import": "./modules/projects/projects.ts",
+            "default": "./modules/projects/projects.ts"
+        },
+        "./modules/provisioning": {
+            "types": "./dist/types/modules/fleet/provisioning.d.ts",
+            "import": "./modules/fleet/provisioning.ts",
+            "default": "./modules/fleet/provisioning.ts"
+        },
+        "./modules/registries": {
+            "types": "./dist/types/modules/fleet/registries.d.ts",
+            "import": "./modules/fleet/registries.ts",
+            "default": "./modules/fleet/registries.ts"
+        },
+        "./modules/releases": {
+            "types": "./dist/types/modules/releases/releases.d.ts",
+            "import": "./modules/releases/releases.ts",
+            "default": "./modules/releases/releases.ts"
+        },
+        "./modules/requests": {
+            "types": "./dist/types/modules/requests/requests.d.ts",
+            "import": "./modules/requests/requests.ts",
+            "default": "./modules/requests/requests.ts"
+        },
+        "./modules/schedules": {
+            "types": "./dist/types/modules/schedules/schedules.d.ts",
+            "import": "./modules/schedules/schedules.ts",
+            "default": "./modules/schedules/schedules.ts"
+        },
+        "./modules/secrets-providers": {
+            "types": "./dist/types/modules/secrets/secrets-providers.d.ts",
+            "import": "./modules/secrets/secrets-providers.ts",
+            "default": "./modules/secrets/secrets-providers.ts"
+        },
+        "./modules/service-build": {
+            "types": "./dist/types/modules/builds/service-build.d.ts",
+            "import": "./modules/builds/service-build.ts",
+            "default": "./modules/builds/service-build.ts"
+        },
+        "./modules/service-health": {
+            "types": "./dist/types/modules/services/service-health.d.ts",
+            "import": "./modules/services/service-health.ts",
+            "default": "./modules/services/service-health.ts"
+        },
+        "./modules/service-observability": {
+            "types": "./dist/types/modules/services/service-observability.d.ts",
+            "import": "./modules/services/service-observability.ts",
+            "default": "./modules/services/service-observability.ts"
+        },
+        "./modules/service-runtime": {
+            "types": "./dist/types/modules/services/service-runtime.d.ts",
+            "import": "./modules/services/service-runtime.ts",
+            "default": "./modules/services/service-runtime.ts"
+        },
+        "./modules/service-schemas": {
+            "types": "./dist/types/modules/projects/service-schemas.d.ts",
+            "import": "./modules/projects/service-schemas.ts",
+            "default": "./modules/projects/service-schemas.ts"
+        },
+        "./modules/services": {
+            "types": "./dist/types/modules/services/services.d.ts",
+            "import": "./modules/services/services.ts",
+            "default": "./modules/services/services.ts"
+        },
+        "./modules/services-import": {
+            "types": "./dist/types/modules/services/services-import.d.ts",
+            "import": "./modules/services/services-import.ts",
+            "default": "./modules/services/services-import.ts"
+        },
+        "./modules/services-storage": {
+            "types": "./dist/types/modules/services/services-storage.d.ts",
+            "import": "./modules/services/services-storage.ts",
+            "default": "./modules/services/services-storage.ts"
+        },
+        "./modules/settings": {
+            "types": "./dist/types/modules/config/settings.d.ts",
+            "import": "./modules/config/settings.ts",
+            "default": "./modules/config/settings.ts"
+        },
+        "./modules/status-page": {
+            "types": "./dist/types/modules/platform/status-page.d.ts",
+            "import": "./modules/platform/status-page.ts",
+            "default": "./modules/platform/status-page.ts"
+        },
+        "./modules/storage": {
+            "types": "./dist/types/modules/storage/storage.d.ts",
+            "import": "./modules/storage/storage.ts",
+            "default": "./modules/storage/storage.ts"
+        },
+        "./modules/swarm": {
+            "types": "./dist/types/modules/edge/swarm.d.ts",
+            "import": "./modules/edge/swarm.ts",
+            "default": "./modules/edge/swarm.ts"
+        },
+        "./modules/system": {
+            "types": "./dist/types/modules/config/system.d.ts",
+            "import": "./modules/config/system.ts",
+            "default": "./modules/config/system.ts"
+        },
+        "./modules/upgrade": {
+            "types": "./dist/types/modules/config/upgrade.d.ts",
+            "import": "./modules/config/upgrade.ts",
+            "default": "./modules/config/upgrade.ts"
+        },
+        "./modules/uploads": {
+            "types": "./dist/types/modules/uploads/uploads.d.ts",
+            "import": "./modules/uploads/uploads.ts",
+            "default": "./modules/uploads/uploads.ts"
+        },
+        "./modules/usage": {
+            "types": "./dist/types/modules/usage/usage.d.ts",
+            "import": "./modules/usage/usage.ts",
+            "default": "./modules/usage/usage.ts"
+        },
+        "./modules/webhooks": {
+            "types": "./dist/types/modules/webhooks/webhooks.d.ts",
+            "import": "./modules/webhooks/webhooks.ts",
+            "default": "./modules/webhooks/webhooks.ts"
+        },
+        "./modules/workload-identity": {
+            "types": "./dist/types/modules/identity/workload-identity.d.ts",
+            "import": "./modules/identity/workload-identity.ts",
+            "default": "./modules/identity/workload-identity.ts"
+        },
         "./*": {
             "types": "./dist/types/*.d.ts",
             "import": "./*.ts",

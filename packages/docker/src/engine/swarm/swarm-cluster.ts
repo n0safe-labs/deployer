@@ -24,7 +24,7 @@ import {
     buildSwarmNodeSpecPayload,
     type SwarmNodeSpecChange,
     type SwarmNodeSpecOperation,
-} from './swarm-node'
+} from './swarm-node/swarm-node'
 
 import type { DockerError } from '../../errors/errors'
 import type Docker from 'dockerode'

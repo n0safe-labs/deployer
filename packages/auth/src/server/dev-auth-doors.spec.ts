@@ -12,9 +12,9 @@ vi.mock('better-auth/api', () => ({
     sessionMiddleware: vi.fn(),
 }))
 
-import { devAuthDoors } from './auth'
+import { devAuthDoors } from './auth/auth'
 import { loginAsPlugin } from './plugins/loginAs'
-import { masterTokenPlugin } from './plugins/masterTokenAuth'
+import { masterTokenPlugin } from './plugins/masterTokenAuth/masterTokenAuth'
 
 const KEY = 'dev-fallback-key'
 const EMAIL = 'admin@admin.com'

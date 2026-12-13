@@ -1,5 +1,5 @@
-import { createGlobalModule } from './create-module-context'
-import { EffectHost, effectHostProvider } from './effect-host'
+import { createGlobalModule } from './create-module-context/create-module-context'
+import { EffectHost, effectHostProvider } from './effect-host/effect-host'
 
 /**
  * The process-wide `EffectHost`.

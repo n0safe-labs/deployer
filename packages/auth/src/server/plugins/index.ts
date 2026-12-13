@@ -8,20 +8,20 @@
 import { apiKey } from '@better-auth/api-key'
 
 import { platformSchemas } from '../../adapters/better-auth/config'
-import { isPlatformAdministrator, refuseRoleGrant } from '../../authz/hierarchy'
+import { isPlatformAdministrator, refuseRoleGrant } from '../../authz/hierarchy/hierarchy'
 
-import { invitePlugin, type InvitePluginOptions } from './invite'
+import { invitePlugin, type InvitePluginOptions } from './invite/invite'
 
 // ============================================================================
 // Re-export existing plugins
 // ============================================================================
 
 export * from './loginAs'
-export * from './masterTokenAuth'
+export * from './masterTokenAuth/masterTokenAuth'
 export * from './schema'
-export * from './step-up'
-export * from './impersonation'
-export * from './invite'
+export * from './step-up/step-up'
+export * from './impersonation/impersonation'
+export * from './invite/invite'
 export * from './pushNotifications'
 export * from './agentAuth'
 export * from './securityPlugins'

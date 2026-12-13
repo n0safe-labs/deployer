@@ -15,7 +15,7 @@ import {
     type StoredCredential,
 } from './credential-store'
 
-import type { CliError } from '../runtime/errors'
+import type { CliError } from '../runtime/output-errors/errors'
 import type { ContractRouterClient } from '@orpc/contract'
 
 export type BffEffectClient = EffectClient<

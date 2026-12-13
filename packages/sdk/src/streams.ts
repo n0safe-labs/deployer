@@ -10,16 +10,16 @@ import {
     DeployerInvalidResponseError,
     DeployerStreamError,
     isDeployerError,
-} from './errors'
-import { appendQuery, joinUrl, requestHeaders } from './http'
-import { openSse, streamErrorFromFrame } from './sse'
+} from './transport/errors'
+import { appendQuery, joinUrl, requestHeaders } from './transport/http'
+import { openSse, streamErrorFromFrame } from './transport/sse'
 
-import type { FetchLike } from './http'
+import type { FetchLike } from './transport/http'
 import type {
     ReleaseLogLine,
     ServiceLogLine,
     ServiceMetricSample,
-} from './types'
+} from './types/types'
 
 /** One decoded stream event, with the SSE id when the server sent one. */
 export type StreamEvent<T> = {

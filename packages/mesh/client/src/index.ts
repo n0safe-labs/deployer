@@ -1,4 +1,4 @@
-export { createMeshClient } from './mesh-client'
+export { createMeshClient } from './mesh-client/mesh-client'
 export {
     nodeLogDoor,
     nodeLogDoorFromEnv,
@@ -7,18 +7,18 @@ export {
     type NodeLogEvent,
     type NodeLogRequest,
     type NodeLogRoster,
-} from './node-logs'
+} from './node-logs/node-logs'
 export {
     ReplicaDialRefused,
     grantFollowingLink,
     type GrantLinkOptions,
-} from './grant-link'
+} from './grant-link/grant-link'
 export {
     pooledLink,
     type PooledConnection,
     type PooledLink,
     type PooledLinkOptions,
-} from './pooled-link'
+} from './pooled-link/pooled-link'
 export {
     openWebSocketConnection,
     type WebSocketConnectionOptions,
@@ -29,20 +29,20 @@ export {
     type LinkPoolOptions,
     type PooledLink as PoolLease,
 } from './pool/link-pool'
-export { relayLink, type RelayLinkOptions } from './relay-link'
+export { relayLink, type RelayLinkOptions } from './relay-link/relay-link'
 export {
     replicaHeartbeat,
     type ReplicaHeartbeatOptions,
-} from './replica-heartbeat'
-export { contractId } from './contract-id'
+} from './replica-heartbeat/replica-heartbeat'
+export { contractId } from './contract-id/contract-id'
 export {
     AGENT_DRAIN_LABEL,
     AGENT_UPGRADE_FAILED_LABEL,
     AGENT_VERSION_LABEL,
     agentVersionOf,
     isAgentDraining,
-} from './agent-labels'
-export { SWARM_CIDR, inSwarmCidr } from './swarm-cidr'
+} from './agent-labels/agent-labels'
+export { SWARM_CIDR, inSwarmCidr } from './swarm-cidr/swarm-cidr'
 export {
     NODE_DOORS_SETTING_KEY,
     doorContainerName,
@@ -61,7 +61,7 @@ export {
     nodeAgentLink,
     serviceLink,
     type ServiceLinkOptions,
-} from './service-link'
+} from './service-link/service-link'
 export {
     NODE_DOOR_SOCKET_ENV,
     NODE_ID_LABEL,

@@ -5,14 +5,14 @@ import { Effect } from 'effect'
 import z from 'zod/v4'
 
 import { forEachStream } from '../../client/streams'
-import { SetupSessionClient } from '../../local/setup-session-client'
-import { CliOutput } from '../../runtime/cli-output'
-import { Command, Option } from '../../runtime/effect-command'
-import { CliError, CommandUsageError } from '../../runtime/errors'
+import { SetupSessionClient } from '../../local/clients/setup-session-client'
+import { CliOutput } from '../../runtime/output-errors/cli-output'
+import { Command, Option } from '../../runtime/command/effect-command'
+import { CliError, CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
-import type { CommandResult } from '../../runtime/cli-output'
-import type { CommandError } from '../../runtime/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { CommandError } from '../../runtime/command/effect-command'
 
 const joinInput = z.object({
     args: z.array(z.string()).length(1),

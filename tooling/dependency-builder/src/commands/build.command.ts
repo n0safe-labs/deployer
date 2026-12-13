@@ -4,15 +4,15 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { Injectable } from '@nestjs/common'
 import { Command, CommandRunner, Option } from 'nest-commander'
 
-import { scopedLogger } from '../logger'
-import { ApplicationDetector } from '../services/application-detector.service'
+import { scopedLogger } from '../core/logger'
+import { ApplicationDetector } from '../services/application-detector/application-detector.service'
 import {
     TurboRunner,
     BUILD_MARKER,
     DEFAULT_OUTPUT_ROOT,
     cacheDirFor,
-} from '../services/turbo-runner.service'
-import { UnionPlanner } from '../services/union-planner.service'
+} from '../services/turbo-runner/turbo-runner.service'
+import { UnionPlanner } from '../services/union-planner/union-planner.service'
 
 interface BuildOptions {
     /** Repository root inside this container. */

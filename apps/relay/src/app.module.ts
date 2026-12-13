@@ -13,7 +13,7 @@ import { RelayHealthModule } from './health/relay-health.module'
 import { RelayMetricsModule } from './metrics/relay-metrics.module'
 import { RelayOpsModule } from './ops/relay-ops.module'
 import { RelaySessionModule } from './session/relay-session.module'
-import { RelayTunnelRegistryModule } from './tunnel/relay-tunnel-registry.module'
+import { RelayTunnelRegistryModule } from './tunnel/registry/relay-tunnel-registry.module'
 import { RelayTunnelModule } from './tunnel/relay-tunnel.module'
 
 import type { RelayHttpRequest, RelayHttpResponse } from './relay-context'

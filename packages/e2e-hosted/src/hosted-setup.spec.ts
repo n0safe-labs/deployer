@@ -19,12 +19,12 @@ import { assertRequirementsMet } from '@deployer/nest-effect'
 import { setupSessionContract } from '@deployer/setup-contracts'
 import type { SetupEvent, SetupSnapshot } from '@deployer/setup-contracts'
 
-import { SetupSessionClient } from '../../../apps/cli/src/local/setup-session-client'
+import { SetupSessionClient } from '../../../apps/cli/src/local/clients/setup-session-client'
 import { TunnelSocketService } from '../../../apps/cli/src/tunnel/tunnel-socket.service'
 import { TunnelService } from '../../../apps/cli/src/tunnel/tunnel.service'
-import { DeploymentMode } from '../../../apps/cli/src/runtime/deployment-mode'
+import { DeploymentMode } from '../../../apps/cli/src/runtime/config/deployment-mode'
 import { RelayModule } from '../../../apps/relay/src/app.module'
-import { TunnelGateway } from '../../../apps/relay/src/tunnel/tunnel.gateway'
+import { TunnelGateway } from '../../../apps/relay/src/tunnel/gateway/tunnel.gateway'
 import { RELAY_VERSION } from '../../../apps/relay/src/config/relay-config'
 
 const UI_DIST = join(import.meta.dirname, '../../../apps/setup/ui/dist')

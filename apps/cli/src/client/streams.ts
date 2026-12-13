@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { CliError } from '../runtime/errors'
+import { CliError } from '../runtime/output-errors/errors'
 
 /**
  * What a contract procedure with an `observable()` / event-iterator output

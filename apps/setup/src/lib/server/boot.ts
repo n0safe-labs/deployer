@@ -7,7 +7,7 @@ import {
     type SetupEnv,
 } from '../env'
 
-import { getClaimRuntime } from './claim-runtime'
+import { getClaimRuntime } from './claim/claim-runtime'
 
 /**
  * What runs once per server start (called from `instrumentation.ts`, Node.js runtime only):

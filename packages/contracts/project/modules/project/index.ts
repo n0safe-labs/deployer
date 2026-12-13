@@ -22,7 +22,7 @@ import {
     projectUpdateResourceConfigContract,
     projectUpdateSecurityConfigContract,
 } from './config'
-import { projectCreateContract } from './create'
+import { projectCreateContract } from './create/create'
 import { projectDeleteContract } from './delete'
 import {
     projectCreateDeploymentRuleContract,
@@ -172,7 +172,7 @@ export type ProjectContract = typeof projectContract
 
 export * from './list'
 export * from './findById'
-export * from './create'
+export * from './create/create'
 export * from './update'
 export * from './plan'
 export * from './delete'

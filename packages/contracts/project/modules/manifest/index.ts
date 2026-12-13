@@ -32,7 +32,7 @@ export * from './plan'
 export * from './apply'
 export * from './generate'
 export * from './drift'
-export * from './release-policy'
+export * from './release-policy/release-policy'
 export * from './release-policy.contract'
 export * from './compose-review.contract'
 

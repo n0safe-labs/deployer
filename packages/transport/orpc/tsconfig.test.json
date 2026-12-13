@@ -6,5 +6,5 @@
             "@": ["./src"]
         }
     },
-    "include": ["src/**/__tests__/**/*"]
+    "include": ["src/**/*.{test,spec}.{ts,tsx}"]
 }

@@ -9,13 +9,13 @@ import {
     billingCostCentreListContract,
     billingMetaGetContract,
     billingSubscriptionGetContract,
-} from './billing'
+} from './billing/billing'
 import {
     bffScimTokenListContract,
     bffSsoProviderListContract,
     bffSsoPublicProvidersContract,
-} from './identity-sso'
-import { networkReachabilityContract } from './network'
+} from './identity/identity-sso'
+import { networkReachabilityContract } from './edge/network'
 import { setupContract } from './setup'
 
 /**

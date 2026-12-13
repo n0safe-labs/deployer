@@ -1,11 +1,11 @@
 import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
 
+import { nonEmptyString } from '@n0safe-labs/type-guards'
+
 import packageManifest from '../../package.json'
 
-function nonEmpty(value: string | undefined): string | undefined {
-    const trimmed = value?.trim()
-    return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed
-}
+const nonEmpty = (value: string | undefined): string | undefined =>
+    nonEmptyString(value) ?? undefined
 
 /**
  * The build-stamped version, with the package version as the dev fallback.

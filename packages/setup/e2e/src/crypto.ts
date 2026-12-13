@@ -6,6 +6,8 @@
  * HKDF-SHA256 and AES-256-GCM are the primitives the platform already uses.
  */
 
+import { sha256HexAsync } from '@deployer/shared-utils/hash'
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -161,14 +163,13 @@ export async function hmacSha256Base64Url(
     )
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-    const digest = new Uint8Array(
-        await crypto.subtle.digest('SHA-256', buffer(encoder.encode(value)))
-    )
-    return [...digest]
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join('')
-}
+/**
+ * SHA-256 as lowercase hex, via the shared WebCrypto implementation. The
+ * `sha256Hex` name is kept so existing callers (the CLI tunnel service,
+ * `fingerprint`) are unchanged; the input widens from `string` to
+ * `string | Uint8Array`.
+ */
+export const sha256Hex = sha256HexAsync
 
 /** The browser verifies this with the claim token; the relay only sees the MAC. */
 export function keyMacInput(input: {

@@ -2,10 +2,10 @@ import Redis from 'ioredis'
 
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { RedisSessionFanout } from './redis-session-fanout'
-import { RedisSessionStore } from './redis-session-store'
-import { SessionFanout } from './session-fanout'
-import { SessionStore } from './session-store'
+import { RedisSessionFanout } from './fanout/redis-session-fanout'
+import { RedisSessionStore } from './store/redis-session-store'
+import { SessionFanout } from './fanout/session-fanout'
+import { SessionStore } from './store/session-store'
 
 /**
  * The two ports and their implementations. Redis is selected when the relay is

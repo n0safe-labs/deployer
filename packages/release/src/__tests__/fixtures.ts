@@ -5,7 +5,7 @@ import {
     type PlatformImages,
     type ReleaseManifest,
     type ReleaseSignature,
-} from '../manifest'
+} from '../manifest/manifest'
 
 export const DIGEST = `sha256:${'a'.repeat(64)}`
 export const OTHER_DIGEST = `sha256:${'b'.repeat(64)}`

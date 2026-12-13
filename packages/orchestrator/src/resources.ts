@@ -47,7 +47,7 @@ export const SERVICES: readonly Resource[] = [
 /** The public surface, started after every service it calls. */
 export const EDGE: readonly Resource[] = ['bff', 'web']
 
-import type { Phase } from './phase'
+import type { Phase } from './phase/phase'
 
 /** The phase in which a resource is released. */
 export function phaseFor(resource: Resource): Phase {

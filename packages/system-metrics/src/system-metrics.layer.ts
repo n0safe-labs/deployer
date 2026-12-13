@@ -1,6 +1,6 @@
 import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
-import { SystemMetrics } from './system-metrics'
+import { SystemMetrics } from './system-metrics/system-metrics'
 
 /**
  * The machine's readings, as one value a host registers.

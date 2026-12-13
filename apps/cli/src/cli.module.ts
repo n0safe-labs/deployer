@@ -10,9 +10,9 @@ import { LocalCommandsModule } from './commands/local/local-commands.module'
 import { SetupCommandsModule } from './commands/setup/setup-commands.module'
 import { localServicesModule } from './local/local-services.module'
 import { cliRuntimeModule } from './runtime/cli-runtime.module'
-import { EffectCommandModule } from './runtime/effect-command'
+import { EffectCommandModule } from './runtime/command/effect-command'
 
-import type { DeployerConfig } from './runtime/config'
+import type { DeployerConfig } from './runtime/config/config'
 
 /**
  * The CLI composition root: the same module pattern as the API services.

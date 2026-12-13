@@ -23,6 +23,7 @@
     "dependencies": {
         "@deployer/nest-effect": "*",
         "@deployer/setup-contracts": "*",
+        "@deployer/shared-utils": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "@nestjs/platform-express": "catalog:api:nest",

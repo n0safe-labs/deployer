@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { flattenGroups } from './builder'
+import { flattenGroups } from './builder/builder'
 import {
     BUNDLES,
     PERMISSIONS,

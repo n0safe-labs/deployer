@@ -7,7 +7,7 @@ import { Button } from '../input/button'
 import { Field } from '../input/field'
 import { TextInput } from '../input/text-input'
 import { cn } from '../lib/cn'
-import { phraseMatches } from '../lib/confirm'
+import { phraseMatches } from '../lib/confirm/confirm'
 
 import { OVERLAY_CLASS, SURFACE_CLASS } from './dialog'
 

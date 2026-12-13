@@ -7,6 +7,8 @@
  * method and the payload hash (or the payload, which is hashed here).
  */
 
+import { sha256HexAsync } from '@deployer/shared-utils/hash'
+
 export type AwsCredentials = {
     readonly accessKeyId: string
     readonly secretAccessKey: string
@@ -34,13 +36,6 @@ export type AwsV4SignOptions = {
 
 const ALGORITHM = 'AWS4-HMAC-SHA256'
 const encoder = new TextEncoder()
-
-/** WebCrypto's DOM types require an ArrayBuffer-backed view under TS 5.7. */
-const buffer = (value: Uint8Array): ArrayBuffer =>
-    value.buffer.slice(
-        value.byteOffset,
-        value.byteOffset + value.byteLength
-    ) as ArrayBuffer
 
 /** SHA-256 of an empty body, the payload hash for GET/HEAD/DELETE. */
 export const EMPTY_PAYLOAD_SHA256 =
@@ -163,14 +158,12 @@ async function signingKeyFor(
     return hmacSha256(serviceKey, 'aws4_request')
 }
 
-export async function sha256Hex(value: string | Uint8Array): Promise<string> {
-    const bytes = typeof value === 'string' ? encoder.encode(value) : value
-    const digest = await globalThis.crypto.subtle.digest(
-        'SHA-256',
-        buffer(bytes)
-    )
-    return hex(new Uint8Array(digest))
-}
+/**
+ * SHA-256 as lowercase hex, via the shared WebCrypto implementation. The
+ * `sha256Hex` name is kept so the S3 client, the Secrets Manager provider
+ * and this package's index are unchanged.
+ */
+export const sha256Hex = sha256HexAsync
 
 async function hmacSha256(key: Uint8Array, value: string): Promise<Uint8Array> {
     const cryptoKey = await globalThis.crypto.subtle.importKey(

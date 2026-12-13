@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
-import { LocalSnapshotService } from '../../local/local-snapshot.service'
-import { Command, Option } from '../../runtime/effect-command'
-import { CommandUsageError } from '../../runtime/errors'
+import { LocalSnapshotService } from '../../local/lifecycle/local-snapshot.service'
+import { Command, Option } from '../../runtime/command/effect-command'
+import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
-import type { SnapshotRestoreResult } from '../../local/local-snapshot.service'
-import type { CommandResult } from '../../runtime/cli-output'
-import type { CommandError } from '../../runtime/effect-command'
+import type { SnapshotRestoreResult } from '../../local/lifecycle/local-snapshot.service'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { CommandError } from '../../runtime/command/effect-command'
 
 const snapshotInput = z.object({
     args: z.array(z.string()).max(1),

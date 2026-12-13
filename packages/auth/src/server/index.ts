@@ -1,17 +1,17 @@
 // Export the auth factory
-export { maySignUp, betterAuthFactory } from './auth'
-export type { SignUpAuthority } from './auth'
+export { maySignUp, betterAuthFactory } from './auth/auth'
+export type { SignUpAuthority } from './auth/auth'
 
 // Server-side account creation for trusted paths (sign-up is disabled)
-export { provisionUserAccount } from './provision-user'
-export type { ProvisionUserInput } from './provision-user'
+export { provisionUserAccount } from './provision-user/provision-user'
+export type { ProvisionUserInput } from './provision-user/provision-user'
 
 // Export the origin derivation shared by Better Auth and the API's CORS gateway
 export { buildTrustedOrigins } from './origins'
 export type { TrustedOriginsEnv } from './origins'
 
 // Constant-time secret comparison, for every bearer/static-token check
-export { bearerToken, secretsMatch } from './secrets'
+export { bearerToken, secretsMatch } from './secrets/secrets'
 
 // The actor claim: what the BFF tells a service about the caller (`AUTH-057`, `ARCH-054`, `SEC-030`)
 export {
@@ -64,7 +64,7 @@ export {
     type MeshRosterMember,
     type SetupClaimStore,
     type TokenConstraints,
-} from './credentials'
+} from './credentials/credentials'
 
 // The credential facts a resolved session carries (`AUTH-056`, `AUTH-064`)
 export {

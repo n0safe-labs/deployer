@@ -5,7 +5,7 @@ export {
     type PersistedSetupState,
     type Phase,
     type RuntimeMode,
-} from './phase'
+} from './phase/phase'
 export {
     EDGE,
     INFRASTRUCTURE,
@@ -19,7 +19,7 @@ export {
     releasedIn,
     type GateDecision,
     type GateDenialCode,
-} from './gate'
+} from './gate/gate'
 export {
     fetchStatus,
     GateTimeoutError,
@@ -28,7 +28,7 @@ export {
     type GateResponse,
     type OrchestratorStatus,
     type WaitForGateOptions,
-} from './client'
+} from './client/client'
 export {
     allHealthy,
     nextPhaseFromHealth,
@@ -38,4 +38,4 @@ export {
     type HealthSignal,
     type ProbedService,
     type ServiceHealth,
-} from './runner'
+} from './runner/runner'

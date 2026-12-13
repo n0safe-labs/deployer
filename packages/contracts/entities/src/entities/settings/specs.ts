@@ -1,9 +1,8 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { SettingSpec, SettingValueProblem } from '@deployer/capabilities'
 
 type Values = Readonly<Record<string, unknown>>
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** Trimmed text; a non-string is empty (the control refuses it before these rules run). */
 const textOf = (value: unknown): string =>

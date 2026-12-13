@@ -1,11 +1,8 @@
 import {
-    COMMON_ERROR_STATUS_MAP,
-    MalformedResponseError,
-    ORPCError,
-    ResponseError,
-} from '@orpc/client'
-
-import { redactSecret, redactValue } from './redaction'
+    classifyError,
+    procedureLabel,
+} from '@deployer/orpc-utils/client/normalize-error'
+import { redactSecret } from '@deployer/orpc-utils/client/redact'
 
 /**
  * Everything this SDK throws derives from one class, so a caller can catch the
@@ -166,14 +163,6 @@ export function isRuntimeError(value: unknown): value is RuntimeError {
     )
 }
 
-/** What the agent's oRPC error body looks like on the wire. */
-type RuntimeErrorBody = {
-    readonly defined: boolean
-    readonly code: string
-    readonly message: string
-    readonly data: unknown
-}
-
 export type RuntimeErrorContext = {
     readonly token?: string | undefined
     readonly timeoutMs?: number | undefined
@@ -184,44 +173,6 @@ export type RuntimeErrorContext = {
     readonly socketPath?: string | undefined
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null
-
-const numberOrUndefined = (value: unknown): number | undefined =>
-    typeof value === 'number' && Number.isFinite(value) ? value : undefined
-
-function statusFromOrpcError(error: ORPCError<string, unknown>): number {
-    const cause = error.cause
-    if (cause instanceof ResponseError) return cause.response.status
-    if (isRecord(error.data)) {
-        const fromData = numberOrUndefined(error.data.statusCode)
-        if (fromData !== undefined) return fromData
-    }
-    const fromCode = numberOrUndefined(
-        (COMMON_ERROR_STATUS_MAP as Record<string, number | undefined>)[
-            error.code
-        ]
-    )
-    return fromCode ?? 500
-}
-
-function bodyFromOrpcError(
-    error: ORPCError<string, unknown>
-): RuntimeErrorBody {
-    return {
-        defined: error.defined,
-        code: error.code,
-        message: error.message,
-        data: error.data,
-    }
-}
-
-function procedureLabel(procedure: readonly string[] | undefined): string {
-    return procedure !== undefined && procedure.length > 0
-        ? ` for ${procedure.join('.')}`
-        : ''
-}
-
 function timeoutMessage(label: string, timeoutMs: number | undefined): string {
     const timeout =
         timeoutMs === undefined
@@ -230,18 +181,14 @@ function timeoutMessage(label: string, timeoutMs: number | undefined): string {
     return `The Deployer Runtime API did not answer${label} within ${timeout}.`
 }
 
-function domExceptionName(error: unknown): string | undefined {
-    if (typeof DOMException === 'undefined') return undefined
-    return error instanceof DOMException ? error.name : undefined
-}
-
 /**
  * Convert any failure at the transport boundary into the SDK's one error
  * shape, with every string redacted against the token.
  *
- * This is the only place that reads an upstream error, so status/code/body
- * extraction lives once: oRPC errors, bare response errors (a guard's plain
- * 401), parser failures and fetch-level network errors all end here.
+ * The shared `classifyError` core reads the upstream error once — oRPC
+ * errors, bare response errors (a guard's plain 401), parser failures and
+ * fetch-level network errors — and this function maps that reading onto the
+ * Runtime taxonomy.
  */
 export function normalizeRuntimeError(
     error: unknown,
@@ -252,100 +199,69 @@ export function normalizeRuntimeError(
     const token = context.token
     const label = procedureLabel(context.procedure)
     const redact = (value: string): string => redactSecret(value, token)
+    // The status/code/body reading is the shared classification core; this
+    // function keeps only the Runtime taxonomy's mapping onto its classes,
+    // including its two divergences from the canonical reading (below).
+    const classified = classifyError(error, {
+        token,
+        timedOut: context.timedOut,
+        callerSignal: context.callerSignal,
+        procedure: context.procedure,
+    })
 
-    if (context.callerSignal?.aborted === true) {
+    if (classified.outcome === 'aborted') {
         return new RuntimeAbortError(
             `The Deployer Runtime API request${label} was aborted.`
         )
     }
 
-    if (context.timedOut === true) {
+    if (classified.outcome === 'timeout') {
         return new RuntimeTimeoutError(
             timeoutMessage(label, context.timeoutMs),
             context.timeoutMs
         )
     }
 
-    const domName = domExceptionName(error)
-    if (domName === 'AbortError') {
-        return new RuntimeAbortError(
-            `The Deployer Runtime API request${label} was aborted.`
-        )
-    }
-    if (domName === 'TimeoutError') {
-        return new RuntimeTimeoutError(
-            timeoutMessage(label, context.timeoutMs),
-            context.timeoutMs
-        )
-    }
-
-    if (error instanceof ORPCError) {
-        // `instanceof` narrows to the generic default; code and data are the
-        // wire fields the body helper already validates.
-        const orpcError = error as ORPCError<string, unknown>
-        const status = statusFromOrpcError(orpcError)
-        const body = bodyFromOrpcError(orpcError)
-        return new RuntimeHttpError({
-            status,
-            code: orpcError.code,
-            body: redactValue(body, token),
-            message: redact(
-                `The Deployer Runtime API answered ${String(status)} (${orpcError.code})${label}: ${orpcError.message}`
-            ),
-        })
-    }
-
-    // `MalformedResponseError` extends `ResponseError`, so it must be matched
-    // first: a 200 whose body cannot be parsed is not a successful answer.
-    if (error instanceof MalformedResponseError) {
-        const status = error.response.status
-        const body = redactValue(error.response.body, token)
-        // A non-2xx whose body is not oRPC JSON (a guard's plain-text 401) is
-        // still an HTTP refusal. The transport writes `{ code, message,
-        // requestId }`, so keep the code when it is there instead of losing it
-        // to the "malformed" classification.
-        const code =
-            isRecord(error.response.body) &&
-            typeof error.response.body.code === 'string'
-                ? error.response.body.code
-                : undefined
-        if (status >= 400) {
+    if (classified.outcome === 'http') {
+        // An `http` reading always carries a status by construction.
+        const status = classified.status ?? 500
+        if (classified.malformed) {
+            // A non-2xx whose body is not oRPC JSON (a guard's plain-text 401)
+            // is still an HTTP refusal. The transport writes `{ code, message,
+            // requestId }`, so keep the code when it is there instead of losing
+            // it to the "malformed" classification.
             return new RuntimeHttpError({
                 status,
-                code,
-                body,
+                code: classified.code,
+                body: classified.body,
                 message: redact(
-                    `The Deployer Runtime API answered ${String(status)}${label}: ${error.message}`
+                    `The Deployer Runtime API answered ${String(status)}${label}: ${classified.originalMessage ?? ''}`
                 ),
             })
         }
-        // The taxonomy has no invalid-response kind. An unreadable successful
-        // answer is reported as an HTTP failure with a stable code: it is a
-        // response problem, not a network one, and retrying it is pointless.
+        const codePart =
+            classified.code === undefined ? '' : ` (${classified.code})`
         return new RuntimeHttpError({
             status,
-            code: 'MALFORMED_RESPONSE',
-            body,
-            retryable: false,
+            code: classified.code,
+            body: classified.body,
             message: redact(
-                `The Deployer Runtime API returned a response the SDK could not read${label} (status ${String(status)}).`
+                `The Deployer Runtime API answered ${String(status)}${codePart}${label}: ${classified.originalMessage ?? ''}`
             ),
         })
     }
 
-    if (error instanceof ResponseError) {
-        const status = error.response.status
-        const body = error.response.body
-        const code =
-            isRecord(body) && typeof body.code === 'string'
-                ? body.code
-                : undefined
+    // The taxonomy has no invalid-response kind. An unreadable successful
+    // answer is reported as an HTTP failure with a stable code: it is a
+    // response problem, not a network one, and retrying it is pointless.
+    if (classified.malformed) {
         return new RuntimeHttpError({
-            status,
-            code,
-            body: redactValue(body, token),
+            status: classified.status ?? 500,
+            code: 'MALFORMED_RESPONSE',
+            body: classified.body,
+            retryable: false,
             message: redact(
-                `The Deployer Runtime API answered ${String(status)}${code === undefined ? '' : ` (${code})`}${label}: ${error.message}`
+                `The Deployer Runtime API returned a response the SDK could not read${label} (status ${String(classified.status)}).`
             ),
         })
     }
@@ -353,7 +269,7 @@ export function normalizeRuntimeError(
     // A SyntaxError here comes from decoding a response body. There is no
     // status to report and no invalid-response kind, so use 200: the answer was
     // otherwise successful and simply unreadable.
-    if (error instanceof SyntaxError) {
+    if (classified.syntaxError) {
         return new RuntimeHttpError({
             status: 200,
             code: 'MALFORMED_RESPONSE',
@@ -364,16 +280,12 @@ export function normalizeRuntimeError(
         })
     }
 
-    if (error instanceof Error) {
-        const errno =
-            isRecord(error) && typeof error.code === 'string'
-                ? error.code
-                : undefined
+    if (classified.originalMessage !== undefined) {
         return new RuntimeNetworkError({
             message: redact(
-                `Could not reach the Deployer Runtime API${label}: ${error.message}`
+                `Could not reach the Deployer Runtime API${label}: ${classified.originalMessage}`
             ),
-            errno,
+            errno: classified.errorCode,
             socketPath: context.socketPath,
         })
     }

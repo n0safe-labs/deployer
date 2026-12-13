@@ -8,5 +8,5 @@
         },
         "jsx": "react-jsx"
     },
-    "include": ["__tests__/**/*"]
+    "include": ["__tests__/**/*", "src/**/*.{test,spec}.{ts,tsx}"]
 }

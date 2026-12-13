@@ -3,8 +3,8 @@
  */
 
 export * from './types'
-export * from './resource-graph'
-export * from './filter-matcher'
-export * from './filter-compiler'
-export * from './rule-validator'
-export * from './permission-engine'
+export * from './resource-graph/resource-graph'
+export * from './filter-matcher/filter-matcher'
+export * from './filter-compiler/filter-compiler'
+export * from './rule-validator/rule-validator'
+export * from './permission-engine/permission-engine'

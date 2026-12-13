@@ -19,8 +19,8 @@ export {
     virtualDevtools,
     type DevtoolsField,
     type DevtoolsRecord,
-} from './lib/devtools-registry'
-export { phraseMatches } from './lib/confirm'
+} from './lib/devtools-registry/devtools-registry'
+export { phraseMatches } from './lib/confirm/confirm'
 export {
     formatBytes,
     formatCompact,
@@ -32,7 +32,7 @@ export {
     PLACEHOLDER,
     shortId,
     toDate,
-} from './lib/format'
+} from './lib/format/format'
 export {
     hasErrors,
     isDirty,
@@ -41,7 +41,7 @@ export {
     type FormErrors,
     type Rule,
     type Rules,
-} from './lib/form-model'
+} from './lib/form-model/form-model'
 export {
     isRequired,
     isVisible,
@@ -51,7 +51,7 @@ export {
     visibleKeys,
     type FormField,
     type FormSpec,
-} from './lib/form-spec'
+} from './lib/form-spec/form-spec'
 export {
     DEPLOYMENT_STATUS,
     deploymentStatus,
@@ -59,7 +59,7 @@ export {
     healthStatus,
     worstTone,
     type StatusModel,
-} from './lib/status'
+} from './lib/status/status'
 export type { AlertTone, LinkComponent, Tone } from './lib/types'
 
 // layout
@@ -96,7 +96,7 @@ export {
     type SelectionState,
     type SortDirection,
     type SortState,
-} from './data/data-table-model'
+} from './data/data-table-model/data-table-model'
 export { KeyValueList, type KeyValueItem } from './data/key-value-list'
 export {
     detectLevel,
@@ -104,7 +104,7 @@ export {
     splitHighlight,
     type LogLevel,
     type LogLine,
-} from './data/log-model'
+} from './data/log-model/log-model'
 export { LogViewer } from './data/log-viewer'
 export { MonoId } from './data/mono-id'
 export { Pagination } from './data/pagination'
@@ -113,7 +113,7 @@ export {
     pageRange,
     rangeLabel,
     type PageRange,
-} from './data/pagination-model'
+} from './data/pagination-model/pagination-model'
 export { Bytes, Duration, Num } from './data/quantities'
 export {
     DeploymentStatusMark,
@@ -121,7 +121,7 @@ export {
     StatusBadge,
     StatusMark,
 } from './data/status-mark'
-export { formatRelative, Time } from './data/time'
+export { formatRelative, Time } from './data/time/time'
 
 // input
 export { Button, buttonVariants, type ButtonProps } from './input/button'
@@ -206,14 +206,14 @@ export {
     shouldPaintDeferred,
     staleSinceLabel,
     type StaleMoment,
-} from './feedback/deferred-model'
+} from './feedback/deferred-model/deferred-model'
 export { EmptyState } from './feedback/empty-state'
 export { InlineAlert } from './feedback/inline-alert'
-export { listSources, NotChecked } from './feedback/not-checked'
+export { listSources, NotChecked } from './feedback/not-checked/not-checked'
 export { ReadError } from './feedback/read-error'
 export { Missing } from './feedback/missing'
 export { Skeleton, SkeletonCard, SkeletonRows } from './feedback/skeleton'
-export { errorMessage, failureTitle, notify, toast } from './feedback/toast'
+export { errorMessage, failureTitle, notify, toast } from './feedback/toast/toast'
 
 // misc
 export { Avatar } from './misc/avatar'

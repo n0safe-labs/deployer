@@ -3,7 +3,7 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { notify } from '../feedback/toast'
+import { notify } from '../feedback/toast/toast'
 import { IconButton } from '../input/icon-button'
 import { copyText } from '../lib/clipboard'
 
