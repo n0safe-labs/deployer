@@ -91,6 +91,25 @@ describe('API reference generator', () => {
         expect(first).toContain('Trigger \\| start')
         expect(first).toContain('https://deployer.example.com/openapi.json')
         expect(first).not.toContain('Generated at')
+
+        // The namespace-pages block (single-sourced from renderApiReference;
+        // the docs generator's marker replace must stay idempotent on it).
+        expect(first).toContain(
+            '{/* BEGIN generated namespace links (apps/doc/scripts/generate-reference.ts) — do not edit by hand */}'
+        )
+        expect(first).toContain('## Namespace pages')
+        expect(first).toContain(
+            '- [`projects`](/docs/reference/api/projects) — 2 operations'
+        )
+        expect(first).toContain(
+            '- [`releases`](/docs/reference/api/releases) — 1 operations'
+        )
+        expect(first.indexOf('`projects`')).toBeLessThan(
+            first.indexOf('`releases`')
+        )
+        expect(first).toContain(
+            '{/* END generated namespace links */}\n## Conventions'
+        )
     })
 
     it('covers the real BFF contract with unique procedure names and paths', () => {

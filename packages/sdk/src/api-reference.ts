@@ -127,6 +127,22 @@ export function renderApiReference(
     if (options.openApiUrl !== undefined) {
         lines.push(`Machine-readable document: \`${options.openApiUrl}\``, '')
     }
+    // Namespace-pages links, single-sourced here. The BEGIN/END marker text
+    // is byte-identical to what apps/doc/scripts/generate-reference.ts
+    // historically injected, so that generator's marker replace stays
+    // idempotent on this output (its refresh now reproduces this block).
+    lines.push(
+        '{/* BEGIN generated namespace links (apps/doc/scripts/generate-reference.ts) — do not edit by hand */}',
+        '',
+        '## Namespace pages',
+        '',
+        ...namespaces.map(
+            ([namespace, items]) =>
+                `- [\`${namespace}\`](/docs/reference/api/${namespace}) — ${String(items.length)} operations`
+        ),
+        '',
+        '{/* END generated namespace links */}'
+    )
     lines.push(
         '## Conventions',
         '',
