@@ -5,6 +5,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import type { ServiceProcess } from '@deployer/contracts-entities'
 import {
     DockerEngine,
+    type CreateContainerOptions,
     type DockerEngineShape,
     imageDigestOf,
     platformOverlayForPrefix,
@@ -1046,7 +1047,9 @@ export class DockerRuntimeRunner extends Context.Service<
                             Source: NODE_AGENT_RUNTIME_VOLUME,
                             Target: NODE_AGENT_RUNTIME_DIR,
                         },
-                    ],
+                    ] as NonNullable<
+                        CreateContainerOptions['HostConfig']
+                    >['Mounts'],
                 }
 
                 const createdContainerIds: string[] = []

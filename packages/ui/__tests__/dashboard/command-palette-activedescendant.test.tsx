@@ -37,8 +37,7 @@ class ResizeObserverStub {
     unobserve = () => undefined
     disconnect = () => undefined
 }
-globalThis.ResizeObserver =
-    ResizeObserverStub as unknown as typeof ResizeObserver
+globalThis.ResizeObserver = ResizeObserverStub
 
 const groups: readonly CommandGroup[] = [
     {
