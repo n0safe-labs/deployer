@@ -725,6 +725,177 @@ export const releaseRollbackContract = releaseRollbackOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Deployment passport (sealed manifest + replay) ──────────────────────────
+
+/**
+ * One step in a deployment's passport timeline.
+ *
+ * The runtime records WHAT happened (`kind`), when, and — when it knows — whether it
+ * went well (`tone`). The screen never infers a failure from the absence of a tone:
+ * `info` means "recorded, no verdict", not "fine".
+ */
+export const releasePassportTimelineEntrySchema = z.object({
+    at: z.string(),
+    kind: z.string(),
+    title: z.string(),
+    detail: z.string().nullable(),
+    tone: z.enum(['info', 'success', 'warning', 'error']),
+})
+export type ReleasePassportTimelineEntry = z.output<
+    typeof releasePassportTimelineEntrySchema
+>
+
+/**
+ * The sealed manifest the deployment ran, as the passport shows it.
+ *
+ * `integrity` is the one place a manifest problem is stated: `verified` only when the
+ * runtime verified the seal; `missing`/`tampered`/`foreign` when it refused it. The
+ * facts below stay `null` when they were not recorded — never a placeholder digest.
+ */
+export const releasePassportManifestSchema = z.object({
+    id: z.string(),
+    integrity: z.enum(['verified', 'missing', 'tampered', 'foreign']),
+    integrityHash: z.string().nullable(),
+    sealedAt: z.string().nullable(),
+    imageRef: z.string().nullable(),
+    imageDigest: z.string().nullable(),
+    sourceType: z.string().nullable(),
+    sourceRef: z.string().nullable(),
+    configHash: z.string().nullable(),
+    planHash: z.string().nullable(),
+    scanVerdict: z.string().nullable(),
+    /** The operator who sealed it, when identity could name them. */
+    actorName: z.string().nullable(),
+    /** The system actor when no person sealed it (`schedule:<id>`, `image-auto-update`). */
+    systemActor: z.string().nullable(),
+    /** A one-line rendering of the runner options the seal recorded. */
+    runnerSummary: z.string().nullable(),
+})
+export type ReleasePassportManifest = z.output<
+    typeof releasePassportManifestSchema
+>
+
+/** Why the runtime would not hand over the sealed manifest, in its own words. */
+export const releasePassportRefusalSchema = z.object({
+    code: z.enum(['manifest_missing', 'manifest_tampered', 'manifest_foreign']),
+    reason: z.string(),
+})
+export type ReleasePassportRefusal = z.output<
+    typeof releasePassportRefusalSchema
+>
+
+/** The compiler plan the release was built from, as far as the seal recorded it. */
+export const releasePassportPlanSchema = z.object({
+    planHash: z.string().nullable(),
+    builder: z.string().nullable(),
+    runner: z.string().nullable(),
+})
+export type ReleasePassportPlan = z.output<typeof releasePassportPlanSchema>
+
+export const releasePassportAttemptSchema = z.object({
+    attempt: z.number().int(),
+    status: z.string(),
+    workerId: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    completedAt: z.string().nullable(),
+    error: z.string().nullable(),
+})
+export type ReleasePassportAttempt = z.output<
+    typeof releasePassportAttemptSchema
+>
+
+/**
+ * One deployment's passport: the sealed record, its timeline, and what changed.
+ *
+ * `degraded` names the blocks that could not be read. A refusal leaves `manifest` null
+ * AND says `manifest` here, so the screen can show "not checked" instead of a blank
+ * that looks like "nothing was sealed". Approval, scan and comparison are the release
+ * detail's own shapes, passed through unchanged — this screen never re-derives them.
+ */
+export const releasePassportSchema = z.object({
+    releaseId: z.string(),
+    serviceId: z.string(),
+    environment: z.string(),
+    status: releaseStatusSchema,
+    manifest: releasePassportManifestSchema.nullable(),
+    refusal: releasePassportRefusalSchema.nullable(),
+    plan: releasePassportPlanSchema.nullable(),
+    approval: releaseApprovalSchema.nullable(),
+    scan: releaseSecurityScanSchema.nullable(),
+    attempts: z.array(releasePassportAttemptSchema),
+    timeline: z.array(releasePassportTimelineEntrySchema),
+    comparison: releaseComparisonSchema.nullable(),
+    /** The deployment this one replayed, when it is a replay of an earlier release. */
+    replayOfReleaseId: z.string().nullable(),
+    /** Blocks that could not be read; their section is empty above and named here. */
+    degraded: z.array(z.string()),
+    generatedAt: z.string(),
+})
+export type ReleasePassport = z.output<typeof releasePassportSchema>
+
+const releasePassportOps = standard.zod(
+    releasePassportSchema,
+    'releasePassport'
+)
+
+/** Read-only: the sealed manifest, its timeline, attempts and the comparison. */
+export const releasePassportContract = releasePassportOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/passport`)
+    )
+    .output(releasePassportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseReplayOps = standard.zod(releaseStartedSchema, 'releaseReplay')
+
+/**
+ * Replay a release from its sealed manifest. Nothing is rebuilt: the runtime copies
+ * the sealed plan and queues it again. The runtime decides whether this caller may.
+ */
+export const releaseReplayContract = releaseReplayOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/releases/run/${p('id', z.uuid())}/replay`)
+            .body(
+                z.object({ reason: z.string().max(500).optional() }).optional()
+            )
+    )
+    .output(releaseStartedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseRollbackFromManifestOps = standard.zod(
+    releaseStartedSchema,
+    'releaseRollbackFromManifest'
+)
+
+/**
+ * Restore one named, sealed manifest of this release's service. The manifest id is the
+ * authority; the runtime refuses a manifest it did not seal for that service.
+ */
+export const releaseRollbackFromManifestContract =
+    releaseRollbackFromManifestOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/releases/run/${p('id', z.uuid())}/rollback-from-manifest`
+                )
+                .body(
+                    z.object({
+                        manifestId: z.uuid(),
+                        reason: z.string().max(500).optional(),
+                    })
+                )
+        )
+        .output(releaseStartedSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 const releasePromoteOps = standard.zod(releaseStartedSchema, 'releasePromote')
 
 /**
@@ -1627,6 +1798,9 @@ export const releasesContract = oc.router({
     cancel: releaseCancelContract,
     retry: releaseRetryContract,
     rollback: releaseRollbackContract,
+    replay: releaseReplayContract,
+    rollbackFromManifest: releaseRollbackFromManifestContract,
+    passport: releasePassportContract,
     promote: releasePromoteContract,
     approve: releaseApproveContract,
     reject: releaseRejectContract,

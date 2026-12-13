@@ -1,5 +1,7 @@
 export * from './deployment'
 export * from './deployment.schemas'
+export * from './deployment-manifest'
+export * from './deployment-job'
 export * from './log-drain'
 export * from './webhook'
 export * from './docker-runtime-activity'

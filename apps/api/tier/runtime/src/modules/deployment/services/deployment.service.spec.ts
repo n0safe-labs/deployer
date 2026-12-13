@@ -62,6 +62,12 @@ import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
 } from './deployment-execution-workflow.service'
+import { buildDeploymentManifestRecord } from './deployment-manifest'
+import {
+    DeploymentManifestForeign,
+    DeploymentManifestMissing,
+    DeploymentManifestTampered,
+} from './deployment-manifest.errors'
 import { hashEnvironmentVariables } from './deployment-request-resolution'
 import {
     DeploymentService,
@@ -429,6 +435,10 @@ describe('DeploymentService', () => {
             // gate overrides these; the defaults keep every other case ungated.
             createApproval: vi.fn().mockResolvedValue(null),
             findApproval: vi.fn().mockResolvedValue(null),
+            // C02: a sealed manifest read; a test that exercises replay/passport
+            // supplies a row built by `buildDeploymentManifestRecord`.
+            findDeploymentManifest: vi.fn().mockResolvedValue(null),
+            findDeploymentManifestById: vi.fn().mockResolvedValue(null),
             settleApproval: vi.fn().mockResolvedValue(null),
             listApprovalVotes: vi.fn().mockResolvedValue([]),
             insertApprovalVote: vi.fn((vote: any) =>
@@ -3998,6 +4008,391 @@ describe('DeploymentService', () => {
             await expect(
                 service.retryDeployment('deploy-failed', 'user-1')
             ).resolves.toMatchObject({ id: 'deploy-retry' })
+        })
+    })
+
+    // ========================================
+    // C02 — sealed manifest: replay / rollback-from-manifest / passport
+    // ========================================
+
+    describe('sealed manifest release actions (C02)', () => {
+        const c02Now = new Date('2026-01-02T00:00:00.000Z')
+        const c02Image = 'ghcr.io/acme/app:v1'
+        const c02Digest = `sha256:${'a'.repeat(64)}`
+        const c02Body = (): Record<string, unknown> => ({
+            schema: 1,
+            deploymentId: 'deploy-2',
+            serviceId: 'service-1',
+            environment: 'production',
+            environmentId: 'env-production',
+            createdAt: c02Now.toISOString(),
+            actor: { userId: 'user-1', systemActor: null },
+            parentDeploymentId: null,
+            source: {
+                sourceType: 'github',
+                repositoryUrl: 'https://github.com/acme/repo',
+                branch: 'main',
+                commitSha: 'abc123',
+            },
+            plan: {
+                builder: 'dockerfile',
+                runner: 'docker',
+                runtimeRunnerOptions: { placement: { region: 'eu-west' } },
+            },
+            effectiveConfig: { port: 3000 },
+            environmentVariables: hashEnvironmentVariables({
+                DATABASE_URL: 'postgres://db/app',
+            }),
+            planHash: 'sealed-plan-hash',
+            artifact: {
+                image: c02Image,
+                digest: c02Digest,
+                recordedAt: c02Now.toISOString(),
+            },
+        })
+        const c02Deployment = (
+            overrides: Record<string, unknown> = {}
+        ): any => ({
+            ...mockSuccessDeployment,
+            organizationId: 'org-1',
+            imageDigest: c02Digest,
+            releaseManifest: c02Body(),
+            ...overrides,
+        })
+        const c02Row = (
+            deployment: any = c02Deployment(),
+            body: Record<string, unknown> = c02Body()
+        ): any => ({
+            ...buildDeploymentManifestRecord({
+                deployment,
+                manifest: body,
+                sealedAt: c02Now,
+            }),
+            id: 'manifest-1',
+            createdAt: c02Now,
+            updatedAt: c02Now,
+        })
+
+        it.each(['failed', 'cancelled'] as const)(
+            'refuses a replay of a %s deployment',
+            async (status) => {
+                mockRepository.findById.mockResolvedValue(
+                    c02Deployment({ status })
+                )
+
+                await expect(
+                    service.replayDeployment('deploy-2', 'user-1')
+                ).rejects.toThrow(RuntimeConflict)
+                expect(
+                    mockRepository.findDeploymentManifest
+                ).not.toHaveBeenCalled()
+            }
+        )
+
+        it('refuses a replay when no sealed manifest exists (never rebuilds)', async () => {
+            mockRepository.findById.mockResolvedValue(c02Deployment())
+            mockRepository.findDeploymentManifest.mockResolvedValue(null)
+
+            const error = await service
+                .replayDeployment('deploy-2', 'user-1')
+                .catch((cause: unknown) => cause)
+
+            expect(error).toBeInstanceOf(DeploymentManifestMissing)
+            expect((error as DeploymentManifestMissing).code).toBe(
+                'manifest_missing'
+            )
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a tampered sealed manifest instead of rebuilding', async () => {
+            const deployment = c02Deployment()
+            mockRepository.findById.mockResolvedValue(deployment)
+            mockRepository.findDeploymentManifest.mockResolvedValue(
+                c02Row(deployment, {
+                    ...c02Body(),
+                    planHash: 'someone-changed-the-plan',
+                })
+            )
+
+            await expect(
+                service.replayDeployment('deploy-2', 'user-1')
+            ).rejects.toThrow(DeploymentManifestTampered)
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('queues a replay with the sealed manifest and context.replay=true', async () => {
+            const deployment = c02Deployment()
+            mockRepository.findById.mockResolvedValue(deployment)
+            mockRepository.findDeploymentManifest.mockResolvedValue(
+                c02Row(deployment)
+            )
+            mockRepository.create.mockImplementation((input: any) =>
+                Promise.resolve({
+                    ...mockDeployment,
+                    id: input.id,
+                    status: input.status,
+                    environment: input.environment,
+                    environmentId: input.environmentId,
+                    sourceType: input.sourceType,
+                    sourceConfig: input.sourceConfig ?? null,
+                    releaseManifest: input.releaseManifest ?? null,
+                    containerImage: input.containerImage ?? null,
+                    imageDigest: input.imageDigest ?? null,
+                    metadata: input.metadata ?? null,
+                    triggeredBy: input.triggeredBy,
+                })
+            )
+
+            const result = await service.replayDeployment(
+                'deploy-2',
+                'user-1',
+                'restore the good release'
+            )
+
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: result.deploymentId,
+                    serviceId: 'service-1',
+                    status: 'queued',
+                    containerImage: c02Image,
+                    imageDigest: c02Digest,
+                    releaseManifest: expect.objectContaining({
+                        deploymentId: result.deploymentId,
+                        parentDeploymentId: 'deploy-2',
+                        planHash: 'sealed-plan-hash',
+                    }),
+                    metadata: expect.objectContaining({
+                        replayOf: 'deploy-2',
+                        replayReason: 'restore the good release',
+                    }),
+                })
+            )
+
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
+            expect(jobs).toHaveLength(1)
+            expect(jobs[0]).toMatchObject({
+                type: 'deploy',
+                idempotencyKey: `replay:${result.deploymentId}`,
+                payload: {
+                    deploymentId: result.deploymentId,
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    context: {
+                        replay: true,
+                        replayOf: 'deploy-2',
+                    },
+                },
+            })
+        })
+
+        it('still applies the release freeze gate to a replay', async () => {
+            const deployment = c02Deployment()
+            mockRepository.findById.mockResolvedValue(deployment)
+            mockRepository.findDeploymentManifest.mockResolvedValue(
+                c02Row(deployment)
+            )
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            id: 'f',
+                            name: 'Freeze',
+                            days: [],
+                            from: '00:00',
+                            to: '00:00',
+                            timezone: 'UTC',
+                            action: 'block',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            // A deployer is not the owner, so it holds no break-glass capability.
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.replayDeployment('deploy-2', 'user-2')
+            ).rejects.toMatchObject({ code: 'freeze_window' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('parks a replay when the environment requires approval', async () => {
+            const deployment = c02Deployment()
+            mockRepository.findById.mockResolvedValue(deployment)
+            mockRepository.findDeploymentManifest.mockResolvedValue(
+                c02Row(deployment)
+            )
+            mockRepository.getEnvironmentRequireApproval.mockResolvedValue(true)
+            mockRepository.create.mockImplementation((input: any) =>
+                Promise.resolve({
+                    ...mockDeployment,
+                    id: input.id,
+                    status: input.status,
+                    environment: input.environment,
+                    environmentId: input.environmentId,
+                    sourceType: input.sourceType,
+                    releaseManifest: input.releaseManifest ?? null,
+                    metadata: input.metadata ?? null,
+                })
+            )
+            mockRepository.createApproval.mockResolvedValue({
+                id: 'approval-1',
+                deploymentId: 'deploy-replay',
+                status: 'pending',
+                requestedBy: 'user-1',
+                requestedBySystem: null,
+                requiredRole: 'maintainer',
+                requiredApprovals: 1,
+                approvals: 0,
+                rejected: false,
+                votes: [],
+                decidedBy: null,
+                decidedAt: null,
+                comment: null,
+                expiresAt: '2026-01-03T00:00:00.000Z',
+                createdAt: c02Now.toISOString(),
+                updatedAt: c02Now.toISOString(),
+            })
+
+            await service.replayDeployment('deploy-2', 'user-1')
+
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'awaiting_approval' })
+            )
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({ requiredRole: 'maintainer' })
+            )
+        })
+
+        it('rolls back to the deployment a sealed manifest recorded', async () => {
+            const target = c02Deployment()
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2') return Promise.resolve(target)
+                return Promise.resolve(null)
+            })
+            mockRepository.findDeploymentManifestById.mockResolvedValue(
+                c02Row(target)
+            )
+
+            const result = await service.rollbackFromManifest(
+                'deploy-1',
+                'manifest-1',
+                'user-1',
+                'revert'
+            )
+
+            expect(result.id).toBe('deploy-rollback-1')
+            expect(mockRepository.createRollbackAttempt).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deployment: expect.objectContaining({
+                        releaseManifest: expect.objectContaining({
+                            planHash: 'sealed-plan-hash',
+                        }),
+                    }),
+                })
+            )
+        })
+
+        it('refuses a manifest owned by another service', async () => {
+            mockRepository.findById.mockResolvedValue(c02Deployment())
+            mockRepository.findDeploymentManifestById.mockResolvedValue({
+                ...c02Row(c02Deployment()),
+                serviceId: 'service-other',
+            })
+
+            await expect(
+                service.rollbackFromManifest('deploy-1', 'manifest-1', 'user-1')
+            ).rejects.toThrow(DeploymentManifestForeign)
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
+        })
+
+        it('refuses a tampered manifest instead of delegating the rollback', async () => {
+            const target = c02Deployment()
+            mockRepository.findById.mockResolvedValue(target)
+            mockRepository.findDeploymentManifestById.mockResolvedValue(
+                c02Row(target, {
+                    ...c02Body(),
+                    planHash: 'someone-changed-the-plan',
+                })
+            )
+
+            await expect(
+                service.rollbackFromManifest('deploy-1', 'manifest-1', 'user-1')
+            ).rejects.toThrow(DeploymentManifestTampered)
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
+        })
+
+        it('reports a missing/tampered manifest on the passport instead of throwing', async () => {
+            mockRepository.findById.mockResolvedValue(
+                c02Deployment({ status: 'failed' })
+            )
+            mockRepository.findDeploymentManifest.mockResolvedValue(null)
+            mockRepository.findLogs.mockResolvedValue([])
+            mockRepository.findApproval.mockResolvedValue(null)
+            mockRepository.listApprovalVotes.mockResolvedValue([])
+
+            const passport = await service.getDeploymentPassport('deploy-2')
+
+            expect(passport.manifest).toBeNull()
+            expect(passport.manifestRefusal).toMatchObject({
+                code: 'manifest_missing',
+            })
+        })
+
+        it('completes a replay job in replay mode, without a rollback target', async () => {
+            mockRepository.findById.mockResolvedValue(c02Deployment())
+            const enqueued = await service.enqueueQueueJob({
+                type: 'deploy',
+                idempotencyKey: 'replay:deploy-2',
+                payload: {
+                    deploymentId: 'deploy-2',
+                    serviceId: 'service-1',
+                    projectId: 'proj-1',
+                    environment: 'production',
+                    context: { replay: true, replayOf: 'deploy-1' },
+                },
+                maxAttempts: 5,
+            } as any)
+            const claimed = await service.claimQueueJobByIdempotencyKey(
+                'replay:deploy-2',
+                {
+                    workerId: 'worker-replay',
+                    limit: 1,
+                    leaseDurationSec: 60,
+                    types: ['deploy'],
+                } as any
+            )
+            if (!claimed?.lockToken) throw new Error('expected a claimed job')
+            const spy = vi
+                .spyOn(workflow, 'deployFromManifest')
+                .mockReturnValue(
+                    Effect.succeed({
+                        replayed: true,
+                        containerImage: c02Image,
+                    })
+                )
+
+            await service.completeQueueJob(enqueued.job.id, {
+                workerId: 'worker-replay',
+                lockToken: claimed.lockToken,
+                result: {},
+            })
+
+            expect(spy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deploymentId: 'deploy-2',
+                    mode: 'replay',
+                })
+            )
+            expect(spy.mock.calls[0]![0]).not.toHaveProperty(
+                'targetDeploymentId'
+            )
         })
     })
 

@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ReleaseLogs } from '@deployer/bff-contracts'
+import type { ReleaseComparison, ReleaseLogs } from '@deployer/bff-contracts'
 
 import {
     approvalProgressLabel,
     approvalVoteLabel,
     approvalVoteName,
     changeSentence,
+    comparisonRows,
     deadLetterReasonWords,
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
     ledgerInput,
+    manifestIntegrityLabel,
     mergeReleaseLogLines,
+    passportTimelineTone,
     percentLabel,
     projectLimit,
     projectSlotText,
@@ -484,5 +487,99 @@ describe('splitLogBatch', () => {
                 (row) => row.text
             )
         ).toEqual(['first', 'second'])
+    })
+})
+
+describe('passport wording', () => {
+    it('maps each timeline verdict to a status tone, leaving warnings idle', () => {
+        expect(passportTimelineTone('success')).toBe('live')
+        expect(passportTimelineTone('warning')).toBe('idle')
+        expect(passportTimelineTone('error')).toBe('fault')
+        expect(passportTimelineTone('info')).toBe('idle')
+    })
+
+    it('words every manifest integrity state and never calls a refusal verified', () => {
+        expect(manifestIntegrityLabel('verified')).toEqual({
+            word: 'Verified',
+            tone: 'live',
+        })
+        expect(manifestIntegrityLabel('missing')).toEqual({
+            word: 'Missing',
+            tone: 'fault',
+        })
+        expect(manifestIntegrityLabel('tampered')).toEqual({
+            word: 'Tampered',
+            tone: 'fault',
+        })
+        expect(manifestIntegrityLabel('foreign')).toEqual({
+            word: 'Foreign',
+            tone: 'fault',
+        })
+    })
+
+    describe('comparisonRows', () => {
+        const changed: ReleaseComparison = {
+            previousReleaseId: 'previous',
+            previousCreatedAt: '2026-12-01T00:00:00.000Z',
+            commit: null,
+            branch: { from: 'main', to: 'release/2', changed: true },
+            image: { from: 'api:1', to: 'api:2', changed: true },
+            planHash: { from: 'plan-1', to: 'plan-2', changed: true },
+            environment: {
+                added: ['NEW_FLAG'],
+                removed: ['OLD_FLAG'],
+                changed: ['DATABASE_URL'],
+            },
+        }
+
+        it('states every changed fact and each environment category', () => {
+            const rows = comparisonRows(changed)
+
+            expect(rows.map((row) => row.label)).toEqual([
+                'Image',
+                'Plan hash',
+                'Branch',
+                'Added',
+                'Removed',
+                'Changed',
+            ])
+            expect(rows[0]?.value).toBe('api:1 → api:2')
+            expect(rows[1]?.value).toBe('plan-1 → plan-2')
+            expect(rows[2]?.value).toBe('main → release/2')
+            expect(rows[3]).toMatchObject({
+                value: 'NEW_FLAG',
+                keys: ['NEW_FLAG'],
+                tone: 'live',
+            })
+            expect(rows[4]).toMatchObject({
+                value: 'OLD_FLAG',
+                keys: ['OLD_FLAG'],
+                tone: 'fault',
+            })
+            expect(rows[5]).toMatchObject({
+                value: 'DATABASE_URL',
+                keys: ['DATABASE_URL'],
+                tone: 'motion',
+            })
+        })
+
+        it('says "Unchanged" instead of inventing a diff, and omits empty env rows', () => {
+            const rows = comparisonRows({
+                ...changed,
+                branch: { from: 'main', to: 'main', changed: false },
+                image: { from: 'api:1', to: 'api:1', changed: false },
+                planHash: { from: 'plan-1', to: 'plan-1', changed: false },
+                environment: { added: [], removed: [], changed: [] },
+            })
+
+            expect(rows.map((row) => row.label)).toEqual([
+                'Image',
+                'Plan hash',
+                'Branch',
+            ])
+            expect(rows[0]?.value).toBe('Unchanged')
+            expect(rows[1]?.value).toBe('Unchanged')
+            expect(rows[2]?.value).toBe('main')
+        })
     })
 })

@@ -12,6 +12,9 @@ import type {
     ReleaseListQuery,
     ReleaseLogs,
     ReleaseLogsFile,
+    ReleasePassport,
+    ReleasePassportRefusal,
+    ReleasePassportTimelineEntry,
     ReleaseQueueDeadLetterSource,
     ReleaseQueueDeadLetters,
     ReleaseQueueDeadLetterReason,
@@ -34,6 +37,7 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observ
 import { projectServiceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import { deploymentReleaseActionsRouter } from '@deployer/runtime-contracts/modules/deployment/passport'
 
 import {
     optional,
@@ -145,6 +149,110 @@ const isForbidden = (error: unknown): boolean => {
     if (typeof error !== 'object' || error === null) return false
     const candidate = error as { code?: unknown; status?: unknown }
     return candidate.code === 'FORBIDDEN' || candidate.status === 403
+}
+
+/**
+ * A runtime passport step's verdict as the timeline's tone.
+ *
+ * `null` and `info` both mean "recorded without a verdict"; only the runtime's own
+ * `success`/`warning`/`error` become a tone. The screen never upgrades a missing
+ * verdict to success.
+ */
+function passportTimelineTone(
+    status: string | null
+): ReleasePassportTimelineEntry['tone'] {
+    return status === 'success'
+        ? 'success'
+        : status === 'warning'
+          ? 'warning'
+          : status === 'error'
+            ? 'error'
+            : 'info'
+}
+
+/**
+ * The manifest's integrity word for the passport.
+ *
+ * A refusal code is the runtime's own reason and wins; a manifest that is present but
+ * not verified fails closed as `tampered` rather than ever reading as verified.
+ */
+function passportIntegrity(
+    verified: boolean,
+    refusalCode: ReleasePassportRefusal['code'] | null
+): 'verified' | 'missing' | 'tampered' | 'foreign' {
+    if (refusalCode === 'manifest_missing') return 'missing'
+    if (refusalCode === 'manifest_foreign') return 'foreign'
+    if (refusalCode === 'manifest_tampered') return 'tampered'
+    return verified ? 'verified' : 'tampered'
+}
+
+/** A one-line rendering of the seal's runner options; `null` when none were recorded. */
+function runnerSummaryOf(options: unknown): string | null {
+    if (options === null || options === undefined) return null
+    if (typeof options === 'string') {
+        return options.trim() === '' ? null : options
+    }
+    if (typeof options !== 'object' || Array.isArray(options)) {
+        return JSON.stringify(options) ?? String(options)
+    }
+    const entries = Object.entries(options as Record<string, unknown>)
+    if (entries.length === 0) return null
+    return entries
+        .map(([key, value]) => {
+            const text =
+                typeof value === 'string'
+                    ? value
+                    : typeof value === 'number' || typeof value === 'boolean'
+                      ? String(value)
+                      : (JSON.stringify(value) ?? String(value))
+            return `${key}=${text}`
+        })
+        .join(', ')
+}
+
+/** The timeline in order, with the seal's own event included when the steps omit it. */
+function passportTimelineOf(
+    manifest: {
+        readonly sealedAt: string | null
+        readonly integrityHash: string | null
+        readonly verified: boolean
+    } | null,
+    steps: readonly {
+        readonly at: string
+        readonly kind: string
+        readonly title: string
+        readonly detail: string | null | undefined
+        readonly status: string | null | undefined
+    }[]
+): ReleasePassportTimelineEntry[] {
+    const entries: ReleasePassportTimelineEntry[] = steps.map((step) => ({
+        at: step.at,
+        kind: step.kind,
+        title: step.title,
+        detail: step.detail ?? null,
+        tone: passportTimelineTone(step.status ?? null),
+    }))
+    if (
+        manifest !== null &&
+        manifest.sealedAt !== null &&
+        !steps.some((step) => step.kind === 'manifest')
+    ) {
+        entries.unshift({
+            at: manifest.sealedAt,
+            kind: 'manifest',
+            title: manifest.verified
+                ? 'Manifest sealed and verified'
+                : 'Manifest sealed, not verified',
+            detail: manifest.integrityHash,
+            tone: manifest.verified ? 'success' : 'error',
+        })
+    }
+    return entries.sort((left, right) => {
+        const leftAt = Date.parse(left.at)
+        const rightAt = Date.parse(right.at)
+        if (Number.isNaN(leftAt) || Number.isNaN(rightAt)) return 0
+        return leftAt - rightAt
+    })
 }
 
 /**
@@ -966,6 +1074,168 @@ class ReleasesServiceImpl {
             const result: ReleaseStarted = {
                 id: done.rollbackDeploymentId,
                 message: done.message,
+            }
+            return result
+        })
+    }
+
+    /**
+     * Queue this release again from its sealed manifest. Nothing is rebuilt.
+     *
+     * The procedure lives on its own runtime router (the deployment aggregate is at the
+     * compiler's declaration limit), so the client is bound to that router directly.
+     */
+    replay(id: string, reason: string | undefined) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor(
+                'runtime',
+                deploymentReleaseActionsRouter
+            )
+            const done = yield* actions.replay({
+                params: { id },
+                body: reason === undefined ? {} : { reason },
+            })
+            const result: ReleaseStarted = {
+                id: done.deploymentId,
+                message: done.message,
+            }
+            return result
+        })
+    }
+
+    /** Restore one named sealed manifest. The runtime decides whether it may be restored. */
+    rollbackFromManifest(
+        id: string,
+        manifestId: string,
+        reason: string | undefined
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor(
+                'runtime',
+                deploymentReleaseActionsRouter
+            )
+            const done = yield* actions.rollbackFromManifest({
+                params: { id },
+                body: {
+                    manifestId,
+                    ...(reason === undefined ? {} : { reason }),
+                },
+            })
+            const result: ReleaseStarted = {
+                id: done.rollbackDeploymentId,
+                message: done.message,
+            }
+            return result
+        })
+    }
+
+    /**
+     * The deployment passport: the sealed manifest the runtime holds, composed with the
+     * detail blocks the release page already reads.
+     *
+     * Read-only. The runtime owns the seal and its refusal; comparison, approval and the
+     * security scan are reused from `get` unchanged, so the passport can never disagree
+     * with the release page. A refused manifest is `null` AND named in `degraded`, never
+     * a fabricated success.
+     */
+    getPassport(id: string, userId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = yield* ScreenReadService
+            const clients = yield* ReleasesClientsPort
+            const actions = clients.effectFor(
+                'runtime',
+                deploymentReleaseActionsRouter
+            )
+            const [passport, detail] = yield* Effect.all(
+                [
+                    actions.getPassport({ params: { id } }),
+                    this.get(id, userId),
+                ] as const,
+                { concurrency: 2 }
+            )
+
+            const manifest = passport.manifest
+            const refusal: ReleasePassportRefusal | null =
+                passport.manifestRefusal === null
+                    ? null
+                    : {
+                          code: passport.manifestRefusal.code,
+                          reason: passport.manifestRefusal.reason,
+                      }
+
+            const actorUserId = manifest?.actor.userId ?? null
+            // A name that could not be read is unnamed, not a failed section: the seal
+            // itself answered, and identity is only decoration on it. The read still gets
+            // the screen's own budget so a slow identity service cannot hold the passport.
+            const actorName =
+                actorUserId === null
+                    ? null
+                    : ((yield* optional(
+                          [],
+                          actorUserId,
+                          reads.findOperator(actorUserId)
+                      ))?.name ?? null)
+
+            const result: ReleasePassport = {
+                releaseId: detail.id,
+                serviceId: detail.serviceId,
+                environment: detail.environment,
+                status: detail.status,
+                manifest:
+                    manifest === null
+                        ? null
+                        : {
+                              id: manifest.id,
+                              integrity: passportIntegrity(
+                                  manifest.verified,
+                                  refusal?.code ?? null
+                              ),
+                              integrityHash: manifest.integrityHash,
+                              sealedAt: manifest.sealedAt,
+                              imageRef: manifest.imageRef,
+                              imageDigest: manifest.imageDigest,
+                              sourceType: manifest.sourceType,
+                              sourceRef: manifest.sourceRef,
+                              configHash: manifest.configHash,
+                              planHash: manifest.planHash,
+                              scanVerdict: manifest.scanVerdict,
+                              actorName,
+                              systemActor: manifest.actor.systemActor,
+                              runnerSummary: runnerSummaryOf(
+                                  manifest.runnerOptions
+                              ),
+                          },
+                refusal,
+                plan:
+                    passport.plan === null
+                        ? null
+                        : {
+                              planHash: passport.plan.planHash,
+                              builder: passport.plan.builder,
+                              runner: passport.plan.runner,
+                          },
+                approval: detail.approval,
+                scan: detail.securityScan,
+                attempts: passport.attempts.map((attempt) => ({
+                    attempt: attempt.attempt,
+                    status: attempt.status,
+                    workerId: attempt.workerId,
+                    startedAt: attempt.startedAt,
+                    completedAt: attempt.completedAt,
+                    error: attempt.error,
+                })),
+                timeline: passportTimelineOf(manifest, passport.steps),
+                comparison: detail.comparison,
+                replayOfReleaseId: passport.replayOfDeploymentId,
+                degraded: [
+                    ...new Set([
+                        ...detail.notChecked,
+                        ...(refusal === null ? [] : ['manifest']),
+                    ]),
+                ],
+                generatedAt: iso(passport.generatedAt),
             }
             return result
         })

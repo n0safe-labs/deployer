@@ -719,6 +719,59 @@ export class DeploymentController {
             })
     }
 
+    @Implement(deploymentContract.replay)
+    replay() {
+        return procedure(deploymentContract.replay)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.replayDeployment(
+                    input.params.id,
+                    callerId(context),
+                    input.body?.reason,
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    @Implement(deploymentContract.rollbackFromManifest)
+    rollbackFromManifest() {
+        return procedure(deploymentContract.rollbackFromManifest)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const rollback = yield* deployments.rollbackFromManifest(
+                    input.params.id,
+                    input.body.manifestId,
+                    callerId(context),
+                    input.body.reason,
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return {
+                    rollbackDeploymentId: rollback.id,
+                    message: 'Rollback deployment queued successfully',
+                }
+            })
+    }
+
+    @Implement(deploymentContract.getPassport)
+    getPassport() {
+        return procedure(deploymentContract.getPassport)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.getDeploymentPassport(input.params.id)
+            })
+    }
+
     @Implement(deploymentContract.getApproval)
     getApproval() {
         return procedure(deploymentContract.getApproval)

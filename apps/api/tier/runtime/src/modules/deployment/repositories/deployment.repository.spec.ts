@@ -92,6 +92,7 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 
     it('guards persistBuildArtifacts when it carries a status', async () => {
         const fake = makeFakeDb([])
+        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
@@ -107,6 +108,7 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 
     it('leaves metadata-only writes unguarded so a post-success probe can still record its result', async () => {
         const fake = makeFakeDb([])
+        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
@@ -199,6 +201,7 @@ describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => 
                 return chain
             },
         })
+        tx.value = chain
         const repository = new DeploymentRepository({ db: chain } as never)
 
         await repository.recordReleaseArtifact(

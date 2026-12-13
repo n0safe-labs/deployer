@@ -16,8 +16,10 @@ import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-build
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
+import { DeploymentJobConflict } from './deployment-job-ledger'
 import {
     DeploymentQueueWorker,
+    isLostLease,
     type DeploymentQueueWorkerShape,
 } from './deployment-queue.worker.service'
 
@@ -774,6 +776,61 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     /** Build a TYPED job payload (the Zod-shaped DeploymentQueueJob), no Bull. */
+    it('runs a replay by asking the executor to replay, with no builder work at all', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+
+        await run(
+            worker.processQueueJob(
+                createQueueJob('job-replay', 'deploy:job:1', {
+                    context: {
+                        replay: true,
+                        replayOf: 'deploy-source',
+                    },
+                })
+            )
+        )
+
+        expect(
+            deploymentArtifactBuilderService.buildContainerizedArtifact
+        ).not.toHaveBeenCalled()
+        expect(deploymentService.completeQueueJob).toHaveBeenCalledWith(
+            'queue-job-1',
+            expect.objectContaining({
+                result: expect.objectContaining({
+                    queueSource: 'typed-worker',
+                    jobType: 'deploy',
+                    replay: true,
+                    replayOf: 'deploy-source',
+                }),
+            })
+        )
+        expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
+    })
+
+    it('treats a typed ledger conflict as a lost lease and never records success', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+        deploymentService.completeQueueJob.mockRejectedValue(
+            new DeploymentJobConflict(
+                'Queue job is no longer held; the result was not recorded'
+            )
+        )
+
+        await run(
+            worker.processQueueJob(createQueueJob('job-stale', 'deploy:job:1'))
+        )
+
+        expect(deploymentService.completeQueueJob).toHaveBeenCalled()
+        expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
+    })
+
+    it('recognizes the typed ledger conflict as a lost lease (pure)', () => {
+        expect(isLostLease(new DeploymentJobConflict('stale'))).toBe(true)
+    })
+
     it('runs a rollback job without a build; the executor in completeQueueJob does the revert (DEPLOY-074)', async () => {
         deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
             claimedJob

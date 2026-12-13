@@ -6,10 +6,12 @@ import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 
 import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
+import { DeploymentJobConflict } from './deployment-job-ledger'
 import {
     DeploymentQueueLifecycle,
     type DeploymentQueueLifecycleShape,
 } from './deployment-queue-lifecycle.service'
+import { InMemoryDeploymentJobLedger } from './repositories/in-memory-deployment-job-ledger'
 import { InMemoryDeploymentQueueRepository } from './repositories/in-memory-deployment-queue.repository'
 
 /**
@@ -30,6 +32,7 @@ describe('DeploymentQueueLifecycleService', () => {
     let eventService: { emit: ReturnType<typeof vi.fn> }
     let service: DeploymentQueueLifecycleShape
     let repository: InMemoryDeploymentQueueRepository
+    let ledger: InMemoryDeploymentJobLedger
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
     /** Readers started by a test, interrupted when it ends. */
@@ -82,9 +85,11 @@ describe('DeploymentQueueLifecycleService', () => {
         Reflect.deleteProperty(process.env, PROJECT_CONCURRENCY_ENV)
         eventService = { emit: vi.fn() }
         repository = new InMemoryDeploymentQueueRepository()
+        ledger = new InMemoryDeploymentJobLedger()
         service = new DeploymentQueueLifecycle.live(
             repository,
-            eventService as never
+            eventService as never,
+            { jobLedger: ledger }
         )
     })
 
@@ -311,6 +316,214 @@ describe('DeploymentQueueLifecycleService', () => {
             )
         )
         expect(refused).toBeInstanceOf(RuntimeNotFound)
+    })
+
+    describe('C02 attempt ledger', () => {
+        it('records the claimed attempt, mirrors the heartbeat and finalizes it as succeeded', async () => {
+            const { job } = await enqueue('k-ledger-flow')
+            const claimed = await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-ledger-flow',
+                    claimInput
+                )
+            )
+            const lockToken = claimed?.lockToken ?? ''
+
+            let attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts).toHaveLength(1)
+            expect(attempts[0]).toMatchObject({
+                queueJobId: job.id,
+                idempotencyKey: 'k-ledger-flow',
+                status: 'claimed',
+                attempt: 1,
+                leaseOwner: 'w1',
+            })
+
+            await run(
+                service.heartbeatQueueJob(job.id, {
+                    workerId: 'w1',
+                    lockToken,
+                    extendLeaseSec: 60,
+                })
+            )
+            attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts[0]).toMatchObject({ status: 'running' })
+            expect(attempts[0]?.heartbeatAt).not.toBeNull()
+
+            await run(
+                service.completeQueueJob(job.id, 'w1', lockToken, {
+                    image: 'registry/acme/api:sha',
+                })
+            )
+            attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts[0]).toMatchObject({
+                status: 'succeeded',
+                outcome: 'succeeded',
+            })
+            expect(attempts[0]?.metadata).toMatchObject({
+                result: { image: 'registry/acme/api:sha' },
+            })
+        })
+
+        it('finalizes a retryable failure as failed and opens attempt 2 on the next claim', async () => {
+            const { job } = await enqueue('k-ledger-fail', {
+                maxAttempts: 3,
+            })
+            const claimed = await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-ledger-fail',
+                    claimInput
+                )
+            )
+            const lockToken = claimed?.lockToken ?? ''
+
+            await run(
+                service.failQueueJob(job.id, {
+                    workerId: 'w1',
+                    lockToken,
+                    error: 'builder exploded',
+                    retryable: true,
+                    retryAt: new Date(0).toISOString(),
+                })
+            )
+            let attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts[0]).toMatchObject({
+                status: 'failed',
+                error: 'builder exploded',
+                outcome: 'retry_scheduled',
+            })
+
+            expect(
+                await run(
+                    service.claimQueueJobByIdempotencyKey('k-ledger-fail', {
+                        ...claimInput,
+                        workerId: 'w2',
+                    })
+                )
+            ).not.toBeNull()
+            attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts.map((attempt) => attempt.status)).toEqual([
+                'failed',
+                'claimed',
+            ])
+            expect(attempts[1]).toMatchObject({
+                attempt: 2,
+                leaseOwner: 'w2',
+            })
+        })
+
+        it('marks the live attempt cancelled and refuses a late completion with a typed conflict', async () => {
+            const { job } = await enqueue('k-ledger-cancel')
+            const claimed = await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-ledger-cancel',
+                    claimInput
+                )
+            )
+            const lockToken = claimed?.lockToken ?? ''
+
+            await run(service.cancelQueueJob(job.id, 'operator cancel'))
+            const attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts[0]).toMatchObject({
+                status: 'cancelled',
+                outcome: 'cancelled',
+                error: 'operator cancel',
+            })
+
+            const refused = await run(
+                Effect.flip(
+                    service.completeQueueJob(job.id, 'w1', lockToken, undefined)
+                )
+            )
+            expect(refused).toBeInstanceOf(DeploymentJobConflict)
+            expect(
+                await run(ledger.listForDeployment(basePayload.deploymentId))
+            ).toEqual(attempts)
+        })
+
+        it('expires the held attempt on reap and opens a distinct attempt on re-claim', async () => {
+            vi.useFakeTimers()
+            const { job } = await enqueue('k-ledger-reap')
+            const first = await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-ledger-reap',
+                    claimInput
+                )
+            )
+            const firstLock = first?.lockToken ?? ''
+
+            expect(
+                await run(
+                    service.reapExpiredLeases(new Date(Date.now() + 120_000))
+                )
+            ).toBe(1)
+            let attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts).toHaveLength(1)
+            expect(attempts[0]).toMatchObject({
+                queueJobId: job.id,
+                lockToken: firstLock,
+                status: 'expired',
+                outcome: 'expired',
+            })
+
+            await vi.advanceTimersByTimeAsync(121_000)
+            const second = await run(
+                service.claimQueueJobByIdempotencyKey('k-ledger-reap', {
+                    ...claimInput,
+                    workerId: 'w2',
+                })
+            )
+            expect(second).not.toBeNull()
+            attempts = await run(
+                ledger.listForDeployment(basePayload.deploymentId)
+            )
+            expect(attempts.map((attempt) => attempt.status)).toEqual([
+                'expired',
+                'claimed',
+            ])
+            expect(attempts[0]?.attemptKey).not.toBe(attempts[1]?.attemptKey)
+        })
+
+        it('cancels every live attempt of a deployment', async () => {
+            const { job } = await enqueue('k-ledger-cancel-all')
+            await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-ledger-cancel-all',
+                    claimInput
+                )
+            )
+
+            await run(
+                service.cancelJobsForDeployment(
+                    basePayload.deploymentId,
+                    'deployment cancelled'
+                )
+            )
+
+            expect(
+                await run(ledger.listForDeployment(basePayload.deploymentId))
+            ).toEqual([
+                expect.objectContaining({
+                    queueJobId: job.id,
+                    status: 'cancelled',
+                    error: 'deployment cancelled',
+                }),
+            ])
+        })
     })
 
     it('cancelling a deployment cancels its live jobs and tells the worker', async () => {

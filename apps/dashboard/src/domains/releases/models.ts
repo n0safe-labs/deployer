@@ -1,8 +1,11 @@
 import type {
+    ReleaseComparison,
     ReleaseDiagnosisEvidence,
     ReleaseDiagnosisSeverity,
     ReleaseListInput,
     ReleaseLogs,
+    ReleasePassportManifest,
+    ReleasePassportTimelineEntry,
     ReleaseQueueDeadLetterReason,
 } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
@@ -294,6 +297,88 @@ export function releaseRedeployable(release: {
     inFlight: boolean
 }): boolean {
     return release.status === 'success' && !release.inFlight
+}
+
+/**
+ * The shared status mark's tone for one passport timeline entry.
+ *
+ * Orange means work in flight, so a warning is not orange: the entry's own word says
+ * "Warning" and the mark stays idle. Only a completed step is `live`, and only an
+ * error is `fault`.
+ */
+export function passportTimelineTone(
+    tone: ReleasePassportTimelineEntry['tone']
+): 'live' | 'motion' | 'fault' | 'idle' {
+    return tone === 'success' ? 'live' : tone === 'error' ? 'fault' : 'idle'
+}
+
+/** The integrity state as a word and a tone; a refused manifest is never "verified". */
+export function manifestIntegrityLabel(
+    integrity: ReleasePassportManifest['integrity']
+): { word: string; tone: 'live' | 'fault' } {
+    return integrity === 'verified'
+        ? { word: 'Verified', tone: 'live' }
+        : integrity === 'missing'
+          ? { word: 'Missing', tone: 'fault' }
+          : integrity === 'tampered'
+            ? { word: 'Tampered', tone: 'fault' }
+            : { word: 'Foreign', tone: 'fault' }
+}
+
+/** One row of the passport's comparison, in the release page's vocabulary. */
+export interface ComparisonRow {
+    readonly label: string
+    /** A one-line value for a scalar fact; environment rows also carry `keys`. */
+    readonly value: string
+    /** Environment keys, rendered as badges; absent for scalar facts. */
+    readonly keys?: readonly string[]
+    /** The badge tone for an environment row. */
+    readonly tone?: 'live' | 'fault' | 'motion'
+}
+
+/**
+ * What changed since the previous successful deployment, as rows.
+ *
+ * The image, plan hash and branch rows always exist (a same-value row says
+ * "Unchanged"); an environment category appears only when it has keys, so an empty
+ * diff is not three silent headings. Values are the recorded ones, never an inference.
+ */
+export function comparisonRows(comparison: ReleaseComparison): ComparisonRow[] {
+    const rows: ComparisonRow[] = [
+        {
+            label: 'Image',
+            value: comparison.image.changed
+                ? `${comparison.image.from ?? 'unknown'} → ${comparison.image.to ?? 'unknown'}`
+                : 'Unchanged',
+        },
+        {
+            label: 'Plan hash',
+            value: comparison.planHash.changed
+                ? `${comparison.planHash.from ?? 'unknown'} → ${comparison.planHash.to ?? 'unknown'}`
+                : 'Unchanged',
+        },
+        {
+            label: 'Branch',
+            value: comparison.branch.changed
+                ? `${comparison.branch.from ?? 'unknown'} → ${comparison.branch.to ?? 'unknown'}`
+                : (comparison.branch.to ?? 'Same branch'),
+        },
+    ]
+
+    const environment: readonly [
+        string,
+        readonly string[],
+        NonNullable<ComparisonRow['tone']>,
+    ][] = [
+        ['Added', comparison.environment.added, 'live'],
+        ['Removed', comparison.environment.removed, 'fault'],
+        ['Changed', comparison.environment.changed, 'motion'],
+    ]
+    for (const [label, keys, tone] of environment) {
+        if (keys.length === 0) continue
+        rows.push({ label, value: keys.join(', '), keys, tone })
+    }
+    return rows
 }
 
 /**

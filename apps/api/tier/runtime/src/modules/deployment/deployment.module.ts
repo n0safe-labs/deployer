@@ -119,6 +119,7 @@ import { LogDrainDispatcher } from './log-drains/log-drain.dispatcher'
 import { LogDrainRepository } from './log-drains/log-drain.repository'
 import { LogDrainService } from './log-drains/log-drain.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentJobLedger } from './queue/deployment-job-ledger'
 import { resolveProjectConcurrencyLimit } from './queue/deployment-queue-concurrency'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
@@ -564,6 +565,12 @@ export class DeploymentDomainModule extends createModuleContext({
                     new DeploymentQueueRepository.live(runtimeDbOver(database)),
                     events,
                     {
+                        // C02: the per-claim attempt ledger, beside the claim queue
+                        // and over the same runtime handle. The lifecycle records
+                        // every claim here before it announces the job.
+                        jobLedger: new DeploymentJobLedger.live(
+                            runtimeDbOver(database)
+                        ),
                         // The saved project setting wins over the env default. A project
                         // without a service id (or an unreadable seed) falls back to the
                         // same env/default the gate would otherwise use.

@@ -7,8 +7,10 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     ReleaseDecisionResult,
     ReleaseDiagnosis,
+    ReleasePassport,
     ReleaseQueueDeadLetters,
     ReleaseQueueSnapshot,
+    ReleaseStarted,
     ReleaseTriggerInput,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
@@ -860,5 +862,431 @@ describe('queue dead letters', () => {
         await expect(
             Effect.runPromise(service.breakGlass(RELEASE_ID, 'incident 4711'))
         ).rejects.toThrow('Break glass needs the owner role')
+    })
+})
+
+/**
+ * The deployment passport: the runtime owns the seal; the BFF composes it with the
+ * release detail's comparison/approval/scan and reshapes only the manifest blocks.
+ *
+ * These cases pin three promises: a verified seal is shown as verified, a refusal is
+ * null AND named (never a fabricated manifest), and replay/rollback-from-manifest
+ * forward exactly the id, manifest id and reason the person gave.
+ */
+const MANIFEST_ID = '66666666-6666-4666-8666-666666666666'
+const USER_ID = '77777777-7777-4777-8777-777777777777'
+const PROJECT_ID = '88888888-8888-4888-8888-888888888888'
+const REPLAY_ID = '99999999-9999-4999-8999-999999999999'
+
+const PASSPORT_DEPLOYMENT: Deployment = {
+    ...FAILED_DEPLOYMENT,
+    status: 'success',
+    errorMessage: null,
+    containerImage: 'ghcr.io/acme/api:2',
+    imageDigest: 'sha256:2222',
+    releaseManifest: {
+        planHash: 'plan-2',
+        environmentVariables: {
+            DATABASE_URL: { ref: 'secret:db', hash: 'hash-2' },
+        },
+    },
+}
+
+const PREVIOUS_DEPLOYMENT: Deployment = {
+    ...PASSPORT_DEPLOYMENT,
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    containerImage: 'ghcr.io/acme/api:1',
+    imageDigest: 'sha256:1111',
+    sourceConfig: { branch: 'release/1.9', commitSha: '1111111' },
+    releaseManifest: {
+        planHash: 'plan-1',
+        environmentVariables: {
+            DATABASE_URL: { ref: 'secret:db', hash: 'hash-1' },
+            LEGACY_FLAG: { ref: 'secret:legacy', hash: 'hash-l' },
+        },
+    },
+    createdAt: '2026-11-30T10:00:00.000Z',
+}
+
+function passportFixture(overrides: Record<string, unknown> = {}) {
+    return {
+        deploymentId: RELEASE_ID,
+        serviceId: SERVICE_ID,
+        environment: 'production',
+        status: 'success',
+        actor: { userId: USER_ID, systemActor: null },
+        outcome: {
+            status: 'success',
+            startedAt: '2026-12-01T10:00:00.000Z',
+            completedAt: '2026-12-01T10:00:40.000Z',
+            errorMessage: null,
+        },
+        manifest: {
+            id: MANIFEST_ID,
+            integrityHash: 'sha256:manifest',
+            verified: true,
+            schemaVersion: 1,
+            sealedAt: '2026-12-01T10:00:05.000Z',
+            imageRef: 'ghcr.io/acme/api:2',
+            imageDigest: 'sha256:2222',
+            sourceType: 'github',
+            sourceRef: 'main@abcdef1',
+            configHash: 'sha256:config',
+            planHash: 'plan-2',
+            scanVerdict: 'passed',
+            actor: { userId: USER_ID, systemActor: null },
+            runnerOptions: { cpus: 2, memory: '2g' },
+        },
+        manifestRefusal: null,
+        plan: {
+            planHash: 'plan-2',
+            builder: 'nixpacks',
+            runner: 'docker',
+            runtimeRunnerOptions: {},
+            securityScan: null,
+        },
+        approvals: null,
+        scan: null,
+        attempts: [
+            {
+                attempt: 1,
+                status: 'success',
+                workerId: 'worker-1',
+                startedAt: '2026-12-01T10:00:06.000Z',
+                completedAt: '2026-12-01T10:00:39.000Z',
+                error: null,
+            },
+        ],
+        steps: [
+            {
+                at: '2026-12-01T10:00:10.000Z',
+                kind: 'build',
+                title: 'Build started',
+                detail: null,
+                status: 'success',
+            },
+            {
+                at: '2026-12-01T10:00:30.000Z',
+                kind: 'deploy',
+                title: 'Deploy was slow',
+                detail: 'health check took 20s',
+                status: 'warning',
+            },
+            {
+                at: '2026-12-01T10:00:40.000Z',
+                kind: 'outcome',
+                title: 'Outcome recorded',
+                detail: 'released',
+                status: 'error',
+            },
+        ],
+        replayOfDeploymentId: null,
+        generatedAt: '2026-12-01T10:01:00.000Z',
+        ...overrides,
+    }
+}
+
+function makePassportService(
+    options: {
+        run?: Deployment | null
+        previous?: Deployment | null
+        passport?: Record<string, unknown>
+        approval?: Record<string, unknown> | null
+        operator?: (id: string) => Effect.Effect<{ name: string } | null, Error>
+        replay?: ReturnType<typeof vi.fn>
+        rollbackFromManifest?: ReturnType<typeof vi.fn>
+    } = {}
+) {
+    const run = options.run === undefined ? PASSPORT_DEPLOYMENT : options.run
+    const previous = options.previous ?? null
+    const findById = vi.fn(() => Effect.succeed(run))
+    const getApproval = vi.fn(() => Effect.succeed(options.approval ?? null))
+    const list = vi.fn(() =>
+        Effect.succeed({
+            data: previous === null ? [] : [previous],
+            meta: { total: previous === null ? 0 : 1 },
+        })
+    )
+    const getRollbackHistory = vi.fn(() => Effect.succeed({ rollbacks: [] }))
+    const getPassport = vi.fn(() =>
+        Effect.succeed(options.passport ?? passportFixture())
+    )
+    const replay =
+        options.replay ??
+        vi.fn(() =>
+            Effect.succeed({
+                deploymentId: REPLAY_ID,
+                message: 'Replay queued',
+            })
+        )
+    const rollbackFromManifest =
+        options.rollbackFromManifest ??
+        vi.fn(() =>
+            Effect.succeed({
+                rollbackDeploymentId: REPLAY_ID,
+                message: 'Rollback queued',
+            })
+        )
+    const effectFor = vi.fn(() => ({
+        findById,
+        getApproval,
+        list,
+        getRollbackHistory,
+        getPassport,
+        replay,
+        rollbackFromManifest,
+    }))
+    const findOperator =
+        options.operator ?? (() => Effect.succeed({ name: 'Ada Lovelace' }))
+    const service = provideTo(new ReleasesService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(ScreenReadService, {
+                findService: vi.fn(() =>
+                    Effect.succeed({
+                        name: 'api',
+                        projectId: PROJECT_ID,
+                    })
+                ),
+                findProject: vi.fn(() => Effect.succeed({ name: 'Acme' })),
+                findOperator,
+            } as unknown as ScreenReadService['Service']),
+            Effect.provideService(ReleasesClientsPort, {
+                effectFor,
+            } as unknown as ReleasesClientsPort['Service'])
+        )
+    )
+    const handle = service as unknown as {
+        getPassport: (
+            id: string,
+            userId: string
+        ) => Effect.Effect<ReleasePassport, unknown>
+        replay: (
+            id: string,
+            reason?: string
+        ) => Effect.Effect<ReleaseStarted, unknown>
+        rollbackFromManifest: (
+            id: string,
+            manifestId: string,
+            reason?: string
+        ) => Effect.Effect<ReleaseStarted, unknown>
+    }
+    return {
+        service: handle,
+        findById,
+        getPassport,
+        replay,
+        rollbackFromManifest,
+    }
+}
+
+describe('getPassport', () => {
+    it('maps a verified seal, the actor name and the detail comparison', async () => {
+        const { service, getPassport } = makePassportService({
+            previous: PREVIOUS_DEPLOYMENT,
+            approval: {
+                id: 'approval-1',
+                status: 'approved',
+                requestedBy: USER_ID,
+                requestedBySystem: null,
+                requiredRole: 'deployer',
+                requiredApprovals: 1,
+                approvals: 1,
+                rejected: false,
+                breakGlassAllowed: false,
+                votes: [],
+                decidedBy: USER_ID,
+                decidedAt: new Date('2026-12-01T10:00:04.000Z'),
+                comment: null,
+                expiresAt: new Date('2026-12-01T10:10:00.000Z'),
+                createdAt: new Date('2026-12-01T10:00:00.000Z'),
+            },
+        })
+
+        const answer = await Effect.runPromise(
+            service.getPassport(RELEASE_ID, USER_ID)
+        )
+
+        expect(getPassport).toHaveBeenCalledWith({ params: { id: RELEASE_ID } })
+        expect(answer.releaseId).toBe(RELEASE_ID)
+        expect(answer.status).toBe('success')
+        expect(answer.manifest).toMatchObject({
+            id: MANIFEST_ID,
+            integrity: 'verified',
+            integrityHash: 'sha256:manifest',
+            sealedAt: '2026-12-01T10:00:05.000Z',
+            imageRef: 'ghcr.io/acme/api:2',
+            imageDigest: 'sha256:2222',
+            sourceType: 'github',
+            sourceRef: 'main@abcdef1',
+            configHash: 'sha256:config',
+            planHash: 'plan-2',
+            scanVerdict: 'passed',
+            actorName: 'Ada Lovelace',
+            systemActor: null,
+            runnerSummary: 'cpus=2, memory=2g',
+        })
+        expect(answer.refusal).toBeNull()
+        expect(answer.degraded).toEqual([])
+        expect(answer.plan).toEqual({
+            planHash: 'plan-2',
+            builder: 'nixpacks',
+            runner: 'docker',
+        })
+        expect(answer.approval?.id).toBe('approval-1')
+        expect(answer.approval?.requestedByYou).toBe(true)
+        expect(answer.attempts).toEqual([
+            {
+                attempt: 1,
+                status: 'success',
+                workerId: 'worker-1',
+                startedAt: '2026-12-01T10:00:06.000Z',
+                completedAt: '2026-12-01T10:00:39.000Z',
+                error: null,
+            },
+        ])
+        // The seal's own event comes first, then the runtime's steps in time order.
+        expect(answer.timeline.map((entry) => entry.kind)).toEqual([
+            'manifest',
+            'build',
+            'deploy',
+            'outcome',
+        ])
+        expect(answer.timeline.map((entry) => entry.tone)).toEqual([
+            'success',
+            'success',
+            'warning',
+            'error',
+        ])
+        // Comparison is the release detail's own shape, not re-derived here.
+        expect(answer.comparison).toMatchObject({
+            previousReleaseId: PREVIOUS_DEPLOYMENT.id,
+            image: { from: 'sha256:1111', to: 'sha256:2222', changed: true },
+            planHash: {
+                from: 'plan-1',
+                to: 'plan-2',
+                changed: true,
+            },
+        })
+        expect(answer.comparison?.environment).toMatchObject({
+            removed: ['LEGACY_FLAG'],
+            changed: ['DATABASE_URL'],
+        })
+    })
+
+    it('leaves a refused manifest null and names it instead of fabricating one', async () => {
+        const { service } = makePassportService({
+            passport: passportFixture({
+                manifest: null,
+                plan: null,
+                manifestRefusal: {
+                    code: 'manifest_tampered',
+                    reason: 'The seal does not match the recorded digest',
+                },
+                steps: [],
+                attempts: [],
+            }),
+        })
+
+        const answer = await Effect.runPromise(
+            service.getPassport(RELEASE_ID, USER_ID)
+        )
+
+        expect(answer.manifest).toBeNull()
+        expect(answer.refusal).toEqual({
+            code: 'manifest_tampered',
+            reason: 'The seal does not match the recorded digest',
+        })
+        expect(answer.plan).toBeNull()
+        expect(answer.timeline).toEqual([])
+        expect(answer.degraded).toContain('manifest')
+    })
+
+    it('names a manifest refusal even when the detail read has its own gaps', async () => {
+        const { service } = makePassportService({
+            passport: passportFixture({
+                manifest: null,
+                manifestRefusal: {
+                    code: 'manifest_missing',
+                    reason: 'No sealed manifest was recorded',
+                },
+            }),
+            operator: () => Effect.fail(new Error('identity unavailable')),
+        })
+
+        const answer = await Effect.runPromise(
+            service.getPassport(RELEASE_ID, USER_ID)
+        )
+
+        expect(answer.manifest).toBeNull()
+        expect(answer.degraded).toContain('manifest')
+    })
+
+    it('leaves a failed actor name read unnamed without calling the section degraded', async () => {
+        const { service } = makePassportService({
+            operator: () => Effect.fail(new Error('identity unavailable')),
+        })
+
+        const answer = await Effect.runPromise(
+            service.getPassport(RELEASE_ID, USER_ID)
+        )
+
+        expect(answer.manifest?.actorName).toBeNull()
+        expect(answer.degraded).toEqual([])
+    })
+})
+
+describe('replay', () => {
+    it('forwards the reason and answers with the started release id', async () => {
+        const { service, replay } = makePassportService()
+
+        const answer = await Effect.runPromise(
+            service.replay(RELEASE_ID, 'incident 4711')
+        )
+
+        expect(replay).toHaveBeenCalledWith({
+            params: { id: RELEASE_ID },
+            body: { reason: 'incident 4711' },
+        })
+        expect(answer).toEqual({
+            id: REPLAY_ID,
+            message: 'Replay queued',
+        })
+    })
+
+    it('sends no reason when the person gave none', async () => {
+        const { service, replay } = makePassportService()
+
+        await Effect.runPromise(service.replay(RELEASE_ID, undefined))
+
+        expect(replay).toHaveBeenCalledWith({
+            params: { id: RELEASE_ID },
+            body: {},
+        })
+    })
+})
+
+describe('rollbackFromManifest', () => {
+    it('forwards the manifest id and reason and maps the rollback deployment', async () => {
+        const { service, rollbackFromManifest } = makePassportService()
+
+        const answer = await Effect.runPromise(
+            service.rollbackFromManifest(
+                RELEASE_ID,
+                MANIFEST_ID,
+                'restore the known-good seal'
+            )
+        )
+
+        expect(rollbackFromManifest).toHaveBeenCalledWith({
+            params: { id: RELEASE_ID },
+            body: {
+                manifestId: MANIFEST_ID,
+                reason: 'restore the known-good seal',
+            },
+        })
+        expect(answer).toEqual({
+            id: REPLAY_ID,
+            message: 'Rollback queued',
+        })
     })
 })

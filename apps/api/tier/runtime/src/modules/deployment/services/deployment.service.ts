@@ -161,6 +161,16 @@ import {
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
 import {
+    buildDeploymentPassport,
+    verifyDeploymentManifest,
+    type DeploymentManifestVerification,
+} from './deployment-manifest'
+import {
+    DeploymentManifestForeign,
+    DeploymentManifestMissing,
+    DeploymentManifestTampered,
+} from './deployment-manifest.errors'
+import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
 } from './deployment-trigger.policy'
@@ -483,6 +493,33 @@ function approvalPolicyMetadata(input: {
                 ])
             ),
         },
+    }
+}
+
+/**
+ * C02: a failed manifest verification becomes the typed refusal the caller sees.
+ * The `reason` already starts with the code (`manifest_tampered: …`), so the client
+ * can switch on `code` and the log line is still greppable.
+ */
+function manifestRefusalOf(
+    verification: Extract<DeploymentManifestVerification, { ok: false }>
+):
+    | DeploymentManifestMissing
+    | DeploymentManifestTampered
+    | DeploymentManifestForeign {
+    switch (verification.code) {
+        case 'manifest_missing':
+            return new DeploymentManifestMissing({
+                reason: verification.reason,
+            })
+        case 'manifest_foreign':
+            return new DeploymentManifestForeign({
+                reason: verification.reason,
+            })
+        case 'manifest_tampered':
+            return new DeploymentManifestTampered({
+                reason: verification.reason,
+            })
     }
 }
 
@@ -5978,6 +6015,406 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * C02 — replay a SUCCESSFUL attempt from its sealed manifest.
+     *
+     * Nothing is rebuilt. The sealed row is opened and verified (missing/tampered/
+     * foreign is a typed refusal, never a rebuild), the deployment's working manifest
+     * must equal it, and the copied manifest is queued as a NEW attempt behind the same
+     * release-policy/approval/freeze/capacity gates a retry passes. The job says
+     * `context.replay = true`; the executor runs the recorded image, and the queue
+     * worker skips the build for that flag.
+     */
+    replayDeployment(
+        id: string,
+        userId: string,
+        reason?: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        return attempt(async () => {
+            const deployment = await this.getDeploymentByIdRun(id)
+            await this.assertDeploymentServiceAccess(
+                deployment.serviceId,
+                userId,
+                ['owner', 'maintainer', 'deployer'],
+                actorPlatformRole
+            )
+            if (deployment.status !== 'success') {
+                throw new RuntimeConflict({
+                    reason: `Cannot replay deployment with status '${deployment.status}'. Only successful deployments can be replayed.`,
+                })
+            }
+
+            // A replay NEVER rebuilds: the sealed row is the only plan it may run.
+            const sealed =
+                await this.deploymentRepository.findDeploymentManifest(id)
+            if (sealed === null) {
+                throw new DeploymentManifestMissing({
+                    reason: `manifest_missing: deployment '${id}' has no sealed release manifest, so there is nothing to replay. Deploy the service once with the current runtime.`,
+                })
+            }
+            const verification = verifyDeploymentManifest(sealed, deployment)
+            if (!verification.ok) {
+                throw manifestRefusalOf(verification)
+            }
+
+            const image = deployment.containerImage?.trim()
+            if (!image) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${id}' has no recorded container image, so there is nothing to replay. Its image may have been pruned; a replay never rebuilds.`,
+                })
+            }
+            if (typeof sealed.manifest.imagePrunedAt === 'string') {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${id}' image was pruned by image garbage collection on ${sealed.manifest.imagePrunedAt}; it is no longer replayable. Deploy the service again.`,
+                })
+            }
+
+            const replayId = randomUUID()
+            const replayManifest = copyReleaseManifestForRetry({
+                manifest: sealed.manifest,
+                deploymentId: replayId,
+                parentDeploymentId: id,
+            })
+
+            // PROJ-089/DEPLOY-009: the replay is a new attempt, so it resolves the
+            // same approval, freeze and capacity gates a fresh trigger/retry does.
+            const replaySeed =
+                await this.deploymentRepository.getRuntimeConfigurationSeed(
+                    deployment.serviceId
+                )
+            const replayProjectId =
+                replaySeed?.projectId ??
+                (await this.deploymentRepository.getServiceProjectId(
+                    deployment.serviceId
+                ))
+            if (replayProjectId === null) {
+                throw new RuntimeNotFound({
+                    reason: `Service '${deployment.serviceId}' not found`,
+                })
+            }
+            const replaySettings = replaySeed?.settings ?? {}
+            const approvalGate = await this.approvalGateFor({
+                projectId: replayProjectId,
+                requesterId: userId,
+                actorPlatformRole,
+                environmentName: deployment.environment,
+                isProduction: deployment.environment === 'production',
+                environmentRequireApproval: deployment.environmentId
+                    ? await this.deploymentRepository.getEnvironmentRequireApproval(
+                          deployment.environmentId
+                      )
+                    : null,
+                projectRequireApprovalForProduction:
+                    replaySeed?.projectSettings
+                        ?.requireApprovalForProduction === true,
+                settings: replaySettings,
+            })
+            const guard = await this.evaluateReleaseGuardForAttempt({
+                settings: replaySettings,
+                projectId: replayProjectId,
+                serviceId: deployment.serviceId,
+                now: new Date(),
+                deploymentId: replayId,
+                actorId: userId,
+                breakGlassCapability: approvalGate.breakGlassCapability,
+            })
+            if (guard.decision === 'block') {
+                throw new DeploymentRefused({
+                    code: guard.code,
+                    reason:
+                        guard.reason ?? 'Replay is blocked by a release hold',
+                })
+            }
+            const freezeUntil = guard.decision === 'queue' ? guard.until : null
+            const guardWindow = guard.label ?? guard.source ?? 'release hold'
+            const guardNoun =
+                guard.source === 'maintenance'
+                    ? 'maintenance window'
+                    : 'release freeze window'
+            const replayRequiresApproval = approvalGate.required
+
+            await this.assertProjectDeploymentCapacity(
+                replaySeed?.projectId,
+                deployment.serviceId
+            )
+
+            const replay = await this.deploymentRepository.create({
+                id: replayId,
+                serviceId: deployment.serviceId,
+                triggeredBy: userId,
+                environment: deployment.environment,
+                environmentId: deployment.environmentId,
+                sourceType: deployment.sourceType,
+                sourceConfig: deployment.sourceConfig ?? undefined,
+                releaseManifest: replayManifest,
+                // The executor reads these from the ROW for a replay; they are the
+                // exact artifact the verified manifest names.
+                containerImage: image,
+                imageDigest:
+                    sealed.imageDigest ?? deployment.imageDigest ?? null,
+                status: replayRequiresApproval ? 'awaiting_approval' : 'queued',
+                metadata: {
+                    replayOf: id,
+                    ...(reason ? { replayReason: reason } : {}),
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
+                    ...releaseGuardMetadata(guard),
+                    ...(replayRequiresApproval
+                        ? approvalPolicyMetadata({
+                              allowList: approvalGate.allowList,
+                              delegations: approvalGate.delegations,
+                          })
+                        : {}),
+                },
+                ...(guard.auditEvent
+                    ? {
+                          auditEvents: [
+                              {
+                                  scope: 'freeze' as const,
+                                  reason: guard.auditEvent.reason,
+                                  actorId: guard.auditEvent.actorId,
+                              },
+                          ],
+                      }
+                    : {}),
+            })
+
+            await this.emitLifecycleQueued(
+                replay,
+                null,
+                replayRequiresApproval
+                    ? 'Replay deployment awaiting production approval'
+                    : freezeUntil !== null
+                      ? `Replay deployment queued until the ${guardNoun} ends (${freezeUntil})`
+                      : 'Replay deployment queued'
+            )
+            if (freezeUntil !== null) {
+                await this.deploymentRepository.insertLog(replay.id, {
+                    level: 'info',
+                    message: `Replay deployment queued by ${guardNoun} '${guardWindow}' until ${freezeUntil}`,
+                    phase: 'queued',
+                    step:
+                        guard.source === 'maintenance'
+                            ? 'maintenance_window'
+                            : 'freeze_window',
+                    stage: 'approval',
+                    metadata: {
+                        structured: true,
+                        replayOf: id,
+                        releaseGuardWindow: guard.label,
+                        releaseGuardSource: guard.source,
+                        freezeUntil,
+                    },
+                })
+            }
+            if (replayRequiresApproval) {
+                const approval = await this.deploymentRepository.createApproval(
+                    {
+                        deploymentId: replay.id,
+                        requestedBy: userId,
+                        requestedBySystem: null,
+                        requiredRole: approvalGate.requiredRole,
+                        requiredApprovals: approvalGate.approvers,
+                        expiresAt: approvalExpiryFrom(),
+                    }
+                )
+                if (approval === null) {
+                    throw new RuntimeConflict({
+                        reason: `Deployment '${replay.id}' already has an approval request`,
+                    })
+                }
+                await this.recordApprovalEvent(
+                    replay.serviceId,
+                    replay.id,
+                    approval
+                )
+                this.emitApprovalNotification('approval.requested', approval, {
+                    serviceId: replay.serviceId,
+                    environment: replay.environment,
+                })
+            }
+
+            const originalJob = (
+                await this.host.runUnwrapped(
+                    this.queue.listQueueJobs({
+                        deploymentId: id,
+                        limit: 1,
+                        offset: 0,
+                    })
+                )
+            ).items[0]
+            // DEPLOY-023: the original job's context already stores environment
+            // REFERENCES; only refs may travel into the replay job.
+            const persistedContext = referencedQueueJobPayload(
+                originalJob?.payload.context ?? {}
+            )
+            const correlationId = randomUUID()
+
+            await this.enqueueApprovalAware({
+                type: 'deploy',
+                metadata: {
+                    ...(replayRequiresApproval
+                        ? { approvalPending: true }
+                        : {}),
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
+                },
+                idempotencyKey: `replay:${replay.id}`,
+                payload: {
+                    deploymentId: replay.id,
+                    serviceId: deployment.serviceId,
+                    projectId:
+                        originalJob?.payload.projectId ??
+                        replaySeed?.projectId ??
+                        replayProjectId,
+                    environment: deployment.environment,
+                    observability: {
+                        correlationId,
+                        source: 'deployment.replay',
+                    },
+                    context: {
+                        ...persistedContext,
+                        replay: true,
+                        replayOf: id,
+                        sourceType: deployment.sourceType,
+                        triggeredBy: userId,
+                        correlationId,
+                    },
+                },
+                maxAttempts: deploymentRetryPolicyFor('deploy').maxAttempts,
+            })
+
+            await this.deploymentRepository.insertLog(replay.id, {
+                level: 'info',
+                message: `Replay of successful deployment '${id}' queued from its sealed manifest`,
+                phase: 'queued',
+                step: 'replay',
+                stage: 'replay',
+                correlationId,
+                metadata: {
+                    structured: true,
+                    replayOf: id,
+                    ...(reason ? { reason } : {}),
+                },
+            })
+
+            return {
+                deploymentId: replay.id,
+                message: replayRequiresApproval
+                    ? 'Replay deployment is waiting for production approval'
+                    : 'Replay deployment queued successfully',
+            }
+        })
+    }
+
+    /**
+     * C02 — roll back to the release a specific SEALED manifest recorded.
+     *
+     * The manifest must belong to a successful deployment of the same service and the
+     * target's working manifest must equal it. The revert itself is delegated to
+     * `rollbackDeployment`, so B02's policy, schedule and approval gates stay in force;
+     * a missing/tampered/foreign manifest is a typed 409.
+     */
+    rollbackFromManifest(
+        fromDeploymentId: string,
+        manifestId: string,
+        userId: string,
+        reason?: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        return attempt(async () => {
+            const from = await this.getDeploymentByIdRun(fromDeploymentId)
+            await this.assertDeploymentServiceAccess(
+                from.serviceId,
+                userId,
+                ['owner', 'maintainer', 'deployer'],
+                actorPlatformRole
+            )
+
+            const sealed =
+                await this.deploymentRepository.findDeploymentManifestById(
+                    manifestId
+                )
+            if (sealed === null) {
+                throw new DeploymentManifestMissing({
+                    reason: `manifest_missing: no sealed release manifest '${manifestId}' exists`,
+                })
+            }
+            if (sealed.serviceId !== from.serviceId) {
+                throw new DeploymentManifestForeign({
+                    reason: `manifest_foreign: sealed manifest '${manifestId}' belongs to service '${sealed.serviceId}', not '${from.serviceId}'`,
+                })
+            }
+
+            const target = await this.deploymentRepository.findById(
+                sealed.deploymentId
+            )
+            if (target === null) {
+                throw new DeploymentManifestMissing({
+                    reason: `manifest_missing: sealed manifest '${manifestId}' names deployment '${sealed.deploymentId}', which no longer exists`,
+                })
+            }
+            const verification = verifyDeploymentManifest(sealed, target)
+            if (!verification.ok) {
+                throw manifestRefusalOf(verification)
+            }
+            if (target.status !== 'success') {
+                throw new RuntimeConflict({
+                    reason: `Target deployment status is '${target.status}', must be 'success' to roll back to`,
+                })
+            }
+            if (!target.containerImage?.trim()) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${sealed.deploymentId}' has no recorded container image; rollback cannot replay it`,
+                })
+            }
+
+            return await this.host.runUnwrapped(
+                this.rollbackDeployment(
+                    fromDeploymentId,
+                    sealed.deploymentId,
+                    userId,
+                    reason,
+                    actorPlatformRole
+                )
+            )
+        })
+    }
+
+    /**
+     * C02 — the deployment passport: actor, outcome, sealed manifest, plan, approvals,
+     * scan, attempts and a deterministic timeline.
+     *
+     * A missing/tampered/foreign manifest is a `manifestRefusal` on the read model, NOT
+     * a thrown error: the screen still explains what happened. Only an unknown
+     * deployment is a 404 (the caller asserts read access first).
+     */
+    getDeploymentPassport(deploymentId: string) {
+        return attempt(async () => {
+            const deployment = await this.getDeploymentByIdRun(deploymentId)
+            const [manifest, jobs, approval, votes, logs] = await Promise.all([
+                this.deploymentRepository.findDeploymentManifest(deploymentId),
+                this.host.runUnwrapped(
+                    this.queue.listQueueJobs({
+                        deploymentId,
+                        limit: 20,
+                        offset: 0,
+                    })
+                ),
+                this.deploymentRepository.findApproval(deploymentId),
+                this.deploymentRepository.listApprovalVotes(deploymentId),
+                this.deploymentRepository.findLogs(deploymentId, 200, 0),
+            ])
+            return buildDeploymentPassport({
+                deployment,
+                manifest,
+                jobs: jobs.items,
+                approval,
+                votes,
+                logs,
+            })
+        })
+    }
+
     getRollbackHistory(deploymentId: string) {
         return attempt(async () => {
             await this.getDeploymentByIdRun(deploymentId) // verify exists
@@ -6867,6 +7304,9 @@ export class DeploymentServiceImpl {
                 existing.payload.context
             )
             const isRollback = existing.type === 'rollback'
+            // C02: a queued replay already carries the sealed artifact; the worker
+            // skips the build for this flag and the executor must replay, not build.
+            const isReplay = existing.payload.context?.replay === true
             const targetDeploymentId = isRollback
                 ? this.getResultString(
                       existing.payload.context,
@@ -6886,7 +7326,7 @@ export class DeploymentServiceImpl {
                 this.workflow
                     .deployFromManifest({
                         deploymentId,
-                        mode: isRollback ? 'replay' : 'build',
+                        mode: isRollback || isReplay ? 'replay' : 'build',
                         ...(targetDeploymentId ? { targetDeploymentId } : {}),
                         result: input.result,
                         context: existing.payload.context,

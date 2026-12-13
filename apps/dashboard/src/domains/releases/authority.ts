@@ -35,3 +35,19 @@ export function releaseAuthority(
         canBreakGlass: role === 'owner',
     }
 }
+
+/**
+ * Whether this caller may replay a release from its sealed manifest.
+ *
+ * Replay is a deploy: it needs the same project role as starting a release, and only
+ * a settled success has a manifest to copy. An unknown role yields an authority with
+ * `canDeploy: false`, so the control is hidden rather than guessed.
+ */
+export function canReplayRelease(
+    release: { status: string; inFlight: boolean },
+    authority: ReleaseAuthority
+): boolean {
+    return (
+        release.status === 'success' && !release.inFlight && authority.canDeploy
+    )
+}

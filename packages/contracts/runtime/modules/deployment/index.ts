@@ -62,6 +62,11 @@ import {
     deploymentListCompiledPlanSnapshotsContract,
 } from './plan-snapshot'
 import {
+    deploymentPassportContract,
+    deploymentReplayContract,
+    deploymentRollbackFromManifestContract,
+} from './passport'
+import {
     deploymentPreviewSleepContract,
     deploymentPreviewWakeContract,
 } from './preview-lifecycle'
@@ -158,6 +163,9 @@ export const deploymentContract = oc
         streamsList: deploymentStreamsListContract,
         streamFindById: deploymentStreamFindByIdContract,
         retry: deploymentRetryContract,
+        replay: deploymentReplayContract,
+        rollbackFromManifest: deploymentRollbackFromManifestContract,
+        getPassport: deploymentPassportContract,
         probeHealth: deploymentProbeHealthContract,
         getApproval: deploymentGetApprovalContract,
         listPendingApprovals: deploymentListPendingApprovalsContract,
@@ -223,6 +231,7 @@ export * from './preview-lifecycle'
 export * from './stream'
 export * from './provenance'
 export * from './plan-snapshot'
+export * from './passport'
 export * from './compiler'
 export * from './queue'
 export * from './retry-policy'

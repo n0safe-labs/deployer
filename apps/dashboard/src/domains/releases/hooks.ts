@@ -94,6 +94,18 @@ export function useReleaseLogs(
 }
 
 /**
+ * One release's passport: the sealed manifest, its timeline, attempts and the
+ * comparison against the previous successful release. Read on open, not polled —
+ * the seal does not change, so the sheet re-reads only when it is opened again.
+ */
+export function useReleasePassport(id: string, options: { enabled: boolean }) {
+    return useQuery({
+        ...orpc.releases.passport.queryOptions({ input: { params: { id } } }),
+        enabled: options.enabled,
+    })
+}
+
+/**
  * Diagnose a failed release from its recorded error, recent logs and metadata.
  *
  * On demand, not polled: the answer is deterministic advice, and the button is
@@ -270,6 +282,27 @@ export function useRollbackRelease(
                         ? {}
                         : { reason: input.reason }),
                 },
+            }),
+        invalidate: ALL,
+        onSuccess: (started) => options.onStarted?.(started.id),
+    })
+}
+
+/**
+ * Queue a release again from its sealed manifest. Nothing is rebuilt: the runtime
+ * copies the sealed plan and starts a new release, whose id `onStarted` opens.
+ */
+export function useReplayRelease(
+    options: { onStarted?: (id: string) => void } = {}
+) {
+    return useMutationToast({
+        label: 'Replay deployment',
+        success: 'Replay requested',
+        mutationFn: (input: { id: string; reason?: string }) =>
+            orpcClient.releases.replay({
+                params: { id: input.id },
+                body:
+                    input.reason === undefined ? {} : { reason: input.reason },
             }),
         invalidate: ALL,
         onSuccess: (started) => options.onStarted?.(started.id),

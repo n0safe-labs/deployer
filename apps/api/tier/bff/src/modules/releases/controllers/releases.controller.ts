@@ -192,6 +192,47 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.replay)
+    replay() {
+        return procedure(bffContract.releases.replay)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                const body = input.body ?? {}
+                return yield* releases.replay(input.params.id, body.reason)
+            })
+    }
+
+    @Implement(bffContract.releases.rollbackFromManifest)
+    rollbackFromManifest() {
+        return procedure(bffContract.releases.rollbackFromManifest)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.rollbackFromManifest(
+                    input.params.id,
+                    input.body.manifestId,
+                    input.body.reason
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.passport)
+    passport() {
+        return procedure(bffContract.releases.passport)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ context, input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.getPassport(
+                    input.params.id,
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
     @Implement(bffContract.releases.promote)
     promote() {
         return procedure(bffContract.releases.promote)

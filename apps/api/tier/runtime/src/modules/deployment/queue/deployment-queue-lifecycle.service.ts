@@ -27,12 +27,17 @@ import {
 } from '../services/environment-references'
 
 import {
+    DeploymentJobConflict,
+    type DeploymentJobLedgerShape,
+} from './deployment-job-ledger'
+import {
     LIVE_PROJECT_JOB_TYPES,
     projectConcurrencyConflict,
     resolveGlobalConcurrency,
     resolveProjectConcurrencyLimit,
     type ProjectConcurrencySnapshot,
 } from './deployment-queue-concurrency'
+import { InMemoryDeploymentJobLedger } from './repositories/in-memory-deployment-job-ledger'
 
 import type { DeploymentQueueEventService } from './deployment-queue-event.service'
 import type {
@@ -58,6 +63,12 @@ export type DeploymentQueueProjectLimitResolver = (input: {
  */
 export type DeploymentQueueLifecycleOptions = {
     readonly projectLimit?: DeploymentQueueProjectLimitResolver
+    /**
+     * C02: the attempt ledger beside the durable queue. Absent means an in-memory
+     * ledger, so a unit construction that does not care about history is
+     * unchanged; the app binds the Postgres implementation.
+     */
+    readonly jobLedger?: DeploymentJobLedgerShape
 }
 
 /** Interval between lease reaps and claimable-job announcements. */
@@ -89,7 +100,8 @@ function resolveQueueJobRetentionMs(): number {
  * cadence (`run`) returns expired leases to the pool and re-announces every job that is claimable.
  *
  * A method fails with `DbError` when the table refuses, with `RuntimeNotFound` when a dead letter is
- * unknown, and an enqueue with `RuntimeConflict` when its project is already at its deployment limit.
+ * unknown, an enqueue with `RuntimeConflict` when its project is already at its deployment limit, and
+ * a completion that arrives after the lease is gone with `DeploymentJobConflict` (`stale_job_result`).
  */
 export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     /**
@@ -152,7 +164,10 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
         workerId: string,
         lockToken: string,
         result: Record<string, unknown> | undefined
-    ) => Effect.Effect<DeploymentQueueTransitionResult | null, DbError>
+    ) => Effect.Effect<
+        DeploymentQueueTransitionResult | null,
+        DbError | DeploymentJobConflict
+    >
     readonly failQueueJob: (
         jobId: string,
         input: DeploymentQueueFailInput
@@ -230,12 +245,16 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
     )
     /** One fiber per re-queued job, waiting for the moment it becomes claimable again. */
     private readonly retryFibers = new Map<string, Fiber.Fiber<void>>()
+    /** Every claim is recorded here before its job is announced to the worker. */
+    private readonly ledger: DeploymentJobLedgerShape
 
     constructor(
         private readonly queue: DeploymentQueueRepositoryShape,
         private readonly events: Pick<DeploymentQueueEventService, 'emit'>,
         private readonly options: DeploymentQueueLifecycleOptions = {}
-    ) {}
+    ) {
+        this.ledger = options.jobLedger ?? new InMemoryDeploymentJobLedger()
+    }
 
     readonly jobQueued = Stream.fromPubSub(this.queuedChannel)
     readonly jobCancelled = Stream.fromPubSub(this.cancelledChannel)
@@ -265,6 +284,80 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             serviceId: job.payload.serviceId,
             projectId: job.payload.projectId,
         }
+    }
+
+    /**
+     * C02: record the claimed attempt BEFORE the worker is told about the job.
+     * A ledger write failure fails the claim, so no unrecorded attempt ever runs;
+     * the queue lease expires and the job becomes claimable again. A queue job
+     * without a deployment (housekeeping) has no ledger row — the schema makes
+     * `deployment_id` mandatory, so that is a named skip, never a silent one.
+     */
+    private recordClaim(job: DeploymentQueueJob): Effect.Effect<void, DbError> {
+        return Effect.suspend(() => {
+            const deploymentId = job.payload.deploymentId
+            const lockToken = job.lockToken
+            if (
+                deploymentId === undefined ||
+                deploymentId.length === 0 ||
+                lockToken === null
+            ) {
+                return Effect.logWarning(
+                    `Queue job '${job.id}' has no deployment id or lock token; its claim was not recorded in the attempt ledger`
+                )
+            }
+            return this.ledger
+                .claim({
+                    deploymentId,
+                    queueJobId: job.id,
+                    idempotencyKey: job.idempotencyKey,
+                    type: job.type,
+                    attempt: job.attempts + 1,
+                    maxAttempts: job.maxAttempts,
+                    availableAt: job.availableAt,
+                    leaseOwner: job.workerId ?? 'unknown-worker',
+                    lockToken,
+                    ...(job.leaseExpiresAt === null
+                        ? {}
+                        : { leaseExpiresAt: job.leaseExpiresAt }),
+                })
+                .pipe(Effect.asVoid)
+        })
+    }
+
+    /**
+     * C02: the queue heartbeat is authoritative; the ledger update only mirrors
+     * it, so a ledger failure is logged and never turns a held lease into a
+     * failed heartbeat.
+     */
+    private recordHeartbeat(
+        job: DeploymentQueueJob,
+        input: DeploymentQueueHeartbeatInput
+    ): Effect.Effect<void> {
+        return this.ledger
+            .heartbeat({
+                queueJobId: job.id,
+                leaseOwner: input.workerId,
+                lockToken: input.lockToken,
+                ...(job.lastHeartbeatAt === null
+                    ? {}
+                    : { heartbeatAt: job.lastHeartbeatAt }),
+                leaseExpiresAt: job.leaseExpiresAt,
+            })
+            .pipe(
+                Effect.flatMap((attempt) =>
+                    attempt === null
+                        ? Effect.logWarning(
+                              `Attempt ledger heartbeat found no live row for queue job '${job.id}'`
+                          )
+                        : Effect.void
+                ),
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `Attempt ledger heartbeat failed for queue job '${job.id}': ${Cause.pretty(cause)}`
+                    )
+                )
+            )
     }
 
     private announceClaim(job: DeploymentQueueJob): Effect.Effect<void> {
@@ -328,6 +421,22 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
         return Effect.gen({ self: this }, function* () {
             const released = yield* this.queue.reapExpiredLeases(now)
             for (const job of released) {
+                // C02: the queue released the job, so THIS attempt is over. The
+                // ledger is scoped by queue job id; the reaped row has already had
+                // its lock token cleared, which is why the guard is the lease time.
+                yield* this.ledger
+                    .expire({
+                        queueJobId: job.id,
+                        at: now.toISOString(),
+                        reason: 'Execution lease expired — worker lost; the attempt is closed',
+                    })
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `Attempt ledger expire failed for queue job '${job.id}': ${Cause.pretty(cause)}`
+                            )
+                        )
+                    )
                 this.events.emit(
                     'jobFailed',
                     { queue: 'deployment' },
@@ -403,6 +512,21 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             const job = yield* this.queue.cancel(jobId, reason)
             if (job === null) return null
             yield* this.clearRetry(job.id)
+            // C02: the queue cancel is authoritative; closing the live attempt is
+            // bookkeeping, so a ledger blip is logged and the cancellation stands.
+            yield* this.ledger
+                .cancel({
+                    queueJobId: job.id,
+                    reason,
+                    cancelledAt: job.updatedAt,
+                })
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `Attempt ledger cancel failed for queue job '${job.id}': ${Cause.pretty(cause)}`
+                        )
+                    )
+                )
             PubSub.publishUnsafe(job)(this.cancelledChannel)
             return job
         })
@@ -551,6 +675,10 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
     ): ReturnType<DeploymentQueueLifecycleShape['claimQueueJobs']> {
         return Effect.gen({ self: this }, function* () {
             const claimed = yield* this.queue.claim(input)
+            // Record the whole batch BEFORE announcing any of it: a ledger failure
+            // then leaves every claimed row for the lease reaper, and no worker
+            // hears about a job whose attempt was not recorded.
+            for (const job of claimed) yield* this.recordClaim(job)
             for (const job of claimed) yield* this.announceClaim(job)
             return { claimed }
         })
@@ -567,7 +695,10 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 idempotencyKey,
                 input
             )
-            if (job !== null) yield* this.announceClaim(job)
+            if (job !== null) {
+                yield* this.recordClaim(job)
+                yield* this.announceClaim(job)
+            }
             return job
         })
     }
@@ -579,6 +710,8 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
         return Effect.gen({ self: this }, function* () {
             const job = yield* this.queue.heartbeat(jobId, input)
             if (job === null) return null
+
+            yield* this.recordHeartbeat(job, input)
 
             this.events.emit(
                 'jobHeartbeat',
@@ -613,7 +746,27 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 lockToken,
                 result
             )
-            if (job === null) return null
+            // C02: a stale worker is visibly refused. The queue wrote nothing, so
+            // the ledger must write nothing either; the attempt belongs to whoever
+            // re-claimed the job (or to its terminal transition).
+            if (job === null) {
+                return yield* new DeploymentJobConflict(
+                    `Queue job '${jobId}' is no longer held by worker '${workerId}' (lock token '${lockToken}'); the completion was refused and nothing was written (stale_job_result).`,
+                    { queueJobId: jobId, lockToken }
+                )
+            }
+
+            // The queue row now says succeeded. The attempt row is finalized with
+            // the same lock token; if it is already terminal (a cancel or a reap
+            // won the race), the ledger refuses with the typed conflict instead of
+            // overwriting that terminal state.
+            yield* this.ledger.complete({
+                queueJobId: job.id,
+                lockToken,
+                outcome: 'succeeded',
+                ...(result === undefined ? {} : { result }),
+                completedAt: job.completedAt ?? job.updatedAt,
+            })
 
             this.events.emit(
                 'jobCompleted',
@@ -636,6 +789,28 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             const outcome = yield* this.queue.fail(jobId, input)
             if (outcome === null) return null
             const { job, movedToDeadLetter, deadLetterJob } = outcome
+
+            // C02: a retryable failure still ends THIS attempt. The next claim
+            // opens a new ledger row; the queue row is the one that is re-queued.
+            // The queue failure is authoritative, so a ledger refusal is logged
+            // rather than turning a recorded failure into an error.
+            yield* this.ledger
+                .fail({
+                    queueJobId: job.id,
+                    lockToken: input.lockToken,
+                    error: input.error,
+                    outcome: movedToDeadLetter
+                        ? 'dead_lettered'
+                        : 'retry_scheduled',
+                    completedAt: job.completedAt ?? job.updatedAt,
+                })
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `Attempt ledger failure write refused for queue job '${job.id}': ${Cause.pretty(cause)}`
+                        )
+                    )
+                )
 
             this.events.emit(
                 'jobFailed',
@@ -673,6 +848,17 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 const result = yield* this.cancelQueueJob(job.id, reason)
                 if (result !== null) cancelled.push(result)
             }
+            // C02: cover an attempt whose queue row was already terminal/pruned;
+            // the per-job cancels above already closed the normal case.
+            yield* this.ledger
+                .cancel({ deploymentId, reason })
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `Attempt ledger deployment cancel failed for '${deploymentId}': ${Cause.pretty(cause)}`
+                        )
+                    )
+                )
             return cancelled
         })
     }

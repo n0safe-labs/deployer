@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { releaseAuthority, type ReleaseProjectRole } from './authority'
+import {
+    canReplayRelease,
+    releaseAuthority,
+    type ReleaseProjectRole,
+} from './authority'
 
 describe('releaseAuthority', () => {
     it('lets an owner deploy, approve and break glass', () => {
@@ -58,5 +62,57 @@ describe('releaseAuthority', () => {
             )
             expect(authority.canBreakGlass).toBe(role === 'owner')
         }
+    })
+})
+
+describe('canReplayRelease', () => {
+    it('offers replay only for a settled success the caller may deploy', () => {
+        expect(
+            canReplayRelease(
+                { status: 'success', inFlight: false },
+                releaseAuthority('deployer')
+            )
+        ).toBe(true)
+        expect(
+            canReplayRelease(
+                { status: 'success', inFlight: false },
+                releaseAuthority('owner')
+            )
+        ).toBe(true)
+    })
+
+    it('fails closed while the release is still moving', () => {
+        expect(
+            canReplayRelease(
+                { status: 'success', inFlight: true },
+                releaseAuthority('deployer')
+            )
+        ).toBe(false)
+    })
+
+    it('refuses a release that did not settle successfully', () => {
+        for (const status of ['failed', 'cancelled', 'building', 'queued']) {
+            expect(
+                canReplayRelease(
+                    { status, inFlight: false },
+                    releaseAuthority('deployer')
+                )
+            ).toBe(false)
+        }
+    })
+
+    it('refuses a member and an unknown role', () => {
+        expect(
+            canReplayRelease(
+                { status: 'success', inFlight: false },
+                releaseAuthority('member')
+            )
+        ).toBe(false)
+        expect(
+            canReplayRelease(
+                { status: 'success', inFlight: false },
+                releaseAuthority(null)
+            )
+        ).toBe(false)
     })
 })

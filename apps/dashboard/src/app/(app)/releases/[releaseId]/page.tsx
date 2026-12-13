@@ -54,7 +54,10 @@ import {
 import { useCan } from '@/domains/access/use-can'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
-import { releaseAuthority } from '@/domains/releases/authority'
+import {
+    canReplayRelease,
+    releaseAuthority,
+} from '@/domains/releases/authority'
 import { ApprovalVotes } from '@/domains/releases/components/approval-votes'
 import {
     useApproveRelease,
@@ -69,6 +72,7 @@ import {
     useReleaseLogs,
     useReleaseLogStream,
     useReleaseQueueJob,
+    useReplayRelease,
     useLiveUsage,
     useRetryRelease,
     useRollbackRelease,
@@ -78,7 +82,6 @@ import {
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
-    releaseRedeployable,
     releaseTitle,
     shortCommit,
     sourceLabel,
@@ -89,6 +92,7 @@ import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
 import { useNow } from '@/lib/use-now'
 
+import { PassportSheet } from './_components/passport-sheet'
 import { ReplicasPanel } from './_components/replicas-panel'
 
 /** The role read failed, so a project decision must wait rather than guess the answer. */
@@ -213,7 +217,9 @@ function ReleaseView({
     const [cancelReason, setCancelReason] = useState('')
     const [rollbackOpen, setRollbackOpen] = useState(false)
     const [rollbackReason, setRollbackReason] = useState('')
-    const [redeployOpen, setRedeployOpen] = useState(false)
+    const [replayOpen, setReplayOpen] = useState(false)
+    const [replayReason, setReplayReason] = useState('')
+    const [passportOpen, setPassportOpen] = useState(false)
     const [targetId, setTargetId] = useState('')
     const [approveOpen, setApproveOpen] = useState(false)
     const [approveComment, setApproveComment] = useState('')
@@ -239,9 +245,10 @@ function ReleaseView({
             open(started)
         },
     })
-    const redeploy = useRollbackRelease({
+    const replay = useReplayRelease({
         onStarted: (started) => {
-            setRedeployOpen(false)
+            setReplayOpen(false)
+            setReplayReason('')
             open(started)
         },
     })
@@ -446,6 +453,14 @@ function ReleaseView({
                             <RefreshCw aria-hidden />
                             Refresh
                         </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setPassportOpen(true)
+                            }}
+                        >
+                            Passport
+                        </Button>
                         {release.status === 'failed' ? (
                             <Button
                                 variant="secondary"
@@ -481,15 +496,14 @@ function ReleaseView({
                                 {`Roll back to ${chosenTarget.name}`}
                             </Button>
                         ) : null}
-                        {releaseRedeployable(release) &&
-                        (authority.canDeploy || !promotion.roleKnown) ? (
+                        {canReplayRelease(release, authority) ? (
                             <Button
                                 variant="secondary"
                                 onClick={() => {
-                                    setRedeployOpen(true)
+                                    setReplayOpen(true)
                                 }}
                             >
-                                Redeploy this build
+                                Replay this build
                             </Button>
                         ) : null}
                         {release.status === 'success' &&
@@ -1248,21 +1262,51 @@ function ReleaseView({
                 </Field>
             </ConfirmDialog>
 
-            <ConfirmDialog
-                open={redeployOpen}
-                onOpenChange={setRedeployOpen}
-                title={`Redeploy ${releaseTitle(release)}?`}
-                consequence="The runtime deploys this exact image again; nothing is rebuilt."
-                confirmLabel="Redeploy this build"
-                destructive={false}
-                onConfirm={() =>
-                    redeploy.mutateAsync({
-                        id: release.id,
-                        targetId: release.id,
-                        reason: 'Redeploy requested from the release detail',
-                    })
+            <FormSheet
+                open={replayOpen}
+                onOpenChange={(next) => {
+                    setReplayOpen(next)
+                    if (!next) setReplayReason('')
+                }}
+                title={`Replay ${releaseTitle(release)}`}
+                description="The runtime copies this deployment's sealed manifest and queues it again. Nothing is rebuilt."
+                submitLabel="Replay this build"
+                pending={replay.pending}
+                error={
+                    replay.error === null
+                        ? undefined
+                        : errorMessage(replay.error)
                 }
-                pending={redeploy.pending}
+                onSubmit={(event) => {
+                    event.preventDefault()
+                    replay.mutate({
+                        id: release.id,
+                        ...(replayReason.trim() === ''
+                            ? {}
+                            : { reason: replayReason.trim() }),
+                    })
+                }}
+            >
+                <Field
+                    label="Reason"
+                    optional
+                    hint="Stored with the replay, so the record says why."
+                >
+                    <Textarea
+                        rows={3}
+                        maxLength={500}
+                        value={replayReason}
+                        onChange={(event) => {
+                            setReplayReason(event.target.value)
+                        }}
+                    />
+                </Field>
+            </FormSheet>
+
+            <PassportSheet
+                release={release}
+                open={passportOpen}
+                onOpenChange={setPassportOpen}
             />
 
             <ConfirmDialog

@@ -70,6 +70,7 @@ import {
     deploymentStreams,
     environmentPromotions,
 } from '@deployer/nest-schema/global/runtime/deployment'
+import { deploymentManifests } from '@deployer/nest-schema/global/runtime/deployment-manifest'
 import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
 import { dockerImageSboms } from '@deployer/nest-schema/global/runtime/docker-security-scan'
 import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
@@ -109,6 +110,8 @@ import {
     environmentPlacementAllows,
     placementNamesOf,
 } from '../services/environment-placement'
+
+import { sealDeploymentManifest } from './deployment-manifest.repository'
 
 import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
 import type { DynamicEnvironmentRow } from '../services/dynamic-environment'
@@ -163,6 +166,13 @@ type DeploymentCreateInput = {
     /** DEPLOY-003: persisted before the job is enqueued. */
     releaseManifest?: DeploymentRow['releaseManifest']
     metadata?: DeploymentRow['metadata']
+    /**
+     * C02 replay: a replayed attempt runs the image the source attempt recorded, so the
+     * row must carry it before the executor reads the manifest. A build populates these
+     * later through `persistBuildArtifacts`, exactly as before.
+     */
+    containerImage?: string | null
+    imageDigest?: string | null
     /**
      * PROJ-089: a production attempt that requires approval is created PARKED; every
      * other attempt starts as `queued` (the queue owns it from here).
@@ -1905,6 +1915,8 @@ export class DeploymentRepository {
                 sourceType: data.sourceType,
                 sourceConfig: data.sourceConfig ?? null,
                 releaseManifest: data.releaseManifest ?? null,
+                containerImage: data.containerImage ?? null,
+                imageDigest: data.imageDigest ?? null,
                 metadata: data.metadata ?? null,
                 createdAt: new Date(),
                 updatedAt: new Date(),
@@ -1914,6 +1926,11 @@ export class DeploymentRepository {
         if (!created) {
             return null
         }
+
+        // C02: the sealed row is written in the SAME transaction as the attempt. A
+        // restart between trigger and execution then has a verified manifest, not only
+        // the mutable working copy, and a replay never has to rebuild one.
+        await sealDeploymentManifest(tx, created)
 
         await tx.insert(localEventOutbox).values({
             id: randomUUID(),
@@ -1966,6 +1983,26 @@ export class DeploymentRepository {
         }
 
         return created
+    }
+
+    /** C02: the sealed manifest of one attempt, or null when the row predates the seal. */
+    async findDeploymentManifest(deploymentId: string) {
+        const [row] = await this.databaseService.db
+            .select()
+            .from(deploymentManifests)
+            .where(eq(deploymentManifests.deploymentId, deploymentId))
+            .limit(1)
+        return row ?? null
+    }
+
+    /** C02: a sealed manifest by its own id, used by rollback-from-manifest. */
+    async findDeploymentManifestById(manifestId: string) {
+        const [row] = await this.databaseService.db
+            .select()
+            .from(deploymentManifests)
+            .where(eq(deploymentManifests.id, manifestId))
+            .limit(1)
+        return row ?? null
     }
 
     async updateStatus(
@@ -2424,7 +2461,6 @@ export class DeploymentRepository {
             metadata?: DeploymentRow['metadata']
         }
     ) {
-        const db = this.databaseService.db
         const updates: Partial<typeof deployments.$inferInsert> = {
             updatedAt: new Date(),
         }
@@ -2470,15 +2506,31 @@ export class DeploymentRepository {
             updates.metadata = data.metadata
         }
 
-        const [row] = await db
-            .update(deployments)
-            .set(updates)
-            .where(
-                data.status === undefined
-                    ? eq(deployments.id, id)
-                    : and(eq(deployments.id, id), deploymentNotTerminal())
-            )
-            .returning()
+        const row = await this.inTransaction(async (tx: GlobalDatabase) => {
+            const [updated] = await tx
+                .update(deployments)
+                .set(updates)
+                .where(
+                    data.status === undefined
+                        ? eq(deployments.id, id)
+                        : and(eq(deployments.id, id), deploymentNotTerminal())
+                )
+                .returning()
+
+            if (!updated) return null
+
+            // C02: the artifact columns are part of the sealed identity. A build that
+            // recorded an image re-seals the manifest row from the SAME transaction, so
+            // the passport/replay never see a seal that predates the bytes it describes.
+            if (
+                data.containerImage !== undefined ||
+                data.imageDigest !== undefined
+            ) {
+                await sealDeploymentManifest(tx, updated)
+            }
+
+            return updated
+        })
 
         return row ? toDto(row) : null
     }
@@ -2503,6 +2555,54 @@ export class DeploymentRepository {
     }
 
     /**
+     * The ONE path that mutates a deployment's persisted release manifest.
+     *
+     * Every merge (artifact, supply chain, schema migration, builder selection, patches,
+     * image GC) reads the row, writes the merged working copy and re-seals the
+     * `deployment_manifests` row with the same body, integrity hash and extracted
+     * columns — in ONE transaction. A merge that bypassed this would leave the sealed
+     * row describing an older plan, and verification would (correctly) call the
+     * deployment tampered.
+     */
+    private async mergeReleaseManifest(
+        id: string,
+        merge: (manifest: Record<string, unknown>) => {
+            manifest: Record<string, unknown>
+            imageDigest?: string
+        }
+    ): Promise<void> {
+        await this.inTransaction(async (tx: GlobalDatabase) => {
+            const [row] = await tx
+                .select()
+                .from(deployments)
+                .where(eq(deployments.id, id))
+                .limit(1)
+            if (!row) return
+
+            const current = isRecord(row.releaseManifest)
+                ? row.releaseManifest
+                : {}
+            const merged = merge(current)
+
+            await tx
+                .update(deployments)
+                .set({
+                    releaseManifest: merged.manifest,
+                    ...(merged.imageDigest === undefined
+                        ? {}
+                        : { imageDigest: merged.imageDigest }),
+                    updatedAt: new Date(),
+                })
+                .where(eq(deployments.id, id))
+
+            await sealDeploymentManifest(tx, row, {
+                manifest: merged.manifest,
+                imageDigest: merged.imageDigest,
+            })
+        })
+    }
+
+    /**
      * Record the pushed artifact's digest inside the deployment's release manifest.
      *
      * The manifest is sealed before the build (DEPLOY-003), so the digest cannot be
@@ -2516,26 +2616,10 @@ export class DeploymentRepository {
         id: string,
         artifact: { image: string; digest: string; recordedAt: string }
     ): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ releaseManifest: deployments.releaseManifest })
-            .from(deployments)
-            .where(eq(deployments.id, id))
-            .limit(1)
-        if (!row) {
-            return
-        }
-        const manifest = isRecord(row.releaseManifest)
-            ? row.releaseManifest
-            : {}
-        await db
-            .update(deployments)
-            .set({
-                releaseManifest: { ...manifest, artifact },
-                imageDigest: artifact.digest,
-                updatedAt: new Date(),
-            })
-            .where(eq(deployments.id, id))
+        await this.mergeReleaseManifest(id, (manifest) => ({
+            manifest: { ...manifest, artifact },
+            imageDigest: artifact.digest,
+        }))
     }
 
     /**
@@ -2546,23 +2630,9 @@ export class DeploymentRepository {
         id: string,
         evidence: SupplyChainEvidence
     ): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ releaseManifest: deployments.releaseManifest })
-            .from(deployments)
-            .where(eq(deployments.id, id))
-            .limit(1)
-        if (!row) return
-        const manifest = isRecord(row.releaseManifest)
-            ? row.releaseManifest
-            : {}
-        await db
-            .update(deployments)
-            .set({
-                releaseManifest: { ...manifest, supplyChain: evidence },
-                updatedAt: new Date(),
-            })
-            .where(eq(deployments.id, id))
+        await this.mergeReleaseManifest(id, (manifest) => ({
+            manifest: { ...manifest, supplyChain: evidence },
+        }))
     }
 
     /** C10: one row per image/digest/format; a rebuild of the same bytes updates the evidence. */
@@ -2638,29 +2708,13 @@ export class DeploymentRepository {
         id: string,
         migration: { command: string; ranAt: string; exitCode: number }
     ): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ releaseManifest: deployments.releaseManifest })
-            .from(deployments)
-            .where(eq(deployments.id, id))
-            .limit(1)
-        if (!row) {
-            return
-        }
-        const manifest = isRecord(row.releaseManifest)
-            ? row.releaseManifest
-            : {}
-        await db
-            .update(deployments)
-            .set({
-                releaseManifest: {
-                    ...manifest,
-                    schemaMigrated: true,
-                    schemaMigration: migration,
-                },
-                updatedAt: new Date(),
-            })
-            .where(eq(deployments.id, id))
+        await this.mergeReleaseManifest(id, (manifest) => ({
+            manifest: {
+                ...manifest,
+                schemaMigrated: true,
+                schemaMigration: migration,
+            },
+        }))
     }
 
     /**
@@ -2679,29 +2733,15 @@ export class DeploymentRepository {
             recordedAt: string
         }
     ): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ releaseManifest: deployments.releaseManifest })
-            .from(deployments)
-            .where(eq(deployments.id, id))
-            .limit(1)
-        if (!row) {
-            return
-        }
-        const manifest = isRecord(row.releaseManifest)
-            ? row.releaseManifest
-            : {}
-        const plan = isRecord(manifest.plan) ? manifest.plan : {}
-        await db
-            .update(deployments)
-            .set({
-                releaseManifest: {
+        await this.mergeReleaseManifest(id, (manifest) => {
+            const plan = isRecord(manifest.plan) ? manifest.plan : {}
+            return {
+                manifest: {
                     ...manifest,
                     plan: { ...plan, resolvedBuilder: selection },
                 },
-                updatedAt: new Date(),
-            })
-            .where(eq(deployments.id, id))
+            }
+        })
     }
 
     /**
@@ -2720,25 +2760,9 @@ export class DeploymentRepository {
             recordedAt: string
         }
     ): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ releaseManifest: deployments.releaseManifest })
-            .from(deployments)
-            .where(eq(deployments.id, id))
-            .limit(1)
-        if (!row) {
-            return
-        }
-        const manifest = isRecord(row.releaseManifest)
-            ? row.releaseManifest
-            : {}
-        await db
-            .update(deployments)
-            .set({
-                releaseManifest: { ...manifest, patches },
-                updatedAt: new Date(),
-            })
-            .where(eq(deployments.id, id))
+        await this.mergeReleaseManifest(id, (manifest) => ({
+            manifest: { ...manifest, patches },
+        }))
     }
 
     async delete(id: string) {
@@ -3394,28 +3418,13 @@ export class DeploymentRepository {
         prunedAt: Date
     ): Promise<void> {
         if (ids.length === 0) return
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                id: deployments.id,
-                releaseManifest: deployments.releaseManifest,
-            })
-            .from(deployments)
-            .where(inArray(deployments.id, [...ids]))
-        for (const row of rows) {
-            const manifest = isRecord(row.releaseManifest)
-                ? row.releaseManifest
-                : {}
-            await db
-                .update(deployments)
-                .set({
-                    releaseManifest: {
-                        ...manifest,
-                        imagePrunedAt: prunedAt.toISOString(),
-                    },
-                    updatedAt: new Date(),
-                })
-                .where(eq(deployments.id, row.id))
+        for (const id of ids) {
+            await this.mergeReleaseManifest(id, (manifest) => ({
+                manifest: {
+                    ...manifest,
+                    imagePrunedAt: prunedAt.toISOString(),
+                },
+            }))
         }
     }
 

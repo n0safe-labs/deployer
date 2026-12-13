@@ -87,6 +87,7 @@ import {
     evaluateComposeReviewGate,
     type ComposeReviewGateRow,
 } from './compose-review.gate'
+import { DeploymentJobConflict } from './deployment-job-ledger'
 import {
     resolveGlobalConcurrency,
     resolveProjectConcurrencyLimit,
@@ -376,7 +377,9 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             Effect.as(true),
                             Effect.catch((error) =>
                                 isLostLease(error)
-                                    ? Effect.succeed(false)
+                                    ? Effect.logWarning(
+                                          `Completion for queue job '${claimed.id}' was refused: the lease was lost, so no success was recorded`
+                                      ).pipe(Effect.as(false))
                                     : Effect.fail(error)
                             )
                         ),
@@ -423,7 +426,9 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         Effect.as(true),
                         Effect.catch((cause) =>
                             isLostLease(cause)
-                                ? Effect.succeed(false)
+                                ? Effect.logWarning(
+                                      `Failure write for queue job '${claimed.id}' was refused: the lease was lost, so no attempt was overwritten`
+                                  ).pipe(Effect.as(false))
                                 : Effect.fail(cause)
                         )
                     ),
@@ -1058,13 +1063,21 @@ function executeJob(
 > {
     return Effect.gen(function* () {
         const deploymentId = job.payload.deploymentId ?? ''
-        // DEPLOY-074: a rollback builds nothing — it redeploys the target's recorded image. Its runtime execution
-        // happens in `completeQueueJob`, which runs after this job's (empty) worker result is recorded.
-        if (job.type === 'rollback') {
+        // C02: a replay restores the sealed release; it must run NO source,
+        // checkout or build work. The executor in `completeQueueJob` reads this
+        // flag and calls `deployFromManifest({ mode: 'replay' })`. A rollback is
+        // the same shape for the same reason (DEPLOY-074).
+        const replay = job.payload.context.replay === true
+        if (job.type === 'rollback' || replay) {
+            const replayOf =
+                typeof job.payload.context.replayOf === 'string'
+                    ? job.payload.context.replayOf
+                    : (job.payload.deploymentId ?? null)
             return {
                 queueSource: QUEUE_SOURCE,
                 jobType: job.type,
-                rollback: true,
+                ...(job.type === 'rollback' ? { rollback: true } : {}),
+                ...(replay ? { replay: true, replayOf } : {}),
             }
         }
         const storageBinding = extractStorageBindingFromPayload(job.payload)
@@ -1191,9 +1204,14 @@ function executeJob(
     })
 }
 
-/** The queue refused a write because this worker no longer holds the job. */
-function isLostLease(error: unknown): boolean {
+/**
+ * The queue/ledger refused a write because this worker no longer holds the job.
+ * `DeploymentJobConflict` is the attempt ledger's typed `stale_job_result`; the
+ * older `RuntimeInvalid` message is what the queue's own CAS refusal throws.
+ */
+export function isLostLease(error: unknown): boolean {
     return (
+        error instanceof DeploymentJobConflict ||
         error instanceof RuntimeInvalid ||
         (error instanceof Error && /worker\/lock token/i.test(error.message))
     )
