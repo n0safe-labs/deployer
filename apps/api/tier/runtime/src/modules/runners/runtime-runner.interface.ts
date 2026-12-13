@@ -262,6 +262,18 @@ export type DeploymentRuntimeRunnerType =
  */
 export type DeploymentRuntimeRunner<R = never> = {
     readonly runnerType: DeploymentRuntimeRunnerType
+    /**
+     * Measured dev-session facts (D04), read by the dev-session runner probe
+     * (`runners/dev-session-capability.ts`). Optional and unset by every
+     * runner today: a fact is set only where that runner's own code proves
+     * it (an exec path into the workload, isolation from production
+     * traffic); absent means unproven, never assumed.
+     */
+    readonly capabilities?: {
+        readonly execSupported?: boolean
+        readonly isolationSupported?: boolean
+        readonly devSessionsSupported?: boolean
+    }
     readonly executeRuntime: (
         input: RuntimeExecutionInput
     ) => Effect.Effect<RuntimeExecutionResult, unknown, R>

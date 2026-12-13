@@ -27,6 +27,7 @@ import { DatabaseDomainModule } from './modules/database/database.module'
 import { StorageProductModule } from './modules/storage/storage-product.module'
 import { ContainerLinkModule } from './modules/deployment/container-link.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
+import { DevSessionsModule } from './modules/dev-sessions/dev-sessions.module'
 import { AutomationModule } from './modules/automation/automation.module'
 import { CdnModule } from './modules/cdn/cdn.module'
 import { EdgeModule } from './modules/edge/edge.module'
@@ -123,6 +124,7 @@ export class RuntimeServiceModule extends createModuleContext({
         BuildServersModule,
         BuildsModule,
         DeploymentDomainModule,
+        DevSessionsModule,
         DockerDomainModule,
         MeteringModule,
         DatabaseDomainModule,
