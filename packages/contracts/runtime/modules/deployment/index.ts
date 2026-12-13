@@ -40,6 +40,7 @@ import {
     deploymentReconcileOrphansContract,
     deploymentScaleContract,
 } from './crud'
+import { deploymentScalePreviewContract } from './scale'
 import { deploymentDeployHookContract } from './deploy-hook'
 import { deploymentDryRunContract } from './dry-run'
 import {
@@ -55,6 +56,7 @@ import {
     deploymentNodeLifecycleEventsStreamContract,
 } from './lifecycle-events'
 import { deploymentListContract } from './list'
+import { deploymentWindowContract } from './window'
 import {
     deploymentCreateCompiledPlanSnapshotContract,
     deploymentGetCompiledPlanSnapshotByRunContract,
@@ -130,6 +132,9 @@ export const deploymentContract = oc
     .meta(openapi({ tags: ['Deployment'], prefix: '/deployments' }))
     .router({
         list: deploymentListContract,
+        // `/window-summary` is a literal sibling of `GET /deployments/:id`; the
+        // controller that declares it is registered before `DeploymentController`.
+        windowSummary: deploymentWindowContract,
         redeployStatus: deploymentRedeployStatusContract,
         findById: deploymentFindByIdContract,
         listServicePreviews: listServicePreviewsContract,
@@ -141,6 +146,7 @@ export const deploymentContract = oc
         // the controller declares it BEFORE `trigger` so the param route cannot capture it.
         reconcileOrphans: deploymentReconcileOrphansContract,
         scale: deploymentScaleContract,
+        scalePreview: deploymentScalePreviewContract,
         deployHook: deploymentDeployHookContract,
         // `/dry-run` is a literal peer of `POST /deployments/:serviceId`;
         // declared here so the param route cannot capture it.

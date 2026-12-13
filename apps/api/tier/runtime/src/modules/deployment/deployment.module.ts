@@ -147,7 +147,8 @@ import {
     DeploymentRetentionService,
     startDeploymentRetention,
 } from './services/deployment-retention.service'
-import { DeploymentScaleService } from './services/deployment-scale.service'
+import { DeploymentScalePreviewService } from './services/deployment-scale/deployment-scale-preview.service'
+import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import { DeploymentService } from './services/deployment.service'
 import {
@@ -884,6 +885,10 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentScaleService,
             useClass: DeploymentScaleService.live,
+        },
+        {
+            provide: DeploymentScalePreviewService,
+            useClass: DeploymentScalePreviewService.live,
         },
         {
             provide: DeploymentPreviewService,

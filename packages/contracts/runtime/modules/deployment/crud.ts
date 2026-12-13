@@ -576,6 +576,8 @@ export const deploymentScaleOutputSchema = z.object({
     /** Tasks the engine reports as running right after the scale call. */
     runningReplicas: z.number().int().min(0),
     message: z.string(),
+    /** False when the scale succeeded but its audit row did not (said, never disguised). */
+    auditRecorded: z.boolean(),
 })
 export type DeploymentScaleOutput = z.infer<typeof deploymentScaleOutputSchema>
 

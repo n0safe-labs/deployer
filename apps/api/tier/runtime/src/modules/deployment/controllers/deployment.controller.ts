@@ -17,6 +17,12 @@ import {
 } from '@deployer/runtime-contracts'
 import type { DeploymentDeployHookInput } from '@deployer/runtime-contracts/modules/deployment/deploy-hook'
 import {
+    deploymentCompareContract,
+    deploymentRedeployContract,
+    deploymentRedeployPlanContract,
+    deploymentTimelineContract,
+} from '@deployer/runtime-contracts/modules/deployment/depth'
+import {
     requireAuth,
     requirePlatformRole,
     requireSystemActor,
@@ -28,7 +34,8 @@ import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-upd
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
-import { DeploymentScaleService } from '../services/deployment-scale.service'
+import { DeploymentScalePreviewService } from '../services/deployment-scale/deployment-scale-preview.service'
+import { DeploymentScaleService } from '../services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
 import { DeploymentService } from '../services/deployment.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
@@ -369,6 +376,24 @@ export class DeploymentController {
             .effect(function* ({ input, context }) {
                 const scaling = yield* DeploymentScaleService
                 return yield* scaling.scale({
+                    serviceId: input.params.serviceId,
+                    replicas: input.body.replicas,
+                    requesterId: callerId(context),
+                    requesterPlatformRole:
+                        DeploymentController.resolvePlatformRole(context),
+                })
+            })
+    }
+
+    /** D01: what the apply path would do at this count — no engine write, no row. */
+    @Implement(deploymentContract.scalePreview)
+    scalePreview() {
+        return procedure(deploymentContract.scalePreview)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const preview = yield* DeploymentScalePreviewService
+                return yield* preview.preview({
                     serviceId: input.params.serviceId,
                     replicas: input.body.replicas,
                     requesterId: callerId(context),
@@ -769,6 +794,89 @@ export class DeploymentController {
                     DeploymentController.resolvePlatformRole(context)
                 )
                 return yield* deployments.getDeploymentPassport(input.params.id)
+            })
+    }
+
+    /**
+     * E04: the node-step timeline of one attempt — recorded stages carry their
+     * evidence, the rest say why nothing was recorded.
+     */
+    @Implement(deploymentTimelineContract)
+    getDeploymentTimeline() {
+        return procedure(deploymentTimelineContract)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.getDeploymentTimeline(input.params.id)
+            })
+    }
+
+    /** E04: two attempts of one service compared stage by stage; both ids are scoped. */
+    @Implement(deploymentCompareContract)
+    compareDeploymentTimelines() {
+        return procedure(deploymentCompareContract)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.otherId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.compareDeploymentTimelines(
+                    input.params.id,
+                    input.params.otherId
+                )
+            })
+    }
+
+    /** E04: what a redeploy from the recorded source would reuse/rebuild — or why it refuses. */
+    @Implement(deploymentRedeployPlanContract)
+    getRedeploySourcePlan() {
+        return procedure(deploymentRedeployPlanContract)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.getRedeploySourcePlan(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    /** E04: queue a fresh attempt from the recorded source (pinned commit or stored upload). */
+    @Implement(deploymentRedeployContract)
+    redeployFromSource() {
+        return procedure(deploymentRedeployContract)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.redeployFromSource(
+                    input.params.id,
+                    callerId(context),
+                    input.body?.reason,
+                    DeploymentController.resolvePlatformRole(context)
+                )
             })
     }
 
