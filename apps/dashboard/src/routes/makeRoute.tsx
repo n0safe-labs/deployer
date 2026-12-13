@@ -26,6 +26,8 @@ import {
     createSessionPage,
 } from '@deployer/declarative-routing/page-wrappers/client'
 
+import { coerceSearchParams } from './coerce-search'
+
 // Next.js page props type (Promise-based params/searchParams)
 export interface NextPageProps {
     params: Promise<Record<string, string | string[]>>
@@ -518,6 +520,10 @@ export type PageRouteBuilder<
     }
 }
 
+// Fork deviation (dashboard): params are `encodeURIComponent`-encoded per
+// segment (the upstream fork interpolates verbatim), and an empty/omitted
+// optional catch-all omits the segment entirely instead of leaving a
+// trailing slash. Regular catch-all empty behaviour is unchanged.
 function createPathBuilder<T extends Record<string, string | string[]>>(
     route: string
 ): (params: T) => string {
@@ -531,13 +537,15 @@ function createPathBuilder<T extends Record<string, string | string[]>>(
         }
         const catchKey = pop.replace('[[...', '').replace(']]', '')
         catchAllSegment = (params: T) => {
-            const value = params[catchKey]
+            const value = params[catchKey] as string | string[] | undefined
+            if (value === undefined) return ''
             if (!Array.isArray(value)) {
                 throw new Error(
                     `Expected array for catch-all param ${catchKey}`
                 )
             }
-            return `/${value.join('/')}`
+            if (value.length === 0) return ''
+            return `/${value.map((v) => encodeURIComponent(v)).join('/')}`
         }
     }
 
@@ -552,7 +560,7 @@ function createPathBuilder<T extends Record<string, string | string[]>>(
                 if (!Array.isArray(value)) {
                     throw new Error(`Expected array for catch-all param ${key}`)
                 }
-                return value.join('/')
+                return value.map((v) => encodeURIComponent(v)).join('/')
             })
         } else if (param?.[1]) {
             const key = param[1]
@@ -568,7 +576,7 @@ function createPathBuilder<T extends Record<string, string | string[]>>(
                         `Expected string for param ${key}, got ${typeof value}`
                     )
                 }
-                return value
+                return encodeURIComponent(value)
             })
         } else if (!(elem.startsWith('(') && elem.endsWith(')'))) {
             elems.push(() => elem)
@@ -578,7 +586,8 @@ function createPathBuilder<T extends Record<string, string | string[]>>(
     return (params: T): string => {
         const p = elems.map((e) => e(params)).join('/')
         if (catchAllSegment) {
-            return p + catchAllSegment(params)
+            const withCatchAll = p + catchAllSegment(params)
+            return withCatchAll.length ? withCatchAll : '/'
         } else {
             return p.length ? p : '/'
         }
@@ -1184,7 +1193,7 @@ export function makeRoute<
     }
 
     urlBuilder.validateSearch = function validateSearch(search: unknown) {
-        return info.search.parse(search)
+        return info.search.parse(coerceSearchParams(info.search, search))
     }
 
     urlBuilder.params = undefined as z.output<Params>
@@ -1292,7 +1301,7 @@ function makeLayoutRoute<
     }
 
     layoutBuilder.validateSearch = function validateSearch(search: unknown) {
-        return info.search.parse(search)
+        return info.search.parse(coerceSearchParams(info.search, search))
     }
 
     layoutBuilder.params = undefined as z.output<Params>

@@ -66,6 +66,18 @@ const AccessLayout = makeRoute('/access', createRouteInfo({ name: 'Access' }), {
     layout: true,
 })
 
+const LayoutSearch = makeRoute(
+    '/layout-search',
+    createRouteInfo({
+        name: 'LayoutSearch',
+        search: z.looseObject({
+            offset: z.number().int().optional(),
+            flag: z.boolean().optional(),
+        }),
+    }),
+    { page: false, layout: true }
+)
+
 function rawFromUrl(url: string): Record<string, string | string[]> {
     const query = url.split('?')[1]?.split('#')[0] ?? ''
     const out: Record<string, string | string[]> = {}
@@ -83,8 +95,8 @@ describe('callable builder (archived fork)', () => {
         expect(Root()).toBe('/')
     })
 
-    it('substitutes dynamic params verbatim (fork does not encode)', () => {
-        expect(ServicePage({ serviceId: 'a/b c' })).toBe('/services/a/b c')
+    it('encodes dynamic params per segment', () => {
+        expect(ServicePage({ serviceId: 'a/b c' })).toBe('/services/a%2Fb%20c')
     })
 
     it('builds multi-param routes', () => {
@@ -93,17 +105,16 @@ describe('callable builder (archived fork)', () => {
         )
     })
 
-    it('joins catch-all segments', () => {
-        expect(GroupsPath({ path: ['a', 'b/c'] })).toBe('/groups/a/b/c')
+    it('joins catch-all segments, encoding each element', () => {
+        expect(GroupsPath({ path: ['a', 'b/c'] })).toBe('/groups/a/b%2Fc')
         expect(GroupsPath({ path: [] })).toBe('/groups/')
     })
 
-    it('requires an array for the optional catch-all (fork behavior)', () => {
+    it('omits the optional catch-all segment when empty or omitted', () => {
         expect(OptionalCatchAll({ rest: ['a', 'b'] })).toBe('/x/a/b')
-        expect(OptionalCatchAll({ rest: [] })).toBe('/x/')
-        expect(() => OptionalCatchAll({})).toThrow(
-            /Expected array for catch-all param rest/
-        )
+        expect(OptionalCatchAll({ rest: ['b/c'] })).toBe('/x/b%2Fc')
+        expect(OptionalCatchAll({ rest: [] })).toBe('/x')
+        expect(OptionalCatchAll({})).toBe('/x')
     })
 
     it('throws on missing or wrongly-typed params', () => {
@@ -179,13 +190,50 @@ describe('search params (archived fork)', () => {
         )
     })
 
-    it('validateSearch parses without coercion (fork behavior)', () => {
+    it('validateSearch coerces raw URL strings before parsing', () => {
         expect(ServicePage.validateSearch({ offset: 2 })).toEqual({
             offset: 2,
         })
-        // Raw URL strings are NOT coerced by the fork: numbers must be typed.
-        expect(() => ServicePage.validateSearch({ offset: '2' })).toThrow()
+        expect(ServicePage.validateSearch({ offset: '2' })).toEqual({
+            offset: 2,
+        })
+        expect(ServicePage.validateSearch({ flag: 'true' })).toEqual({
+            flag: true,
+        })
+        expect(ServicePage.validateSearch({ flag: '1' })).toEqual({
+            flag: true,
+        })
+        expect(ServicePage.validateSearch({ flag: 'false' })).toEqual({
+            flag: false,
+        })
+        expect(ServicePage.validateSearch({ flag: '0' })).toEqual({
+            flag: false,
+        })
+        // A single string for an array field wraps into a one-element array.
+        expect(ServicePage.validateSearch({ tags: 'a' })).toEqual({
+            tags: ['a'],
+        })
+        expect(ServicePage.validateSearch({ tags: ['a', 'b'] })).toEqual({
+            tags: ['a', 'b'],
+        })
+        // String fields stay strings; unknown keys are preserved (loose).
+        expect(ServicePage.validateSearch({ q: '123' })).toEqual({
+            q: '123',
+        })
+        expect(
+            ServicePage.validateSearch({ status: 'live', extra: 'keep' })
+        ).toEqual({ status: 'live', extra: 'keep' })
+        // Genuinely invalid values still throw.
+        expect(() => ServicePage.validateSearch({ offset: 'bogus' })).toThrow()
+        expect(() => ServicePage.validateSearch({ flag: 'yes' })).toThrow()
         expect(() => ServicePage.validateSearch({ status: 'bogus' })).toThrow()
+    })
+
+    it('layout validateSearch coerces the same way', () => {
+        expect(
+            LayoutSearch.validateSearch({ offset: '3', flag: 'true' })
+        ).toEqual({ offset: 3, flag: true })
+        expect(() => LayoutSearch.validateSearch({ offset: 'bogus' })).toThrow()
     })
 })
 

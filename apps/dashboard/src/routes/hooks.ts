@@ -10,6 +10,7 @@ import {
     useSafeQueryParamStatesFromZod,
 } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
+import { coerceSearchParams } from './coerce-search'
 import { emptySchema, RouteBuilder } from './makeRoute'
 
 type PushOptions = Parameters<ReturnType<typeof useRouter>['push']>[1]
@@ -47,7 +48,10 @@ export function useSearchParams<
     Search extends z.ZodType = typeof emptySchema,
 >(builder: RouteBuilder<Params, Search>): z.output<Search> {
     const res = builder.searchSchema.safeParse(
-        convertURLSearchParamsToObject(useNextSearchParams())
+        coerceSearchParams(
+            builder.searchSchema,
+            convertURLSearchParamsToObject(useNextSearchParams())
+        )
     )
     if (!res.success) {
         throw new Error(
