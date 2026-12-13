@@ -9,8 +9,8 @@ vi.mock('@/lib/query/invalidation', () => ({
     defineInvalidations: vi.fn(),
     wrapWithInvalidations: vi.fn(),
 }))
-vi.mock('./endpoints', () => ({ serviceConfigEndpoints: {} }))
-vi.mock('./invalidations', () => ({ serviceConfigInvalidations: {} }))
+vi.mock('../endpoints', () => ({ serviceConfigEndpoints: {} }))
+vi.mock('../invalidations', () => ({ serviceConfigInvalidations: {} }))
 
 import {
     serviceRuntimeSaveBodySchema,

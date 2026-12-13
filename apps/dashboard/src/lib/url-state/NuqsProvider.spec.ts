@@ -28,6 +28,7 @@ const PROVIDERS = join(
     '..',
     '..',
     'components',
+    'providers',
     'providers.tsx'
 )
 
