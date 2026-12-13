@@ -88,6 +88,7 @@ import { InstanceScope } from './_components/instance-scope'
 import { useServiceRoute } from './_components/params'
 import { ServiceCrumbs } from './_components/service-crumbs'
 import { ServiceSkeleton } from './_components/service-skeleton'
+import { DevSessionPanel } from './_components/dev-session-panel'
 import { ServiceTabs } from './_components/service-tabs'
 
 type ServiceData = ProjectServiceView['service']
@@ -1049,6 +1050,8 @@ export default function ServicePage() {
                     projectId={projectId}
                 />
             </div>
+
+            <DevSessionPanel serviceId={serviceId} />
 
             <Panel
                 title={`Latest deployment${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}
