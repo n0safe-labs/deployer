@@ -7,19 +7,19 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {
+    ScimTokenRepository,
+    hashScimToken,
+    type ScimTokenRepositoryShape,
+} from './scim-token.repository'
+import { ScimUnauthorized } from './scim.errors'
+import { ScimRepository, type ScimRepositoryShape } from './scim.repository'
+import {
     memberIds,
     parseScimFilter,
     parseScimUserPatch,
     ScimService,
     roleFromScimUser,
 } from './scim.service'
-import { ScimRepository, type ScimRepositoryShape } from './scim.repository'
-import { ScimUnauthorized } from './scim.errors'
-import {
-    ScimTokenRepository,
-    hashScimToken,
-    type ScimTokenRepositoryShape,
-} from './scim-token.repository'
 
 describe('SCIM parsing', () => {
     it('unwraps the equality filter an IdP sends', () => {

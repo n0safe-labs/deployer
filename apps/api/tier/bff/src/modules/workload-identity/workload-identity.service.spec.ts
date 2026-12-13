@@ -7,6 +7,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { WorkloadDiscoveryService } from './services/workload-discovery.service'
 import { WorkloadIdentityService } from './services/workload-identity.service'
+import { WorkloadExchangeError } from './workload-identity.errors'
 import {
     WorkloadDiscoveryPort,
     WorkloadIdentityStorePort,
@@ -15,7 +16,6 @@ import {
     type WorkloadIdentityStoreReads,
     type WorkloadMintInput,
 } from './workload-identity.port'
-import { WorkloadExchangeError } from './workload-identity.errors'
 
 const ISSUER = 'https://issuer.example.com'
 const SUBJECT = 'repo:acme/widgets:ref:refs/heads/main'
@@ -115,7 +115,7 @@ async function exchangeError(
     const { store } = memoryStore(rows)
     const service = new WorkloadIdentityService.live()
     const exit = await Effect.runPromiseExit(
-        service.exchange({ token, ...input } as never).pipe(
+        service.exchange({ token, ...input }).pipe(
             Effect.provideService(WorkloadIdentityStorePort, store),
             Effect.provideService(WorkloadDiscoveryPort, {
                 discover: () =>
@@ -133,7 +133,7 @@ async function exchangeError(
                     }),
             }),
             Effect.provideService(DatabasePort, { db: {} as never })
-        ) as Effect.Effect<unknown, unknown, never>
+        ) as Effect.Effect<unknown, unknown>
     )
     expect(Exit.isFailure(exit)).toBe(true)
     if (!Exit.isFailure(exit)) return ''
@@ -247,7 +247,7 @@ describe('OIDC exchange', () => {
     it('refuses a tampered signature', async () => {
         const token = signJwt(validClaims())
         const [head, payload] = token.split('.')
-        const forged = `${head}.${payload}.${Buffer.from('forged').toString('base64url')}`
+        const forged = `${String(head)}.${String(payload)}.${Buffer.from('forged').toString('base64url')}`
         expect(await exchangeError([row()], forged)).toBe('bad_signature')
     })
 })
@@ -282,7 +282,7 @@ describe('registration ceiling', () => {
         const attempt = (actorRole: string, grantedRole: string) =>
             Effect.runPromiseExit(
                 service
-                    .create({ ...createInput, grantedRole } as never, {
+                    .create({ ...createInput, grantedRole }, {
                         userId: 'actor-1',
                         role: actorRole,
                     })
@@ -294,7 +294,7 @@ describe('registration ceiling', () => {
                         Effect.provideService(DatabasePort, {
                             db: {} as never,
                         })
-                    ) as Effect.Effect<unknown, unknown, never>
+                    )
             )
 
         expect(Exit.isFailure(await attempt('admin', 'admin'))).toBe(true)
@@ -308,38 +308,42 @@ describe('registration ceiling', () => {
 describe('discovery', () => {
     it('refuses a discovery document whose issuer is not the asked issuer', async () => {
         const discovery = new WorkloadDiscoveryService.live({
-            fetchImpl: (async () => ({
-                ok: true,
-                json: async () => ({
-                    issuer: 'https://evil.example.com',
-                    jwks_uri: 'https://evil.example.com/keys',
+            fetchImpl: () =>
+                Promise.resolve({
+                    ok: true,
+                    json: () =>
+                        Promise.resolve({
+                            issuer: 'https://evil.example.com',
+                            jwks_uri: 'https://evil.example.com/keys',
+                        }),
                 }),
-            })) as never,
         })
         const exit = await Effect.runPromiseExit(
-            discovery.discover(ISSUER) as Effect.Effect<unknown, unknown, never>
+            discovery.discover(ISSUER)
         )
         expect(Exit.isFailure(exit)).toBe(true)
     })
 
     it('caches the JWKS per issuer within the TTL', async () => {
-        const fetchImpl = vi.fn(async (url: string) => {
-            if (url.endsWith('/.well-known/openid-configuration')) {
-                return {
-                    ok: true,
-                    json: async () => ({
-                        issuer: ISSUER,
-                        jwks_uri: `${ISSUER}/jwks`,
-                    }),
-                }
-            }
-            return {
-                ok: true,
-                json: async () => ({ keys: [testJwk] }),
-            }
-        })
+        const fetchImpl = vi.fn((url: string) =>
+            Promise.resolve(
+                url.endsWith('/.well-known/openid-configuration')
+                    ? {
+                          ok: true,
+                          json: () =>
+                              Promise.resolve({
+                                  issuer: ISSUER,
+                                  jwks_uri: `${ISSUER}/jwks`,
+                              }),
+                      }
+                    : {
+                          ok: true,
+                          json: () => Promise.resolve({ keys: [testJwk] }),
+                      }
+            )
+        )
         const discovery = new WorkloadDiscoveryService.live({
-            fetchImpl: fetchImpl as never,
+            fetchImpl: fetchImpl,
         })
         await Effect.runPromise(
             discovery.discover(ISSUER) as Effect.Effect<unknown>

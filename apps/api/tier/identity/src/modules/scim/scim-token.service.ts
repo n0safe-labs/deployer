@@ -9,17 +9,17 @@ import { actorFromCurrent } from '@identity/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {
-    ScimForbidden,
-    ScimInvalid,
-    ScimNotFound,
-    type ScimFailure,
-} from './scim.errors'
-import {
     ScimTokenRepository,
     hashScimToken,
     mintScimToken,
     type ScimTokenRecord,
 } from './scim-token.repository'
+import {
+    ScimForbidden,
+    ScimInvalid,
+    ScimNotFound,
+    type ScimFailure,
+} from './scim.errors'
 
 export type IssuedScimToken = {
     readonly item: ScimTokenRecord

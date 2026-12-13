@@ -36,13 +36,13 @@ import {
     type ClusterNodeLabelsPatch,
 } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
-import type { ClusterNodesRow } from '@deployer/schema/local'
 import {
     ingressFromLabels,
     platformRoleFromLabels,
     withIngress,
     withPlatformRole,
 } from '@deployer/node-state'
+import type { ClusterNodesRow } from '@deployer/schema/local'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,

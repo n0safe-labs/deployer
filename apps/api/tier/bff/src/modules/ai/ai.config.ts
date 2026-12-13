@@ -156,7 +156,7 @@ export function resolveAiConfig(env: AiEnvSource): AiRuntimeConfig {
     )
     if (timeoutMs === null) {
         problems.push(
-            `AI_TIMEOUT_MS must be an integer between ${AI_MIN_TIMEOUT_MS} and ${AI_MAX_TIMEOUT_MS}.`
+            `AI_TIMEOUT_MS must be an integer between ${String(AI_MIN_TIMEOUT_MS)} and ${String(AI_MAX_TIMEOUT_MS)}.`
         )
     }
 
@@ -168,7 +168,7 @@ export function resolveAiConfig(env: AiEnvSource): AiRuntimeConfig {
     )
     if (maxOutputTokens === null) {
         problems.push(
-            `AI_MAX_OUTPUT_TOKENS must be an integer between ${AI_MIN_OUTPUT_TOKENS} and ${AI_MAX_OUTPUT_TOKENS}.`
+            `AI_MAX_OUTPUT_TOKENS must be an integer between ${String(AI_MIN_OUTPUT_TOKENS)} and ${String(AI_MAX_OUTPUT_TOKENS)}.`
         )
     }
 

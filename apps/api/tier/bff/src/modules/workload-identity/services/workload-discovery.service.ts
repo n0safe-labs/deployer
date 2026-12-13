@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 
 import type { Jwks } from '../jwt'
-
 import type { WorkloadDiscovery } from '../workload-identity.port'
 
 /**
@@ -52,7 +51,7 @@ class WorkloadDiscoveryServiceImpl implements WorkloadDiscovery {
     constructor(options: WorkloadDiscoveryOptions = {}) {
         this.fetchImpl =
             options.fetchImpl ??
-            ((url, init) => fetch(url, init) as Promise<never>)
+            ((url, init) => fetch(url, init))
         this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
         this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         this.now = options.now ?? Date.now

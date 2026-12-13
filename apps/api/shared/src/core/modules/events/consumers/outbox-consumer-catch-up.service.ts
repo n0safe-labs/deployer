@@ -183,7 +183,7 @@ export class OutboxConsumerCatchUp extends Context.Service<
                     lastCreatedAt: stored?.lastCreatedAt ?? null,
                 }
                 let attempts = stored?.failureCount ?? 0
-                let rows: readonly OutboxRow[] = []
+                let rows: readonly OutboxRow[]
                 let stopped = false
 
                 do {

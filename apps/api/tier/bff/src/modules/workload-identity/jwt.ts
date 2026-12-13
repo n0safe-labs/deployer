@@ -104,7 +104,7 @@ function publicKeyFromJwk(jwk: Jwk): ReturnType<typeof createPublicKey> | null {
             return createPublicKey(pem)
         }
         return createPublicKey({
-            key: jwk as never,
+            key: jwk,
             format: 'jwk',
         })
     } catch {
@@ -127,7 +127,7 @@ export function audienceMatches(
 ): boolean {
     if (aud === undefined) return false
     const presented = Array.isArray(aud) ? aud : [aud]
-    return presented.some((one) => expected.includes(one))
+    return presented.some((one: string) => expected.includes(one))
 }
 
 /**
@@ -158,7 +158,7 @@ export function verifyRs256Jwt(
             decoded.signature
         )
     } catch {
-        signatureOk = false
+        // signatureOk stays false: a verifier failure is a bad signature.
     }
     if (!signatureOk) return { ok: false, kind: 'bad_signature' }
 

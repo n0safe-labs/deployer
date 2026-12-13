@@ -6,13 +6,13 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { runWithServiceAuth } from '@/clients/service-auth-context'
 
+import { PlatformMetricsClientsPort } from './platform-metrics.ports'
+import { PlatformMetricsRepository } from './repositories/platform-metrics.repository'
 import {
     BACKGROUND_CREDENTIAL_MISSING,
     PlatformMetricsService,
     type PlatformMetricsServiceShape,
 } from './services/platform-metrics.service'
-import { PlatformMetricsClientsPort } from './platform-metrics.ports'
-import { PlatformMetricsRepository } from './repositories/platform-metrics.repository'
 
 import type {
     RawDeploymentCounts,
@@ -103,8 +103,8 @@ function snapshot(
         : effect.pipe(Effect.provide(Logger.layer([logger])))
 }
 
-function warningLogger(warnings: string[]): Logger.Logger<unknown, void> {
-    return Logger.make<unknown, void>(({ logLevel, message }) => {
+function warningLogger(warnings: string[]): Logger.Logger<unknown, never> {
+    return Logger.make<unknown, never>(({ logLevel, message }) => {
         if (logLevel !== 'Warn') return
         const parts = Array.isArray(message) ? message : [message]
         warnings.push(parts.map(String).join(' '))

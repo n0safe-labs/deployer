@@ -111,7 +111,7 @@ export function parseDiscordEvent(rawBody: string): NormalizedChatopsEvent {
             const option = asRecord(entry)
             const value = option.value
             return typeof value === 'string' || typeof value === 'number'
-                ? `${String(option.name ?? '')}=${String(value)}`
+                ? `${asString(option.name) ?? ''}=${String(value)}`
                 : ''
         })
         .filter((entry) => entry !== '')

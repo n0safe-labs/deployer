@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 
 import type { AiSuggestionKind } from '@deployer/bff-contracts/modules/ai'
-
 import type { AiEvidence } from '@deployer/bff-contracts/modules/ai'
 
 /**

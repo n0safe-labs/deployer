@@ -9,15 +9,14 @@ import { AttentionClientsPort } from '../attention/attention.ports'
 import { IncidentRepository } from '../inbox/repositories/incident.repository'
 import { IncidentService } from '../inbox/services/incident.service'
 
-import { StatusPageService } from './services/status-page.service'
 import { StatusPageWebhookDelivery } from './services/status-page-webhook.service'
+import { StatusPageService } from './services/status-page.service'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
     StatusPageEmailPort,
     StatusPageProjectPort,
     StatusPageStorePort,
-    StatusPageWebhookPort,
     type StatusPageIncidentRecord,
     type StatusPageStoreReads,
     type StatusPageSubscriberRecord,
@@ -197,7 +196,7 @@ function projectPort() {
     }
 }
 
-const run = <A>(effect: Effect.Effect<A, unknown, never>) =>
+const run = <A>(effect: Effect.Effect<A, unknown>) =>
     Effect.runPromise(effect as Effect.Effect<A>)
 
 describe('subscription tokens', () => {
@@ -260,7 +259,7 @@ describe('subscribe → confirm → unsubscribe', () => {
                 effect.pipe(
                     Effect.provideService(StatusPageStorePort, store),
                     Effect.provideService(DatabasePort, { db: {} as never })
-                ) as unknown as Effect.Effect<A, unknown, never>
+                )
             )
 
         await withPorts(service.confirmSubscription(confirmToken ?? ''))
@@ -304,7 +303,7 @@ describe('subscribe → confirm → unsubscribe', () => {
                     .pipe(
                         Effect.provideService(StatusPageStorePort, store),
                         Effect.provideService(DatabasePort, { db: {} as never })
-                    ) as Effect.Effect<unknown, unknown, never>
+                    ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
     })
@@ -328,7 +327,7 @@ describe('subscribe → confirm → unsubscribe', () => {
                         Effect.provideService(DatabasePort, {
                             db: {} as never,
                         })
-                    ) as Effect.Effect<unknown, unknown, never>
+                    ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
     })
@@ -355,7 +354,7 @@ describe('incident writes verify the root in the caller tree', () => {
                         Effect.provideService(DatabasePort, {
                             db: {} as never,
                         })
-                    ) as Effect.Effect<unknown, unknown, never>
+                    ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
 
@@ -370,7 +369,7 @@ describe('incident writes verify the root in the caller tree', () => {
                         findPublishedBySlug: () => Effect.succeed(null),
                     }),
                     Effect.provideService(DatabasePort, { db: {} as never })
-                ) as Effect.Effect<{ ok: true }, unknown, never>
+                ) as Effect.Effect<{ ok: true }, unknown>
         )
         expect(ok).toEqual({ ok: true })
     })
@@ -416,7 +415,7 @@ describe('incident writes verify the root in the caller tree', () => {
                     Effect.provideService(ProjectReadsPort, treePort([ROOT])),
                     Effect.provideService(StatusPageStorePort, store),
                     Effect.provideService(DatabasePort, { db: {} as never })
-                ) as Effect.Effect<{ id: string }, unknown, never>
+                ) as Effect.Effect<{ id: string }, unknown>
         )
         expect(created.id).toBeTruthy()
 
@@ -441,7 +440,7 @@ describe('incident writes verify the root in the caller tree', () => {
                             }),
                     }),
                     Effect.provideService(DatabasePort, { db: {} as never })
-                ) as Effect.Effect<{ body: string }, unknown, never>
+                ) as Effect.Effect<{ body: string }, unknown>
         )
         expect(update.body).toBe('Found the bad deploy.')
         expect(sent).toHaveLength(1)
@@ -530,8 +529,7 @@ describe('preview bounds components to the root subtree', () => {
                 Effect.provideService(DatabasePort, { db: {} as never })
             ) as Effect.Effect<
                 { view: { services: { name: string }[] } },
-                unknown,
-                never
+                unknown
             >
         )
         expect(view.view.services.map((row) => row.name)).toEqual(['Mine web'])
@@ -541,15 +539,17 @@ describe('preview bounds components to the root subtree', () => {
 describe('guarded webhook delivery', () => {
     const publicResolver = () =>
         Promise.resolve([{ address: '93.184.216.34', family: 4 }])
-    const fetchOk = vi.fn(async () => ({
-        status: 200,
-        text: async () => 'ok',
-    }))
+    const fetchOk = vi.fn(() =>
+        Promise.resolve({
+            status: 200,
+            text: () => Promise.resolve('ok'),
+        })
+    )
 
     it('refuses a hostname that resolves to a private address, before fetching', async () => {
         const fetchImpl = vi.fn(fetchOk)
         const delivery = new StatusPageWebhookDelivery.live({
-            fetchImpl: fetchImpl as never,
+            fetchImpl: fetchImpl,
             resolveImpl: () =>
                 Promise.resolve([{ address: '10.0.0.5', family: 4 }]),
         })
@@ -565,7 +565,7 @@ describe('guarded webhook delivery', () => {
 
     it('refuses http, credentials, localhost and the metadata literal', async () => {
         const delivery = new StatusPageWebhookDelivery.live({
-            fetchImpl: fetchOk as never,
+            fetchImpl: fetchOk,
             resolveImpl: publicResolver,
         })
         for (const url of [
@@ -582,12 +582,14 @@ describe('guarded webhook delivery', () => {
     })
 
     it('refuses a redirect instead of following it to an internal target', async () => {
-        const fetchImpl = vi.fn(async () => ({
-            status: 302,
-            text: async () => '',
-        }))
+        const fetchImpl = vi.fn(() =>
+            Promise.resolve({
+                status: 302,
+                text: () => Promise.resolve(''),
+            })
+        )
         const delivery = new StatusPageWebhookDelivery.live({
-            fetchImpl: fetchImpl as never,
+            fetchImpl: fetchImpl,
             resolveImpl: publicResolver,
         })
         const outcome = await run(
@@ -609,13 +611,16 @@ describe('guarded webhook delivery', () => {
     it('signs timestamp.body with HMAC when a secret is configured', async () => {
         const seen: { headers?: Record<string, string> } = {}
         const fetchImpl = vi.fn(
-            async (_url: string, init: { headers: Record<string, string> }) => {
+            (_url: string, init: { headers: Record<string, string> }) => {
                 seen.headers = init.headers
-                return { status: 204, text: async () => '' }
+                return Promise.resolve({
+                    status: 204,
+                    text: () => Promise.resolve(''),
+                })
             }
         )
         const delivery = new StatusPageWebhookDelivery.live({
-            fetchImpl: fetchImpl as never,
+            fetchImpl: fetchImpl,
             resolveImpl: publicResolver,
         })
         const outcome = await run(

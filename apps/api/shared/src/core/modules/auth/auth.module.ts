@@ -3,11 +3,11 @@ import { Effect } from 'effect'
 
 import { apiKeyCredential, permissionsOfStatement } from '@deployer/auth/authz'
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
-import { apikey, passkey } from '@deployer/schema/global/identity/index'
 import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
+import { apikey, passkey } from '@deployer/schema/global/identity/index'
 
 import { createBetterAuth } from '../../../config/auth/auth'
 import { loadSsoProviders } from '../../../config/auth/sso'

@@ -336,11 +336,11 @@ export function evaluatePermission(input: {
             }
             continue
         }
-        if (allowed === null) allowed = grant
+        allowed ??= grant
         if (grant.expiresAt !== null) {
             const expiry = grant.expiresAt.toISOString()
-            if (latestExpiry === null || expiry < latestExpiry)
-                latestExpiry = expiry
+            latestExpiry ??= expiry
+            if (expiry < latestExpiry) latestExpiry = expiry
         }
     }
 

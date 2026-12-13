@@ -39,25 +39,25 @@ import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hol
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
+    PlatformAuditRetentionRepository,
+    type LegalHoldCreate,
+} from '../repositories/platform-audit-retention.repository'
+import {
     PlatformAuditRepository,
     type PlatformAuditBoundary,
     type PlatformAuditCheckpointDraft,
     type PlatformAuditCheckpointRow,
     type PlatformAuditRow,
 } from '../repositories/platform-audit.repository'
-import {
-    PlatformAuditRetentionRepository,
-    type LegalHoldCreate,
-} from '../repositories/platform-audit-retention.repository'
 
-import {
-    hasLegalHoldSubject,
-    legalHoldWindowIsOrdered,
-} from './platform-audit.holds'
 import {
     hashPlatformAuditCheckpoint,
     hashPlatformAuditEvent,
 } from './platform-audit.hash'
+import {
+    hasLegalHoldSubject,
+    legalHoldWindowIsOrdered,
+} from './platform-audit.holds'
 import { sanitizePlatformAuditMetadata } from './platform-audit.metadata'
 import {
     PLATFORM_AUDIT_PRUNE_ROW_CAP,

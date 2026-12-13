@@ -24,6 +24,7 @@ import {
     AiUsageRepository,
     type NewAiUsageEvent,
 } from '../repositories/ai-usage.repository'
+
 import { AiService } from './ai.service'
 
 const ACTOR = 'user-1'
@@ -117,8 +118,7 @@ function harness(
             'network' | 'timeout'
         >
         readonly findForActor?: () => Effect.Effect<
-            AiSuggestionRow | null,
-            never
+            AiSuggestionRow | null
         >
     } = {}
 ): Harness {
@@ -161,7 +161,7 @@ function provide<A, E, R>(
     effect: Effect.Effect<A, E, R>,
     envValues: Record<string, string>,
     h: Harness
-): Effect.Effect<A, E, never> {
+): Effect.Effect<A, E> {
     return effect.pipe(
         Effect.provideService(AiEnvPort, {
             get: (key: string) => envValues[key],
@@ -193,13 +193,13 @@ function provide<A, E, R>(
         Effect.provideService(ScreenReadService, {} as never),
         Effect.provideService(ReleasesClientsPort, {} as never),
         Effect.provideService(DatabasePort, { db: {} as never })
-    ) as Effect.Effect<A, E, never>
+    )
 }
 
 const service = new AiService.live()
 
 async function failureOf<A, E>(
-    effect: Effect.Effect<A, E, never>
+    effect: Effect.Effect<A, E>
 ): Promise<{ code: string }> {
     const error: unknown = await Effect.runPromise(Effect.flip(effect))
     if (

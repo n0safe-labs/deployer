@@ -11,15 +11,15 @@ import { CliCommand, globalOptions } from '../cli-command'
 import { DeclarativeCommandService } from './declarative.service'
 
 import type { DeclarativePlanView } from './declarative.service'
-import type { BffClient } from '../../client/bff-client'
-import type { CredentialStore } from '../../client/credential-store'
-import type { CommandResult } from '../../runtime/cli-output'
-import type { CommandError } from '../../runtime/effect-command'
 import type {
     DeclarativeApplyView,
     DeclarativeDriftView,
     DeclarativeHistoryView,
 } from './declarative.service'
+import type { BffClient } from '../../client/bff-client'
+import type { CredentialStore } from '../../client/credential-store'
+import type { CommandResult } from '../../runtime/cli-output'
+import type { CommandError } from '../../runtime/effect-command'
 
 type Requirements = DeclarativeCommandService | BffClient | CredentialStore
 

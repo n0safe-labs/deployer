@@ -21,7 +21,6 @@ import {
     type EffectHostShape,
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
-import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 import {
     LocalDatabase,
     migrateLocalDatabase,
@@ -29,6 +28,7 @@ import {
     type LocalDatabaseOptions,
     type LocalDatabaseShape,
 } from '@deployer/node-state'
+import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 
 import { EnvModule, EnvService } from '../../../../config/env/env.module'
 import {

@@ -103,13 +103,13 @@ describe('SwarmFleet outside a swarm', () => {
         const { docker, fleet, run: exec } = makeFleet({ info: inactive })
         const levels: string[] = []
         const logger = Logger.make(({ logLevel }) => {
-            levels.push(logLevel.label)
+            levels.push(logLevel.toUpperCase())
         })
 
         const services = await exec(
             fleet
                 .listServices()
-                .pipe(Effect.provide(Logger.replace(Logger.defaultLogger, logger)))
+                .pipe(Effect.provide(Logger.layer([logger])))
         )
 
         expect(services).toEqual([])

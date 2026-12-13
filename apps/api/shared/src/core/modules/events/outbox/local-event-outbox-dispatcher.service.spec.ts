@@ -7,7 +7,6 @@ import {
 } from '@n0safe-labs/lifecycle'
 
 import { StorageFailure } from '../../database/storage'
-
 import {
     EventConsumerFailed,
     EventConsumerRegistry,

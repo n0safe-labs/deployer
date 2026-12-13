@@ -1,6 +1,8 @@
 import { and, desc, eq, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     authEmailDeliveries,
     authEmailOutbox,
@@ -8,7 +10,6 @@ import {
 } from '@deployer/schema/global/identity/auth-email'
 
 import { DatabasePort } from '@identity/core/database/database.port'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** A durable failure of the outbox store, not of a delivery. */
 export class EmailOutboxFailure {

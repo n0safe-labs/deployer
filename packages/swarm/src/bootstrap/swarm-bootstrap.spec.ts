@@ -127,7 +127,7 @@ describe('SwarmBootstrap', () => {
                     .converge('boot')
                     .pipe(
                         Effect.provide(
-                            Logger.replace(Logger.defaultLogger, logger)
+                            Logger.layer([logger])
                         )
                     ),
                 inactive.shape

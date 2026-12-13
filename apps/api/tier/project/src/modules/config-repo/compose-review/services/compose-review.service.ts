@@ -23,12 +23,13 @@ import {
     serviceComposeConfigHash,
     type ComposeSourceIdentity,
 } from '../domain/compose-review'
-import type { ComposeDiff, ComposeSnapshot } from '../domain/compose-snapshot'
 import {
     ServiceComposeReviewRepository,
     type ComposeReviewServiceFacts,
     type ServiceComposeReviewRecord,
 } from '../repositories/service-compose-review.repository'
+
+import type { ComposeDiff, ComposeSnapshot } from '../domain/compose-snapshot'
 
 /**
  * The compose review rules, server-side.

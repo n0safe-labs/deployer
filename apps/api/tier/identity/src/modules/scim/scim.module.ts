@@ -4,11 +4,11 @@ import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabasePort } from '@identity/core/database/database.port'
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 
+import { ScimTokenRepository } from './scim-token.repository'
+import { ScimTokenService } from './scim-token.service'
 import { ScimController } from './scim.controller'
 import { ScimRepository } from './scim.repository'
 import { ScimService } from './scim.service'
-import { ScimTokenRepository } from './scim-token.repository'
-import { ScimTokenService } from './scim-token.service'
 
 /**
  * SCIM 2.0 provisioning (`SEC-081`).

@@ -1,19 +1,22 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { IngressConfigSnapshotRow } from '@deployer/schema/global/traefik/ingress'
+import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
+
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'
 import { FleetInvalid } from '@/core/fleet.errors'
-
-import { IngressService } from './ingress.service'
 
 import {
     IngressStore,
     type IngressStoreShape,
     type RouteRow,
 } from '../repositories/ingress.repository'
-import type { IngressConfigSnapshotRow } from '@deployer/schema/global/traefik/ingress'
-import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
+
+import { IngressService } from './ingress.service'
+
+
 import type { BoundaryGroupPolicy } from '../repositories/ingress.repository'
 
 type StoredRoute = { route: RouteRow; serviceName: string }

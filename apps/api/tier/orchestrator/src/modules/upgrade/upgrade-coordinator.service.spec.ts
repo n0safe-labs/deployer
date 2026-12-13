@@ -2,9 +2,9 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import type { UpgradeRunRow } from '@deployer/schema/local'
 import type { NodeConfigRow } from '@deployer/node-state'
 import type { OrchestratorServices } from '@deployer/orchestrator-contracts'
+import type { UpgradeRunRow } from '@deployer/schema/local'
 
 import { testEnvService } from '@/test-support/env'
 

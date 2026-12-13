@@ -11,12 +11,13 @@ import {
     type ReleaseResolution,
 } from '@deployer/release'
 
+import { DeploymentMode } from '../runtime/deployment-mode'
+
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
 import { LifecycleService } from './lifecycle.service'
 import { OrchestratorClient } from './orchestrator-client'
 import { ReleaseService } from './release.service'
-import { DeploymentMode } from '../runtime/deployment-mode'
 
 import type { CommandResult } from '../runtime/cli-output'
 

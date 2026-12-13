@@ -11,12 +11,12 @@ import {
     requiredPermissions,
 } from '@deployer/shared/core/authz/declaration-rules'
 
-import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { CloudController } from './modules/cloud/controllers/cloud.controller'
+import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
 import { GitProviderConnectionsController } from './modules/git-providers/controllers/git-provider-connections.controller'
-import { PreviewsController } from './modules/git-providers/previews/controllers/previews.controller'
 import { GitProviderWebhooksController } from './modules/git-providers/previews/controllers/git-provider-webhooks.controller'
+import { PreviewsController } from './modules/git-providers/previews/controllers/previews.controller'
 import { IngressController } from './modules/ingress/controllers/ingress.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'

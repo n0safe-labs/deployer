@@ -1,6 +1,8 @@
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     ssoProviders,
     type SsoProviderRow,
@@ -9,7 +11,6 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { SsoRepositoryFailure } from './sso.errors'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type SsoProviderRecord = {
     readonly id: string

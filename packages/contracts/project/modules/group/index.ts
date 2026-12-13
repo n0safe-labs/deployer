@@ -1,11 +1,10 @@
 import { oc } from '@orpc/contract'
-
-import { groupDependenciesContract } from './dependencies'
-import { groupSettingsRouter } from './settings'
 import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { groupDependenciesContract } from './dependencies'
+import { groupSettingsRouter } from './settings'
 import { settingsSchemaSchema } from './settings-schema'
 
 export * from './settings-schema'

@@ -7,8 +7,8 @@ import { securityContract } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { SecuritySettings } from './security.resource'
 import { SecurityPolicyService } from './security-policy.service'
+import { SecuritySettings } from './security.resource'
 
 /**
  * The organisation's sign-in factor policy (`AUTH-064`).

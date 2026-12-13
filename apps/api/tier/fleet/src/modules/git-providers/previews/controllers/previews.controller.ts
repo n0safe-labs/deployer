@@ -18,9 +18,10 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 
 import { FleetNotFound } from '@/core/fleet.errors'
 
-import type { PullRequestPreviewListRow } from '../repositories/pull-request-previews.repository'
 import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
 import { PreviewLifecycleService } from '../services/preview-lifecycle.service'
+
+import type { PullRequestPreviewListRow } from '../repositories/pull-request-previews.repository'
 
 const PROJECT_SCOPE_REASON =
     "fleet narrows the preview to the caller's projects through the peer claim; the BFF has already scoped the list"

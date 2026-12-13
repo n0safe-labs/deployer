@@ -278,7 +278,7 @@ export class PullRequestPreviewsStoreImpl {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(async (db) => {
-                const conditions: SQL<unknown>[] = []
+                const conditions: SQL[] = []
                 if (filters.projectId !== undefined) {
                     conditions.push(
                         eq(pullRequestPreviews.projectId, filters.projectId)

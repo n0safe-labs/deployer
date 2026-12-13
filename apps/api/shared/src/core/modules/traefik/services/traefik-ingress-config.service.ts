@@ -50,8 +50,8 @@ import {
     isReservedLabel,
     reservedHosts,
 } from '../../platform-ingress/services/reserved-hosts'
-
 import { TraefikRepository } from '../repositories/traefik.repository'
+
 import {
     mergePublishedIngress,
     selectLiveIngressDocuments,

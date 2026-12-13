@@ -5,8 +5,8 @@ import { Context, Effect } from 'effect'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
-import type { NodeConfigRow, SetupRunRow } from '@deployer/schema/local'
 import type { LocalDatabaseError } from '@deployer/node-state'
+import type { NodeConfigRow, SetupRunRow } from '@deployer/schema/local'
 import type {
     SetupApplyInput,
     SetupConfigurationUpdate,

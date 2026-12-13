@@ -1,12 +1,13 @@
 import { Context, Duration, Effect } from 'effect'
 import z from 'zod/v4'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { nodeAgentLink } from '@deployer/mesh-client'
 
+import type { ServiceHealthContainerProbe } from '../service-health.model'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-import type { ServiceHealthContainerProbe } from '../service-health.model'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /**
  * The fleet's one door to an in-container probe.

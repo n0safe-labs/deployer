@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import type { Actor, PrincipalKind, Scope } from '@deployer/auth/authz'
 
 import type { DecisionEvent } from '../authz'
-
 import type { AccessMode } from './access-mode'
 
 /**

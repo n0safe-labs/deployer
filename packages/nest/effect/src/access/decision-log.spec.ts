@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { DecisionEvent } from '../authz'
-
 import {
     accessDecisionLog,
     accessDecisionLogCapacity,
@@ -17,6 +15,9 @@ import {
     setDecisionLogSink,
     type AccessDecisionDraft,
 } from './decision-log'
+
+import type { DecisionEvent } from '../authz'
+
 
 afterEach(() => {
     clearAccessDecisionLog()

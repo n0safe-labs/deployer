@@ -12,8 +12,9 @@ import type { AiRuntimeControlRow } from '@deployer/schema/global/platform/ai-ru
 import type { AiSuggestionRow } from '@deployer/schema/global/platform/ai-suggestion'
 import type { AiUsageEventRow } from '@deployer/schema/global/platform/ai-usage'
 
-import type { AiCallableConfig, AiRuntimeConfig } from './ai.config'
 import { hasAiPrice } from './ai.pricing'
+
+import type { AiCallableConfig, AiRuntimeConfig } from './ai.config'
 
 /**
  * Row → contract views and the pure status/summary arithmetic.

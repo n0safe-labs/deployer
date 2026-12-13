@@ -55,6 +55,7 @@ import {
     type LinkedServiceRow,
     type PullRequestPreviewsStoreShape,
 } from '../repositories/pull-request-previews.repository'
+
 import {
     parsePreviewEvent,
     previewDeliveryId,
@@ -187,7 +188,7 @@ function normalizedPath(pathname: string): string {
 }
 
 function firstPathSegment(pathname: string): string | null {
-    const segment = pathname.split('/').filter(Boolean)[0]
+    const segment = pathname.split('/').find((part) => part.length > 0)
     return segment === undefined ? null : segment.toLowerCase()
 }
 

@@ -67,13 +67,13 @@ import {
 } from './repositories/pull-request-previews.repository'
 import { PreviewLifecycleService } from './services/preview-lifecycle.service'
 import {
-    PreviewStatusService,
-    type PreviewStatusServiceShape,
-} from './services/preview-status.service'
-import {
     registerPreviewStatusConsumer,
     PREVIEW_STATUS_CONSUMER_NAME,
 } from './services/preview-status.consumer'
+import {
+    PreviewStatusService,
+    type PreviewStatusServiceShape,
+} from './services/preview-status.service'
 import {
     PREVIEW_TTL_SWEEP_LIMIT,
     PreviewTtlService,
@@ -103,28 +103,23 @@ export function startPreviewTtlSweep(
     limit: number = PREVIEW_TTL_SWEEP_LIMIT,
     initialDelayMs: number = TTL_SWEEP_STARTUP_DELAY_MS
 ) {
-    let started = false
-    let stop: (() => Promise<void>) | null = null
-    if (!started) {
-        started = true
-        stop = host.fork(
-            'fleet/preview-ttl-sweep',
-            Effect.sleep(initialDelayMs).pipe(
-                Effect.andThen(
-                    Effect.repeat(
-                        Effect.gen(function* () {
-                            const ttl = yield* PreviewTtlService
-                            yield* ttl.sweepExpired(limit)
-                        }),
-                        Schedule.spaced(intervalMs)
-                    )
+    const stop = host.fork(
+        'fleet/preview-ttl-sweep',
+        Effect.sleep(initialDelayMs).pipe(
+            Effect.andThen(
+                Effect.repeat(
+                    Effect.gen(function* () {
+                        const ttl = yield* PreviewTtlService
+                        yield* ttl.sweepExpired(limit)
+                    }),
+                    Schedule.spaced(intervalMs)
                 )
             )
         )
-    }
+    )
     return {
         async onModuleDestroy(): Promise<void> {
-            if (stop !== null) await stop()
+            await stop()
         },
     }
 }

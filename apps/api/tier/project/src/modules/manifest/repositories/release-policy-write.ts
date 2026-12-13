@@ -1,9 +1,9 @@
 import { and, eq, isNull } from 'drizzle-orm'
 
+import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
-import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 
 import {

@@ -1,5 +1,6 @@
 import { Context, Effect } from 'effect'
 
+import type { WorkloadIdentityStatus } from '@deployer/bff-contracts/modules/workload-identity'
 import type {
     DatabasePort,
     StorageFailure,
@@ -9,7 +10,6 @@ import type { IdentityReadsPort } from '@/clients/service-clients.ports'
 
 import type { Jwks } from './jwt'
 
-import type { WorkloadIdentityStatus } from '@deployer/bff-contracts/modules/workload-identity'
 
 export type WorkloadIdentityRecord = {
     readonly id: string

@@ -9,8 +9,6 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { parseChatopsCommand, parseChatopsEvent } from './parsers'
-import { ChatopsService } from './services/chatops.service'
 import {
     ChatopsJwksPort,
     ChatopsReleasesPort,
@@ -20,6 +18,8 @@ import {
     type ChatopsReleasesReads,
     type ChatopsStoreReads,
 } from './chatops.port'
+import { parseChatopsCommand, parseChatopsEvent } from './parsers'
+import { ChatopsService } from './services/chatops.service'
 import { verifyDiscordSignature, verifySlackSignature } from './signatures'
 
 const SECRET = 'slack-signing-secret'
@@ -30,7 +30,7 @@ const slackBody =
 
 const slackHeaders = (body: string, secret = SECRET, ts = NOW) => ({
     slackSignature: `v0=${createHmac('sha256', secret)
-        .update(`v0:${ts}:${body}`, 'utf8')
+        .update(`v0:${String(ts)}:${body}`, 'utf8')
         .digest('hex')}`,
     slackTimestamp: String(ts),
 })
@@ -74,7 +74,7 @@ function memoryStore(conn: ChatopsConnectionRecord | null) {
             Effect.sync(() => {
                 seq += 1
                 const row: ChatopsInvocationRecord = {
-                    id: `inv-${seq}`,
+                    id: `inv-${String(seq)}`,
                     connectionId: input.connectionId,
                     providerEventId: input.providerEventId,
                     command: input.command,
@@ -137,7 +137,7 @@ function releasesFake(
             Effect.succeed({ id: 'rel-9', status: 'success' } as never)
         ),
         ...overrides,
-    } as ChatopsReleasesReads
+    }
 }
 
 function runInbound(
@@ -367,7 +367,7 @@ describe('the inbound webhook flow', () => {
         const releases = releasesFake({
             trigger: vi.fn(() =>
                 Effect.fail(new Error('403 Forbidden: role may not deploy'))
-            ) as never,
+            ),
         })
         const { call, invocations } = runInbound(connection(), releases)
         const result = await call(

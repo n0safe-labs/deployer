@@ -1,11 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     serviceComposeReviews,
     type ServiceComposeReviewRow,
 } from '@deployer/schema/global/project/service-compose-review'
-import { services } from '@deployer/schema/global/project/deployment'
 
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
 

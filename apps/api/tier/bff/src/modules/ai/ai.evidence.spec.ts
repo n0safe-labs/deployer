@@ -183,7 +183,7 @@ describe('release evidence', () => {
 describe('operator-supplied excerpts', () => {
     it('bounds the lines, redacts, and records both facts', () => {
         const lines = Array.from({ length: 250 }, (_, index) =>
-            index === 249 ? 'sk-abcdefgh1234567890' : `line ${index}`
+            index === 249 ? 'sk-abcdefgh1234567890' : `line ${String(index)}`
         )
         const draft = logExcerptEvidence(lines.join('\n'))
         expect(draft.truncated).toBe(true)

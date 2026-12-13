@@ -4,8 +4,6 @@ import { Deferred, Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { PushInvalid } from '../domain/push.errors'
-
 import {
     MAX_PUSH_RESPONSE_BYTES,
     PUSH_TIMEOUT_MS,
@@ -16,6 +14,9 @@ import {
     type PushHttpResponse,
     type WebPushDelivery,
 } from './push.transport'
+
+import type { PushInvalid } from '../domain/push.errors'
+
 
 vi.mock('web-push', () => ({
     generateRequestDetails: vi.fn(() => ({

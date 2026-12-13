@@ -54,18 +54,18 @@ const RULES: readonly Rule[] = [
         kind: 'url-credentials',
         pattern: /(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s:@<>]+):([^/\s@<>]+)@/gi,
         replace: (_match, scheme) =>
-            `${scheme ?? ''}${marker('url-credentials')}@`,
+            `${scheme}${marker('url-credentials')}@`,
     },
     {
         kind: 'bearer-token',
         pattern: /(\bBearer\s+)([A-Za-z0-9._~+/=-]{12,})/gi,
-        replace: (_match, prefix) => `${prefix ?? ''}${marker('bearer-token')}`,
+        replace: (_match, prefix) => `${prefix}${marker('bearer-token')}`,
     },
     {
         kind: 'credential',
         pattern:
             /((?:password|passwd|client_secret|secret|access_token|refresh_token|token|api_key|apikey|access_key|aws_secret_access_key)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&"'<>]{4,})/gi,
-        replace: (_match, prefix) => `${prefix ?? ''}${marker('credential')}`,
+        replace: (_match, prefix) => `${prefix}${marker('credential')}`,
     },
     {
         kind: 'blob',
@@ -100,7 +100,7 @@ export function redactAiText(text: string): AiRedactionResult {
                 const groups = args.filter(
                     (value): value is string => typeof value === 'string'
                 )
-                return rule.replace(groups[0] ?? '', ...groups.slice(1))
+                return rule.replace(groups.at(0) ?? '', ...groups.slice(1))
             }
         )
         count += hits

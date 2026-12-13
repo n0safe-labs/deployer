@@ -12,6 +12,7 @@ import type {
     AiUsageQuery,
 } from '@deployer/bff-contracts/modules/ai'
 import { standardErrorActions } from '@deployer/orpc-utils'
+import type { AiSuggestionInputRef } from '@deployer/schema/global/platform/ai-suggestion'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { IncidentService } from '../../inbox/services/incident.service'
@@ -58,7 +59,6 @@ import {
     type AiUsageRepositoryShape,
 } from '../repositories/ai-usage.repository'
 
-import type { AiSuggestionInputRef } from '@deployer/schema/global/platform/ai-suggestion'
 
 /** One ledger window; a person cannot plausibly make more than this in 30 days. */
 const USAGE_WINDOW_CAP = 500
@@ -544,8 +544,7 @@ class AiServiceImpl {
             }
 
             // The narrowing above is invisible to the compiler across the match.
-            const answer =
-                outcome !== null && outcome.ok ? outcome.answer : null
+            const answer = outcome?.ok ? outcome.answer : null
             if (answer === null) {
                 return yield* Effect.fail(
                     aiProviderFailedError('malformed', null)

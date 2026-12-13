@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import type { AiCallableConfig } from './ai.config'
 import { buildAiProviderRequest, parseAiProviderResponse } from './ai.provider'
+
+import type { AiCallableConfig } from './ai.config'
 
 const PROMPT = { system: 'SYSTEM', user: 'USER' }
 

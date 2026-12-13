@@ -2,6 +2,7 @@ import { Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { OBSERVABILITY_ENV_DEFAULTS } from '../observability.env'
+
 import { TraceQueryService } from './trace-query.service'
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z')

@@ -8,13 +8,13 @@ import type {
     MeshResourceLocation,
 } from '@deployer/contracts-entities'
 import type { NodeDoorClient } from '@deployer/mesh-client'
+import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 import {
     clusterJoinGrants,
     clusterNodes,
     clusterSigningKeys,
     resourceOwnershipIndex,
 } from '@deployer/schema/global'
-import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import {
     storage,

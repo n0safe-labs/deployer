@@ -7,6 +7,10 @@ import {
     environmentRulesSchema,
     environmentTypeSchema,
 } from '@deployer/contracts-entities'
+import {
+    normalizeReleasePolicy,
+    type ConfigRepoAppliedProject,
+} from '@deployer/project-contracts'
 import { user } from '@deployer/schema/global/identity/auth'
 import {
     configRevisions,
@@ -20,10 +24,6 @@ import {
 import { environments } from '@deployer/schema/global/project/environment'
 import { groups } from '@deployer/schema/global/project/group'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
-import {
-    normalizeReleasePolicy,
-    type ConfigRepoAppliedProject,
-} from '@deployer/project-contracts'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 

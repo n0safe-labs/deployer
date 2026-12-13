@@ -16,9 +16,16 @@ import type {
 } from '@deployer/schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
 import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
+import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
+import {
+    PlatformAuditRetentionRepository,
+    type LegalHoldCreate,
+    type PlatformAuditRetentionRepositoryShape,
+    type RetentionPolicyUpsert,
+    type RetentionRunRecord,
+} from '../repositories/platform-audit-retention.repository'
 import {
     PlatformAuditRepository,
     type PlatformAuditCheckpointRow,
@@ -27,16 +34,9 @@ import {
     type NewPlatformAuditRow,
     type PruneInput,
 } from '../repositories/platform-audit.repository'
-import {
-    PlatformAuditRetentionRepository,
-    type LegalHoldCreate,
-    type PlatformAuditRetentionRepositoryShape,
-    type RetentionPolicyUpsert,
-    type RetentionRunRecord,
-} from '../repositories/platform-audit-retention.repository'
 
-import { holdCoversEvent } from './platform-audit.holds'
 import { hashPlatformAuditCheckpoint } from './platform-audit.hash'
+import { holdCoversEvent } from './platform-audit.holds'
 import {
     PLATFORM_AUDIT_RETENTION_ENV,
     readPlatformAuditRetentionConfig,

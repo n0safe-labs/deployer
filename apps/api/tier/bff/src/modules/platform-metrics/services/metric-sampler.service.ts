@@ -26,13 +26,14 @@ import {
 import { seriesKeyOf } from '../observability.model'
 import { PlatformMetricsClientsPort } from '../platform-metrics.ports'
 import {
-    PlatformMetricsRepository,
-    type PlatformMetricsRepositoryShape,
-} from '../repositories/platform-metrics.repository'
-import {
     MetricStoreRepository,
     type MetricSampleWrite,
 } from '../repositories/metric-store.repository'
+import {
+    PlatformMetricsRepository,
+    type PlatformMetricsRepositoryShape,
+} from '../repositories/platform-metrics.repository'
+
 import { MetricStoreService } from './metric-store.service'
 
 /**

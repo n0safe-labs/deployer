@@ -10,7 +10,6 @@ import {
     type DeclarativeEnvironmentPauseResult,
 } from '@deployer/project-contracts/modules/declarative/index'
 
-import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
     ProjectConflict,
@@ -28,6 +27,8 @@ import {
     environmentSlug,
 } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project.service'
+
+import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,
@@ -60,17 +61,13 @@ export class DeclarativeEnvironmentServiceImpl {
         input: DeclarativeEnvironmentCloneInput
     ) {
         return Effect.gen({ self: this }, function* () {
-            const dryRun = input.dryRun ?? true
-            const copy = input.copy ?? {
-                services: true,
-                variables: true,
-                resources: true,
-            }
+            const dryRun = input.dryRun
+            const copy = input.copy
 
             const projects = yield* ProjectStore
             const source =
                 yield* projects.findEnvironmentById(sourceEnvironmentId)
-            if (source === null || source.projectId !== projectId) {
+            if (source?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
                         entity: 'Environment',
@@ -88,7 +85,7 @@ export class DeclarativeEnvironmentServiceImpl {
                 const target = yield* projects.findEnvironmentById(
                     input.target.environmentId
                 )
-                if (target === null || target.projectId !== projectId) {
+                if (target?.projectId !== projectId) {
                     return yield* Effect.fail(
                         new ResourceNotFound({
                             entity: 'Environment',
@@ -212,10 +209,7 @@ export class DeclarativeEnvironmentServiceImpl {
                             serviceId: link.serviceId,
                             environmentId: resolvedTargetId,
                             isEnabled: link.isEnabled,
-                            overrides: (link.overrides ?? null) as Record<
-                                string,
-                                unknown
-                            > | null,
+                            overrides: (link.overrides ?? null),
                         })
                     )
                 }
@@ -247,7 +241,7 @@ export class DeclarativeEnvironmentServiceImpl {
      * env repository directly (the declarative screen is manifest-tier, so
      * the file-managed UI lock that `ProjectService.updateEnvironment`
      * enforces must not make pause impossible). `confirm: true` is enforced
-     * by the contract and re-asserted here. Nothing is deleted.
+     * by the contract schema. Nothing is deleted.
      */
     pause(
         projectId: string,
@@ -256,17 +250,10 @@ export class DeclarativeEnvironmentServiceImpl {
         input: DeclarativeEnvironmentPauseInput
     ) {
         return Effect.gen({ self: this }, function* () {
-            if (input.confirm !== true) {
-                return yield* Effect.fail(
-                    new ProjectInvalid({
-                        reason: 'Pausing or resuming an environment requires confirm: true.',
-                    })
-                )
-            }
             const projects = yield* ProjectStore
             const environment =
                 yield* projects.findEnvironmentById(environmentId)
-            if (environment === null || environment.projectId !== projectId) {
+            if (environment?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
                         entity: 'Environment',

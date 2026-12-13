@@ -9,10 +9,10 @@ import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { StatusPageController } from './controllers/status-page.controller'
 import { FleetStatusPageChecksRepository } from './repositories/status-page-checks.repository'
 import { StatusPageEmailRepository } from './repositories/status-page-email.repository'
-import { StatusPageProjectRepository } from './repositories/status-page.repository'
 import { StatusPageStoreRepository } from './repositories/status-page-store.repository'
-import { StatusPageService } from './services/status-page.service'
+import { StatusPageProjectRepository } from './repositories/status-page.repository'
 import { StatusPageWebhookDelivery } from './services/status-page-webhook.service'
+import { StatusPageService } from './services/status-page.service'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,

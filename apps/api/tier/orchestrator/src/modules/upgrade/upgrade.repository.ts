@@ -1,12 +1,12 @@
 import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type { LocalDatabaseShape } from '@deployer/node-state'
 import {
     upgradeRun,
     type UpgradeRunRow,
     type UpgradeRunStatus,
 } from '@deployer/schema/local'
-import type { LocalDatabaseShape } from '@deployer/node-state'
 
 export type NewUpgradeRun = typeof upgradeRun.$inferInsert
 export type UpgradeRunPatch = Partial<Omit<NewUpgradeRun, 'planId'>>

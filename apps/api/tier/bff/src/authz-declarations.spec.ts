@@ -25,7 +25,7 @@ const instances = (
         )
     )
 )
-    .flatMap((module) => Object.values(module))
+    .flatMap((module: Record<string, unknown>) => Object.values(module))
     .filter(
         (value): value is new () => object =>
             typeof value === 'function' && value.name.endsWith('Controller')

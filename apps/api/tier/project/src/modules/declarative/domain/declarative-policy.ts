@@ -16,6 +16,7 @@ import {
     type MatrixValueType,
     type MatrixView,
 } from '@deployer/project-contracts/modules/declarative/index'
+
 import { stableStringify } from '@/modules/manifest/services/manifest-diff'
 
 /**
@@ -255,7 +256,7 @@ function groupMetadata(
 ): Map<string, Map<string, MatrixMetadataFacts>> {
     const byEnvironment = new Map<string, Map<string, MatrixMetadataFacts>>()
     for (const row of metadata) {
-        const rows = byEnvironment.get(row.environmentId) ?? new Map()
+        const rows = byEnvironment.get(row.environmentId) ?? new Map<string, MatrixMetadataFacts>()
         rows.set(row.key, row)
         byEnvironment.set(row.environmentId, rows)
     }
@@ -306,7 +307,7 @@ function pushDiagnostic(
 export function buildMatrixView(input: MatrixViewInput): MatrixView {
     const metadataByEnvironment = groupMetadata(input.metadata)
     const variablesByEnvironment = groupVariables(input.variables)
-    const desiredByKey = new Map(
+    const desiredByKey = new Map<string, MatrixRowInput>(
         (input.desired?.rows ?? []).map((row) => [row.key, row] as const)
     )
     const desiredEnvironmentId = input.desired?.environmentId ?? null
@@ -335,9 +336,12 @@ export function buildMatrixView(input: MatrixViewInput): MatrixView {
     const problems = new Map<string, string[]>()
 
     for (const environment of input.environments) {
-        const declared = metadataByEnvironment.get(environment.id) ?? new Map()
+        const declared =
+            metadataByEnvironment.get(environment.id) ??
+            new Map<string, MatrixMetadataFacts>()
         const variables =
-            variablesByEnvironment.get(environment.id) ?? new Map()
+            variablesByEnvironment.get(environment.id) ??
+            new Map<string, MatrixVariableFacts>()
         const isDesired = environment.id === desiredEnvironmentId
 
         const rowShapes = sortedKeys.map((key) => {
@@ -401,9 +405,11 @@ export function buildMatrixView(input: MatrixViewInput): MatrixView {
         key,
         cells: input.environments.map((environment): MatrixCell => {
             const declared =
-                metadataByEnvironment.get(environment.id) ?? new Map()
+                metadataByEnvironment.get(environment.id) ??
+                new Map<string, MatrixMetadataFacts>()
             const variables =
-                variablesByEnvironment.get(environment.id) ?? new Map()
+                variablesByEnvironment.get(environment.id) ??
+            new Map<string, MatrixVariableFacts>()
             const isDesired = environment.id === desiredEnvironmentId
             const desired = isDesired ? desiredByKey.get(key) : undefined
             const metadata = desired ?? declared.get(key)

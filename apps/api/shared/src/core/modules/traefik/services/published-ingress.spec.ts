@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import type { LaneTraefikConfig } from '../../platform-ingress/services/lane-traefik-config'
 import {
     mergePublishedIngress,
     PUBLISHED_PRIORITY_CEILING,
@@ -8,6 +7,8 @@ import {
     selectLiveIngressDocuments,
     type PublishedLaneDocument,
 } from './published-ingress'
+
+import type { LaneTraefikConfig } from '../../platform-ingress/services/lane-traefik-config'
 
 const service = (url = 'http://shop-web:3000') => ({
     loadBalancer: { servers: [{ url }] },

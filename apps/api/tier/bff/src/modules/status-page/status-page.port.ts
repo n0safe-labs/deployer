@@ -397,7 +397,7 @@ export type StatusPageWebhookDeliverer = {
         readonly body: string
         /** When set, the request is HMAC-signed over `<timestamp>.<body>`. */
         readonly signingSecret?: string
-    }) => Effect.Effect<StatusPageWebhookOutcome, never>
+    }) => Effect.Effect<StatusPageWebhookOutcome>
 }
 
 export class StatusPageWebhookPort extends Context.Service<

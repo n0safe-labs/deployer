@@ -14,9 +14,10 @@ import {
 } from 'vitest'
 import z from 'zod/v4'
 
+import { Actor as CoreActor, CurrentActor } from '@n0safe-labs/effect-core'
+
 import type { Actor, CapabilitySet, Permission } from '@deployer/auth/authz'
 
-import { Actor as CoreActor, CurrentActor } from '@n0safe-labs/effect-core'
 
 import {
     type AuthzOptions,
@@ -241,7 +242,9 @@ describe('the decision log at the gate', () => {
         clearAccessDecisionLog()
         noteAccessMode('shadow')
     })
-    afterEach(() => clearAccessDecisionLog())
+    afterEach(() => {
+        clearAccessDecisionLog()
+    })
 
     it('a shadow would-deny is recorded as 403 and the request still runs', async () => {
         setPolicy({ store: storeOf({}), mode: 'shadow' })

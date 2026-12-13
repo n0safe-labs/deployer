@@ -11,6 +11,7 @@ import {
     type RollupWindow,
     type SeriesQuery,
 } from '../repositories/metric-store.repository'
+
 import { MetricStoreService } from './metric-store.service'
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z')

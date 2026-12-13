@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
-import { outboundTraceHeaders } from '@deployer/shared/core/observability/propagation'
 import {
     ACTIVE_ORGANIZATION_HEADER,
     currentOrganizationId,
 } from '@deployer/shared/core/modules/tenant/tenant-context'
+import { outboundTraceHeaders } from '@deployer/shared/core/observability/propagation'
 
 /**
  * The CALLER's identity, carried to the service clients the BFF fans out with.
@@ -75,7 +75,7 @@ export function isBackgroundFiber(): boolean {
  * a configured key, while a whitespace-only value is not.
  */
 export function backgroundApiKey(): string | undefined {
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime background credential, not a build variable
+     
     const value = process.env.OBSERVABILITY_BACKGROUND_API_KEY
     if (value === undefined) return undefined
     const trimmed = value.trim()

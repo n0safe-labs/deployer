@@ -13,7 +13,6 @@ import { type AccessArgs } from './context'
 import { evaluate } from './decision'
 import { DecisionLedger } from './ledger'
 import { AccessPolicy } from './policy'
-import { SubjectCapabilities } from './subject'
 import {
     EnvironmentScope,
     GroupScope,
@@ -24,6 +23,7 @@ import {
     type ScopeResolverShape,
     type ScopeServiceOf,
 } from './scope'
+import { SubjectCapabilities } from './subject'
 
 import type { AccessDenied } from './errors'
 

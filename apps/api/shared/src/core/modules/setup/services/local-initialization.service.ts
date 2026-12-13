@@ -36,10 +36,10 @@ import {
 } from '@deployer/docker'
 import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 import { resolveManagedGlobalDbUrl } from '@deployer/env'
+import { NodeConfigRepository } from '@deployer/node-state'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
 import { catalogTables } from '@deployer/schema/global/catalog'
 import { user } from '@deployer/schema/global/identity/auth'
-import { NodeConfigRepository } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 import {
     SwarmBootstrap,

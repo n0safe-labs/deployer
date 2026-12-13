@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import {
     openSsoSecret,
@@ -16,6 +17,11 @@ import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
 
 import {
+    assertSafeSsoEndpoints,
+    probeSsoDiscovery,
+    type SsoDiscoveryProbe,
+} from './sso.discovery'
+import {
     SsoDiscoveryFailed,
     SsoForbidden,
     SsoInvalid,
@@ -23,16 +29,10 @@ import {
     type SsoFailure,
 } from './sso.errors'
 import {
-    assertSafeSsoEndpoints,
-    probeSsoDiscovery,
-    type SsoDiscoveryProbe,
-} from './sso.discovery'
-import {
     SsoRepository,
     type SsoProviderRecord,
     type UpdateSsoProviderInput,
 } from './sso.repository'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** The last time the auth runtime loaded the provider list, so a save can say "restart to apply". */
 let providersLoadedAt = new Date(0)

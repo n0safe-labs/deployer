@@ -8,12 +8,12 @@ import {
     AUTH_AUDIT_RETENTION_MIN_DAYS,
     resolveAuthAuditRetention,
 } from './audit-retention'
+import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 import {
     AuditRetentionRepository,
     type AuditRetentionRepositoryShape,
     type AuthAuditRunRecord,
 } from './audit-retention.repository'
-import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
 

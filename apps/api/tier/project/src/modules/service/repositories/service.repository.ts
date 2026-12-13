@@ -24,6 +24,14 @@ import {
     type ServicePatch,
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
+import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
+import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
+import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import {
+    defaultServiceDependencyTargetConfig,
+    readServiceDependencyTargetConfig,
+} from '@deployer/project-contracts/modules/service/dependencies/shared'
+import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import { readTraefikConfig } from '@deployer/schema/codecs/codec-registry'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
@@ -37,14 +45,6 @@ import {
     groups,
 } from '@deployer/schema/global/project/group'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
-import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
-import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
-import {
-    defaultServiceDependencyTargetConfig,
-    readServiceDependencyTargetConfig,
-} from '@deployer/project-contracts/modules/service/dependencies/shared'
-import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'

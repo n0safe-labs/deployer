@@ -11,18 +11,10 @@ import type { DatabasePort } from '@deployer/shared/core/modules/database/storag
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
-import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-
 import {
     ChatopsConnectionInvalidError,
     ChatopsConnectionNotFoundError,
 } from '../chatops.errors'
-import {
-    chatopsCommandWord,
-    parseChatopsCommand,
-    parseChatopsEvent,
-    type ChatopsCommand,
-} from '../parsers'
 import {
     ChatopsJwksPort,
     ChatopsReleasesPort,
@@ -33,11 +25,19 @@ import {
     type ChatopsReleasesReads,
 } from '../chatops.port'
 import {
+    chatopsCommandWord,
+    parseChatopsCommand,
+    parseChatopsEvent,
+    type ChatopsCommand,
+} from '../parsers'
+import {
     peekJwtKidAndIssuer,
     verifyDiscordSignature,
     verifySlackSignature,
     verifyTeamsJwt,
 } from '../signatures'
+
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 
 /**
  * ChatOps: provider webhooks in, release commands out — audited both ways.
@@ -234,7 +234,6 @@ class ChatopsServiceImpl implements ChatopsServiceShape {
         headers: ChatopsInboundHeaders
     ): ReturnType<ChatopsServiceShape['handleInbound']> {
         return Effect.gen({ self: this }, function* () {
-            const serviceSelf = this
             if (rawBody === undefined) {
                 return {
                     httpStatus: 400,
@@ -400,7 +399,7 @@ class ChatopsServiceImpl implements ChatopsServiceShape {
                 httpStatus: number,
                 body: Readonly<Record<string, unknown>>
             ) =>
-                Effect.gen({ self: serviceSelf }, function* () {
+                Effect.gen({ self: this }, function* () {
                     const updated = yield* store.updateInvocation(
                         inserted.id,
                         patch

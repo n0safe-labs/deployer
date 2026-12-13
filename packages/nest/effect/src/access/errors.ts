@@ -1,5 +1,6 @@
-import type { Permission } from '@deployer/auth/authz'
 import { domainError } from '@n0safe-labs/effect-core'
+
+import type { Permission } from '@deployer/auth/authz'
 
 import type { ScopeRef } from './scope'
 

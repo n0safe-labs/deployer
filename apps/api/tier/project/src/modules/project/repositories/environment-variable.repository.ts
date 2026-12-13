@@ -4,6 +4,10 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
+    readServiceDependencyTargetConfig,
+    type ServiceDependencyTargetConfig,
+} from '@deployer/project-contracts/modules/service/dependencies/shared'
+import {
     services,
     serviceDependencies,
 } from '@deployer/schema/global/project/deployment'
@@ -11,10 +15,6 @@ import {
     environmentVariables,
     secretScanFindings,
 } from '@deployer/schema/global/project/environment'
-import {
-    readServiceDependencyTargetConfig,
-    type ServiceDependencyTargetConfig,
-} from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 

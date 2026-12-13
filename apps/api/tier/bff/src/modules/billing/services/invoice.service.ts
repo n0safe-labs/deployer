@@ -17,15 +17,15 @@ import type {
     BillingMetric,
 } from '@deployer/bff-contracts/modules/billing'
 import { PROJECT_PLAN_CATALOG } from '@deployer/contracts-entities'
-import type {
-    BillingInvoiceRow,
-    BillingInvoiceStatus,
-} from '@deployer/schema/global/billing/invoice'
 import { projectContract } from '@deployer/project-contracts'
 import {
     meteringContract as runtimeMeteringContract,
     type MeteringBucket,
 } from '@deployer/runtime-contracts'
+import type {
+    BillingInvoiceRow,
+    BillingInvoiceStatus,
+} from '@deployer/schema/global/billing/invoice'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 

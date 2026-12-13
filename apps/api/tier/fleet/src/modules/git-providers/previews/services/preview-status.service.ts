@@ -15,6 +15,7 @@ import { Context, Effect, Result } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
+import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 import type { PreviewStatusCheckRow } from '@deployer/schema/global/platform/preview-status-check'
 
 import { GitHub } from '@/core/ports/github.port'
@@ -31,7 +32,6 @@ import {
     type PreviewStatusChecksStoreShape,
 } from '../repositories/preview-status-checks.repository'
 
-import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 
 /** The one check name the console and the provider both show. */
 export const PREVIEW_STATUS_CONTEXT = 'deployer/preview'
@@ -98,15 +98,22 @@ export type PreviewStatusServiceShape = {
 }
 
 /** The stored connection's probe state, read without asserting a wider row type. */
-function connectionStateOf(connection: GitProviderConnectionSecrets): {
+function connectionStateOf(
+    connection: GitProviderConnectionSecrets & {
+        readonly status?: unknown
+        readonly isActive?: unknown
+    }
+): {
     status: string | null
     active: boolean
 } {
-    const status = Reflect.get(connection, 'status')
-    const isActive = Reflect.get(connection, 'isActive')
     return {
-        status: typeof status === 'string' ? status : null,
-        active: typeof isActive === 'boolean' ? isActive : true,
+        status:
+            typeof connection.status === 'string' ? connection.status : null,
+        active:
+            typeof connection.isActive === 'boolean'
+                ? connection.isActive
+                : true,
     }
 }
 

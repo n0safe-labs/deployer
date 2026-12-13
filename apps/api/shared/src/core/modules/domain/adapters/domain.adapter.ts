@@ -1,12 +1,12 @@
 import type {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import type {
     projectDomainSchema,
     serviceDomainMappingSchema,
     verifyDomainResponseSchema,
 } from '@deployer/project-contracts'
+import type {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
 
 import type { z } from 'zod'
 

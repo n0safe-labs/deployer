@@ -11,8 +11,6 @@ import {
     registerPreviewStatusConsumer,
 } from './preview-status.consumer'
 
-import type { PreviewStatusServiceShape } from './preview-status.service'
-
 function makePreview(
     overrides: Partial<PullRequestPreviewRow> = {}
 ): PullRequestPreviewRow {
@@ -75,7 +73,7 @@ let transition = vi.fn()
 
 const previewStore = {
     findByDeploymentId: vi.fn(() =>
-        Effect.succeed(preview === null ? null : preview)
+        Effect.succeed(preview)
     ),
     markProvisioning: (...args: unknown[]) => markProvisioning(...args),
 }
@@ -112,7 +110,7 @@ async function register() {
             {
                 transition,
                 remove: vi.fn(),
-            } as unknown as PreviewStatusServiceShape,
+            },
             previewStore as never,
             {} as never,
             {} as never,

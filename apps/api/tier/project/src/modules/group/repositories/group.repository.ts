@@ -11,6 +11,18 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type {
+    GroupApplyView,
+    GroupBindingView,
+    GroupBlueprintView,
+    GroupEnvironmentView,
+    GroupNetworkPolicyView,
+    GroupNodeView,
+    GroupPortView,
+    GroupSettingAllowView,
+    GroupSettingView,
+    GroupTreeView,
+} from '@deployer/project-contracts'
 import {
     projects,
     services,
@@ -34,18 +46,6 @@ import type {
     GroupSettingAllowRow,
     GroupSettingRow,
 } from '@deployer/schema/global/project/group'
-import type {
-    GroupApplyView,
-    GroupBindingView,
-    GroupBlueprintView,
-    GroupEnvironmentView,
-    GroupNetworkPolicyView,
-    GroupNodeView,
-    GroupPortView,
-    GroupSettingAllowView,
-    GroupSettingView,
-    GroupTreeView,
-} from '@deployer/project-contracts'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DatabasePort } from '@project/core/database/database.port'

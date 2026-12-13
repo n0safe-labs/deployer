@@ -12,7 +12,7 @@ import type {
 import { actorOf } from '../authz'
 import { effectMiddleware } from '../effect-middleware'
 
-import { activeAccessMode, noteAccessMode } from './access-mode'
+import { activeAccessMode } from './access-mode'
 import { type AccessArgs, type AuthenticatedContext } from './context'
 import { evaluate, type LineageOf } from './decision'
 import { recordAccessDecision } from './decision-log'
@@ -24,16 +24,6 @@ import { isStrictSubset, SubjectCapabilities } from './subject'
 
 import type { Marked } from '../requirements'
 import type {
-    EnvironmentScope,
-    GroupScope,
-    NodeScope,
-    ProjectScope,
-    ScopeRef,
-    ServiceScope,
-} from './scope'
-import type { ErrorMap } from '@orpc/contract'
-import type { Middleware } from '@orpc/server'
-import type {
     AnyRequirement,
     InputOf,
     KindOf,
@@ -43,6 +33,16 @@ import type {
     ScopeServicesOf,
     SubjectServicesOf,
 } from './resource'
+import type {
+    EnvironmentScope,
+    GroupScope,
+    NodeScope,
+    ProjectScope,
+    ScopeRef,
+    ServiceScope,
+} from './scope'
+import type { ErrorMap } from '@orpc/contract'
+import type { Middleware } from '@orpc/server'
 
 /**
  * What a passed check leaves in `context.access.<name>`: the proof, typed with what was checked.

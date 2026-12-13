@@ -68,11 +68,19 @@ import {
 import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
 
-import { CustomSourceProviderService } from './code/custom/services/custom-source-provider.service'
 import {
     BITBUCKET_CONTROLLERS,
     BITBUCKET_PROVIDERS,
 } from './code/bitbucket/bitbucket.wiring'
+import { CustomSourceProviderService } from './code/custom/services/custom-source-provider.service'
+import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
+import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
+import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
+import { GiteaAppsStore } from './code/gitea/repositories/gitea-apps.repository'
+import { GiteaApi } from './code/gitea/services/gitea-api.service'
+import { GiteaPreviewReporter } from './code/gitea/services/gitea-preview-reporter.service'
+import { GiteaSourceProviderService } from './code/gitea/services/gitea-source-provider.service'
+import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch.service'
 import { GitHubAppsController } from './code/github/controllers/github-account.controller'
 import { GithubDeploymentRulesController } from './code/github/controllers/github-deployment-rules.controller'
 import { GithubWebhooksController } from './code/github/controllers/github.webhooks.controller'
@@ -95,14 +103,6 @@ import {
     startPreviewTtlCleanup,
 } from './code/github/services/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
-import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
-import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
-import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
-import { GiteaAppsStore } from './code/gitea/repositories/gitea-apps.repository'
-import { GiteaApi } from './code/gitea/services/gitea-api.service'
-import { GiteaPreviewReporter } from './code/gitea/services/gitea-preview-reporter.service'
-import { GiteaSourceProviderService } from './code/gitea/services/gitea-source-provider.service'
-import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch.service'
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
 import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
@@ -117,10 +117,10 @@ import { CloudflareAppService } from './dns/cloudflare/services/cloudflare-app.s
 import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudflare-dns-provider.service'
 import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain.service'
 import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel.service'
+import { Route53DnsProviderService } from './dns/route53/services/route53-dns-provider.service'
 import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
 import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
 import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
-import { Route53DnsProviderService } from './dns/route53/services/route53-dns-provider.service'
 import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
 import {
     CloudflareTunnelEdge,

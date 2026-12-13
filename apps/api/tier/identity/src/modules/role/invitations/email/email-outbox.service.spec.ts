@@ -9,6 +9,7 @@ import {
     backoffFor,
     invitationUrl,
 } from './email-outbox.service'
+
 import type {
     EmailOutboxRepositoryShape,
     EnqueueEmailInput,

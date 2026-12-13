@@ -31,9 +31,9 @@ export type DeclarativePlanInsert = {
     planHash: string
     expectedPlanHash?: string | null
     summary: Record<string, number>
-    changes: Array<Record<string, unknown>>
-    diagnostics: Array<Record<string, unknown>>
-    secretReferences: Array<Record<string, unknown>>
+    changes: Record<string, unknown>[]
+    diagnostics: Record<string, unknown>[]
+    secretReferences: Record<string, unknown>[]
 }
 
 export type DeclarativePlanRecord = {
@@ -47,9 +47,9 @@ export type DeclarativePlanRecord = {
     planHash: string
     expectedPlanHash: string | null
     summary: Record<string, number>
-    changes: Array<Record<string, unknown>>
-    diagnostics: Array<Record<string, unknown>>
-    secretReferences: Array<Record<string, unknown>>
+    changes: Record<string, unknown>[]
+    diagnostics: Record<string, unknown>[]
+    secretReferences: Record<string, unknown>[]
     createdAt: string
 }
 
@@ -85,9 +85,9 @@ type HistoryRow = {
     planHash: string
     expectedPlanHash: string | null
     summary: Record<string, number>
-    changes: Array<Record<string, unknown>>
-    diagnostics: Array<Record<string, unknown>>
-    secretReferences: Array<Record<string, unknown>>
+    changes: Record<string, unknown>[]
+    diagnostics: Record<string, unknown>[]
+    secretReferences: Record<string, unknown>[]
     createdAt: Date
 }
 
@@ -147,8 +147,8 @@ export class DeclarativePlanRepositoryImpl {
         id: string,
         status: DeclarativePlanStatus,
         patch: {
-            changes?: Array<Record<string, unknown>>
-            diagnostics?: Array<Record<string, unknown>>
+            changes?: Record<string, unknown>[]
+            diagnostics?: Record<string, unknown>[]
         } = {}
     ) {
         return Effect.gen(function* () {

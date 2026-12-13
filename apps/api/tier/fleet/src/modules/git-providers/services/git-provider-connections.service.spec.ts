@@ -7,16 +7,26 @@ import type {
     GitProviderCapabilities,
     GitProviderConnectionRow,
 } from '@deployer/schema/global/platform/git-provider-connection'
+import {
+    EdgeProviderRegistry,
+} from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import {
+    EgressService,
+} from '@deployer/shared/core/modules/egress/egress.service'
+import {
+    ClusterSettings,
+} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import {
+    IngressLanesService,
+} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import {
+    ReachabilityService,
+} from '@deployer/shared/core/modules/reachability/services/reachability.service'
 
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'
 import { GitHub } from '@/core/ports/github.port'
 import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
-import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
-import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
-import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
-import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 
 import {
     GitProviderConnectionsStore,
@@ -199,7 +209,7 @@ function fakeRegistry(overrides: Partial<GitProviderClientRegistryShape> = {}) {
         ),
         ...overrides,
     }
-    return { shape: shape as unknown as GitProviderClientRegistryShape, probe }
+    return { shape: shape, probe }
 }
 
 /** The node's public address, as the reachability port answers it. */
@@ -219,7 +229,7 @@ const provideAll = <A, E>(
         store: GitProviderConnectionsStoreShape
         registry: GitProviderClientRegistryShape
     }
-): Effect.Effect<A, E, never> =>
+): Effect.Effect<A, E> =>
     effect.pipe(
         Effect.provideService(GitProviderConnectionsStore, deps.store),
         Effect.provideService(GitProviderClientRegistry, deps.registry),
@@ -232,7 +242,7 @@ const provideAll = <A, E>(
         Effect.provideService(GitHub, {} as never),
         Effect.provideService(FleetDb, {} as never),
         Effect.provideService(DatabasePort, {} as never)
-    ) as Effect.Effect<A, E, never>
+    )
 
 const run = <A, E>(
     effect: Effect.Effect<A, E, TestContext>,

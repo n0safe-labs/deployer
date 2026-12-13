@@ -1,12 +1,12 @@
-import { Context, Effect, Layer } from 'effect'
 import { Test } from '@nestjs/testing'
+import { Context, Effect, Layer } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
-import { EffectRuntimeModule } from './effect-runtime.module'
 import { createModuleContext } from './create-module-context'
 import { EffectRuntime } from './effect-runtime'
+import { EffectRuntimeModule } from './effect-runtime.module'
 
 import type { INestApplication } from '@nestjs/common'
 

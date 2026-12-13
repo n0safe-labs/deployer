@@ -1,12 +1,12 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { NodeConfigRow } from '@deployer/node-state'
 import type {
     SetupRunOperationRow,
     SetupRunRow,
     SetupRunStepRow,
 } from '@deployer/schema/local'
-import type { NodeConfigRow } from '@deployer/node-state'
 import type { SetupSnapshot } from '@deployer/setup-contracts'
 
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'

@@ -11,16 +11,16 @@ import type {
 } from '@deployer/contracts-entities'
 import { templateConfigSchema } from '@deployer/contracts-entities'
 import type { DbError } from '@deployer/effect-infra'
-import {
-    deploymentTemplates,
-    templateCatalogueState,
-    templateInstallations,
-} from '@deployer/schema/global/project/template'
 import type {
     TemplateInstallInput,
     TemplateListInput,
 } from '@deployer/project-contracts/modules/template/index'
 import { compareTemplateVersions } from '@deployer/project-contracts/modules/template/versioning'
+import {
+    deploymentTemplates,
+    templateCatalogueState,
+    templateInstallations,
+} from '@deployer/schema/global/project/template'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import {

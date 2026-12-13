@@ -6,6 +6,11 @@ import {
     manifestApplyInputSchema,
     type ManifestApplyInput,
 } from './apply'
+import {
+    serviceComposeReviewApplyContract,
+    serviceComposeReviewPlanContract,
+    serviceComposeReviewReadContract,
+} from './compose-review.contract'
 import { manifestDriftContract } from './drift'
 import {
     manifestGenerateContract,
@@ -21,11 +26,6 @@ import {
     serviceReleasePolicyReadContract,
     serviceReleasePolicyWriteContract,
 } from './release-policy.contract'
-import {
-    serviceComposeReviewApplyContract,
-    serviceComposeReviewPlanContract,
-    serviceComposeReviewReadContract,
-} from './compose-review.contract'
 
 export * from './schemas'
 export * from './plan'

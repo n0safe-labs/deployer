@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 
-import { GitHub, type GitHubShape } from '@/core/ports/github.port'
 import type { GitHubServiceShape } from '@deployer/shared/core/modules/git/github/services/github.service'
+
+import { GitHub, type GitHubShape } from '@/core/ports/github.port'
 
 import {
     asRecord,

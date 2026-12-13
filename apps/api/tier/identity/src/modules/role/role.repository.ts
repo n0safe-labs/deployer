@@ -34,6 +34,7 @@ import {
     roles,
     user,
 } from '@deployer/schema/global/identity/index'
+
 import {
     DatabasePort,
     type DatabaseShape,
@@ -1470,7 +1471,7 @@ export class RoleRepository extends Context.Service<
                             id: row.id,
                             roleId: row.roleId,
                             roleName: row.roleName,
-                            roleScope: row.roleScope as ScopeKind | null,
+                            roleScope: row.roleScope,
                             permissions: [
                                 ...(row.rolePermissions ??
                                     row.permissions ??
@@ -1509,7 +1510,7 @@ export class RoleRepository extends Context.Service<
                         const [row] = await tx
                             .select({ value: max(authzDecisions.id) })
                             .from(authzDecisions)
-                        const cutoff = retentionCutoff(Number(row?.value ?? 0))
+                        const cutoff = retentionCutoff(row?.value ?? 0)
                         if (cutoff !== null) {
                             await tx
                                 .delete(authzDecisions)
@@ -1535,7 +1536,7 @@ export class RoleRepository extends Context.Service<
                         )
                         .limit(limit)
                     return rows.map((row): RoleDecisionRow => ({
-                        id: Number(row.id),
+                        id: row.id,
                         at: row.at,
                         actorKind: row.actorKind,
                         actorId: row.actorId,

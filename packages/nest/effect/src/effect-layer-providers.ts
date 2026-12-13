@@ -1,9 +1,10 @@
-import type { FactoryProvider, InjectionToken } from '@nestjs/common'
 import { Cause, Context, Effect, Exit, Layer, Option, Scope } from 'effect'
 
 import type { AnyEffectLayer, AnyServiceKey } from '@n0safe-labs/effect-core'
 
 import { EffectRuntime } from './effect-runtime'
+
+import type { FactoryProvider, InjectionToken } from '@nestjs/common'
 
 /** What the holder provider resolves to. Never a Context key, so `EffectRuntime.buildScope` ignores it. */
 export type EffectLayerHandle = {

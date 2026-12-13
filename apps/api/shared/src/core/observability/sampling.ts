@@ -15,6 +15,7 @@ import {
     isValidTraceId,
     trace,
 } from '@opentelemetry/api'
+
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node'
 
 export type SamplingStrategy =

@@ -25,6 +25,12 @@ import {
 import { projectCreateContract } from './create'
 import { projectDeleteContract } from './delete'
 import {
+    projectCreateDeploymentRuleContract,
+    projectDeleteDeploymentRuleContract,
+    projectListDeploymentRulesContract,
+    projectUpdateDeploymentRuleContract,
+} from './deployment-rules'
+import {
     projectCreateEnvironmentVariableContract,
     projectDeleteEnvironmentVariableContract,
     projectListEnvironmentVariablesContract,
@@ -35,12 +41,6 @@ import {
     projectUpdateEnvironmentVariableContract,
     projectUpdateEnvironmentVariablesContract,
 } from './environment-variables'
-import {
-    projectCreateDeploymentRuleContract,
-    projectDeleteDeploymentRuleContract,
-    projectListDeploymentRulesContract,
-    projectUpdateDeploymentRuleContract,
-} from './deployment-rules'
 import {
     projectListEnvironmentsContract,
     projectGetEnvironmentContract,
@@ -70,6 +70,11 @@ import {
 } from './templates'
 import { projectUpdateContract } from './update'
 import {
+    projectGetAllEnvironmentStatusesContract,
+    projectGetEnvironmentStatusContract,
+    projectRefreshEnvironmentStatusContract,
+} from './utils'
+import {
     projectAttachVariableGroupContract,
     projectCreateVariableGroupContract,
     projectDeleteVariableGroupContract,
@@ -77,11 +82,6 @@ import {
     projectListVariableGroupsContract,
     projectUpdateVariableGroupContract,
 } from './variable-groups'
-import {
-    projectGetAllEnvironmentStatusesContract,
-    projectGetEnvironmentStatusContract,
-    projectRefreshEnvironmentStatusContract,
-} from './utils'
 
 export const projectContract = oc
     .meta(openapi({ tags: ['Project'], prefix: '/projects' }))

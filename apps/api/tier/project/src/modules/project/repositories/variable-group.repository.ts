@@ -3,11 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    variableGroupAttachments,
-    variableGroupVariables,
-    variableGroups,
-} from '@deployer/schema/global/project/variable-group'
 import type {
     AttachVariableGroupInput,
     UpdateVariableGroupInput,
@@ -15,6 +10,11 @@ import type {
     VariableGroupAttachment,
     VariableGroupVariable,
 } from '@deployer/project-contracts/modules/project/variable-groups/shared'
+import {
+    variableGroupAttachments,
+    variableGroupVariables,
+    variableGroups,
+} from '@deployer/schema/global/project/variable-group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectDb } from '@project/core/database/project-db'

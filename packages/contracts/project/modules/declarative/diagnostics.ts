@@ -35,7 +35,7 @@ export type DeclarativeDiagnosticList = z.infer<
  * prose. The order matters: the first matching fragment wins, and messages
  * that match none are `manifest_invalid`.
  */
-const DIAGNOSTIC_CODES: ReadonlyArray<readonly [fragment: string, code: string]> =
+const DIAGNOSTIC_CODES: readonly (readonly [fragment: string, code: string])[] =
     [
         ['Removal never deletes', 'removal_skipped'],
         ['unknown', 'unknown_reference'],

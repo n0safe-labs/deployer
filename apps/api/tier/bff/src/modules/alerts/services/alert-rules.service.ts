@@ -9,6 +9,11 @@ import type {
 } from '@deployer/bff-contracts/modules/alerts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import type { AlertRuleStateRow } from '@deployer/shared/core/modules/notifications/alert-control.repository'
+import {
+    metricConditionProblems,
+    type MetricCondition,
+} from '@deployer/shared/core/modules/notifications/alert-rules'
 import {
     AlertRuleRepository,
     EVENT_REGISTRY,
@@ -16,16 +21,11 @@ import {
     eventDefinition,
     NotificationRepository,
 } from '@deployer/shared/core/modules/notifications/index'
-import type { AlertRuleStateRow } from '@deployer/shared/core/modules/notifications/alert-control.repository'
 import type {
     AlertRuleDefinition,
     AlertRuleRow,
     AlertRuleWrite,
 } from '@deployer/shared/core/modules/notifications/index'
-import {
-    metricConditionProblems,
-    type MetricCondition,
-} from '@deployer/shared/core/modules/notifications/alert-rules'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'

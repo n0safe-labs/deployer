@@ -6,16 +6,16 @@ import { PlatformAuditRepository } from '../platform-audit/repositories/platform
 import { ReleasesModule } from '../releases/releases.module'
 import { ReleasesService } from '../releases/services/releases.service'
 
-import { ChatopsController } from './controllers/chatops.controller'
-import { ChatopsWebhookController } from './controllers/chatops-webhook.controller'
-import { ChatopsRepository } from './repositories/chatops.repository'
-import { ChatopsJwksService } from './services/chatops-jwks.service'
-import { ChatopsService } from './services/chatops.service'
 import {
     ChatopsJwksPort,
     ChatopsReleasesPort,
     ChatopsStorePort,
 } from './chatops.port'
+import { ChatopsWebhookController } from './controllers/chatops-webhook.controller'
+import { ChatopsController } from './controllers/chatops.controller'
+import { ChatopsRepository } from './repositories/chatops.repository'
+import { ChatopsJwksService } from './services/chatops-jwks.service'
+import { ChatopsService } from './services/chatops.service'
 
 /**
  * ChatOps: signed provider webhooks dispatched through the BFF releases

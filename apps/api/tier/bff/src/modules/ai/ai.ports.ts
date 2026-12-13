@@ -31,8 +31,10 @@ export function envSourceOf(env: Pick<EnvService, 'get'>): AiEnvSource {
     return {
         get: (key) => {
             const value: unknown = env.get(key as keyof ApiEnv)
-            if (value === undefined || value === null) return undefined
-            return String(value)
+            if (typeof value === 'string') return value
+            if (typeof value === 'number' || typeof value === 'boolean')
+                return String(value)
+            return undefined
         },
     }
 }

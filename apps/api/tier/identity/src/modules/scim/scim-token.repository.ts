@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     scimTokens,
     type ScimTokenRow,
@@ -11,7 +13,6 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { ScimRepositoryFailure } from './scim.errors'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** A token row without its digest: the digest never leaves the repository. */
 export type ScimTokenRecord = {

@@ -93,7 +93,7 @@ export function verifyDiscordSignature(input: {
                 kty: 'OKP',
                 crv: 'Ed25519',
                 x: rawKey.toString('base64url'),
-            } as never,
+            },
             format: 'jwk',
         })
         return verify(
@@ -122,7 +122,7 @@ export function verifyTeamsJwt(input: {
     readonly nowSeconds: number
 }): TeamsVerification {
     const headerValue = input.authorizationHeader
-    if (headerValue === undefined || !headerValue.startsWith('Bearer ')) {
+    if (!headerValue?.startsWith('Bearer ')) {
         return { ok: false, kind: 'missing_bearer_token' }
     }
     const token = headerValue.slice('Bearer '.length).trim()

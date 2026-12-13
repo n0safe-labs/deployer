@@ -4,6 +4,7 @@ import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
+import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     account,
     apikey,
@@ -14,7 +15,6 @@ import {
     user,
     userVapidKeys,
 } from '@deployer/schema/global/identity/auth'
-import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
     authzGrants,
     authzRoles,

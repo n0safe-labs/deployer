@@ -77,7 +77,7 @@ class StatusPageWebhookServiceImpl implements StatusPageWebhookDeliverer {
     constructor(options: StatusPageWebhookClientOptions = {}) {
         this.fetchImpl =
             options.fetchImpl ??
-            ((url, init) => fetch(url, init) as Promise<never>)
+            ((url, init) => fetch(url, init))
         this.resolveImpl = options.resolveImpl
         this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         this.maxResponseBytes =

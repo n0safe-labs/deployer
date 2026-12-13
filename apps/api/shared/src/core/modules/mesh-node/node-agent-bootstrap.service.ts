@@ -115,11 +115,11 @@ function probeDoorSocket(
             socket.destroy()
             resolve(failure)
         }
-        socket.setTimeout(timeoutMs, () => finish('timeout'))
+        socket.setTimeout(timeoutMs, () => { finish('timeout'); })
         // A listener accepted the socket, yet the door call still timed out: report
         // the same deadline the caller waited on rather than inventing a new state.
-        socket.once('connect', () => finish('timeout'))
-        socket.once('error', (error) => finish(classifyDoorProbeError(error)))
+        socket.once('connect', () => { finish('timeout'); })
+        socket.once('error', (error) => { finish(classifyDoorProbeError(error)); })
     })
 }
 

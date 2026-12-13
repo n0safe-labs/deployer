@@ -8,8 +8,6 @@ import {
     type AiRefusalPayload,
 } from '@deployer/bff-contracts/modules/ai'
 
-import type { AiTransportFailure } from './ai.transport'
-
 /**
  * The four typed refusals, constructed to match the contract triple exactly.
  *
@@ -139,17 +137,12 @@ export function aiInputTooLargeError(
 }
 
 /**
- * The provider did not answer usefully. `detail` is a closed machine value, so
- * a client can branch without ever seeing the provider's body.
+ * The provider did not answer usefully. `detail` is a machine-safe code
+ * (`http_502`, `malformed_response`, a transport failure, …), never provider
+ * text, so a client can branch without ever seeing the provider's body.
  */
 export function aiProviderFailedError(
-    detail:
-        | 'http'
-        | 'malformed'
-        | 'empty'
-        | 'refused'
-        | AiTransportFailure
-        | string,
+    detail: string,
     status: number | null
 ): ORPCError<string, AiRefusalPayload> {
     const message =

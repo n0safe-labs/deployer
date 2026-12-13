@@ -12,13 +12,13 @@ function nonEmpty(value: string | undefined): string | undefined {
  * A published binary must be stamped; `0.1.0` is never written here.
  */
 export const CLI_VERSION: string =
-    // eslint-disable-next-line turbo/no-undeclared-env-vars
+     
     nonEmpty(process.env.DEPLOYER_BUILD_VERSION) ?? packageManifest.version
 
 export const CLI_PROTOCOL_VERSION: number = PROTOCOL_VERSION
 
 export const CLI_BUILD_COMMIT: string | null =
-    // eslint-disable-next-line turbo/no-undeclared-env-vars
+     
     nonEmpty(process.env.DEPLOYER_BUILD_COMMIT) ?? null
 
 export type VersionReport = {

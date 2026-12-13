@@ -1,12 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type {
-    AlertRuleConditionRow,
-    AlertRuleWithConditions,
-} from './repositories/alert-evaluator.repository'
-import { AlertEvaluatorRepository } from './repositories/alert-evaluator.repository'
-import { AlertEvaluationService } from './services/alert-evaluation.service'
 
 import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
 import {
@@ -22,6 +16,14 @@ import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/i
 import { PlatformMetricsClientsPort } from '../platform-metrics/platform-metrics.ports'
 import { PlatformMetricsRepository } from '../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../platform-metrics/services/platform-metrics.service'
+
+import { AlertEvaluatorRepository } from './repositories/alert-evaluator.repository'
+import { AlertEvaluationService } from './services/alert-evaluation.service'
+
+import type {
+    AlertRuleConditionRow,
+    AlertRuleWithConditions,
+} from './repositories/alert-evaluator.repository'
 
 const NOW = new Date('2026-01-01T00:10:00.000Z')
 const RULE_ID = '11111111-1111-4111-8111-111111111111'

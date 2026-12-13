@@ -23,13 +23,13 @@ import {
     type DnsProvidersStoreShape,
 } from '../../shared/repositories/dns-providers.repository'
 
+import { signAwsRequest } from './route53-sigv4'
 import {
     buildChangeBatchXml,
     parseHostedZones,
     parseResourceRecordSets,
     type Route53Change,
 } from './route53-xml'
-import { signAwsRequest } from './route53-sigv4'
 
 import type {
     CreateDnsRecordInput,

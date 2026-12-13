@@ -14,23 +14,20 @@ import {
     type MatrixSaveInput,
 } from '@deployer/project-contracts/modules/declarative/index'
 
-import type { Actor } from '@project/core/utils/actor.utils'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project.errors'
-import { ProjectInfraFailure } from '@/modules/project/project.failures'
 import { refuse, type AttemptFailure } from '@/modules/project/project-effects'
+import { ProjectInfraFailure } from '@/modules/project/project.failures'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import {
-    EnvironmentPaused,
-    environmentPausedBlock,
-} from '../domain/declarative.errors'
+import { ProjectDb } from '@project/core/database/project-db'
+import type { Actor } from '@project/core/utils/actor.utils'
+
 import {
     buildMatrixView,
     matrixChanges,
@@ -40,6 +37,10 @@ import {
     type MatrixSecretFacts,
     type MatrixVariableFacts,
 } from '../domain/declarative-policy'
+import {
+    EnvironmentPaused,
+    environmentPausedBlock,
+} from '../domain/declarative.errors'
 import {
     EnvironmentMatrixRepository,
     type EnvironmentMatrixWrite,
@@ -102,7 +103,7 @@ function saveDiagnostics(
         const parsed = parseSecretReference(row.secretRef)
         if (parsed === null) continue
         const facts = secrets.get(parsed.name)
-        if (facts !== undefined && facts.present) continue
+        if (facts?.present) continue
         diagnostics.push({
             path: `rows.${row.key}.secretRef`,
             code: 'secret_reference_missing',
@@ -241,7 +242,7 @@ export class DeclarativeMatrixServiceImpl {
      */
     copy(projectId: string, actor: Actor, input: MatrixCopyInput) {
         return Effect.gen({ self: this }, function* () {
-            const dryRun = input.dryRun ?? true
+            const dryRun = input.dryRun
             const loaded = yield* this.loadMatrix(projectId)
             if (!loaded.byId.has(input.fromEnvironmentId)) {
                 return yield* Effect.fail(

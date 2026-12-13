@@ -1,11 +1,12 @@
 import { Logger } from '@nestjs/common'
 
+import type { MailSink } from '@deployer/auth/mail'
+
 import {
     resolveSmtpConfig,
     sendSmtpMail,
 } from '../../core/modules/notifications/channels/smtp'
 
-import type { MailSink } from '@deployer/auth/mail'
 
 const logger = new Logger('AuthMail')
 

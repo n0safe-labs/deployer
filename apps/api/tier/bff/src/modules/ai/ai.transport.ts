@@ -1,5 +1,6 @@
-import { fromAbortable } from '@n0safe-labs/effect-core'
 import { Context, Duration, Effect } from 'effect'
+
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { AiHttpRequest } from './ai.provider'
 

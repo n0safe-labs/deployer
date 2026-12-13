@@ -477,10 +477,7 @@ class SetupGateServiceImpl {
                       [MANAGED_WEB_FLAG]: managedWeb,
                   }
 
-        const needsSecret =
-            existing === null ||
-            existing.platformSecret === null ||
-            existing.platformSecret === ''
+        const needsSecret = !existing?.platformSecret
         runSyncUnwrapped(
             this.nodeConfig.upsert({
                 nodeId: existing?.nodeId ?? crypto.randomUUID(),

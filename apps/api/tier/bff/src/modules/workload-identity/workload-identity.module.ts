@@ -2,7 +2,6 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { WorkloadIdentityController } from './controllers/workload-identity.controller'
-import { WorkloadIdentityRepository } from './workload-identity.repository'
 import { WorkloadDiscoveryService } from './services/workload-discovery.service'
 import { WorkloadIdentityService } from './services/workload-identity.service'
 import { WorkloadMintService } from './services/workload-mint.service'
@@ -11,6 +10,7 @@ import {
     WorkloadIdentityStorePort,
     WorkloadMintPort,
 } from './workload-identity.port'
+import { WorkloadIdentityRepository } from './workload-identity.repository'
 
 /**
  * Workload identities: OIDC registration + exchange.

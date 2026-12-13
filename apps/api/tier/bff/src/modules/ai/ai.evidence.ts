@@ -8,8 +8,8 @@ import type {
     AiSuggestionKind,
 } from '@deployer/bff-contracts/modules/ai'
 
-import { boundAiLogExcerpt, redactAiText } from './ai.redaction'
 import { sha256Hex } from './ai.prompt'
+import { boundAiLogExcerpt, redactAiText } from './ai.redaction'
 
 /**
  * Evidence assembly: the platform's own reads become labelled, redacted blocks.

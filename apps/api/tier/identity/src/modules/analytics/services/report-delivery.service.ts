@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
 import {
     isValidEmailAddress,
@@ -7,7 +9,6 @@ import {
     resolveSmtpConfig,
     sendSmtpMail,
 } from '@deployer/shared/core/modules/notifications/index'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** One scheduled report's mail. The rendered file is attached as text in the body. */
 export type ReportDeliveryInput = {

@@ -12,8 +12,8 @@ import type {
 } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
-import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 import { PlatformAuditRetentionRepository } from '../repositories/platform-audit-retention.repository'
+import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 
 import {
     PLATFORM_AUDIT_RETENTION_SCOPE,

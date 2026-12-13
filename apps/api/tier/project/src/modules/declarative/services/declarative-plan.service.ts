@@ -5,6 +5,7 @@ import {
     type DeployerManifest,
     type ManifestApplyResult,
     type ManifestChange,
+    type ManifestDrift,
     type ManifestPlanSummary,
 } from '@deployer/project-contracts'
 import {
@@ -42,10 +43,6 @@ import { ProjectDb } from '@project/core/database/project-db'
 import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
-    EnvironmentPaused,
-    environmentPausedBlock,
-} from '../domain/declarative.errors'
-import {
     declarativePlanHash,
     diagnosticsHash,
     preprocessSecretReferences,
@@ -53,6 +50,10 @@ import {
     zodDiagnostics,
     type SecretUsage,
 } from '../domain/declarative-policy'
+import {
+    EnvironmentPaused,
+    environmentPausedBlock,
+} from '../domain/declarative.errors'
 import {
     DeclarativePlanRepository,
     type DeclarativePlanInsert,
@@ -339,7 +340,9 @@ export class DeclarativePlanServiceImpl {
             const drift = yield* manifests.drift(projectId, actor)
 
             const diagnostics: DeclarativeDiagnostic[] = drift.changes.map(
-                (change): DeclarativeDiagnostic => ({
+                (
+                    change: ManifestDrift['changes'][number]
+                ): DeclarativeDiagnostic => ({
                     path: `${change.entity}.${change.name}`,
                     code: 'drift',
                     message: 'live state differs from the applied file',
@@ -668,7 +671,7 @@ export class DeclarativePlanServiceImpl {
 function appliedChanges(
     applied: ManifestApplyResult,
     planned: readonly ManifestChange[]
-): Array<Record<string, unknown>> {
+): Record<string, unknown>[] {
     return applied.applied.map((change) => {
         const plannedChange = planned.find(
             (candidate) =>
@@ -722,7 +725,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Stored changes → contract changes: field names only, `from`/`to` redacted. */
 function historyChanges(
-    changes: ReadonlyArray<Record<string, unknown>>
+    changes: readonly Record<string, unknown>[]
 ): ManifestChange[] {
     const mapped: ManifestChange[] = []
     for (const change of changes) {
@@ -755,7 +758,7 @@ function historyChanges(
 }
 
 function historyDiagnostics(
-    diagnostics: ReadonlyArray<Record<string, unknown>>
+    diagnostics: readonly Record<string, unknown>[]
 ): DeclarativeDiagnostic[] {
     const mapped: DeclarativeDiagnostic[] = []
     for (const diagnostic of diagnostics) {
@@ -794,7 +797,7 @@ function historySummary(
 }
 
 function historySecretReferences(
-    references: ReadonlyArray<Record<string, unknown>>
+    references: readonly Record<string, unknown>[]
 ): DeclarativeHistoryEntry['secretReferences'] {
     const mapped: DeclarativeHistoryEntry['secretReferences'] = []
     for (const reference of references) {

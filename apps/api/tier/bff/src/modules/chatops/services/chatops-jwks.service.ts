@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 
 import type { Jwks } from '../../workload-identity/jwt'
-
 import type { ChatopsJwksFetcher } from '../chatops.port'
 
 /**
@@ -43,7 +42,7 @@ class ChatopsJwksServiceImpl implements ChatopsJwksFetcher {
     constructor(options: ChatopsJwksOptions = {}) {
         this.fetchImpl =
             options.fetchImpl ??
-            ((url, init) => fetch(url, init) as Promise<never>)
+            ((url, init) => fetch(url, init))
         this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
         this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         this.now = options.now ?? Date.now
@@ -62,22 +61,22 @@ class ChatopsJwksServiceImpl implements ChatopsJwksFetcher {
                 if (!result.ok) {
                     throw new Error(`JWKS fetch for ${url} answered non-2xx`)
                 }
-                return (await result.json()) as Jwks
+                return await result.json()
             })
             if (
                 typeof response !== 'object' ||
                 response === null ||
-                !Array.isArray((response as Jwks).keys)
+                !Array.isArray((response as { keys?: unknown }).keys)
             ) {
                 return yield* Effect.die(
                     new Error(`JWKS document at ${url} has no keys`)
                 )
             }
             this.cache.set(url, {
-                jwks: response,
+                jwks: response as Jwks,
                 expiresAt: this.now() + this.ttlMs,
             })
-            return response
+            return response as Jwks
         })
     }
 }

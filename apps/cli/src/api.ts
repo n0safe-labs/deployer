@@ -1,5 +1,6 @@
-import type { Credentials } from './credentials'
 import { DEFAULT_API_URL } from './runtime/config'
+
+import type { Credentials } from './credentials'
 
 export class ApiError extends Error {
     constructor(

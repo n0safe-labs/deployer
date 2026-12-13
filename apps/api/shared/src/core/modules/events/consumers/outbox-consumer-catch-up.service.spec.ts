@@ -48,7 +48,7 @@ function row(eventNumber: number, state: OutboxState = 'sent'): FakeRow {
         createdAt: new Date(BASE_TIME + eventNumber),
         topic: 'deployment.events',
         state,
-        payload: envelope(eventNumber) as unknown as Record<string, unknown>,
+        payload: envelope(eventNumber),
     }
 }
 
@@ -65,7 +65,7 @@ const asOutboxRow = (row: FakeRow): OutboxRow =>
         lockedUntil: null,
         createdAt: row.createdAt,
         updatedAt: row.createdAt,
-    }) as OutboxRow
+    })
 
 /**
  * An in-memory outbox that models the two reads the catch-up relies on: the keyset read after a
@@ -376,7 +376,7 @@ async function registryWith(
     for (const [name, handle] of Object.entries(handlers)) {
         await Effect.runPromise(registry.register({ name, handle }))
     }
-    return registry as EventConsumerRegistry['Service']
+    return registry
 }
 
 function createCatchUp(

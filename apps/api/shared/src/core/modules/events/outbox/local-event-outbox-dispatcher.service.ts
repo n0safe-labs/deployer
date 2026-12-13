@@ -20,8 +20,8 @@ import type {
     LocalEventOutboxRepositoryShape,
     OutboxRow,
 } from './local-event-outbox.repository'
-import type { OutboxCatchUpSummary } from '../consumers/outbox-consumer-catch-up.service'
 import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
+import type { OutboxCatchUpSummary } from '../consumers/outbox-consumer-catch-up.service'
 
 const POLL_INTERVAL_MS = 3_000
 /** Up to one second of spread, so every replica does not claim on the same tick. */

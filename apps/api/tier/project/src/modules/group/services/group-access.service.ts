@@ -8,12 +8,12 @@ import {
     resolveGroupEffectiveAccess,
     type GroupRole,
 } from '@deployer/auth'
-import type { GroupGrantRow } from '@deployer/schema/global/project/group'
 import type {
     GroupEffectiveAccessView,
     GroupGrantInput,
     GroupGrantView,
 } from '@deployer/project-contracts'
+import type { GroupGrantRow } from '@deployer/schema/global/project/group'
 
 import type { DatabasePort } from '@project/core/database/database.port'
 import type { Actor } from '@project/core/utils/actor.utils'

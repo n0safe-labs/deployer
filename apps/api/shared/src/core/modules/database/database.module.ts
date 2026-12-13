@@ -32,8 +32,8 @@ import {
 import { GlobalDatabaseModule } from './global/global-database.module'
 import { LocalDatabaseModule } from './local/local-database.module'
 import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
-import { PostgresControlPlaneLeaseRecorder } from './services/control-plane-lease.recorder'
 import { ControlPlaneLeaderService } from './services/control-plane-leader.service'
+import { PostgresControlPlaneLeaseRecorder } from './services/control-plane-lease.recorder'
 import { DatabaseFailureTracker } from './services/database-failure-tracker.service'
 import {
     DatabaseProbeService,

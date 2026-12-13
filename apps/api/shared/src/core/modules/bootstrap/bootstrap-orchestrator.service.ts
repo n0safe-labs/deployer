@@ -58,8 +58,8 @@ import {
 
 import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
+import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
 import { adminBootstrapDecisionFromProcessEnv } from '../../admin-bootstrap/admin-bootstrap-policy'

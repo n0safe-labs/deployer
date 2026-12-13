@@ -1,10 +1,10 @@
 import { Context, Effect } from 'effect'
 
-import { nodeMeshConfig } from '@deployer/schema/local'
 import type {
     LocalDatabaseError,
     LocalDatabaseShape,
 } from '@deployer/node-state'
+import { nodeMeshConfig } from '@deployer/schema/local'
 
 export type NodeMeshConfigRow = typeof nodeMeshConfig.$inferSelect
 

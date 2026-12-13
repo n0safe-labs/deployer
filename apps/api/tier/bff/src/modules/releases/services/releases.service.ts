@@ -193,18 +193,19 @@ function runnerSummaryOf(options: unknown): string | null {
         return options.trim() === '' ? null : options
     }
     if (typeof options !== 'object' || Array.isArray(options)) {
-        return JSON.stringify(options) ?? String(options)
+        return JSON.stringify(options)
     }
     const entries = Object.entries(options as Record<string, unknown>)
     if (entries.length === 0) return null
     return entries
         .map(([key, value]) => {
+            const serialized: string | undefined = JSON.stringify(value)
             const text =
                 typeof value === 'string'
                     ? value
                     : typeof value === 'number' || typeof value === 'boolean'
                       ? String(value)
-                      : (JSON.stringify(value) ?? String(value))
+                      : serialized
             return `${key}=${text}`
         })
         .join(', ')
@@ -233,8 +234,7 @@ function passportTimelineOf(
         tone: passportTimelineTone(step.status ?? null),
     }))
     if (
-        manifest !== null &&
-        manifest.sealedAt !== null &&
+        manifest?.sealedAt != null &&
         !steps.some((step) => step.kind === 'manifest')
     ) {
         entries.unshift({

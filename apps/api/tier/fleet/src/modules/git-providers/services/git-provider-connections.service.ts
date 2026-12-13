@@ -13,6 +13,8 @@ import type {
     GitProviderWebhookRegistrationView,
     UpdateGitProviderConnectionInput,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
+import type { GitProviderConnectionRow as Row } from '@deployer/schema/global/platform/git-provider-connection'
+
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import {
     PublicAccessPoint,
@@ -25,8 +27,6 @@ import {
     GitProviderUnauthorized,
     GitProviderUnsupported,
 } from '../git-providers.errors'
-import type { GitProviderConnectionRow as Row } from '@deployer/schema/global/platform/git-provider-connection'
-
 import {
     GitProviderConnectionsStore,
     type GitProviderConnectionsStoreShape,
@@ -277,7 +277,7 @@ function toView(row: Row): GitProviderConnectionView {
         appId: row.appId,
         clientId: row.clientId,
         installationId: row.installationId,
-        capabilities: row.capabilities ?? EMPTY_CAPABILITIES,
+        capabilities: row.capabilities,
         status:
             row.status === 'connected' ||
             row.status === 'unauthorized' ||
@@ -305,7 +305,7 @@ function toProbeView(row: Row): GitProviderProbeView {
                 : 'not_configured',
         detail: row.statusDetail,
         accountLogin: row.accountLogin,
-        capabilities: row.capabilities ?? EMPTY_CAPABILITIES,
+        capabilities: row.capabilities,
         checkedAt: (row.lastProbedAt ?? new Date()).toISOString(),
     }
 }
@@ -794,8 +794,7 @@ export class GitProviderConnectionsService extends Context.Service<
             GitProviderConnectionSecrets,
             | GitProviderNotConnected
             | GitProviderUnauthorized
-            | GitProviderApiFailure,
-            never
+            | GitProviderApiFailure
         > {
             return Effect.gen(function* () {
                 const provider = asProvider(row.provider)

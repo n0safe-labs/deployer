@@ -15,13 +15,14 @@ import {
     PushRepository,
     type PushRepositoryShape,
 } from '../repositories/push.repository'
+
+import { rule } from './push.service.utils'
 import {
     PushTransportError,
     WebPushTransport,
     type WebPushTransportShape,
 } from './push.transport'
 
-import { rule } from './push.service.utils'
 
 import type {
     PublicKey,

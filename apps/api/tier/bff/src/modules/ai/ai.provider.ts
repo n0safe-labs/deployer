@@ -1,5 +1,4 @@
 import type { AiCallableConfig } from './ai.config'
-
 import type { AiBuiltPrompt } from './ai.prompt'
 
 /**
@@ -99,7 +98,7 @@ function anthropicTextOf(content: unknown): string {
 }
 
 function anthropicEndpoint(baseUrl: string): string {
-    return /\/v1$/.test(baseUrl)
+    return baseUrl.endsWith("/v1")
         ? `${baseUrl}/messages`
         : `${baseUrl}/v1/messages`
 }

@@ -1,6 +1,10 @@
 import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type {
+    LocalDatabaseError,
+    LocalDatabaseShape,
+} from '@deployer/node-state'
 import {
     setupRun,
     setupRunOperation,
@@ -9,10 +13,6 @@ import {
     type SetupRunRow,
     type SetupRunStepRow,
 } from '@deployer/schema/local'
-import type {
-    LocalDatabaseError,
-    LocalDatabaseShape,
-} from '@deployer/node-state'
 
 export type NewSetupRun = typeof setupRun.$inferInsert
 export type SetupRunPatch = Partial<Omit<NewSetupRun, 'runId'>>

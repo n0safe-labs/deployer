@@ -14,25 +14,27 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
-import type { PreviewStatusCheckState } from '@deployer/schema/global/platform/preview-status-check'
 import type { PullRequestPreviewStatus } from '@deployer/schema/global/platform/preview-environment'
+import type { PreviewStatusCheckState } from '@deployer/schema/global/platform/preview-status-check'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 
-import { describeFailure } from '@/core/effects'
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'
+import { describeFailure } from '@/core/effects'
 import type { GitHubShape } from '@/core/ports/github.port'
 import { GitHub } from '@/core/ports/github.port'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import type { GitProviderClientRegistryShape } from '@/modules/git-providers/services/git-provider-client.registry'
 import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client.registry'
 
-import type { PreviewStatusChecksStoreShape } from '../repositories/preview-status-checks.repository'
 import { PreviewStatusChecksStore } from '../repositories/preview-status-checks.repository'
-import type { PullRequestPreviewsStoreShape } from '../repositories/pull-request-previews.repository'
 import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
-import type { PreviewStatusServiceShape } from './preview-status.service'
+
 import { PreviewStatusService } from './preview-status.service'
+
+import type { PreviewStatusServiceShape } from './preview-status.service'
+import type { PreviewStatusChecksStoreShape } from '../repositories/preview-status-checks.repository'
+import type { PullRequestPreviewsStoreShape } from '../repositories/pull-request-previews.repository'
 
 export const PREVIEW_STATUS_CONSUMER_NAME = 'fleet.preview-status'
 

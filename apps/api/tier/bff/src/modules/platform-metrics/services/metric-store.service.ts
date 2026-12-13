@@ -13,16 +13,16 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import {
+    readObservabilityEnv,
+    type ObservabilityEnv,
+} from '../observability.env'
+import {
     chooseStep,
     clampRange,
     coverageOf,
     expectedBucketCount,
     toSeriesPoint,
 } from '../observability.model'
-import {
-    readObservabilityEnv,
-    type ObservabilityEnv,
-} from '../observability.env'
 import {
     MetricStoreRepository,
     type MetricSampleWrite,

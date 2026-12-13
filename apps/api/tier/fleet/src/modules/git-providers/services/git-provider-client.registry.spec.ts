@@ -5,7 +5,19 @@ import { GitHub } from '@/core/ports/github.port'
 import type { GitHubShape } from '@/core/ports/github.port'
 
 import { GitProviderClientRegistry } from './git-provider-client.registry'
+
 import type { GitProviderConnectionSecrets } from './git-provider.types'
+
+
+/** Recorded fetch inputs read as text without String()-ing a Request object. */
+function urlText(
+    input: string | URL | Request | undefined
+): string {
+    if (typeof input === 'string') return input
+    if (input instanceof URL) return input.href
+    if (input instanceof Request) return input.url
+    return ''
+}
 
 const connection = (
     overrides: Partial<GitProviderConnectionSecrets> = {}
@@ -36,11 +48,13 @@ function jsonFetch(body: unknown): {
     calls: () => [Parameters<typeof fetch>[0], RequestInit | undefined][]
 } {
     const spy = vi.fn(
-        async (_input: Parameters<typeof fetch>[0], _init?: RequestInit) =>
-            new Response(JSON.stringify(body), {
-                status: 200,
-                headers: { 'content-type': 'application/json' },
-            })
+        (_input: Parameters<typeof fetch>[0], _init?: RequestInit) =>
+            Promise.resolve(
+                new Response(JSON.stringify(body), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                })
+            )
     )
     return {
         impl: spy as unknown as typeof fetch,
@@ -54,7 +68,7 @@ function jsonFetch(body: unknown): {
 
 /** A port that fails the test if a non-GitHub client touches it. */
 function unusedGitHub(): GitHubShape {
-    return new Proxy({} as Record<string, () => never>, {
+    return new Proxy({}, {
         get: () => () => {
             throw new Error('the shared GitHub port must not be used here')
         },
@@ -76,8 +90,8 @@ describe('GitProviderClientRegistry — GitLab', () => {
         expect(result.status).toBe('connected')
         expect(result.accountLogin).toBe('acme')
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe('https://gitlab.example.com/api/v4/user')
-        expect(String(url)).not.toContain('glpat-SECRET-TOKEN')
+        expect(urlText(url)).toBe('https://gitlab.example.com/api/v4/user')
+        expect(urlText(url)).not.toContain('glpat-SECRET-TOKEN')
         expect(init?.method).toBe('GET')
         expect(
             (init?.headers as Record<string, string> | undefined)?.[
@@ -111,8 +125,8 @@ describe('GitProviderClientRegistry — GitLab', () => {
         })
         expect(result.truncated).toBe(false)
         const [url] = fetched.calls()[0] ?? []
-        expect(String(url)).toContain('/api/v4/projects?membership=true')
-        expect(String(url)).toContain('page=2')
+        expect(urlText(url)).toContain('/api/v4/projects?membership=true')
+        expect(urlText(url)).toContain('page=2')
     })
 
     it('encodes the project path for branch listings', async () => {
@@ -127,8 +141,12 @@ describe('GitProviderClientRegistry — GitLab', () => {
             ],
         ]
         const spy = vi.fn(
-            async (_input: Parameters<typeof fetch>[0]) =>
-                new Response(JSON.stringify(responses.shift()), { status: 200 })
+            (_input: Parameters<typeof fetch>[0]) =>
+                Promise.resolve(
+                    new Response(JSON.stringify(responses.shift()), {
+                        status: 200,
+                    })
+                )
         )
         const registry = new GitProviderClientRegistry.live(
             spy as unknown as typeof fetch
@@ -140,7 +158,7 @@ describe('GitProviderClientRegistry — GitLab', () => {
         expect(branches).toEqual([
             { name: 'main', commitSha: 'abc', isDefault: true },
         ])
-        const firstUrl = String(spy.mock.calls[1]?.[0])
+        const firstUrl = urlText(spy.mock.calls[1]?.[0])
         expect(firstUrl).toContain(
             '/api/v4/projects/group%2Fsub%2Fapp/repository/branches'
         )
@@ -163,11 +181,11 @@ describe('GitProviderClientRegistry — GitLab', () => {
         expect(result.providerSupportsUpdate).toBe(true)
         expect(result.externalId).toBeNull()
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toContain(
+        expect(urlText(url)).toContain(
             '/api/v4/projects/acme%2Fapp/statuses/deadbeef'
         )
         expect(init?.method).toBe('POST')
-        expect(JSON.parse(String(init?.body))).toMatchObject({
+        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
             state: 'pending',
             name: 'deployer/preview',
             target_url: 'https://pr-7.example.com',
@@ -193,15 +211,13 @@ describe('GitProviderClientRegistry — Bitbucket', () => {
 
         expect(result.status).toBe('connected')
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe('https://api.bitbucket.org/2.0/user')
+        expect(urlText(url)).toBe('https://api.bitbucket.org/2.0/user')
         expect(
-            (init?.headers as Record<string, string> | undefined)?.[
-                'authorization'
-            ]
+            (init?.headers as Record<string, string> | undefined)?.authorization
         ).toBe(
             `Basic ${Buffer.from('robot:bb-app-password').toString('base64')}`
         )
-        expect(String(url)).not.toContain('bb-app-password')
+        expect(urlText(url)).not.toContain('bb-app-password')
     })
 
     it('maps a failed status to FAILED with the context as its key', async () => {
@@ -219,10 +235,10 @@ describe('GitProviderClientRegistry — Bitbucket', () => {
         )
 
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toContain(
+        expect(urlText(url)).toContain(
             '/repositories/acme/app/commit/cafe/statuses/build'
         )
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
         expect(body.state).toBe('FAILED')
         expect(body.key).toBe('deployer/preview')
     })
@@ -243,13 +259,11 @@ describe('GitProviderClientRegistry — Gitea', () => {
 
         expect(result.accountLogin).toBe('mathis')
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe('https://gitea.example.com/api/v1/user')
+        expect(urlText(url)).toBe('https://gitea.example.com/api/v1/user')
         expect(
-            (init?.headers as Record<string, string> | undefined)?.[
-                'authorization'
-            ]
+            (init?.headers as Record<string, string> | undefined)?.authorization
         ).toBe('token gitea-token')
-        expect(String(url)).not.toContain('gitea-token')
+        expect(urlText(url)).not.toContain('gitea-token')
     })
 
     it('passes the preview state through unchanged', async () => {
@@ -267,8 +281,8 @@ describe('GitProviderClientRegistry — Gitea', () => {
         )
 
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toContain('/api/v1/repos/acme/app/statuses/abc123')
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        expect(urlText(url)).toContain('/api/v1/repos/acme/app/statuses/abc123')
+        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
         expect(body.state).toBe('error')
         expect(body.context).toBe('deployer/preview')
     })
@@ -356,9 +370,10 @@ describe('GitProviderClientRegistry — GitHub', () => {
                 ])
             ),
         })
-        const spy = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
-            const url = String(input)
-            return url.includes('/branches')
+        const spy = vi.fn((input: Parameters<typeof fetch>[0]) => {
+            const url = urlText(input)
+            return Promise.resolve(
+                url.includes('/branches')
                 ? new Response(
                       JSON.stringify([
                           { name: 'main', commit: { sha: 'abc' } },
@@ -368,6 +383,7 @@ describe('GitProviderClientRegistry — GitHub', () => {
                 : new Response(JSON.stringify({ default_branch: 'main' }), {
                       status: 200,
                   })
+            )
         })
         const registry = new GitProviderClientRegistry.live(
             spy as unknown as typeof fetch
@@ -383,7 +399,7 @@ describe('GitProviderClientRegistry — GitHub', () => {
         ])
         // The stored installation (42, acme) must NOT be used for beta.
         expect(getToken).toHaveBeenCalledWith('c1', 77)
-        expect(String(spy.mock.calls[0]?.[0])).toBe(
+        expect(urlText(spy.mock.calls[0]?.[0])).toBe(
             'https://api.github.com/repos/beta/app'
         )
     })
@@ -408,12 +424,12 @@ describe('GitProviderClientRegistry — GitHub', () => {
             providerSupportsUpdate: true,
         })
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe(
+        expect(urlText(url)).toBe(
             'https://api.github.com/repos/acme/app/check-runs'
         )
         expect(init?.method).toBe('POST')
-        expect(String(url)).not.toContain('ghs-installation-token')
-        expect(JSON.parse(String(init?.body))).toMatchObject({
+        expect(urlText(url)).not.toContain('ghs-installation-token')
+        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
             name: 'deployer/preview',
             head_sha: 'abc123',
             status: 'completed',
@@ -451,12 +467,12 @@ describe('GitProviderClientRegistry — GitHub', () => {
             providerSupportsUpdate: true,
         })
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe(
+        expect(urlText(url)).toBe(
             'https://api.github.com/repos/acme/app/statuses/abc123'
         )
-        expect(String(url)).not.toContain('check-runs')
-        expect(String(url)).not.toContain('ghp-personal-token')
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        expect(urlText(url)).not.toContain('check-runs')
+        expect(urlText(url)).not.toContain('ghp-personal-token')
+        const body = JSON.parse((typeof init?.body === 'string' ? init.body : '')) as Record<string, unknown>
         expect(body.state).toBe('pending')
         expect(body.context).toBe('deployer/preview')
         expect(String(body.description).length).toBeLessThanOrEqual(140)
@@ -480,11 +496,11 @@ describe('GitProviderClientRegistry — GitHub', () => {
         )
 
         const [url, init] = fetched.calls()[0] ?? []
-        expect(String(url)).toBe(
+        expect(urlText(url)).toBe(
             'https://api.github.com/repos/acme/app/check-runs/98765'
         )
         expect(init?.method).toBe('PATCH')
-        expect(JSON.parse(String(init?.body))).toMatchObject({
+        expect(JSON.parse((typeof init?.body === 'string' ? init.body : ''))).toMatchObject({
             status: 'in_progress',
         })
     })

@@ -7,15 +7,16 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { OBSERVABILITY_ENV_DEFAULTS } from '../observability.env'
 import { PlatformMetricsClientsPort } from '../platform-metrics.ports'
 import {
-    PlatformMetricsRepository,
-    type PlatformMetricsRepositoryShape,
-} from '../repositories/platform-metrics.repository'
-import {
     MetricStoreRepository,
     type FinishIngestInput,
     type MetricSampleWrite,
     type MetricStoreRepositoryShape,
 } from '../repositories/metric-store.repository'
+import {
+    PlatformMetricsRepository,
+    type PlatformMetricsRepositoryShape,
+} from '../repositories/platform-metrics.repository'
+
 import {
     CONTAINER_CPU_METRIC,
     MetricSamplerService,

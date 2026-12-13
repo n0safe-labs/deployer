@@ -461,8 +461,13 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             let settingsUpdatedAt: Date | null
             let pageId: string | null
             if (canonical !== null) {
-                title =
-                    canonical.page.title || project?.settings.title || 'Status'
+                if (canonical.page.title !== '') {
+                    title = canonical.page.title
+                } else if (project?.settings.title) {
+                    title = project.settings.title
+                } else {
+                    title = 'Status'
+                }
                 message = canonical.page.message
                 settingsUpdatedAt = canonical.page.updatedAt
                 pageId = canonical.page.id
@@ -827,7 +832,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             if (canonical !== null) return canonical.page
             const projectReads = yield* StatusPageProjectPort
             const project = yield* projectReads.read(slug)
-            if (project === null || project.rootGroupId === undefined) {
+            if (project?.rootGroupId === undefined) {
                 return null
             }
             return yield* store.findByRootGroupId(project.rootGroupId)
@@ -891,15 +896,14 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                     })
                 }
             } else {
-                let parsed: URL | null = null
+                let parsed: URL | null
                 try {
                     parsed = new URL(address)
                 } catch {
                     parsed = null
                 }
                 if (
-                    parsed === null ||
-                    parsed.protocol !== 'https:' ||
+                    parsed?.protocol !== 'https:' ||
                     parsed.username !== '' ||
                     parsed.password !== ''
                 ) {
@@ -1064,7 +1068,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
 
     createIncident(
         input: StatusPageIncidentCreateInput,
-        actorUserId: string
+        _actorUserId: string
     ): ReturnType<StatusPageServiceShape['createIncident']> {
         return Effect.gen({ self: this }, function* () {
             const page = yield* this.requirePageForRoot(input.rootId)
@@ -1077,7 +1081,6 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 severity: input.severity,
             })
             this.forget(page.slug)
-            void actorUserId
             return toAdminIncident(incident, [])
         })
     }

@@ -18,6 +18,7 @@ import { Context, Effect } from 'effect'
 
 import { projectPlanById } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
+import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import { user } from '@deployer/schema/global/identity/auth'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
@@ -32,7 +33,6 @@ import {
 } from '@deployer/schema/global/project/environment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {

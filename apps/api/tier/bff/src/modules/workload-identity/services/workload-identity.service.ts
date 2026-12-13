@@ -1,6 +1,6 @@
-import { refuseRoleGrant } from '@deployer/auth/authz'
 import { Context, Effect } from 'effect'
 
+import { refuseRoleGrant } from '@deployer/auth/authz'
 import type {
     WorkloadExchangeInput,
     WorkloadExchangeResult,
@@ -173,10 +173,7 @@ class WorkloadIdentityServiceImpl implements WorkloadIdentityServiceShape {
         return Effect.gen(function* () {
             const store = yield* WorkloadIdentityStorePort
             const current = yield* store.findById(id)
-            if (
-                current === null ||
-                current.organizationId !== currentOrganizationId()
-            ) {
+            if (current?.organizationId !== currentOrganizationId()) {
                 return yield* new WorkloadIdentityNotFoundError({
                     identityId: id,
                 })
@@ -285,7 +282,7 @@ class WorkloadIdentityServiceImpl implements WorkloadIdentityServiceShape {
             // Locate the registration. An explicit id must match the token's
             // triple claim for claim; otherwise (issuer, subject) narrows and
             // the audience selects.
-            let row: WorkloadIdentityRecord | null = null
+            let row: WorkloadIdentityRecord | null
             if (input.identityId !== undefined) {
                 row = yield* store.findById(input.identityId)
                 if (row === null) {
@@ -305,12 +302,14 @@ class WorkloadIdentityServiceImpl implements WorkloadIdentityServiceShape {
                         issuerKnown ? 'unknown_subject' : 'unknown_issuer'
                     )
                 }
-                const wantedAudience =
+                const audClaim: unknown = claims.aud
+                const wantedAudience: string | undefined =
                     input.audience ??
-                    (typeof claims.aud === 'string'
-                        ? claims.aud
-                        : Array.isArray(claims.aud)
-                          ? claims.aud[0]
+                    (typeof audClaim === 'string'
+                        ? audClaim
+                        : Array.isArray(audClaim) &&
+                            typeof audClaim[0] === 'string'
+                          ? audClaim[0]
                           : undefined)
                 row =
                     candidates.find(
@@ -326,10 +325,6 @@ class WorkloadIdentityServiceImpl implements WorkloadIdentityServiceShape {
                     return yield* refuse('wrong_audience')
                 }
             }
-            if (row === null) {
-                return yield* refuse('unknown_subject')
-            }
-
             const now = new Date()
             if (row.status === 'revoked') {
                 return yield* refuse('identity_revoked')

@@ -8,7 +8,6 @@ import {
     type DeclarativeSecretRemoveResult,
 } from '@deployer/project-contracts/modules/declarative/index'
 
-import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
     ProjectConflict,
@@ -18,6 +17,8 @@ import {
 import { refuse } from '@/modules/project/project-effects'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
+
+import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,
@@ -78,7 +79,7 @@ export class DeclarativeSecretServiceImpl {
             const environment = yield* projects.findEnvironmentById(
                 input.environmentId
             )
-            if (environment === null || environment.projectId !== projectId) {
+            if (environment?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
                         entity: 'Environment',

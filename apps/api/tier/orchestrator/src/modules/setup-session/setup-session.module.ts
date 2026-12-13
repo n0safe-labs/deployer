@@ -4,10 +4,10 @@ import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-
 import { HandoverModule } from '../setup-handover/handover.module'
 import { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
 import { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
-import { BootstrapIngressService } from '../setup-ingress/services/bootstrap-ingress.service'
-import { SetupIngressModule } from '../setup-ingress/setup-ingress.module'
 import { SetupHealthModule } from '../setup-health/setup-health.module'
 import { SetupPhase } from '../setup-health/setup-phase.service'
+import { BootstrapIngressService } from '../setup-ingress/services/bootstrap-ingress.service'
+import { SetupIngressModule } from '../setup-ingress/setup-ingress.module'
 import { SetupGateService } from '../setup-wizard/setup-gate.service'
 import { WizardModule } from '../setup-wizard/wizard.module'
 

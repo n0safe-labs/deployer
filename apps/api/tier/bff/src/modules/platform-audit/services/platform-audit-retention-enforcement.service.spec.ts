@@ -11,11 +11,11 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
-import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 import {
     PlatformAuditRetentionRepository,
     type RetentionRunRecord,
 } from '../repositories/platform-audit-retention.repository'
+import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 
 import {
     PlatformAuditRetentionEnforcement,
