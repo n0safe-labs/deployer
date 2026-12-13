@@ -19,10 +19,6 @@
  * server-only import enters the client bundle through this module. The
  * only environment read here is `NODE_ENV`, the one `process.env` the
  * dashboard rules allow in business code.
- *
- * Follow-up outside this module's ownership: `app/global-error.tsx` and
- * `app/route-error.tsx` still call `console.error` directly; migrating them
- * to this facade is separate work.
  */
 
 import {

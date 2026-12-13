@@ -7,6 +7,7 @@ import { useEffect } from 'react'
 import { buttonVariants } from '@deployer/ui/dashboard'
 
 import { toDiagnostics } from '@/components/states/error-diagnostics'
+import { logger } from '@/lib/logger'
 import { App, Unavailable } from '@/routes'
 
 /**
@@ -24,7 +25,7 @@ export default function GlobalError({
     reset: () => void
 }) {
     useEffect(() => {
-        console.error(error)
+        logger.child('global-error').error('failed to start', error)
     }, [error])
 
     const { digest } = toDiagnostics(error)

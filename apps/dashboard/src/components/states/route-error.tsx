@@ -14,6 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { logger } from '@/lib/logger'
 import { App, Unavailable } from '@/routes'
 
 import { diagnosticsText, statusWord, toDiagnostics } from './error-diagnostics'
@@ -72,7 +73,7 @@ export function RouteError({
     useEffect(() => {
         if (logged.current === error) return
         logged.current = error
-        console.error(error)
+        logger.child('route-error').error('route failed', error)
     }, [error])
 
     const primary = useRef<HTMLButtonElement>(null)
