@@ -54,6 +54,20 @@ export const roleAssignmentSchema = z.object({
     scope: roleScopeSchema,
     scopeId: z.string().nullable(),
     effect: z.enum(['allow', 'deny']),
+    /**
+     * Grant lifetime and its typed condition, as the evaluator reads them. A deny
+     * always carries a `reason` (the database requires a condition for a deny).
+     */
+    expiresAt: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    condition: z
+        .object({
+            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            params: z.record(z.string(), z.unknown()),
+            summary: z.string(),
+        })
+        .nullable(),
+    reason: z.string().nullable(),
     createdAt: z.string(),
 })
 

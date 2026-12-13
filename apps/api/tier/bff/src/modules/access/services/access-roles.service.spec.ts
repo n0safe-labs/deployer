@@ -37,6 +37,14 @@ const assignment = {
     scope: 'project' as const,
     scopeId: 'p-1',
     effect: 'allow' as const,
+    expiresAt: new Date('2027-01-01T00:00:00Z'),
+    notBefore: null,
+    condition: {
+        kind: 'time' as const,
+        params: { notBefore: '2026-12-01T00:00:00Z' },
+        summary: 'from 2026-12-01',
+    },
+    reason: null,
     createdAt: new Date('2026-12-08T00:00:00Z'),
 }
 
@@ -132,16 +140,23 @@ describe('AccessRolesService', () => {
         })
     })
 
-    it('forwards an assignment and its scope to identity', async () => {
+    it('forwards an assignment with its scope and grant terms to identity', async () => {
         const { service, assign } = makeService()
 
-        await Effect.runPromise(
+        const answer = await Effect.runPromise(
             service.assign({
                 subjectType: 'user',
                 subjectId: 'u-2',
                 roleId: 'r-1',
                 scope: 'project',
                 scopeId: 'p-1',
+                effect: 'deny',
+                expiresAt: '2027-01-01T00:00:00.000Z',
+                condition: {
+                    kind: 'time',
+                    params: { notBefore: '2027-01-01T00:00:00Z' },
+                },
+                reason: 'staging only',
             })
         )
 
@@ -151,7 +166,16 @@ describe('AccessRolesService', () => {
             roleId: 'r-1',
             scope: 'project',
             scopeId: 'p-1',
+            effect: 'deny',
+            expiresAt: '2027-01-01T00:00:00.000Z',
+            condition: {
+                kind: 'time',
+                params: { notBefore: '2027-01-01T00:00:00Z' },
+            },
+            reason: 'staging only',
         })
+        expect(answer.expiresAt).toBe('2027-01-01T00:00:00.000Z')
+        expect(answer.condition?.summary).toBe('from 2026-12-01')
     })
 
     it('asks identity for the effective preview, not a BFF re-implementation', async () => {

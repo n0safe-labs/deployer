@@ -23,6 +23,8 @@ import {
     type RoleAssignmentRow,
     type RoleRepositoryShape,
     type RoleRow,
+    type RoleTemplateRow,
+    type SubjectGrantRow,
 } from './role.repository'
 import { RoleService } from './role.service'
 
@@ -57,7 +59,48 @@ const assignmentRow = (
     scope: 'project',
     scopeId: 'project-1',
     effect: 'allow',
+    expiresAt: null,
+    notBefore: null,
+    condition: null,
+    reason: null,
     createdAt: new Date('2026-12-08T00:00:00Z'),
+    ...overrides,
+})
+
+const subjectGrant = (
+    overrides: Partial<SubjectGrantRow> = {}
+): SubjectGrantRow => ({
+    id: 'grant-1',
+    roleId: 'role-project',
+    roleName: 'release-manager',
+    roleScope: 'project',
+    permissions: ['service:deploy'],
+    scope: 'project',
+    scopeId: 'project-1',
+    effect: 'allow',
+    expiresAt: null,
+    notBefore: null,
+    condition: null,
+    createdAt: new Date('2026-12-08T00:00:00Z'),
+    ...overrides,
+})
+
+const templateRow = (
+    overrides: Partial<RoleTemplateRow> = {}
+): RoleTemplateRow => ({
+    id: 'template-1',
+    slug: 'deployer',
+    name: 'deployer',
+    label: 'Deployer',
+    description: null,
+    scope: 'project',
+    baseRoleSlug: null,
+    rank: 1,
+    permissions: ['service:read', 'service:deploy'],
+    kind: 'system',
+    version: 1,
+    createdAt: new Date('2026-12-08T00:00:00Z'),
+    updatedAt: new Date('2026-12-08T00:00:00Z'),
     ...overrides,
 })
 
@@ -80,6 +123,12 @@ describe('RoleService', () => {
         assign: vi.fn(),
         unassign: vi.fn(),
         userRole: vi.fn(),
+        listTemplates: vi.fn(),
+        findTemplateBySlug: vi.fn(),
+        seedTemplates: vi.fn(),
+        listSubjectGrants: vi.fn(),
+        appendDecisions: vi.fn(),
+        recentDecisions: vi.fn(),
     }
 
     const projectAccess = {
@@ -118,6 +167,16 @@ describe('RoleService', () => {
         repo.assign.mockImplementation(() => Effect.succeed(assignmentRow()))
         repo.unassign.mockImplementation(() => Effect.succeed('revoked'))
         repo.userRole.mockImplementation(() => Effect.succeed('user'))
+        repo.listTemplates.mockImplementation(() =>
+            Effect.succeed([templateRow()])
+        )
+        repo.findTemplateBySlug.mockImplementation(() =>
+            Effect.succeed(templateRow())
+        )
+        repo.seedTemplates.mockImplementation(() => Effect.void)
+        repo.listSubjectGrants.mockImplementation(() => Effect.succeed([]))
+        repo.appendDecisions.mockImplementation(() => Effect.void)
+        repo.recentDecisions.mockImplementation(() => Effect.succeed([]))
         projectAccess.projectPermissions.mockImplementation((actorId: string) =>
             Effect.succeed(actorId === 'a1' ? capabilitiesOfRole('owner') : [])
         )
@@ -648,6 +707,590 @@ describe('RoleService', () => {
 
             expect(effective.permissions).not.toContain('service:deploy')
             expect(effective.denied).toContain('service:deploy')
+        })
+    })
+
+    describe('templates', () => {
+        const customRole = roleRow({
+            id: 'role-project',
+            name: 'release-manager',
+            scope: 'project',
+            resourceId: 'project-1',
+            rank: 0,
+            isSystem: false,
+            source: 'custom',
+            permissions: ['service:read'],
+        })
+
+        it('lists seeded templates system-first and rank-descending', async () => {
+            repo.listTemplates.mockImplementation(() =>
+                Effect.succeed([
+                    templateRow({
+                        id: 'template-2',
+                        slug: 'auditor',
+                        name: 'auditor',
+                        kind: 'custom',
+                        rank: 9,
+                    }),
+                    templateRow({ id: 'template-1', rank: 1 }),
+                ])
+            )
+
+            const templates = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) => r.templates(undefined))
+            )
+
+            expect(templates.map((template) => template.slug)).toEqual([
+                'deployer',
+                'auditor',
+            ])
+            expect(templates[0]?.system).toBe(true)
+            expect(templates[1]?.source).toBe('database')
+        })
+
+        it('diffs a template: adds, retains and refuses what the actor cannot grant', async () => {
+            repo.findTemplateBySlug.mockImplementation(() =>
+                Effect.succeed(
+                    templateRow({
+                        permissions: [
+                            'service:read',
+                            'service:deploy',
+                            'user:delete',
+                            'platform.secret:reveal',
+                        ],
+                    })
+                )
+            )
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+
+            const diff = await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) =>
+                    r.templateDiff('deployer', 'role-project')
+                )
+            )
+
+            expect(diff.current).toEqual(['service:read'])
+            expect(diff.proposed).toEqual(['service:read', 'service:deploy'])
+            expect(diff.added).toEqual(['service:deploy'])
+            expect(diff.retained).toEqual(['service:read'])
+            expect(diff.removed).toEqual([])
+            expect(diff.refused.map((entry) => entry.permission)).toEqual([
+                'user:delete',
+                'platform.secret:reveal',
+            ])
+        })
+
+        it('reports a removal when the role holds a permission the template does not', async () => {
+            repo.findTemplateBySlug.mockImplementation(() =>
+                Effect.succeed(templateRow({ permissions: ['service:read'] }))
+            )
+            repo.findById.mockImplementation(() =>
+                Effect.succeed(
+                    roleRow({
+                        ...customRole,
+                        permissions: ['service:read', 'service:deploy'],
+                    })
+                )
+            )
+
+            const diff = await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) =>
+                    r.templateDiff('deployer', 'role-project')
+                )
+            )
+
+            expect(diff.removed).toEqual(['service:deploy'])
+        })
+    })
+
+    describe('effectiveExplain', () => {
+        it('lets a live deny win over the role permissions', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        effect: 'deny',
+                        permissions: ['service:deploy'],
+                    }),
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            expect(explain.allowed).toBe(false)
+            expect(explain.denied).toContain('service:deploy')
+            expect(
+                explain.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.reason
+            ).toContain('denied by')
+            expect(repo.appendDecisions).toHaveBeenCalled()
+            const entries = repo.appendDecisions.mock.calls[0]?.[0] as
+                { actorId: string }[] | undefined
+            expect(entries?.[0]?.actorId).not.toBe('u-target')
+            expect(entries?.[0]?.actorId).toContain('sha256:')
+        })
+
+        it('refuses an expired allow and reports the expiry', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        expiresAt: new Date('2020-01-01T00:00:00.000Z'),
+                    }),
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            const decision = explain.decisions.find(
+                (row) => row.permission === 'service:deploy'
+            )
+            expect(decision?.allowed).toBe(false)
+            expect(decision?.reason).toContain('grant expired at')
+            expect(
+                explain.grants.find((grant) => grant.id === 'grant-1')
+                    ?.expiresAt
+            ).toBe('2020-01-01T00:00:00.000Z')
+        })
+
+        it('never allows a condition that needs request facts (ip)', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        condition: {
+                            kind: 'ip',
+                            params: { ip: '10.0.0.1' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            const decision = explain.decisions.find(
+                (row) => row.permission === 'service:deploy'
+            )
+            expect(decision?.allowed).toBe(false)
+            expect(decision?.reason).toContain(
+                'condition requires request facts (ip)'
+            )
+        })
+
+        it('allows an owner condition that names the subject', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        condition: {
+                            kind: 'owner',
+                            params: { ownerId: 'u-target' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            expect(explain.allowed).toBe(true)
+        })
+    })
+
+    describe('simulate', () => {
+        const customRole = roleRow({
+            id: 'role-project',
+            name: 'release-manager',
+            scope: 'project',
+            resourceId: 'project-1',
+            rank: 0,
+            isSystem: false,
+            source: 'custom',
+            permissions: ['service:deploy'],
+        })
+
+        it('revokes in memory and writes nothing', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([subjectGrant()])
+            )
+
+            const simulation = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.simulate({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        change: {
+                            kind: 'revoke',
+                            roleId: 'role-project',
+                            permissions: [],
+                            effect: 'allow',
+                            expiresAt: null,
+                            condition: null,
+                        },
+                    })
+                )
+            )
+
+            expect(simulation.applied).toBe(false)
+            expect(simulation.before).toContain('service:deploy')
+            expect(simulation.after).not.toContain('service:deploy')
+            expect(simulation.removed).toContain('service:deploy')
+            expect(repo.assign).not.toHaveBeenCalled()
+            expect(repo.unassign).not.toHaveBeenCalled()
+            expect(repo.appendDecisions).not.toHaveBeenCalled()
+            expect(repo.loadCatalogue).not.toHaveBeenCalled()
+            expect(repo.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses both a role and direct permissions in one change', async () => {
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('u1', 'viewer'), (r) =>
+                        r.simulate({
+                            subjectId: 'u-target',
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            change: {
+                                kind: 'grant',
+                                roleId: 'role-project',
+                                permissions: ['service:read'],
+                                effect: 'allow',
+                                expiresAt: null,
+                                condition: null,
+                            },
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+        })
+
+        it('refuses a change with neither a role nor permissions', async () => {
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('u1', 'viewer'), (r) =>
+                        r.simulate({
+                            subjectId: 'u-target',
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            change: {
+                                kind: 'grant',
+                                roleId: null,
+                                permissions: [],
+                                effect: 'allow',
+                                expiresAt: null,
+                                condition: null,
+                            },
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+        })
+
+        it('refuses an expiry in the past', async () => {
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('u1', 'viewer'), (r) =>
+                        r.simulate({
+                            subjectId: 'u-target',
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            change: {
+                                kind: 'grant',
+                                roleId: null,
+                                permissions: ['service:read'],
+                                effect: 'allow',
+                                expiresAt: '2020-01-01T00:00:00.000Z',
+                                condition: null,
+                            },
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+        })
+
+        it('refuses an allow grant of a permission the actor does not hold', async () => {
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('u1', 'viewer'), (r) =>
+                        r.simulate({
+                            subjectId: 'u-target',
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            change: {
+                                kind: 'grant',
+                                roleId: null,
+                                permissions: ['service:deploy'],
+                                effect: 'allow',
+                                expiresAt: null,
+                                condition: null,
+                            },
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleForbidden)
+            expect(outcome.publicMessage()).toBe(
+                'you cannot grant "service:deploy": you do not hold it'
+            )
+            expect(repo.assign).not.toHaveBeenCalled()
+            expect(repo.appendDecisions).not.toHaveBeenCalled()
+        })
+
+        it('refuses an allow role grant at or above the actor’s rank', async () => {
+            repo.findById.mockImplementation(() =>
+                Effect.succeed(
+                    roleRow({
+                        ...customRole,
+                        id: 'role-high',
+                        rank: 2,
+                        permissions: ['service:read'],
+                    })
+                )
+            )
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.simulate({
+                            subjectId: 'u-target',
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            change: {
+                                kind: 'grant',
+                                roleId: 'role-high',
+                                permissions: [],
+                                effect: 'allow',
+                                expiresAt: null,
+                                condition: null,
+                            },
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleForbidden)
+            expect(outcome.publicMessage()).toBe(
+                'you may only grant a role that ranks strictly below your own'
+            )
+            expect(repo.assign).not.toHaveBeenCalled()
+        })
+
+        it('allows a deny grant without the allow subset rule', async () => {
+            // `viewer` holds no project capability; a deny only removes access, so the
+            // no-escalation rule must not block the preview.
+            const simulation = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.simulate({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        change: {
+                            kind: 'grant',
+                            roleId: null,
+                            permissions: ['service:deploy'],
+                            effect: 'deny',
+                            expiresAt: null,
+                            condition: null,
+                        },
+                    })
+                )
+            )
+
+            expect(simulation.applied).toBe(false)
+            expect(simulation.denied).toContain('service:deploy')
+            expect(repo.assign).not.toHaveBeenCalled()
+            expect(repo.unassign).not.toHaveBeenCalled()
+            expect(repo.appendDecisions).not.toHaveBeenCalled()
+            expect(repo.loadCatalogue).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('deny assignments', () => {
+        const customRole = roleRow({
+            id: 'role-project',
+            name: 'release-manager',
+            scope: 'project',
+            resourceId: 'project-1',
+            rank: 0,
+            isSystem: false,
+            source: 'custom',
+            permissions: ['service:deploy'],
+        })
+
+        const denyInput = {
+            subjectType: 'user' as const,
+            subjectId: 'u-target',
+            roleId: 'role-project',
+            scope: 'project' as const,
+            scopeId: 'project-1',
+            effect: 'deny' as const,
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            condition: {
+                kind: 'time' as const,
+                params: { notAfter: '2026-12-31T00:00:00.000Z' },
+            },
+            reason: 'incident lockdown',
+        }
+
+        it('requires a reason for a deny', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.assign({ ...denyInput, reason: null })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+            expect(repo.assign).not.toHaveBeenCalled()
+        })
+
+        it('writes the reason and the typed condition for a deny', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+
+            await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) => r.assign(denyInput))
+            )
+
+            expect(repo.assign).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    effect: 'deny',
+                    reason: 'incident lockdown',
+                    condition: denyInput.condition,
+                    expiresAt: expect.any(Date),
+                })
+            )
+        })
+
+        it('skips the grantable subset check for a deny (a deny is not an escalation)', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+            // The actor manages the project but does not hold the role's permission;
+            // an allow would be refused by `assertGrantable`, a deny is not.
+            projectAccess.projectPermissions.mockImplementation(() =>
+                Effect.succeed(['project:write'])
+            )
+
+            await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) => r.assign(denyInput))
+            )
+
+            expect(repo.assign).toHaveBeenCalled()
+        })
+
+        it('refuses an expiry in the past', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.assign({
+                            ...denyInput,
+                            expiresAt: '2020-01-01T00:00:00.000Z',
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+        })
+
+        it('refuses a deny that outlives 365 days', async () => {
+            repo.findById.mockImplementation(() => Effect.succeed(customRole))
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.assign({
+                            ...denyInput,
+                            expiresAt: new Date(
+                                Date.now() + 400 * 86_400_000
+                            ).toISOString(),
+                        })
+                    )
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleInvalid)
+        })
+    })
+
+    describe('decisions', () => {
+        it('reads the bounded log for a role reader', async () => {
+            repo.recentDecisions.mockImplementation(() =>
+                Effect.succeed([
+                    {
+                        id: 4,
+                        at: new Date('2026-12-13T09:00:00.000Z'),
+                        actorKind: 'user',
+                        actorId: 'sha256:abcd',
+                        actorRole: 'viewer',
+                        permission: 'service:deploy',
+                        resource: 'service',
+                        action: 'deploy',
+                        scopeKind: 'project',
+                        scopeId: 'project-1',
+                        decision: 'allow',
+                        mode: 'shadow',
+                        enforced: false,
+                        wouldStatus: 200,
+                        reason: 'allowed by role deployer (grant-1)',
+                        undeclared: false,
+                        correlationId: null,
+                    },
+                ])
+            )
+
+            const page = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) => r.decisions(50))
+            )
+
+            expect(page.bounded).toBe(5000)
+            expect(page.items[0]?.at).toBe('2026-12-13T09:00:00.000Z')
         })
     })
 })

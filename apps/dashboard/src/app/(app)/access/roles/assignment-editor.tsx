@@ -8,6 +8,7 @@ import {
     Field,
     FormSheet,
     Select,
+    Textarea,
     TextInput,
 } from '@deployer/ui/dashboard'
 
@@ -20,8 +21,17 @@ import {
     scopeNeedsResource,
     type RoleScope,
 } from '@/domains/access/role-model'
+import {
+    grantConditionParams,
+    GRANT_CONDITION_HINT,
+    GRANT_CONDITION_LABEL,
+    localDateTimeToIso,
+    type GrantConditionKind,
+} from '@/domains/access/template-model'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
+
+type ConditionKind = 'none' | GrantConditionKind
 
 const PEOPLE = {
     q: '',
@@ -64,6 +74,15 @@ export function AssignmentEditor({
     const [scopeId, setScopeId] = useState(
         custom.find((entry) => entry.id === initialRoleId)?.resourceId ?? ''
     )
+    const [effect, setEffect] = useState<'allow' | 'deny'>('allow')
+    const [expiresAt, setExpiresAt] = useState('')
+    const [reason, setReason] = useState('')
+    const [conditionKind, setConditionKind] = useState<ConditionKind>('none')
+    const [ownerId, setOwnerId] = useState('')
+    const [environmentKind, setEnvironmentKind] = useState('')
+    const [notBefore, setNotBefore] = useState('')
+    const [notAfter, setNotAfter] = useState('')
+    const [ip, setIp] = useState('')
 
     const role = custom.find((entry) => entry.id === roleId)
     const scope: RoleScope = role?.scope ?? 'global'
@@ -78,6 +97,9 @@ export function AssignmentEditor({
                   scope,
                   scopeId: chosenScopeId === '' ? null : chosenScopeId,
               })
+    const expiry = localDateTimeToIso(expiresAt)
+    const expiryInvalid = expiresAt.trim() !== '' && expiry === null
+    const reasonRequired = effect === 'deny' && reason.trim() === ''
 
     const submit = () => {
         if (role === undefined || subjectId === '') return
@@ -91,6 +113,22 @@ export function AssignmentEditor({
                     ? null
                     : chosenScopeId
                 : null,
+            effect,
+            expiresAt: expiry,
+            condition:
+                conditionKind === 'none'
+                    ? null
+                    : {
+                          kind: conditionKind,
+                          params: grantConditionParams(conditionKind, {
+                              ownerId,
+                              environmentKind,
+                              notBefore,
+                              notAfter,
+                              ip,
+                          }),
+                      },
+            reason: reason.trim() === '' ? null : reason.trim(),
         })
     }
 
@@ -109,7 +147,9 @@ export function AssignmentEditor({
                 blocked ||
                 role === undefined ||
                 subjectId === '' ||
-                mismatch !== null
+                mismatch !== null ||
+                expiryInvalid ||
+                reasonRequired
             }
             error={
                 assign.error
@@ -218,6 +258,168 @@ export function AssignmentEditor({
                     <div className="border-fault/40 bg-fault/5 rounded-lg border p-3 text-sm">
                         {mismatch}
                     </div>
+                ) : null}
+                <Field
+                    label="Effect"
+                    required
+                    hint="A deny is an explicit refusal and always needs a reason. The server caps any grant at 365 days."
+                >
+                    <Select
+                        aria-label="Effect"
+                        value={effect}
+                        onValueChange={(value) => {
+                            if (value === 'allow' || value === 'deny') {
+                                setEffect(value)
+                            }
+                        }}
+                        options={[
+                            { value: 'allow', label: 'Allow' },
+                            { value: 'deny', label: 'Deny' },
+                        ]}
+                    />
+                </Field>
+                <Field
+                    label="Expires"
+                    optional
+                    error={
+                        expiryInvalid
+                            ? 'Enter a date and time, or leave it blank'
+                            : undefined
+                    }
+                    hint="When the grant stops applying. A deny is capped at 365 days by the server."
+                >
+                    <TextInput
+                        type="datetime-local"
+                        value={expiresAt}
+                        onChange={(event) => {
+                            setExpiresAt(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field
+                    label="Reason"
+                    required={effect === 'deny'}
+                    optional={effect !== 'deny'}
+                    hint={
+                        effect === 'deny'
+                            ? 'A deny must say why. The identity service refuses a deny without one.'
+                            : 'Why this grant exists. Shown in the assignment and the audit trail.'
+                    }
+                >
+                    <Textarea
+                        value={reason}
+                        onChange={(event) => {
+                            setReason(event.target.value)
+                        }}
+                        rows={2}
+                        maxLength={280}
+                        placeholder={
+                            effect === 'deny'
+                                ? 'Why this person must not hold the role here'
+                                : 'Why this grant exists'
+                        }
+                    />
+                </Field>
+                <Field label="Condition" optional>
+                    <Select
+                        aria-label="Condition"
+                        value={conditionKind}
+                        onValueChange={(value) => {
+                            if (
+                                value === 'none' ||
+                                value === 'owner' ||
+                                value === 'environment' ||
+                                value === 'time' ||
+                                value === 'ip'
+                            ) {
+                                setConditionKind(value)
+                                setOwnerId('')
+                                setEnvironmentKind('')
+                                setNotBefore('')
+                                setNotAfter('')
+                                setIp('')
+                            }
+                        }}
+                        options={[
+                            { value: 'none', label: 'No condition' },
+                            { value: 'owner', label: 'Owner' },
+                            { value: 'environment', label: 'Environment' },
+                            { value: 'time', label: 'Time' },
+                            { value: 'ip', label: 'IP range' },
+                        ]}
+                    />
+                </Field>
+                {conditionKind === 'none' ? null : conditionKind === 'time' ? (
+                    <>
+                        <Field
+                            label="Not before (`notBefore`)"
+                            optional
+                            hint={GRANT_CONDITION_HINT.time}
+                        >
+                            <TextInput
+                                type="datetime-local"
+                                value={notBefore}
+                                onChange={(event) => {
+                                    setNotBefore(event.target.value)
+                                }}
+                            />
+                        </Field>
+                        <Field label="Not after (`notAfter`)" optional>
+                            <TextInput
+                                type="datetime-local"
+                                value={notAfter}
+                                onChange={(event) => {
+                                    setNotAfter(event.target.value)
+                                }}
+                            />
+                        </Field>
+                    </>
+                ) : (
+                    <Field
+                        label={GRANT_CONDITION_LABEL[conditionKind]}
+                        optional
+                        hint={GRANT_CONDITION_HINT[conditionKind]}
+                    >
+                        {conditionKind === 'owner' ? (
+                            <TextInput
+                                value={ownerId}
+                                onChange={(event) => {
+                                    setOwnerId(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder="owner account id"
+                            />
+                        ) : conditionKind === 'environment' ? (
+                            <TextInput
+                                value={environmentKind}
+                                onChange={(event) => {
+                                    setEnvironmentKind(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder="staging or production"
+                            />
+                        ) : (
+                            <TextInput
+                                value={ip}
+                                onChange={(event) => {
+                                    setIp(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder="10.0.0.0/8"
+                            />
+                        )}
+                    </Field>
+                )}
+                {conditionKind === 'ip' || conditionKind === 'environment' ? (
+                    <p className="text-muted-foreground text-sm">
+                        An {conditionKind} condition cannot be evaluated in a
+                        preview without request facts. The server stores it and
+                        evaluates it against the real caller; a preview says so
+                        rather than guessing.
+                    </p>
                 ) : null}
                 {custom.length === 0 ? (
                     <p className="text-muted-foreground text-sm">

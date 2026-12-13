@@ -19,6 +19,7 @@ import {
     rules,
     SearchInput,
     Select,
+    StatusMark,
     Textarea,
     TextInput,
     useFormState,
@@ -28,6 +29,8 @@ import { RISK_WORD, ROLE_NAME_PATTERN, roleSlug } from '@/domains/access/format'
 import {
     useAccessCapabilities,
     useCreateRole,
+    useRoleTemplateDiff,
+    useRoleTemplates,
     useUpdateRole,
 } from '@/domains/access/hooks'
 import {
@@ -40,6 +43,14 @@ import {
     scopeNeedsResource,
     type RoleScope,
 } from '@/domains/access/role-model'
+import {
+    applyTemplateToDraft,
+    diffTone,
+    summarizeDiff,
+    templateDiffFromSelection,
+    type DiffKind,
+    type PermissionDiff,
+} from '@/domains/access/template-model'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
@@ -68,6 +79,42 @@ function matches(entry: AccessPermission, query: string): boolean {
 
 function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
     return a.size === b.length && b.every((key) => a.has(key))
+}
+
+/** One line of the diff: the kind as a word and shape, then the permissions it names. */
+function DiffLine({
+    kind,
+    word,
+    permissions,
+}: {
+    kind: DiffKind
+    word: string
+    permissions: readonly string[]
+}) {
+    if (permissions.length === 0) return null
+    return (
+        <div className="flex flex-wrap items-center gap-1.5">
+            <StatusMark tone={diffTone(kind)} word={word} />
+            {permissions.map((permission) => (
+                <Badge key={permission} className="font-mono">
+                    {permission}
+                </Badge>
+            ))}
+        </div>
+    )
+}
+
+function LocalDiff({ diff }: { diff: PermissionDiff }) {
+    return (
+        <div className="space-y-1.5">
+            <p className="text-muted-foreground">
+                {summarizeDiff(diff)} against the current selection.
+            </p>
+            <DiffLine kind="added" word="Add" permissions={diff.added} />
+            <DiffLine kind="removed" word="Remove" permissions={diff.removed} />
+            <DiffLine kind="retained" word="Keep" permissions={diff.retained} />
+        </div>
+    )
 }
 
 function scopeDescription(scope: RoleScope): string {
@@ -115,6 +162,9 @@ export function RoleEditor({
         new Set(role?.permissions ?? [])
     )
     const [search, setSearch] = useState('')
+    const [templateSlug, setTemplateSlug] = useState('')
+    /** The template actually applied, so the create body records real provenance only. */
+    const [appliedTemplate, setAppliedTemplate] = useState('')
 
     const viewerRank = caps.viewer?.rank ?? null
     const maxRank = Math.max(-1, (viewerRank ?? 11) - 1)
@@ -166,6 +216,20 @@ export function RoleEditor({
             resourceId !== (role.resourceId ?? '') ||
             !sameSet(selected, role.permissions))
 
+    const templatesQuery = useRoleTemplates(scope)
+    const selectedTemplate = templatesQuery.data?.templates.find(
+        (entry) => entry.slug === templateSlug
+    )
+    // Identity measures an existing role against the template; a new role has nothing to measure.
+    const serverDiff = useRoleTemplateDiff(
+        role === null || selectedTemplate === undefined ? '' : templateSlug,
+        role?.id
+    )
+    const localDiff =
+        creating && selectedTemplate !== undefined
+            ? templateDiffFromSelection(selectedTemplate.permissions, selected)
+            : null
+
     const query = search.trim()
     const searching = query !== ''
     const groups = catalog
@@ -188,6 +252,39 @@ export function RoleEditor({
         setSelected(next)
     }
 
+    /**
+     * Start over from a template: capabilities, scope and rank, with label/description as
+     * defaults. Applying is an explicit button, never an automatic overwrite while typing.
+     */
+    const applyTemplate = () => {
+        if (selectedTemplate === undefined) return
+        const applied = applyTemplateToDraft(
+            selectedTemplate,
+            {
+                scope,
+                rank: Number.isFinite(Number(form.values.rank))
+                    ? Number(form.values.rank)
+                    : 0,
+                label: form.values.label,
+                description: form.values.description,
+            },
+            { maxRank }
+        )
+        if (applied.scope !== scope) setResourceId('')
+        setScope(applied.scope)
+        setSelected(new Set(applied.permissions ?? []))
+        setAppliedTemplate(selectedTemplate.slug)
+        form.setValues({
+            ...form.values,
+            label: applied.label,
+            description: applied.description,
+            rank: String(applied.rank),
+            ...(creating && !nameTouched
+                ? { name: roleSlug(applied.label) }
+                : {}),
+        })
+    }
+
     const submit = form.submit((values) => {
         if (role !== null && !changed) return
         const label = values.label.trim()
@@ -205,6 +302,9 @@ export function RoleEditor({
                 scope,
                 resourceId: targetResource,
                 permissions,
+                ...(appliedTemplate === ''
+                    ? {}
+                    : { template: appliedTemplate }),
             })
             return
         }
@@ -257,6 +357,41 @@ export function RoleEditor({
         >
             <div className="space-y-4">
                 <StepUpNotice quiet />
+                <Field
+                    label="Start from a template"
+                    hint="The server filters templates to the scope you chose. Applying the template replaces the capabilities and fills the rank, label and description defaults."
+                    optional
+                >
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                            aria-label="Start from a template"
+                            value={templateSlug}
+                            onValueChange={(value) => {
+                                setTemplateSlug(value)
+                                setAppliedTemplate('')
+                            }}
+                            placeholder="No template"
+                            options={[
+                                { value: '', label: 'No template' },
+                                ...(templatesQuery.data?.templates ?? []).map(
+                                    (entry) => ({
+                                        value: entry.slug,
+                                        label: entry.label,
+                                        description:
+                                            entry.description ?? entry.slug,
+                                    })
+                                ),
+                            ]}
+                        />
+                        <Button
+                            size="sm"
+                            disabled={selectedTemplate === undefined}
+                            onClick={applyTemplate}
+                        >
+                            Apply template
+                        </Button>
+                    </div>
+                </Field>
                 <Field
                     label="Label"
                     required
@@ -389,6 +524,82 @@ export function RoleEditor({
                         className="max-w-32"
                     />
                 </Field>
+
+                {selectedTemplate === undefined ? null : (
+                    <div className="border-border space-y-2 rounded-lg border p-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-medium">
+                                Against {selectedTemplate.label}
+                            </p>
+                            <Badge>
+                                {selectedTemplate.system
+                                    ? 'System template'
+                                    : 'Stored template'}
+                            </Badge>
+                        </div>
+                        {creating ? (
+                            localDiff === null ? null : (
+                                <LocalDiff diff={localDiff} />
+                            )
+                        ) : serverDiff.isPending ? (
+                            <p className="text-muted-foreground">
+                                Measuring {role?.label ?? 'the role'} against
+                                the template…
+                            </p>
+                        ) : serverDiff.isError ? (
+                            <p className="text-muted-foreground">
+                                Couldn’t measure the role against the template.
+                                The server refuses what you may not grant when
+                                you save, with its reason.
+                            </p>
+                        ) : serverDiff.data === undefined ? null : (
+                            <div className="space-y-1.5">
+                                <p className="text-muted-foreground">
+                                    {summarizeDiff(serverDiff.data)} against the
+                                    role’s live capabilities.
+                                </p>
+                                <DiffLine
+                                    kind="added"
+                                    word="Add"
+                                    permissions={serverDiff.data.added}
+                                />
+                                <DiffLine
+                                    kind="removed"
+                                    word="Remove"
+                                    permissions={serverDiff.data.removed}
+                                />
+                                <DiffLine
+                                    kind="retained"
+                                    word="Keep"
+                                    permissions={serverDiff.data.retained}
+                                />
+                                {serverDiff.data.refused.length === 0 ? null : (
+                                    <div className="border-fault/40 bg-fault/5 mt-2 rounded-lg border p-2">
+                                        <p className="font-medium">
+                                            The server refuses{' '}
+                                            {String(
+                                                serverDiff.data.refused.length
+                                            )}{' '}
+                                            of these permissions
+                                        </p>
+                                        <ul className="mt-1 space-y-1">
+                                            {serverDiff.data.refused.map(
+                                                (entry) => (
+                                                    <li key={entry.permission}>
+                                                        <span className="font-mono text-xs">
+                                                            {entry.permission}
+                                                        </span>
+                                                        : {entry.reason}
+                                                    </li>
+                                                )
+                                            )}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-end justify-between gap-3">

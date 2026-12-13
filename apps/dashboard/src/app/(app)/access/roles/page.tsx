@@ -13,6 +13,7 @@ import {
     ReadError,
     SearchInput,
     StatusMark,
+    Time,
 } from '@deployer/ui/dashboard'
 
 import {
@@ -35,6 +36,7 @@ import { useUrlState } from '@/lib/use-url-state'
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
 import { AssignmentEditor } from './assignment-editor'
+import { AccessPreviewPanel } from './access-preview-panel'
 import { EffectivePreview } from './effective-preview'
 import { RoleEditor } from './role-editor'
 
@@ -71,6 +73,17 @@ export default function RolesPage() {
         () => matrixRows(data?.catalog ?? [], state.q),
         [data, state.q]
     )
+
+    /** The people the assignment table already names, so the preview does not ask for a raw id. */
+    const subjects = useMemo(() => {
+        const people = new Map<string, string>()
+        for (const row of assignmentsQuery.data?.assignments ?? []) {
+            people.set(row.subjectId, row.subjectLabel ?? row.subjectId)
+        }
+        return [...people.entries()]
+            .map(([id, label]) => ({ id, label }))
+            .sort((left, right) => left.label.localeCompare(right.label))
+    }, [assignmentsQuery.data?.assignments])
 
     if (caps.known && !caps.can('role:read')) {
         return (
@@ -372,12 +385,40 @@ export default function RolesPage() {
                     {
                         id: 'effect',
                         header: 'Effect',
+                        cell: (row) => (
+                            <span className="block">
+                                <span className="block">
+                                    {row.effect === 'allow' ? (
+                                        <StatusMark tone="live" word="Allow" />
+                                    ) : (
+                                        <StatusMark tone="fault" word="Deny" />
+                                    )}
+                                </span>
+                                {row.reason === null ? null : (
+                                    <span className="text-muted-foreground block text-xs">
+                                        {row.reason}
+                                    </span>
+                                )}
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'expires',
+                        header: 'Expires',
                         cell: (row) =>
-                            row.effect === 'allow' ? (
-                                <StatusMark tone="live" word="Allow" />
+                            row.expiresAt === null ? (
+                                <span className="text-muted-foreground">
+                                    No expiry
+                                </span>
                             ) : (
-                                <StatusMark tone="fault" word="Deny" />
+                                <Time value={row.expiresAt} />
                             ),
+                    },
+                    {
+                        id: 'condition',
+                        header: 'Condition',
+                        hideBelow: 'md',
+                        cell: (row) => row.condition?.summary ?? 'None',
                     },
                 ]}
                 toolbar={
@@ -455,6 +496,13 @@ export default function RolesPage() {
                     }}
                 />
             ) : null}
+
+            <AccessPreviewPanel
+                subjects={subjects}
+                roles={roles}
+                scopeOptions={scopeOptions}
+            />
+
             {assigning !== null ? (
                 <AssignmentEditor
                     roles={roles}

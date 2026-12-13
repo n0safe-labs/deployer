@@ -47,6 +47,14 @@ export const roleAssignmentsListContract = assignmentOps
  * A project/environment assignment additionally requires project manage access; a node
  * assignment requires `node:operate`. The service replaces the subject's existing grant of the
  * same role, which is what makes "reassignment" one action rather than two.
+ *
+ * ── THE EXTRA KNOBS ARE WHY C01 EXISTS ─────────────────────────────────────
+ * `effect: 'deny'` writes an explicit refusal, but only when it says why (`reason` is
+ * required by the service) and may not outlive a year. `expiresAt` bounds any grant in
+ * time. A typed `condition` is stored both as the grant's JSONB condition (the existing
+ * CHECK requires one for a deny) and as its typed sibling row. Role grants only: a
+ * direct permission grant has no `roleId`, which the persisted assignment API keeps
+ * out of scope.
  */
 export const roleAssignmentCreateContract = assignmentOps
     .create()
@@ -58,6 +66,16 @@ export const roleAssignmentCreateContract = assignmentOps
                 subjectId: z.string().min(1).max(128),
                 roleId: z.uuid(),
                 ...assignmentScopeShape,
+                effect: z.enum(['allow', 'deny']).default('allow'),
+                expiresAt: z.iso.datetime().nullable().default(null),
+                condition: z
+                    .object({
+                        kind: z.enum(['owner', 'environment', 'time', 'ip']),
+                        params: z.record(z.string(), z.unknown()).default({}),
+                    })
+                    .nullable()
+                    .default(null),
+                reason: z.string().trim().max(280).nullable().default(null),
             })
         )
     )

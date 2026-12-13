@@ -14,7 +14,16 @@ import {
     roleDeleteContract,
     roleUpdateContract,
 } from './crud'
+import { roleDecisionsContract } from './decisions'
+import {
+    roleEffectiveExplainContract,
+    roleEffectiveSimulateContract,
+} from './effective'
 import { roleSchema, roleScopeSchema } from './schema'
+import {
+    roleTemplateDiffContract,
+    roleTemplatesListContract,
+} from './templates'
 
 const roleOps = standard.zod(roleSchema, 'role')
 
@@ -44,8 +53,16 @@ export const roleContract = oc.router({
     assign: roleAssignmentCreateContract,
     unassign: roleAssignmentDeleteContract,
     effective: roleEffectiveContract,
+    templates: roleTemplatesListContract,
+    templateDiff: roleTemplateDiffContract,
+    explain: roleEffectiveExplainContract,
+    simulate: roleEffectiveSimulateContract,
+    decisions: roleDecisionsContract,
 })
 
 export * from './schema'
 export * from './crud'
 export * from './assignments'
+export * from './templates'
+export * from './effective'
+export * from './decisions'

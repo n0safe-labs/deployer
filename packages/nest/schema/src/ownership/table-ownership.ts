@@ -117,6 +117,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     authz_roles: 'identity',
     authz_grants: 'identity',
     authz_policies: 'identity',
+    authz_grant_conditions: 'identity',
+    authz_role_templates: 'identity',
+    authz_decisions: 'identity',
     auth_audit_events: 'identity',
     roles: 'identity',
     organization: 'identity',
@@ -671,6 +674,9 @@ export const AUTHZ_TABLES: readonly {
     { table: 'authz_roles', writer: 'identity' },
     { table: 'authz_grants', writer: 'identity' },
     { table: 'authz_policies', writer: 'identity' },
+    { table: 'authz_grant_conditions', writer: 'identity' },
+    { table: 'authz_role_templates', writer: 'identity' },
+    { table: 'authz_decisions', writer: 'identity' },
     { table: 'role_rules', writer: 'identity' },
 ]
 

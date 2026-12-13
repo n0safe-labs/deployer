@@ -1,11 +1,16 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    AccessDecisionPage,
+    AccessEffectiveExplain,
     AccessRoleAssignment,
+    AccessRoleCapabilityDiff,
     AccessRoleEffective,
     AccessRoleScopeOption,
     AccessRoleScopeOptions,
     AccessRoles,
+    AccessRoleTemplates,
+    AccessSimulation,
 } from '@deployer/bff-contracts'
 import { nodesContract } from '@deployer/fleet-contracts'
 
@@ -24,6 +29,11 @@ import {
     isGrantable,
     toAssignmentRow,
     toRoleBase,
+    toRoleCapabilityDiff,
+    toRoleDecision,
+    toRoleEffectiveExplain,
+    toRoleSimulation,
+    toRoleTemplate,
     viewerOf,
 } from '../access.mapper'
 import { readRoleCatalogue, unreadSources } from '../access.reads'
@@ -47,6 +57,35 @@ export interface RolePatch {
     scope?: 'global' | 'project' | 'group' | 'environment' | 'node' | undefined
     resourceId?: string | null | undefined
     permissions?: string[] | undefined
+}
+
+/** The scope a role, grant or decision is declared at. */
+export type RoleScope = RoleDraft['scope']
+
+/** One effective-access question: a subject, a scope, and optionally the permission to explain. */
+export interface EffectiveExplainQuery {
+    subjectId: string
+    scope: RoleScope
+    scopeId?: string | undefined
+    permission?: string | undefined
+}
+
+/** A hypothetical grant or revoke. Forwarded whole; identity answers and persists nothing. */
+export interface SimulationDraft {
+    subjectId: string
+    scope: RoleScope
+    scopeId?: string | undefined
+    change: {
+        kind: 'grant' | 'revoke'
+        roleId: string | null
+        permissions: string[]
+        effect: 'allow' | 'deny'
+        expiresAt: string | null
+        condition: {
+            kind: 'owner' | 'environment' | 'time' | 'ip'
+            params: Record<string, unknown>
+        } | null
+    }
 }
 
 /** The scope picker's choices, composed from the services that own them. */
@@ -286,6 +325,13 @@ class AccessRolesServiceImpl {
         roleId: string
         scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId: string | null
+        effect: 'allow' | 'deny'
+        expiresAt: string | null
+        condition: {
+            kind: 'owner' | 'environment' | 'time' | 'ip'
+            params: Record<string, unknown>
+        } | null
+        reason: string | null
     }) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
@@ -318,6 +364,104 @@ class AccessRolesServiceImpl {
                         : { scopeId: query.scopeId }),
                 },
             })
+        })
+    }
+
+    /** The templates a custom role can start from. Identity owns the catalogue and its refusals. */
+    templates(
+        scope?: RoleScope
+    ): Effect.Effect<AccessRoleTemplates, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const page = yield* identity.effect.role.templates({
+                params: undefined,
+                query: scope === undefined ? {} : { scope },
+                body: undefined,
+                headers: undefined,
+            })
+            return { templates: page.templates.map(toRoleTemplate) }
+        })
+    }
+
+    /** What one template would add, remove and retain, measured by identity against the role. */
+    templateDiff(
+        slug: string,
+        roleId?: string
+    ): Effect.Effect<AccessRoleCapabilityDiff, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const diff = yield* identity.effect.role.templateDiff({
+                params: { slug },
+                query: roleId === undefined ? {} : { roleId },
+                body: undefined,
+                headers: undefined,
+            })
+            return toRoleCapabilityDiff(diff)
+        })
+    }
+
+    /** Why a subject holds what it holds. Identity merges the grants; the BFF only reshapes. */
+    effectiveExplain(
+        query: EffectiveExplainQuery
+    ): Effect.Effect<AccessEffectiveExplain, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const explain = yield* identity.effect.role.explain({
+                params: undefined,
+                query: {
+                    subjectId: query.subjectId,
+                    scope: query.scope,
+                    ...(query.scopeId === undefined
+                        ? {}
+                        : { scopeId: query.scopeId }),
+                    ...(query.permission === undefined
+                        ? {}
+                        : { permission: query.permission }),
+                },
+                body: undefined,
+                headers: undefined,
+            })
+            return toRoleEffectiveExplain(explain)
+        })
+    }
+
+    /**
+     * Preview a grant or revoke. This is the one POST in the module that writes nothing: identity
+     * evaluates the hypothetical against the same merge the gate uses and answers `applied: false`.
+     */
+    simulate(
+        input: SimulationDraft
+    ): Effect.Effect<AccessSimulation, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const preview = yield* identity.effect.role.simulate({
+                subjectId: input.subjectId,
+                scope: input.scope,
+                ...(input.scopeId === undefined
+                    ? {}
+                    : { scopeId: input.scopeId }),
+                change: input.change,
+            })
+            return toRoleSimulation(preview)
+        })
+    }
+
+    /** Identity's recent recorded decisions (explain path). Read-only; identity writes the log. */
+    decisions(
+        limit: number
+    ): Effect.Effect<AccessDecisionPage, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const page = yield* identity.effect.role.decisions({
+                params: undefined,
+                query: { limit },
+                body: undefined,
+                headers: undefined,
+            })
+            return {
+                items: page.items.map(toRoleDecision),
+                bounded: page.bounded,
+            }
         })
     }
 

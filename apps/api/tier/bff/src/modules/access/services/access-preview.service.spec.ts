@@ -1,0 +1,262 @@
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { provideTo } from '@n0safe-labs/effect-core'
+
+import { accessSimulateContract } from '@deployer/bff-contracts'
+
+import { ServiceClients } from '@/clients/service-clients'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+} from '@/clients/service-clients.ports'
+
+import { AccessRolesService } from './access-roles.service'
+
+const template = {
+    id: null,
+    slug: 'administrator',
+    name: 'administrator',
+    label: 'Administrator',
+    description: 'Runs the platform.',
+    scope: 'global' as const,
+    baseRole: null,
+    rank: 9,
+    permissions: ['role:read', 'user:list'],
+    system: true,
+    source: 'system' as const,
+}
+
+const diff = {
+    templateSlug: 'administrator',
+    roleId: 'r-1',
+    current: ['role:read'],
+    proposed: ['role:read', 'user:list'],
+    added: ['user:list'],
+    removed: [],
+    retained: ['role:read'],
+    refused: [{ permission: 'user:delete', reason: 'you do not hold it' }],
+}
+
+const grant = {
+    id: 'g-1',
+    source: 'role' as const,
+    role: 'release-manager',
+    permissions: ['service:deploy'],
+    scope: 'project' as const,
+    scopeId: 'p-1',
+    effect: 'allow' as const,
+    expiresAt: new Date('2027-01-01T00:00:00Z'),
+    notBefore: null,
+    condition: { kind: 'time' as const, summary: 'until 2027' },
+    inherited: false,
+}
+
+const decision = {
+    permission: 'service:deploy',
+    allowed: true,
+    reason: 'granted by release-manager',
+    grantId: 'g-1',
+    expiresAt: new Date('2027-01-01T00:00:00Z'),
+    conditions: ['time: until 2027'],
+}
+
+const explainAnswer = {
+    subjectId: 'u-1',
+    scope: 'project' as const,
+    scopeId: 'p-1',
+    permission: 'service:deploy',
+    allowed: true,
+    builtIn: ['role:read'],
+    custom: ['service:deploy'],
+    permissions: ['role:read', 'service:deploy'],
+    denied: [],
+    sources: ['support@project'],
+    grants: [grant],
+    decisions: [decision],
+}
+
+const simulation = {
+    subjectId: 'u-1',
+    scope: 'project' as const,
+    scopeId: 'p-1',
+    applied: false as const,
+    before: ['role:read'],
+    after: ['role:read', 'service:deploy'],
+    added: ['service:deploy'],
+    removed: [],
+    denied: [],
+    decisions: [decision],
+}
+
+const logRow = {
+    id: 1,
+    at: new Date('2026-12-12T10:00:00Z'),
+    actorId: 'u-1',
+    actorRole: 'admin',
+    actorKind: 'user',
+    permission: 'service:deploy',
+    resource: 'service',
+    action: 'deploy',
+    scopeKind: 'project',
+    scopeId: 'p-1',
+    decision: 'allow' as const,
+    mode: 'enforce' as const,
+    enforced: true,
+    wouldStatus: 200,
+    reason: 'granted by release-manager',
+    undeclared: false,
+    correlationId: 'c-1',
+}
+
+function makeService() {
+    const templates = vi.fn(() => Effect.succeed({ templates: [template] }))
+    const templateDiff = vi.fn(() => Effect.succeed(diff))
+    const explain = vi.fn(() => Effect.succeed(explainAnswer))
+    const simulate = vi.fn(() => Effect.succeed(simulation))
+    const decisions = vi.fn(() =>
+        Effect.succeed({ items: [logRow], bounded: 5000 })
+    )
+    const create = vi.fn()
+    const update = vi.fn()
+    const assign = vi.fn()
+    const service = provideTo(new AccessRolesService.live(), (effect) =>
+        effect
+            .pipe(
+                Effect.provideService(IdentityReadsPort, {
+                    effect: {
+                        role: {
+                            templates,
+                            templateDiff,
+                            explain,
+                            simulate,
+                            decisions,
+                            create,
+                            update,
+                            assign,
+                        },
+                    },
+                } as unknown as IdentityReadsPort['Service'])
+            )
+            .pipe(
+                Effect.provideService(ProjectReadsPort, {} as never),
+                Effect.provideService(ServiceClients, {} as never)
+            )
+    )
+    return {
+        service,
+        templates,
+        templateDiff,
+        explain,
+        simulate,
+        decisions,
+        create,
+        update,
+        assign,
+    }
+}
+
+describe('AccessRolesService preview reads', () => {
+    it('asks for every template, or one scope, and maps the catalogue', async () => {
+        const { service, templates } = makeService()
+
+        const all = await Effect.runPromise(service.templates())
+        await Effect.runPromise(service.templates('project'))
+
+        expect(templates).toHaveBeenNthCalledWith(1, { query: {} })
+        expect(templates).toHaveBeenNthCalledWith(2, {
+            query: { scope: 'project' },
+        })
+        expect(all.templates).toEqual([template])
+    })
+
+    it('forwards the template slug and the role it is measured against', async () => {
+        const { service, templateDiff } = makeService()
+
+        const measured = await Effect.runPromise(
+            service.templateDiff('administrator', 'r-1')
+        )
+
+        expect(templateDiff).toHaveBeenCalledWith({
+            params: { slug: 'administrator' },
+            query: { roleId: 'r-1' },
+        })
+        expect(measured.refused).toEqual(diff.refused)
+    })
+
+    it('forwards an explain query exactly and normalises its dates', async () => {
+        const { service, explain } = makeService()
+
+        const answer = await Effect.runPromise(
+            service.effectiveExplain({
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+                permission: 'service:deploy',
+            })
+        )
+
+        expect(explain).toHaveBeenCalledWith({
+            query: {
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+                permission: 'service:deploy',
+            },
+        })
+        expect(answer.grants[0]?.expiresAt).toBe('2027-01-01T00:00:00.000Z')
+        expect(answer.decisions[0]?.conditions).toEqual(decision.conditions)
+    })
+
+    it('posts the simulation whole, returns applied:false and writes nothing', async () => {
+        const { service, simulate, create, update, assign } = makeService()
+        const input = {
+            subjectId: 'u-1',
+            scope: 'project' as const,
+            scopeId: 'p-1',
+            change: {
+                kind: 'grant' as const,
+                roleId: 'r-1',
+                permissions: ['service:deploy'],
+                effect: 'allow' as const,
+                expiresAt: null,
+                condition: null,
+            },
+        }
+
+        const answer = await Effect.runPromise(service.simulate(input))
+
+        expect(simulate).toHaveBeenCalledWith(input)
+        expect(answer.applied).toBe(false)
+        expect(answer.added).toEqual(['service:deploy'])
+        // A preview is a read: no role write reaches identity.
+        expect(create).not.toHaveBeenCalled()
+        expect(update).not.toHaveBeenCalled()
+        expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('binds the preview to a POST route', () => {
+        const meta = (
+            accessSimulateContract as unknown as {
+                '~orpc': {
+                    meta: { '~openapi': { method: string; path: string } }
+                }
+            }
+        )['~orpc'].meta['~openapi']
+
+        expect(meta.method).toBe('POST')
+        expect(meta.path).toBe('/access/simulate')
+    })
+
+    it('reads a bounded decision page and normalises the decision time', async () => {
+        const { service, decisions } = makeService()
+
+        const page = await Effect.runPromise(service.decisions(20))
+
+        expect(decisions).toHaveBeenCalledWith({ query: { limit: 20 } })
+        expect(page.bounded).toBe(5000)
+        expect(page.items[0]?.at).toBe('2026-12-12T10:00:00.000Z')
+        expect(page.items[0]?.scope).toBe('project')
+        expect(page.items[0]?.enforced).toBe(true)
+    })
+})

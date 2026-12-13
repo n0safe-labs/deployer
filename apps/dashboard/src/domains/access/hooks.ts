@@ -7,11 +7,14 @@ import type {
     AccessAuditExport,
     AccessInvitation,
     AccessOverview,
+    AccessSimulation,
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import type { RoleScope } from './role-model'
 
 /**
  * The Access section's data, one hook per screen read and one per action.
@@ -113,6 +116,36 @@ export function useRoleScopeOptions() {
     })
 }
 
+/**
+ * The roles a custom role can start from, narrowed to the scope the editor is on.
+ *
+ * A template is a server fact (the identity catalogue); the editor never invents one. The scope
+ * is part of the query key, so changing the picker re-reads the matching subset.
+ */
+export function useRoleTemplates(scope?: RoleScope) {
+    return useQuery({
+        ...orpc.access.roles.templates.queryOptions({
+            input: { query: scope === undefined ? {} : { scope } },
+        }),
+        // No `keepPreviousData`: carrying the previous scope's templates into a new scope would
+        // offer a starting point the server no longer considers valid there.
+        staleTime: 60_000,
+    })
+}
+
+/** What one template would change on a role; `slug` is empty until a template is chosen. */
+export function useRoleTemplateDiff(slug: string, roleId?: string) {
+    return useQuery({
+        ...orpc.access.roles.templateDiff.queryOptions({
+            input: {
+                params: { slug },
+                query: roleId === undefined ? {} : { roleId },
+            },
+        }),
+        enabled: slug !== '',
+    })
+}
+
 export function useRoleEffective(input: {
     subjectId: string
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
@@ -131,6 +164,48 @@ export function useRoleEffective(input: {
             },
         }),
         enabled: input.subjectId !== '',
+    })
+}
+
+/**
+ * Why a subject holds what it holds at one scope, with the grants and the per-permission verdicts.
+ *
+ * One-shot: the preview is a question, not a feed. Blank inputs disable the read instead of
+ * asking the service to resolve an empty subject.
+ */
+export function useEffectiveExplain(input: {
+    subjectId: string
+    scope: RoleScope
+    scopeId?: string | undefined
+    permission?: string | undefined
+}) {
+    return useQuery({
+        ...orpc.access.effective.queryOptions({
+            input: {
+                query: {
+                    subjectId: input.subjectId,
+                    scope: input.scope,
+                    ...(input.scopeId === undefined || input.scopeId === ''
+                        ? {}
+                        : { scopeId: input.scopeId }),
+                    ...(input.permission === undefined ||
+                    input.permission.trim() === ''
+                        ? {}
+                        : { permission: input.permission.trim() }),
+                },
+            },
+        }),
+        enabled: input.subjectId.trim() !== '',
+    })
+}
+
+/** The gate's recent decisions, newest first. Read-only and one-shot; nothing polls it. */
+export function useDecisionLog(limit = 50) {
+    return useQuery({
+        ...orpc.access.decisionLog.queryOptions({
+            input: { query: { limit } },
+        }),
+        placeholderData: keepPreviousData,
     })
 }
 
@@ -354,6 +429,26 @@ export function useUnassignRole(onDone?: () => void) {
         success: 'Assignment removed',
         invalidate: ACCESS_SCOPE(),
         onSuccess: () => onDone?.(),
+    })
+}
+
+/**
+ * Preview a grant or revoke.
+ *
+ * A POST because the change is typed, not because it writes: identity evaluates it against the
+ * same merge the gate uses and answers `applied: false`. Nothing is invalidated, because nothing
+ * changed — refreshing the access scope here would imply a write that never happened.
+ */
+export function useSimulateAccess(
+    onDone?: (simulation: AccessSimulation) => void
+) {
+    return useMutationToast({
+        ...orpc.access.simulate.mutationOptions(),
+        label: 'Preview access change',
+        success: 'Preview computed — nothing was saved',
+        onSuccess: (simulation) => {
+            onDone?.(simulation)
+        },
     })
 }
 

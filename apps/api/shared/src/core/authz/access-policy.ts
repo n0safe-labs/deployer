@@ -9,6 +9,8 @@ import {
     type Actor,
 } from '@deployer/auth/authz'
 import {
+    accessModeFromEnv,
+    recordDecisionEvent,
     scopeCapabilityStore,
     type ScopeCapabilitySource,
 } from '@deployer/nest-effect'
@@ -209,26 +211,26 @@ export function actorCeilingStore(inner: PermissionStore): PermissionStore {
 }
 
 /**
- * `AUTHZ_MODE=off|shadow|enforce`; anything else is `off` with one warning, so a typo cannot lock the platform out.
+ * `AUTHZ_MODE=shadow|enforce`; production defaults to `enforce`, everything else to `shadow`, and `off` no longer
+ * disables the gate: it falls back to the environment default and the reason says so.
  *
  * The returned policy is LIVE: `modeFor` reads the area flags installed by the refresher, and the kill switch clamps
- * them. The gate is therefore installed once at boot even when the process starts in `off`; `off` only means "do not
- * decide", not "do not wire the gate" (`AUTHZ-020`).
+ * them. The gate is therefore always installed at boot; `shadow` logs the decision it would make without blocking.
  */
 export function accessPolicy(): AuthzOptions {
+    const resolved = accessModeFromEnv()
     const raw = process.env.AUTHZ_MODE?.trim().toLowerCase()
     if (
         raw !== undefined &&
         raw !== '' &&
-        raw !== 'off' &&
         raw !== 'shadow' &&
         raw !== 'enforce'
     ) {
-        console.warn(
-            `[authz] AUTHZ_MODE="${raw}" is not off|shadow|enforce; authorization stays off`
-        )
+        console.warn(`[authz] ${resolved.reason}`)
+    } else {
+        console.debug(`[authz] mode ${resolved.mode} (${resolved.reason})`)
     }
-    const mode: AuthzMode = raw === 'enforce' || raw === 'shadow' ? raw : 'off'
+    const mode: AuthzMode = resolved.mode
 
     return {
         // The scoped sources answer for their own rows; `roleTableStore()` remains the platform (and fallback) answer.
@@ -255,6 +257,8 @@ export function accessPolicy(): AuthzOptions {
         onDecision: (event: DecisionEvent) => {
             // The bounded per-area report (`AUTHZ-013`): the exit criterion for flipping an area to `enforce`.
             recordShadowDecision(event)
+            // The oRPC gate's own path (a procedure with no access middleware) joins the same bounded decision log.
+            recordDecisionEvent(event)
             if (event.decision.allowed) return
             console.debug(
                 `[authz] would deny ${event.decision.permission} on ${event.decision.scope.kind}` +

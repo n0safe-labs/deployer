@@ -1,10 +1,16 @@
+import { createHash } from 'node:crypto'
+
 import { Context, Effect } from 'effect'
 
 import { CurrentActor, HttpRequest } from '@n0safe-labs/effect-core'
 
 import {
+    SYSTEM_ROLES_TABLE,
     checkCustomRole,
     effectivePermissions,
+    isPermission,
+    isPermissionAllowedAtScope,
+    isSystemOnly,
     normalizeRoleScope,
     permissionsAllowedAtScope,
     platformRoleRank,
@@ -16,6 +22,14 @@ import {
     type ScopedRoleGrant,
 } from '@deployer/auth/authz'
 import { assertGrantable } from '@deployer/auth/permissions'
+import type {
+    RoleCapabilityDiff,
+    RoleDecisionPage,
+    RoleEffectiveExplain,
+    RoleGrantExplanation,
+    RoleSimulation,
+    RoleTemplate,
+} from '@deployer/identity-contracts'
 import {
     effectivePermissionsAtScope,
     installRoleSnapshot,
@@ -27,6 +41,15 @@ import { actorFromCurrent } from '@identity/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
+import {
+    catalogPermissionsAtScope,
+    conditionSummary,
+    deniedPermissions,
+    evaluatePermission,
+    grantAppliesAt,
+    type EvaluatedGrant,
+    type PermissionDecision,
+} from './effective-access'
 import { ProjectAccessService } from './project-access.service'
 import {
     RoleForbidden,
@@ -36,9 +59,13 @@ import {
 } from './role.errors'
 import {
     RoleRepository,
+    DECISION_LOG_LIMIT,
     type AssignmentFilter,
+    type NewDecisionRow,
     type RoleAssignmentRow,
     type RoleRow,
+    type RoleTemplateRow,
+    type SubjectGrantRow,
 } from './role.repository'
 
 /** The body a create accepts. */
@@ -72,10 +99,17 @@ export type RoleView = Omit<RoleRow, 'scope' | 'source'> & {
 /** A live assignment in the product vocabulary. */
 export type AssignmentView = Omit<
     RoleAssignmentRow,
-    'scope' | 'roleScope' | 'createdAt' | 'rolePermissions'
+    | 'scope'
+    | 'roleScope'
+    | 'createdAt'
+    | 'rolePermissions'
+    | 'expiresAt'
+    | 'notBefore'
 > & {
     readonly scope: RoleScope
     readonly roleScope: RoleScope
+    readonly expiresAt: string | null
+    readonly notBefore: string | null
     readonly createdAt: string
 }
 
@@ -96,12 +130,39 @@ export type AssignInput = {
     readonly roleId: string
     readonly scope: RoleScope
     readonly scopeId: string | null
+    readonly effect?: 'allow' | 'deny'
+    readonly expiresAt?: string | null
+    readonly condition?: {
+        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly params: Readonly<Record<string, unknown>>
+    } | null
+    readonly reason?: string | null
 }
 
 export type EffectiveInput = {
     readonly subjectId: string
     readonly scope: RoleScope
     readonly scopeId: string | null
+}
+
+export type EffectiveExplainInput = EffectiveInput & {
+    readonly permission: string | null
+}
+
+export type SimulateChange = {
+    readonly kind: 'grant' | 'revoke'
+    readonly roleId: string | null
+    readonly permissions: readonly string[]
+    readonly effect: 'allow' | 'deny'
+    readonly expiresAt: string | null
+    readonly condition: {
+        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly params: Readonly<Record<string, unknown>>
+    } | null
+}
+
+export type SimulateInput = EffectiveInput & {
+    readonly change: SimulateChange
 }
 
 export type RoleServiceShape = {
@@ -204,6 +265,59 @@ export type RoleServiceShape = {
         | ProjectAccessService
         | HttpRequest
     >
+    /** The editor's named starting points, system first (§7 of the roadmap). */
+    readonly templates: (
+        scope: RoleScope | undefined
+    ) => Effect.Effect<
+        RoleTemplate[],
+        RoleFailure,
+        RoleRepository | CurrentActor | DatabasePort | HttpRequest
+    >
+    /** What cloning a template into a custom role would add, remove or refuse. */
+    readonly templateDiff: (
+        slug: string,
+        roleId: string | null
+    ) => Effect.Effect<
+        RoleCapabilityDiff,
+        RoleFailure,
+        | RoleRepository
+        | CurrentActor
+        | DatabasePort
+        | ProjectAccessService
+        | HttpRequest
+    >
+    /** Every grant that shaped one subject's access at one scope, plus a decision per permission. */
+    readonly effectiveExplain: (
+        input: EffectiveExplainInput
+    ) => Effect.Effect<
+        RoleEffectiveExplain,
+        RoleFailure,
+        | RoleRepository
+        | CurrentActor
+        | DatabasePort
+        | ProjectAccessService
+        | HttpRequest
+    >
+    /** A read-only hypothetical change; it writes no grant, audit row or epoch. */
+    readonly simulate: (
+        input: SimulateInput
+    ) => Effect.Effect<
+        RoleSimulation,
+        RoleFailure,
+        | RoleRepository
+        | CurrentActor
+        | DatabasePort
+        | ProjectAccessService
+        | HttpRequest
+    >
+    /** The newest persisted decisions (`role:read`). */
+    readonly decisions: (
+        limit: number
+    ) => Effect.Effect<
+        RoleDecisionPage,
+        RoleFailure,
+        RoleRepository | CurrentActor | DatabasePort | HttpRequest
+    >
 }
 
 function viewOf(row: RoleRow): RoleView {
@@ -220,8 +334,142 @@ function assignmentView(row: RoleAssignmentRow): AssignmentView {
         ...rest,
         scope: roleScopeOfKind(row.scope) ?? 'global',
         roleScope: roleScopeOfKind(row.roleScope) ?? 'global',
+        expiresAt: row.expiresAt?.toISOString() ?? null,
+        notBefore: row.notBefore?.toISOString() ?? null,
         createdAt: row.createdAt.toISOString(),
     }
+}
+
+/** The editor's view of a template row. */
+function templateView(row: RoleTemplateRow): RoleTemplate {
+    return {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        label: row.label,
+        description: row.description,
+        scope: roleScopeOfKind(row.scope) ?? 'global',
+        baseRole: row.baseRoleSlug,
+        rank: row.rank,
+        permissions: [...row.permissions],
+        system: row.kind === 'system',
+        source: row.kind === 'system' ? 'system' : 'database',
+    }
+}
+
+/** The code fallback for a template table that has not been seeded yet. */
+function fallbackTemplateViews(scope: RoleScope | undefined): RoleTemplate[] {
+    return Object.values(SYSTEM_ROLES_TABLE)
+        .map((role): RoleTemplate => ({
+            id: null,
+            slug: role.name,
+            name: role.name,
+            label: role.label ?? role.name,
+            description: role.description ?? null,
+            scope: roleScopeOfKind(role.scope) ?? 'global',
+            baseRole: null,
+            rank: role.rank,
+            permissions: [...role.permissions],
+            system: true,
+            source: 'system',
+        }))
+        .filter((template) => scope === undefined || template.scope === scope)
+}
+
+/** The explanation of one grant, with the typed condition reduced to its display form. */
+function grantExplanationOf(grant: EvaluatedGrant): RoleGrantExplanation {
+    return {
+        id: grant.id,
+        source: grant.source,
+        role: grant.role,
+        permissions: [...grant.permissions],
+        scope: grant.scope,
+        scopeId: grant.scopeId,
+        effect: grant.effect,
+        expiresAt: grant.expiresAt?.toISOString() ?? null,
+        notBefore: grant.notBefore?.toISOString() ?? null,
+        condition:
+            grant.condition === null
+                ? null
+                : {
+                      kind: grant.condition.kind,
+                      summary: conditionSummary(grant.condition) ?? 'condition',
+                  },
+        inherited: grant.inherited,
+    }
+}
+
+/** A persisted grant row as the evaluator sees it. */
+function evaluatedGrantOf(
+    row: SubjectGrantRow,
+    placement: {
+        readonly scope: RoleScope
+        readonly scopeId: string | null
+        readonly inherited: boolean
+    }
+): EvaluatedGrant {
+    const roleScope = roleScopeOfKind(row.roleScope)
+    return {
+        id: row.id,
+        roleId: row.roleId,
+        source: row.roleId === null ? 'direct' : 'role',
+        role: row.roleName,
+        roleScope: roleScope ?? placement.scope,
+        permissions: [...row.permissions],
+        scope: placement.scope,
+        scopeId: placement.scopeId,
+        effect: row.effect,
+        expiresAt: row.expiresAt,
+        notBefore: row.notBefore,
+        condition: row.condition,
+        inherited: placement.inherited,
+    }
+}
+
+/** The hash that keeps the decision log from becoming a second account directory. */
+export function redactActorId(actorId: string): string {
+    return `sha256:${createHash('sha256').update(actorId).digest('hex').slice(0, 16)}`
+}
+
+/** The decision's own reason, with token-shaped values removed and the length bounded. */
+export function scrubDecisionReason(reason: string): string {
+    return reason.replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]').slice(0, 300)
+}
+
+function decisionEntriesOf(input: {
+    readonly subjectId: string
+    readonly actorRole: string | null
+    readonly scope: RoleScope
+    readonly scopeId: string | null
+    readonly decisions: readonly PermissionDecision[]
+}): NewDecisionRow[] {
+    const actorId = redactActorId(input.subjectId)
+    return input.decisions.map((decision) => {
+        const separator = decision.permission.indexOf(':')
+        return {
+            actorKind: 'user',
+            actorId,
+            actorRole: input.actorRole,
+            permission: decision.permission,
+            resource:
+                separator < 0
+                    ? decision.permission
+                    : decision.permission.slice(0, separator),
+            action:
+                separator < 0
+                    ? 'read'
+                    : decision.permission.slice(separator + 1),
+            scopeKind: scopeKindOfRoleScope(input.scope),
+            scopeId: input.scopeId,
+            decision: decision.allowed ? 'allow' : 'deny',
+            mode: 'shadow',
+            enforced: false,
+            wouldStatus: decision.allowed ? 200 : 403,
+            reason: scrubDecisionReason(decision.reason),
+            undeclared: false,
+            correlationId: null,
+        }
+    })
 }
 
 function failureOf(
@@ -848,6 +1096,45 @@ export class RoleService extends Context.Service<
                     )
                 }
 
+                const effect = input.effect ?? 'allow'
+                const reason = input.reason?.trim() ?? ''
+                if (effect === 'deny' && reason.length === 0) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: 'a deny must say why (reason)',
+                        })
+                    )
+                }
+                const now = new Date()
+                let expiresAt: Date | null = null
+                if (input.expiresAt !== null && input.expiresAt !== undefined) {
+                    const parsed = new Date(input.expiresAt)
+                    if (Number.isNaN(parsed.getTime())) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'expiresAt is not a valid timestamp',
+                            })
+                        )
+                    }
+                    if (parsed.getTime() <= now.getTime()) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'expiresAt must be in the future',
+                            })
+                        )
+                    }
+                    const yearFromNow =
+                        now.getTime() + 365 * 24 * 60 * 60 * 1000
+                    if (effect === 'deny' && parsed.getTime() > yearFromNow) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'a deny may not outlive 365 days',
+                            })
+                        )
+                    }
+                    expiresAt = parsed
+                }
+
                 if (input.subjectType === 'user') {
                     const existingRole = yield* repository.userRole(
                         input.subjectId
@@ -860,36 +1147,40 @@ export class RoleService extends Context.Service<
                 }
 
                 yield* assertScopeManager(actor, scope, input.scopeId)
-                const mine = yield* actorPermissionsAt(
-                    actor,
-                    scope,
-                    input.scopeId
-                )
-                const callerRank = yield* actorRank(repository, actor.role)
-                const refusal = assertGrantable({
-                    grantor: {
-                        permissions: mine,
-                        rank: callerRank,
-                        role: actor.role,
-                    },
-                    request: {
-                        effect: 'allow',
-                        target: { kind: 'role', role: role.name },
-                        permissions: role.permissions,
-                        scope: {
-                            kind: scopeKindOfRoleScope(scope),
-                            ...(input.scopeId === null
-                                ? {}
-                                : { id: input.scopeId }),
-                        },
-                        rank: role.rank,
-                        source: 'assign',
-                    },
-                })
-                if (refusal !== null) {
-                    return yield* Effect.fail(
-                        new RoleForbidden({ reason: refusal.message })
+                // A deny is not an escalation: it removes access, so the subset/rank check
+                // that guards an allow does not apply. The scope/step-up checks above still do.
+                if (effect === 'allow') {
+                    const mine = yield* actorPermissionsAt(
+                        actor,
+                        scope,
+                        input.scopeId
                     )
+                    const callerRank = yield* actorRank(repository, actor.role)
+                    const refusal = assertGrantable({
+                        grantor: {
+                            permissions: mine,
+                            rank: callerRank,
+                            role: actor.role,
+                        },
+                        request: {
+                            effect: 'allow',
+                            target: { kind: 'role', role: role.name },
+                            permissions: role.permissions,
+                            scope: {
+                                kind: scopeKindOfRoleScope(scope),
+                                ...(input.scopeId === null
+                                    ? {}
+                                    : { id: input.scopeId }),
+                            },
+                            rank: role.rank,
+                            source: 'assign',
+                        },
+                    })
+                    if (refusal !== null) {
+                        return yield* Effect.fail(
+                            new RoleForbidden({ reason: refusal.message })
+                        )
+                    }
                 }
 
                 const assigned = yield* repository.assign({
@@ -899,6 +1190,10 @@ export class RoleService extends Context.Service<
                     scope: scopeKindOfRoleScope(scope),
                     scopeId: input.scopeId,
                     grantedBy: actor.userId,
+                    effect,
+                    expiresAt,
+                    condition: input.condition ?? null,
+                    reason: reason.length === 0 ? null : reason,
                 })
                 if (assigned === null) {
                     return yield* Effect.fail(
@@ -916,6 +1211,10 @@ export class RoleService extends Context.Service<
                         subjectType: input.subjectType,
                         scope,
                         scopeId: input.scopeId,
+                        effect,
+                        expiresAt: expiresAt?.toISOString() ?? null,
+                        condition: input.condition?.kind ?? null,
+                        reason: reason.length === 0 ? null : reason,
                     },
                 })
                 yield* this.reloadCatalogue()
@@ -1041,6 +1340,738 @@ export class RoleService extends Context.Service<
                     denied: [...merged.denied],
                     sources: [...merged.sources],
                 }
+            })
+        }
+
+        templates(
+            scope: RoleScope | undefined
+        ): ReturnType<RoleServiceShape['templates']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!permissionsOfRole(actor.role).includes('role:read')) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({ reason: 'actor lacks role:read' })
+                    )
+                }
+                const kind =
+                    scope === undefined
+                        ? undefined
+                        : scopeKindOfRoleScope(scope)
+                const rows = yield* repository.listTemplates(kind)
+                const views =
+                    rows.length === 0
+                        ? fallbackTemplateViews(scope)
+                        : rows.map(templateView)
+                return views.sort(
+                    (left, right) =>
+                        Number(right.system) - Number(left.system) ||
+                        right.rank - left.rank ||
+                        left.name.localeCompare(right.name)
+                )
+            })
+        }
+
+        templateDiff(
+            slug: string,
+            roleId: string | null
+        ): ReturnType<RoleServiceShape['templateDiff']> {
+            const repository = this.repository
+            return Effect.gen({ self: this }, function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!permissionsOfRole(actor.role).includes('role:read')) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({ reason: 'actor lacks role:read' })
+                    )
+                }
+
+                const template =
+                    (yield* repository.findTemplateBySlug(slug)) ??
+                    fallbackTemplateViews(undefined).find(
+                        (candidate) => candidate.slug === slug
+                    )
+                if (template === undefined) {
+                    return yield* Effect.fail(new RoleNotFound({ id: slug }))
+                }
+
+                const role =
+                    roleId === null ? null : yield* repository.findById(roleId)
+                if (roleId !== null && role === null) {
+                    return yield* Effect.fail(new RoleNotFound({ id: roleId }))
+                }
+                if (
+                    role !== null &&
+                    (role.isSystem || role.source !== 'custom')
+                ) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: 'only a custom role can be compared with a template',
+                        })
+                    )
+                }
+
+                const scope =
+                    role === null
+                        ? (normalizeRoleScope(template.scope) ?? null)
+                        : (normalizeRoleScope(role.scope) ??
+                          normalizeRoleScope(template.scope) ??
+                          null)
+                if (scope === null) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: `"${template.scope}" is not a role scope`,
+                        })
+                    )
+                }
+                const mine = yield* actorPermissionsAt(
+                    actor,
+                    scope,
+                    role?.resourceId ?? null
+                )
+                const existing = yield* repository.list(
+                    scopeKindOfRoleScope(scope)
+                )
+                const current = role === null ? [] : [...role.permissions]
+                const accepted: Permission[] = []
+                const refused: { permission: string; reason: string }[] = []
+
+                for (const permission of template.permissions) {
+                    if (!isPermission(permission)) {
+                        refused.push({
+                            permission,
+                            reason: `"${permission}" is not a permission this platform declares`,
+                        })
+                        continue
+                    }
+                    if (isSystemOnly(permission)) {
+                        refused.push({
+                            permission,
+                            reason: `"${permission}" can only be held by a built-in role`,
+                        })
+                        continue
+                    }
+                    if (!isPermissionAllowedAtScope(permission, scope)) {
+                        refused.push({
+                            permission,
+                            reason: `"${permission}" cannot be granted at ${scope} scope`,
+                        })
+                        continue
+                    }
+                    if (!mine.includes(permission)) {
+                        refused.push({
+                            permission,
+                            reason: `you do not hold "${permission}" at ${scope} scope`,
+                        })
+                        continue
+                    }
+                    accepted.push(permission)
+                }
+
+                // The same name/limit rules the writer applies. They only make sense when a
+                // role is named; a bare template diff is a preview of the permission set.
+                if (role !== null) {
+                    const verdict = checkCustomRole({
+                        draft: {
+                            name: role.name,
+                            scope,
+                            permissions: accepted,
+                        },
+                        actorPermissions: mine,
+                        existing: existing
+                            .filter(
+                                (row) => !row.isSystem && row.id !== role.id
+                            )
+                            .map((row) => ({
+                                name: row.name,
+                                scopeKind: row.scope,
+                            })),
+                    })
+                    if (
+                        !verdict.ok &&
+                        (verdict.reason === 'duplicate-role' ||
+                            verdict.reason === 'role-limit' ||
+                            verdict.reason === 'system-role-name')
+                    ) {
+                        const reason = failureOf(verdict).publicMessage()
+                        for (const permission of accepted.splice(0)) {
+                            refused.push({ permission, reason })
+                        }
+                    }
+                }
+
+                const proposed = accepted.filter(
+                    (permission) =>
+                        !refused.some(
+                            (entry) => entry.permission === permission
+                        )
+                )
+                const proposedSet = new Set<string>(proposed)
+                const currentSet = new Set<string>(current)
+                return {
+                    templateSlug: template.slug,
+                    roleId: role?.id ?? null,
+                    current,
+                    proposed,
+                    added: proposed.filter(
+                        (permission) => !currentSet.has(permission)
+                    ),
+                    removed: current.filter(
+                        (permission) => !proposedSet.has(permission)
+                    ),
+                    retained: proposed.filter((permission) =>
+                        currentSet.has(permission)
+                    ),
+                    refused,
+                }
+            })
+        }
+
+        effectiveExplain(
+            input: EffectiveExplainInput
+        ): ReturnType<RoleServiceShape['effectiveExplain']> {
+            const repository = this.repository
+            return Effect.gen({ self: this }, function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!permissionsOfRole(actor.role).includes('role:read')) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({ reason: 'actor lacks role:read' })
+                    )
+                }
+                const scope = normalizeRoleScope(input.scope)
+                if (scope === null)
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: `"${input.scope}" is not a role scope`,
+                        })
+                    )
+
+                const subjectRole = yield* repository.userRole(input.subjectId)
+                const builtIn = yield* this.builtInPermissions(
+                    input.subjectId,
+                    scope,
+                    input.scopeId
+                )
+                const grants = yield* this.evaluatedGrants({
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    subjectRole,
+                    builtIn,
+                })
+                const catalog = catalogPermissionsAtScope(scope)
+                const requested = input.permission?.trim() ?? null
+                const toEvaluate =
+                    requested !== null &&
+                    !catalog.includes(requested as Permission)
+                        ? [...catalog, requested as Permission]
+                        : catalog
+                const decisions: PermissionDecision[] = toEvaluate.map(
+                    (permission) =>
+                        evaluatePermission({
+                            permission,
+                            grants,
+                            requested: {
+                                scope,
+                                scopeId: input.scopeId,
+                            },
+                            facts: {
+                                subjectId: input.subjectId,
+                                now: new Date(),
+                            },
+                        })
+                )
+
+                const builtInSet = new Set<string>(builtIn)
+                const permissionList = decisions
+                    .filter((decision) => decision.allowed)
+                    .map((decision) => decision.permission)
+                const custom = permissionList.filter(
+                    (permission) => !builtInSet.has(permission)
+                )
+                const deciding = new Set(
+                    decisions.flatMap((decision) =>
+                        decision.allowed && decision.grantId !== null
+                            ? [decision.grantId]
+                            : []
+                    )
+                )
+                const sources = [
+                    ...new Set(
+                        grants
+                            .filter((grant) => deciding.has(grant.id))
+                            .map(
+                                (grant) =>
+                                    `${grant.role ?? 'direct'}@${
+                                        grant.scope === 'global'
+                                            ? 'global'
+                                            : grant.scope
+                                    }${
+                                        grant.scopeId === null
+                                            ? ''
+                                            : `:${grant.scopeId}`
+                                    }`
+                            )
+                    ),
+                ].sort()
+
+                const explanation: RoleEffectiveExplain = {
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    permission: requested,
+                    allowed:
+                        requested === null
+                            ? null
+                            : (decisions.find(
+                                  (decision) =>
+                                      decision.permission === requested
+                              )?.allowed ?? false),
+                    builtIn: [...builtIn],
+                    custom,
+                    permissions: permissionList,
+                    denied: deniedPermissions(decisions),
+                    sources,
+                    grants: grants.map(grantExplanationOf),
+                    decisions,
+                }
+
+                // The admin drawer reads this table; the append is also the retention write.
+                yield* repository.appendDecisions(
+                    decisionEntriesOf({
+                        subjectId: input.subjectId,
+                        actorRole: subjectRole,
+                        scope,
+                        scopeId: input.scopeId,
+                        decisions,
+                    })
+                )
+                return explanation
+            })
+        }
+
+        simulate(
+            input: SimulateInput
+        ): ReturnType<RoleServiceShape['simulate']> {
+            const repository = this.repository
+            return Effect.gen({ self: this }, function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!permissionsOfRole(actor.role).includes('role:read')) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({ reason: 'actor lacks role:read' })
+                    )
+                }
+                const scope = normalizeRoleScope(input.scope)
+                if (scope === null)
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: `"${input.scope}" is not a role scope`,
+                        })
+                    )
+                if (scope !== 'global' && input.scopeId === null) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: `a ${scope} simulation needs the resource it applies to`,
+                        })
+                    )
+                }
+                if (scope === 'global' && input.scopeId !== null) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: 'a global simulation has no resource id',
+                        })
+                    )
+                }
+
+                const change = input.change
+                const directPermissions = change.permissions.filter(
+                    (permission) => permission.length > 0
+                )
+                if (
+                    (change.roleId === null) ===
+                    (directPermissions.length === 0)
+                ) {
+                    return yield* Effect.fail(
+                        new RoleInvalid({
+                            reason: 'a simulation changes either one role or a list of permissions',
+                        })
+                    )
+                }
+
+                const now = new Date()
+                let expiresAt: Date | null = null
+                if (change.expiresAt !== null) {
+                    const parsed = new Date(change.expiresAt)
+                    if (Number.isNaN(parsed.getTime())) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'expiresAt is not a valid timestamp',
+                            })
+                        )
+                    }
+                    // A simulation of an already-expired grant would answer a question
+                    // nobody could act on; refuse it instead of showing a no-op.
+                    if (parsed.getTime() <= now.getTime()) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'expiresAt must be in the future',
+                            })
+                        )
+                    }
+                    expiresAt = parsed
+                }
+
+                let simulatedRole: RoleRow | null = null
+                let permissions: string[] = directPermissions
+                if (change.roleId !== null) {
+                    simulatedRole = yield* repository.findById(change.roleId)
+                    if (simulatedRole === null) {
+                        return yield* Effect.fail(
+                            new RoleNotFound({ id: change.roleId })
+                        )
+                    }
+                    if (
+                        simulatedRole.isSystem ||
+                        simulatedRole.source !== 'custom'
+                    ) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: 'only a custom role can be simulated',
+                            })
+                        )
+                    }
+                    if (
+                        (roleScopeOfKind(simulatedRole.scope) ?? 'global') !==
+                        scope
+                    ) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: `"${simulatedRole.name}" is a ${
+                                    roleScopeOfKind(simulatedRole.scope) ??
+                                    'global'
+                                } role and cannot be simulated at ${scope} scope`,
+                            })
+                        )
+                    }
+                    if (
+                        simulatedRole.resourceId !== null &&
+                        simulatedRole.resourceId !== input.scopeId
+                    ) {
+                        return yield* Effect.fail(
+                            new RoleInvalid({
+                                reason: `"${simulatedRole.name}" is bound to ${simulatedRole.resourceId}`,
+                            })
+                        )
+                    }
+                    permissions = [...simulatedRole.permissions]
+                } else {
+                    for (const permission of directPermissions) {
+                        if (!isPermission(permission)) {
+                            return yield* Effect.fail(
+                                new RoleInvalid({
+                                    reason: `"${permission}" is not a permission this platform declares`,
+                                })
+                            )
+                        }
+                        if (!isPermissionAllowedAtScope(permission, scope)) {
+                            return yield* Effect.fail(
+                                new RoleInvalid({
+                                    reason: `"${permission}" cannot be granted at ${scope} scope`,
+                                })
+                            )
+                        }
+                    }
+                }
+
+                // A preview must not show a grant the WRITE path would refuse. Only a
+                // hypothetical ALLOW is an escalation; a deny and a revoke remove access.
+                // No step-up and no audit here: simulate is read-only.
+                if (change.kind === 'grant' && change.effect === 'allow') {
+                    const mine = yield* actorPermissionsAt(
+                        actor,
+                        scope,
+                        input.scopeId
+                    )
+                    const callerRank = yield* actorRank(repository, actor.role)
+                    if (change.roleId !== null) {
+                        if (simulatedRole === null) {
+                            return yield* Effect.fail(
+                                new RoleNotFound({ id: change.roleId })
+                            )
+                        }
+                        const refusal = assertGrantable({
+                            grantor: {
+                                permissions: mine,
+                                rank: callerRank,
+                                role: actor.role,
+                            },
+                            request: {
+                                effect: 'allow',
+                                target: {
+                                    kind: 'role',
+                                    role: simulatedRole.name,
+                                },
+                                permissions,
+                                scope: {
+                                    kind: scopeKindOfRoleScope(scope),
+                                    ...(input.scopeId === null
+                                        ? {}
+                                        : { id: input.scopeId }),
+                                },
+                                rank: simulatedRole.rank,
+                                source: 'assign',
+                            },
+                        })
+                        if (refusal !== null) {
+                            return yield* Effect.fail(
+                                new RoleForbidden({ reason: refusal.message })
+                            )
+                        }
+                    } else {
+                        // Same predicate the writer uses for a direct grant: every
+                        // permission must already be the actor's at this scope.
+                        const refusal = assertGrantable({
+                            grantor: {
+                                permissions: mine,
+                                rank: callerRank,
+                                role: actor.role,
+                            },
+                            request: {
+                                effect: 'allow',
+                                target: {
+                                    kind: 'permission',
+                                    permission: directPermissions[0] ?? '',
+                                },
+                                permissions: directPermissions,
+                                scope: {
+                                    kind: scopeKindOfRoleScope(scope),
+                                    ...(input.scopeId === null
+                                        ? {}
+                                        : { id: input.scopeId }),
+                                },
+                                source: 'assign',
+                            },
+                        })
+                        if (refusal !== null) {
+                            return yield* Effect.fail(
+                                new RoleForbidden({ reason: refusal.message })
+                            )
+                        }
+                    }
+                }
+
+                const subjectRole = yield* repository.userRole(input.subjectId)
+                const builtIn = yield* this.builtInPermissions(
+                    input.subjectId,
+                    scope,
+                    input.scopeId
+                )
+                const currentGrants = yield* this.evaluatedGrants({
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    subjectRole,
+                    builtIn,
+                })
+                const catalog = catalogPermissionsAtScope(scope)
+                const beforeDecisions = catalog.map((permission) =>
+                    evaluatePermission({
+                        permission,
+                        grants: currentGrants,
+                        requested: { scope, scopeId: input.scopeId },
+                        facts: { subjectId: input.subjectId, now },
+                    })
+                )
+
+                const changeGrant: EvaluatedGrant = {
+                    id: 'simulation',
+                    roleId: change.roleId,
+                    source: change.roleId === null ? 'direct' : 'role',
+                    role: simulatedRole?.name ?? null,
+                    roleScope: scope,
+                    permissions,
+                    scope,
+                    scopeId: input.scopeId,
+                    effect: change.effect,
+                    expiresAt,
+                    notBefore: null,
+                    condition: change.condition,
+                    inherited: false,
+                }
+                const nextGrants =
+                    change.kind === 'grant'
+                        ? [...currentGrants, changeGrant]
+                        : currentGrants.filter((grant) => {
+                              if (grant.source === 'built-in') return true
+                              if (change.roleId !== null)
+                                  return !(
+                                      grant.source === 'role' &&
+                                      grant.roleId === change.roleId
+                                  )
+                              return !(
+                                  grant.source === 'direct' &&
+                                  directPermissions.every((permission) =>
+                                      grant.permissions.includes(permission)
+                                  )
+                              )
+                          })
+                const afterDecisions = catalog.map((permission) =>
+                    evaluatePermission({
+                        permission,
+                        grants: nextGrants,
+                        requested: { scope, scopeId: input.scopeId },
+                        facts: { subjectId: input.subjectId, now },
+                    })
+                )
+
+                const before = beforeDecisions
+                    .filter((decision) => decision.allowed)
+                    .map((decision) => decision.permission)
+                const after = afterDecisions
+                    .filter((decision) => decision.allowed)
+                    .map((decision) => decision.permission)
+                const beforeSet = new Set(before)
+                const afterSet = new Set(after)
+
+                // Deliberately NO write here: no grant, no audit, no epoch, no decision
+                // row. A simulation answers "what would happen", and the ledger records
+                // real decisions (explain), not hypotheticals.
+                return {
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    applied: false as const,
+                    before,
+                    after,
+                    added: after.filter(
+                        (permission) => !beforeSet.has(permission)
+                    ),
+                    removed: before.filter(
+                        (permission) => !afterSet.has(permission)
+                    ),
+                    denied: deniedPermissions(afterDecisions),
+                    decisions: afterDecisions,
+                }
+            })
+        }
+
+        decisions(limit: number): ReturnType<RoleServiceShape['decisions']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!permissionsOfRole(actor.role).includes('role:read')) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({ reason: 'actor lacks role:read' })
+                    )
+                }
+                const rows = yield* repository.recentDecisions(limit)
+                return {
+                    items: rows.map((row) => ({
+                        id: row.id,
+                        at: row.at.toISOString(),
+                        actorKind: row.actorKind,
+                        actorId: row.actorId,
+                        actorRole: row.actorRole,
+                        permission: row.permission,
+                        resource: row.resource,
+                        action: row.action,
+                        scopeKind: row.scopeKind,
+                        scopeId: row.scopeId,
+                        decision: row.decision,
+                        mode: row.mode,
+                        enforced: row.enforced,
+                        wouldStatus: row.wouldStatus,
+                        reason: row.reason,
+                        undeclared: row.undeclared,
+                        correlationId: row.correlationId,
+                    })),
+                    bounded: DECISION_LOG_LIMIT,
+                }
+            })
+        }
+
+        private evaluatedGrants(input: {
+            readonly subjectId: string
+            readonly scope: RoleScope
+            readonly scopeId: string | null
+            readonly subjectRole: string | null
+            readonly builtIn: readonly string[]
+        }): Effect.Effect<
+            EvaluatedGrant[],
+            never,
+            RoleRepository | DatabasePort | ProjectAccessService
+        > {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const rows = yield* repository.listSubjectGrants(
+                    input.subjectId
+                )
+                const grants: EvaluatedGrant[] = []
+                // The built-in pseudo-grant carries the SCOPED set (platform role ∪
+                // project membership): a project owner's `service:deploy` must be
+                // explainable, not silently dropped because it is not a platform
+                // capability. The scope intersection still applies in the evaluator.
+                if (input.builtIn.length > 0) {
+                    grants.push({
+                        id: `built-in:${input.subjectRole ?? 'scope'}`,
+                        roleId: null,
+                        source: 'built-in',
+                        role: input.subjectRole,
+                        roleScope: input.scope,
+                        permissions:
+                            input.scope === 'global'
+                                ? [...input.builtIn]
+                                : permissionsAllowedAtScope(
+                                      input.builtIn,
+                                      input.scope
+                                  ),
+                        scope: input.scope,
+                        scopeId: input.scopeId,
+                        effect: 'allow',
+                        expiresAt: null,
+                        notBefore: null,
+                        condition: null,
+                        inherited: false,
+                    })
+                }
+                const requested = {
+                    scope: input.scope,
+                    scopeId: input.scopeId,
+                }
+                for (const row of rows) {
+                    const grant = evaluatedGrantOf(row, {
+                        scope: roleScopeOfKind(row.scope) ?? 'global',
+                        scopeId: row.scopeId,
+                        inherited: false,
+                    })
+                    if (grantAppliesAt(grant, requested)) grants.push(grant)
+                }
+                // A project grant is inherited by the environments under it. The gate
+                // walks the lineage; the preview folds the parent grant into the
+                // requested environment so the drawer shows where the access came from.
+                if (input.scope === 'environment' && input.scopeId !== null) {
+                    const access = yield* ProjectAccessService
+                    const projectId = yield* access.environmentProjectId(
+                        input.scopeId
+                    )
+                    if (projectId !== null) {
+                        for (const row of rows) {
+                            if (
+                                roleScopeOfKind(row.scope) !== 'project' ||
+                                row.scopeId !== projectId
+                            ) {
+                                continue
+                            }
+                            grants.push(
+                                evaluatedGrantOf(row, {
+                                    scope: 'environment',
+                                    scopeId: input.scopeId,
+                                    inherited: true,
+                                })
+                            )
+                        }
+                    }
+                }
+                return grants
             })
         }
 

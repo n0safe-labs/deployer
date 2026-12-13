@@ -240,6 +240,34 @@ export const accessRoleSchema = accessRoleBaseSchema.extend({
 })
 export type AccessRole = z.output<typeof accessRoleSchema>
 
+/** The typed conditions a grant may carry. `params` is kind-specific and server-validated. */
+export const accessGrantConditionKindSchema = z.enum([
+    'owner',
+    'environment',
+    'time',
+    'ip',
+])
+export type AccessGrantConditionKind = z.output<
+    typeof accessGrantConditionKindSchema
+>
+
+/** What the stored grant returns: the evaluator's summary plus the params it read. */
+export const accessGrantConditionSchema = z.object({
+    kind: accessGrantConditionKindSchema,
+    params: z.record(z.string(), z.unknown()),
+    summary: z.string(),
+})
+export type AccessGrantCondition = z.output<typeof accessGrantConditionSchema>
+
+/** What the editor sends; `params` defaults to an empty record like the identity contract. */
+export const accessGrantConditionInputSchema = z.object({
+    kind: accessGrantConditionKindSchema,
+    params: z.record(z.string(), z.unknown()).default({}),
+})
+export type AccessGrantConditionInput = z.input<
+    typeof accessGrantConditionInputSchema
+>
+
 /** One live custom-role assignment, for the assignment table. */
 export const accessRoleAssignmentSchema = z.object({
     id: z.string(),
@@ -257,6 +285,11 @@ export const accessRoleAssignmentSchema = z.object({
     /** The project/environment/node name, when the screen had one. */
     scopeLabel: z.string().nullable(),
     effect: z.enum(['allow', 'deny']),
+    expiresAt: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    condition: accessGrantConditionSchema.nullable(),
+    /** A deny always records why; an allow may leave it null. */
+    reason: z.string().nullable(),
     createdAt: z.string(),
 })
 export type AccessRoleAssignment = z.output<typeof accessRoleAssignmentSchema>
@@ -300,6 +333,198 @@ export const accessRolesSchema = z.object({
     notChecked: z.array(accessSourceSchema),
 })
 export type AccessRoles = z.output<typeof accessRolesSchema>
+
+// ── Role templates, effective explain, simulation and decisions ──────────────
+//
+// These mirror the identity service's role contract shapes deliberately: the BFF asks identity
+// (the authority) for the template catalogue, the diff, the explanation, the simulation and the
+// decision log, and only reshapes the answer for the editor and the preview panel. No rule is
+// re-implemented here.
+
+/** A system role a custom role can start from (or the database rows that extend one). */
+export const accessRoleTemplateSchema = z.object({
+    /** The stored role id; `null` for a code-seeded system template. */
+    id: z.string().nullable(),
+    slug: z.string(),
+    name: z.string(),
+    label: z.string(),
+    description: z.string().nullable(),
+    scope: accessRoleScopeSchema,
+    /** The system role this template clones; `null` for a base role. */
+    baseRole: z.string().nullable(),
+    rank: z.number().int(),
+    permissions: z.array(z.string()),
+    system: z.boolean(),
+    source: z.enum(['system', 'database']),
+})
+export type AccessRoleTemplate = z.output<typeof accessRoleTemplateSchema>
+
+export const accessRoleTemplatesSchema = z.object({
+    templates: z.array(accessRoleTemplateSchema),
+})
+export type AccessRoleTemplates = z.output<typeof accessRoleTemplatesSchema>
+
+/** One template permission the server refused, with its public reason. Never hidden in the UI. */
+export const accessRoleRefusedPermissionSchema = z.object({
+    permission: z.string(),
+    reason: z.string(),
+})
+export type AccessRoleRefusedPermission = z.output<
+    typeof accessRoleRefusedPermissionSchema
+>
+
+/**
+ * A template measured against a role's live permissions (`roleId` null for a new role).
+ *
+ * `current` is what the role holds now, `proposed` what the template would grant, and the three
+ * lists are the same comparison the save applies. `refused` names what the actor may not grant.
+ */
+export const accessRoleCapabilityDiffSchema = z.object({
+    templateSlug: z.string(),
+    roleId: z.string().nullable(),
+    current: z.array(z.string()),
+    proposed: z.array(z.string()),
+    added: z.array(z.string()),
+    removed: z.array(z.string()),
+    retained: z.array(z.string()),
+    refused: z.array(accessRoleRefusedPermissionSchema),
+})
+export type AccessRoleCapabilityDiff = z.output<
+    typeof accessRoleCapabilityDiffSchema
+>
+
+/** One grant that contributed to an effective permission set. */
+export const accessRoleGrantExplanationSchema = z.object({
+    id: z.string(),
+    source: z.enum(['built-in', 'role', 'direct']),
+    role: z.string().nullable(),
+    permissions: z.array(z.string()),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    effect: z.enum(['allow', 'deny']),
+    expiresAt: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    condition: z
+        .object({
+            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            summary: z.string(),
+        })
+        .nullable(),
+    /** Granted by a parent scope rather than directly here. */
+    inherited: z.boolean(),
+})
+export type AccessRoleGrantExplanation = z.output<
+    typeof accessRoleGrantExplanationSchema
+>
+
+/** The decision for one permission, as the gate would resolve it. */
+export const accessEffectiveDecisionSchema = z.object({
+    permission: z.string(),
+    allowed: z.boolean(),
+    reason: z.string(),
+    grantId: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    conditions: z.array(z.string()),
+})
+export type AccessEffectiveDecision = z.output<
+    typeof accessEffectiveDecisionSchema
+>
+
+/**
+ * Why a subject's effective permissions are what they are.
+ *
+ * `allowed` is `null` when the query named no single permission; otherwise it is that
+ * permission's verdict. `grants` and `decisions` are the sources and the per-permission reasoning.
+ */
+export const accessEffectiveExplainSchema = z.object({
+    subjectId: z.string(),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    permission: z.string().nullable(),
+    allowed: z.boolean().nullable(),
+    builtIn: z.array(z.string()),
+    custom: z.array(z.string()),
+    permissions: z.array(z.string()),
+    denied: z.array(z.string()),
+    sources: z.array(z.string()),
+    grants: z.array(accessRoleGrantExplanationSchema),
+    decisions: z.array(accessEffectiveDecisionSchema),
+})
+export type AccessEffectiveExplain = z.output<
+    typeof accessEffectiveExplainSchema
+>
+
+/** One hypothetical grant or revoke. `params` are condition-specific and server-validated. */
+export const accessSimulateChangeSchema = z.object({
+    kind: z.enum(['grant', 'revoke']),
+    roleId: z.uuid().nullable(),
+    permissions: z.array(z.string().min(3)).max(200),
+    effect: z.enum(['allow', 'deny']),
+    expiresAt: z.iso.datetime().nullable(),
+    condition: z
+        .object({
+            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            params: z.record(z.string(), z.unknown()),
+        })
+        .nullable(),
+})
+export type AccessSimulateChange = z.output<typeof accessSimulateChangeSchema>
+
+export const accessSimulateBodySchema = z.object({
+    subjectId: z.string().min(1).max(128),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().min(1).max(128).optional(),
+    change: accessSimulateChangeSchema,
+})
+export type AccessSimulateBody = z.input<typeof accessSimulateBodySchema>
+
+/**
+ * What a simulated change would do. `applied` is always `false`: this route previews and never
+ * persists, so a screen can only ever show a proposal.
+ */
+export const accessSimulationSchema = z.object({
+    subjectId: z.string(),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    applied: z.literal(false),
+    before: z.array(z.string()),
+    after: z.array(z.string()),
+    added: z.array(z.string()),
+    removed: z.array(z.string()),
+    denied: z.array(z.string()),
+    decisions: z.array(accessEffectiveDecisionSchema),
+})
+export type AccessSimulation = z.output<typeof accessSimulationSchema>
+
+/** One recorded gate decision (shadow or enforce), for the decision log. */
+export const accessDecisionSchema = z.object({
+    id: z.number().int().nonnegative(),
+    at: z.string(),
+    actorId: z.string(),
+    actorRole: z.string().nullable(),
+    actorKind: z.string(),
+    permission: z.string(),
+    resource: z.string(),
+    action: z.string(),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    decision: z.enum(['allow', 'deny']),
+    mode: z.enum(['shadow', 'enforce']),
+    enforced: z.boolean(),
+    wouldStatus: z.number().int(),
+    reason: z.string(),
+    /** The request named a permission no controller declares. */
+    undeclared: z.boolean(),
+    correlationId: z.string().nullable(),
+})
+export type AccessDecision = z.output<typeof accessDecisionSchema>
+
+export const accessDecisionPageSchema = z.object({
+    items: z.array(accessDecisionSchema),
+    /** The retention ceiling the writer enforces: "short" and "pruned" stay distinguishable. */
+    bounded: z.number().int().positive(),
+})
+export type AccessDecisionPage = z.output<typeof accessDecisionPageSchema>
 
 // ── Invitations ──────────────────────────────────────────────────────────────
 
@@ -610,6 +835,11 @@ export const accessRoleBodySchema = z.object({
     scope: accessRoleScopeSchema.default('global'),
     resourceId: z.string().min(1).nullable().default(null),
     permissions: z.array(z.string().min(3)).max(200),
+    /**
+     * The template the editor started from. UI provenance only: the identity service derives
+     * the role from `permissions` and never trusts this field, so a forged slug changes nothing.
+     */
+    template: z.string().min(1).max(64).nullable().optional(),
 })
 
 /** Create a custom platform role. A critical action. */
@@ -690,6 +920,14 @@ export const accessRolesAssignContract = assignmentOps
                 roleId: z.string().min(1),
                 scope: accessRoleScopeSchema,
                 scopeId: z.string().min(1).nullable().default(null),
+                // Mirrors the identity contract: an explicit deny needs a reason and may not
+                // outlive a year; any grant may carry an expiry and a typed condition.
+                effect: z.enum(['allow', 'deny']).default('allow'),
+                expiresAt: z.iso.datetime().nullable().default(null),
+                condition: accessGrantConditionInputSchema
+                    .nullable()
+                    .default(null),
+                reason: z.string().trim().max(280).nullable().default(null),
             })
         )
     )
@@ -729,6 +967,87 @@ export const accessRolesScopeOptionsContract = assignmentOps
     .path('/access/roles/scope-options')
     .input(z.object({}).optional())
     .output(accessRoleScopeOptionsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const templateOps = standard.zod(
+    accessRoleTemplatesSchema,
+    'accessRoleTemplates'
+)
+const templateDiffOps = standard.zod(
+    accessRoleCapabilityDiffSchema,
+    'accessRoleCapabilityDiff'
+)
+const explainOps = standard.zod(
+    accessEffectiveExplainSchema,
+    'accessEffectiveExplain'
+)
+const simulationOps = standard.zod(accessSimulationSchema, 'accessSimulation')
+const decisionOps = standard.zod(accessDecisionSchema, 'accessDecision')
+
+/** The templates a new custom role can start from, optionally narrowed to one scope. */
+export const accessRoleTemplatesContract = templateOps
+    .list()
+    .path('/access/role-templates')
+    .input((b) =>
+        b.query(z.object({ scope: accessRoleScopeSchema.optional() }))
+    )
+    .output(accessRoleTemplatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** What one template would add to and remove from a role; `roleId` absent measures a new role. */
+export const accessRoleTemplateDiffContract = templateDiffOps
+    .read()
+    .path('/access/role-templates/{slug}/diff')
+    .input((b) =>
+        b
+            .params(z.object({ slug: z.string().min(1).max(64) }))
+            .query(z.object({ roleId: z.uuid().optional() }))
+    )
+    .output(accessRoleCapabilityDiffSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Why a subject holds (or is refused) a permission at one scope, with its grants. */
+export const accessEffectiveContract = explainOps
+    .list()
+    .path('/access/effective')
+    .input((b) =>
+        b.query(
+            z.object({
+                subjectId: z.string().min(1).max(128),
+                scope: accessRoleScopeSchema,
+                scopeId: z.string().min(1).max(128).optional(),
+                permission: z.string().min(3).optional(),
+            })
+        )
+    )
+    .output(accessEffectiveExplainSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Preview a grant or revoke. POST because the change is typed, never persisted (`applied: false`). */
+export const accessSimulateContract = simulationOps
+    .create()
+    .path('/access/simulate')
+    .input((b) => b.body(accessSimulateBodySchema))
+    .output(accessSimulationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** The gate's recorded decisions, newest first. Read-only: the log is written by the gate. */
+export const accessDecisionLogContract = decisionOps
+    .list()
+    .path('/access/decision-log')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: z.coerce.number().int().min(1).max(200).default(50),
+            })
+        )
+    )
+    .output(accessDecisionPageSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1317,7 +1636,12 @@ export const accessContract = oc.router({
         unassign: accessRolesUnassignContract,
         effective: accessRolesEffectiveContract,
         scopeOptions: accessRolesScopeOptionsContract,
+        templates: accessRoleTemplatesContract,
+        templateDiff: accessRoleTemplateDiffContract,
     }),
+    effective: accessEffectiveContract,
+    simulate: accessSimulateContract,
+    decisionLog: accessDecisionLogContract,
     invitations: oc.router({
         list: accessInvitationsListContract,
         create: accessInvitationsCreateContract,

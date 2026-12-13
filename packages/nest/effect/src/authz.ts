@@ -193,6 +193,12 @@ export type DecisionEvent = {
     readonly enforced: boolean
     /** Set when the procedure declared nothing: the gate allowed it only because the mode is not `enforce`. */
     readonly undeclared: boolean
+    /**
+     * The status this decision would answer with (`200` allow, `403` deny), so a shadow-mode consumer can record the
+     * would-be refusal without re-deriving it. Optional: an existing producer keeps compiling, and a consumer that needs
+     * it derives it from `decision.allowed`.
+     */
+    readonly wouldStatus?: 200 | 403
 }
 
 export type AuthzQuery = {

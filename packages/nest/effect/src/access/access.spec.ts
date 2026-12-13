@@ -3,7 +3,15 @@ import '@orpc/effect/extensions/effect'
 import { oc } from '@orpc/contract'
 import { call } from '@orpc/server'
 import { Context, Effect } from 'effect'
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    expectTypeOf,
+    it,
+    vi,
+} from 'vitest'
 import z from 'zod/v4'
 
 import type { Actor, CapabilitySet, Permission } from '@deployer/auth/authz'
@@ -19,9 +27,11 @@ import { procedure, type RequiredBy } from '../requirements'
 
 import {
     AccessPolicy,
+    accessDecisionLog,
     accessDeferred,
     accessDelegated,
     accessDescriptorOf,
+    accessDescriptorsOfProcedure,
     accessOfProcedure,
     accessPublic,
     accessRequired,
@@ -31,7 +41,9 @@ import {
     auditController,
     Authorized,
     auditRouter,
+    clearAccessDecisionLog,
     defineResource,
+    noteAccessMode,
     ScopeNotFound,
     ServiceScope,
     SubjectCapabilities,
@@ -213,6 +225,105 @@ describe('accessRequired', () => {
             // @ts-expect-error an anonymous caller is exactly what the types forbid; the runtime must still answer 401
             call(deployProcedure(), { serviceId: 's' }, { context: {} })
         ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+    })
+})
+
+describe('the decision log at the gate', () => {
+    const guarded = () =>
+        procedure<typeof deploy, Ctx>(deploy)
+            .use(accessRequired(Service.can('deploy')))
+            .effect(function* () {
+                yield* Effect.void
+                return 1
+            })
+
+    beforeEach(() => {
+        clearAccessDecisionLog()
+        noteAccessMode('shadow')
+    })
+    afterEach(() => clearAccessDecisionLog())
+
+    it('a shadow would-deny is recorded as 403 and the request still runs', async () => {
+        setPolicy({ store: storeOf({}), mode: 'shadow' })
+        await expect(
+            call(
+                guarded(),
+                { serviceId: 'svc1' },
+                { context: caller('u1', withScope) }
+            )
+        ).resolves.toBe(1)
+        expect(accessDecisionLog()).toMatchObject([
+            {
+                permission: 'service:deploy',
+                resource: 'service',
+                action: 'deploy',
+                decision: 'deny',
+                wouldStatus: 403,
+                wouldCode: 'FORBIDDEN',
+                enforced: false,
+                mode: 'shadow',
+                actor: { role: 'user', kind: 'user' },
+            },
+        ])
+        expect(JSON.stringify(accessDecisionLog())).not.toContain('u1')
+    })
+
+    it('an enforced denial is recorded and enforced', async () => {
+        setPolicy({ store: storeOf({}), mode: 'enforce' })
+        await expect(
+            call(
+                guarded(),
+                { serviceId: 'svc1' },
+                { context: caller('u1', withScope) }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(accessDecisionLog()).toMatchObject([
+            {
+                decision: 'deny',
+                wouldStatus: 403,
+                enforced: true,
+                mode: 'enforce',
+            },
+        ])
+    })
+
+    it('an allow is recorded too', async () => {
+        setPolicy({
+            store: storeOf({ 'project:p1': ['service:deploy'] }),
+            mode: 'enforce',
+        })
+        await expect(
+            call(
+                guarded(),
+                { serviceId: 'svc1' },
+                { context: caller('u1', withScope) }
+            )
+        ).resolves.toBe(1)
+        expect(accessDecisionLog()).toMatchObject([
+            { decision: 'allow', wouldStatus: 200, wouldCode: 'OK' },
+        ])
+    })
+
+    it('records a declaration that has no catalog permission, with its reason', async () => {
+        const open = procedure<typeof list, object>(list)
+            .use(
+                accessPublic('a compose probe calls liveness without a session')
+            )
+            .effect(function* () {
+                yield* Effect.void
+                return 'ok'
+            })
+        await expect(call(open, {}, { context: {} })).resolves.toBe('ok')
+        expect(accessDecisionLog()).toMatchObject([
+            {
+                permission: 'access:public',
+                resource: 'access',
+                action: 'public',
+                decision: 'allow',
+                reason: 'a compose probe calls liveness without a session',
+                enforced: false,
+            },
+        ])
     })
 })
 
@@ -496,6 +607,7 @@ describe('boot audit', () => {
         expect(auditRouter(router)).toEqual({
             declared: ['service.deploy', 'health', 'transfer'],
             undeclared: ['service.sneaky'],
+            ambiguous: [],
             publicSurface: [{ path: 'health', reason: 'liveness probe' }],
             deferred: ['transfer'],
             delegated: [],
@@ -540,10 +652,49 @@ describe('boot audit', () => {
         expect(auditRouter({ a: 1, b: null, c: { d: 'x' } })).toEqual({
             declared: [],
             undeclared: [],
+            ambiguous: [],
             publicSurface: [],
             deferred: [],
             delegated: [],
         })
+    })
+
+    it('reports a procedure that declared more than one access middleware', () => {
+        const twice = procedure<typeof deploy, Ctx>(deploy)
+            .use(accessRequired(Service.can('deploy')))
+            .use(accessPublic('and also open'))
+            .effect(function* () {
+                yield* Effect.void
+                return 1
+            })
+        const audit = auditRouter({ deploy: twice })
+        expect(audit.ambiguous).toEqual([
+            {
+                path: 'deploy',
+                count: 2,
+                kinds: ['required', 'public'],
+            },
+        ])
+        // The first descriptor is still what the surface lists report: the audit names the clash instead of losing the
+        // declaration entirely.
+        expect(audit.declared).toEqual(['deploy'])
+        expect(accessDescriptorsOfProcedure(twice)).toHaveLength(2)
+        expect(accessOfProcedure(twice)).toMatchObject({ kind: 'required' })
+    })
+
+    it('a procedure declares exactly one: an ambiguity is a boot violation, not a silence', () => {
+        const twice = procedure<typeof deploy, Ctx>(deploy)
+            .use(accessRequired(Service.can('deploy')))
+            .use(accessRequired(Service.can('update')))
+            .effect(function* () {
+                yield* Effect.void
+                return 1
+            })
+        const verdict = assertAccessDeclared(auditRouter({ twice }), [])
+        expect(verdict.violations).toEqual([
+            'twice declares 2 access middlewares (required, required); a procedure declares exactly one',
+        ])
+        expect(verdict.stale).toEqual([])
     })
 })
 
@@ -1001,6 +1152,39 @@ describe('anyOf: either requirement decides', () => {
                 }
             )
         ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+
+    it('records the winning alternative, and the final refusal when none matches', async () => {
+        clearAccessDecisionLog()
+        setPolicy({
+            store: storeOf({ 'service:svc1': ['service:update'] }),
+            mode: 'enforce',
+        })
+        await call(
+            either(),
+            { serviceId: 'svc1' },
+            { context: caller('u1', withScope) }
+        )
+        expect(accessDecisionLog().at(-1)).toMatchObject({
+            decision: 'allow',
+            permission: 'service:update',
+            reason: 'anyOf: alternative "editor" matched',
+        })
+
+        clearAccessDecisionLog()
+        setPolicy({ store: storeOf({}), mode: 'enforce' })
+        await expect(
+            call(
+                either(),
+                { serviceId: 'svc1' },
+                { context: caller('u1', withScope) }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(accessDecisionLog().at(-1)).toMatchObject({
+            decision: 'deny',
+            wouldStatus: 403,
+            reason: expect.stringContaining('anyOf: no alternative matched'),
+        })
     })
 })
 

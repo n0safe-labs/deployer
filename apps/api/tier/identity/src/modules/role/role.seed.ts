@@ -15,8 +15,10 @@ import {
 
 import {
     countActiveUsersWithRole,
+    upsertRoleTemplates,
     upsertRoles,
     type RoleSeedRow,
+    type RoleTemplateSeedRow,
 } from './role.repository'
 
 /**
@@ -38,6 +40,26 @@ export const systemRolesAsRows = (): RoleSeedRow[] =>
     }))
 
 /**
+ * The same roles as EDITOR templates (`AUTHZ-040`).
+ *
+ * `slug` is the role name, so the editor route (`/role-templates/{slug}/diff`) and the
+ * catalog name the same thing. `base_role_slug` is null: a seeded template is a base,
+ * not a clone. Seeding templates grants nothing, so this path never bumps the epoch.
+ */
+export const systemRoleTemplatesAsRows = (): RoleTemplateSeedRow[] =>
+    Object.values(SYSTEM_ROLES_TABLE).map((role) => ({
+        slug: role.name,
+        name: role.name,
+        label: role.label ?? role.name,
+        description: role.description ?? null,
+        scope: role.scope,
+        baseRoleSlug: null,
+        rank: role.rank,
+        permissions: [...role.permissions],
+        kind: 'system' as const,
+    }))
+
+/**
  * Keep the `roles` table in sync with the code that declares it, then prove the platform still has an owner (`SEC-081`).
  *
  * Boot, not a migration: the seed is idempotent (upsert on `(scope, name)`), so a deployment that adds a permission to a
@@ -54,8 +76,10 @@ export class RoleSeeder implements OnApplicationBootstrap {
     async onApplicationBootstrap(): Promise<void> {
         const rows = systemRolesAsRows()
         await upsertRoles(this.database.db, rows)
+        const templates = systemRoleTemplatesAsRows()
+        await upsertRoleTemplates(this.database.db, templates)
         this.logger.log(
-            `roles: ${String(rows.length)} built-in roles synchronised`
+            `roles: ${String(rows.length)} built-in roles synchronised, ${String(templates.length)} templates`
         )
 
         // A catalogue without a usable owner is a lock-out waiting to happen: say so at boot, loudly, instead of

@@ -1,4 +1,41 @@
 export { Authorized } from './authorized'
+export {
+    accessModeFromEnv,
+    activeAccessMode,
+    forbiddenLogBody,
+    noteAccessMode,
+    wouldStatusOf,
+    type AccessMode,
+    type AccessModeResolution,
+    type ForbiddenLogBody,
+} from './access-mode'
+export {
+    DEFAULT_DECISION_LOG_CAPACITY,
+    accessDecisionLog,
+    accessDecisionLogCapacity,
+    accessDecisionLogSize,
+    actorKindOf,
+    clearAccessDecisionLog,
+    recordAccessDecision,
+    recordDecisionEvent,
+    redactActorId,
+    redactReason,
+    redactScope,
+    redactScopeId,
+    setDecisionLogSink,
+    type AccessDecisionDraft,
+    type AccessDecisionEntry,
+    type DecisionSink,
+} from './decision-log'
+export {
+    ACCESS_CALLS,
+    blankNonCode,
+    inspectControllerSource,
+    inspectControllerSources,
+    type ControllerAudit,
+    type ControllerFinding,
+    type ControllerSourceFile,
+} from './controller-source-audit'
 export { AccessDenied, Forbidden, Unauthenticated } from './errors'
 export {
     scopeCapabilityStore,
@@ -8,6 +45,7 @@ export {
 export { AccessPolicy } from './policy'
 export { DecisionLedger, trackDecisions } from './ledger'
 export {
+    accessDescriptorsOfProcedure,
     accessOfProcedure,
     assertAccessDeclared,
     auditController,

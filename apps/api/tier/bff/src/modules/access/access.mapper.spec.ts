@@ -79,7 +79,7 @@ describe('roles', () => {
         })
     })
 
-    it('shapes an assignment with its labels and ISO timestamp', () => {
+    it('shapes an assignment with its labels, ISO timestamps and grant terms', () => {
         const assignment = toAssignmentRow(
             {
                 id: 'a1',
@@ -92,7 +92,15 @@ describe('roles', () => {
                 resourceId: 'p1',
                 scope: 'project',
                 scopeId: 'p1',
-                effect: 'allow',
+                effect: 'deny',
+                expiresAt: new Date('2027-01-01T00:00:00Z'),
+                notBefore: null,
+                condition: {
+                    kind: 'time',
+                    params: { notBefore: '2026-12-01T00:00:00Z' },
+                    summary: 'from 2026-12-01',
+                },
+                reason: 'staging only',
                 createdAt: new Date('2026-12-08T00:00:00Z'),
             },
             'Ada',
@@ -105,6 +113,15 @@ describe('roles', () => {
             scope: 'project',
             subjectLabel: 'Ada',
             scopeLabel: 'Project: Acme',
+            effect: 'deny',
+            expiresAt: '2027-01-01T00:00:00.000Z',
+            notBefore: null,
+            condition: {
+                kind: 'time',
+                params: { notBefore: '2026-12-01T00:00:00Z' },
+                summary: 'from 2026-12-01',
+            },
+            reason: 'staging only',
             createdAt: '2026-12-08T00:00:00.000Z',
         })
     })

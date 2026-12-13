@@ -11,12 +11,19 @@ import {
 import type {
     AccessApiKey,
     AccessAuditEntry,
+    AccessDecision,
+    AccessEffectiveDecision,
+    AccessEffectiveExplain,
     AccessInvitation,
     AccessPermissionGroup,
     AccessRoleAssignment,
     AccessRoleBase,
+    AccessRoleCapabilityDiff,
+    AccessRoleGrantExplanation,
     AccessRoleOption,
+    AccessRoleTemplate,
     AccessSession,
+    AccessSimulation,
     AccessUserRow,
     AccessViewer,
 } from '@deployer/bff-contracts'
@@ -122,7 +129,7 @@ export function toRoleOption(role: CatalogueRole): AccessRoleOption {
     return { name: role.name, label: role.label, rank: role.rank }
 }
 
-/** One assignment row, with the labels the assignment table shows. */
+/** One assignment row, with the labels and grant terms the assignment table shows. */
 export function toAssignmentRow(
     row: {
         id: string
@@ -136,11 +143,24 @@ export function toAssignmentRow(
         scope: string
         scopeId: string | null
         effect: 'allow' | 'deny'
+        /** Optional only so an older caller/fixture without the grant terms still maps. */
+        expiresAt?: DateLike | null | undefined
+        notBefore?: DateLike | null | undefined
+        condition?:
+            | {
+                  kind: 'owner' | 'environment' | 'time' | 'ip'
+                  params: Record<string, unknown>
+                  summary: string
+              }
+            | null
+            | undefined
+        reason?: string | null | undefined
         createdAt: DateLike
     },
     subjectLabel: string | null = null,
     scopeLabel: string | null = null
 ): AccessRoleAssignment {
+    const condition = row.condition
     return {
         id: row.id,
         subjectType: row.subjectType,
@@ -155,6 +175,17 @@ export function toAssignmentRow(
         scopeId: row.scopeId,
         scopeLabel,
         effect: row.effect,
+        expiresAt: toIsoOrNull(row.expiresAt),
+        notBefore: toIsoOrNull(row.notBefore),
+        condition:
+            condition === null || condition === undefined
+                ? null
+                : {
+                      kind: condition.kind,
+                      params: { ...condition.params },
+                      summary: condition.summary,
+                  },
+        reason: row.reason ?? null,
         createdAt: toIso(row.createdAt),
     }
 }
@@ -654,5 +685,243 @@ export function toAuditEntry(row: LedgerAuditRow): AccessAuditEntry {
         userAgent: row.userAgent,
         detail: redactDetail(row.detail),
         createdAt: toIso(row.createdAt),
+    }
+}
+
+// ── Role templates, explain, simulation and decisions ────────────────────────
+//
+// Identity owns the rule and answers with its own shape; these projections only rename fields,
+// normalise the scope vocabulary and turn its dates into ISO strings. Nothing is recomputed: a
+// second implementation here is exactly how a preview drifts from the gate.
+
+/** A template as identity reports it (the fields this module reads). */
+export interface IdentityRoleTemplate {
+    id: string | null
+    slug: string
+    name: string
+    label: string
+    description: string | null
+    scope: string
+    baseRole: string | null
+    rank: number
+    permissions: readonly string[]
+    system: boolean
+    source: 'system' | 'database'
+}
+
+export function toRoleTemplate(
+    template: IdentityRoleTemplate
+): AccessRoleTemplate {
+    return {
+        id: template.id,
+        slug: template.slug,
+        name: template.name,
+        label: template.label,
+        description: template.description,
+        scope: roleScopeOf(template.scope),
+        baseRole: template.baseRole,
+        rank: template.rank,
+        permissions: [...template.permissions],
+        system: template.system,
+        source: template.source,
+    }
+}
+
+export interface IdentityRoleCapabilityDiff {
+    templateSlug: string
+    roleId: string | null
+    current: readonly string[]
+    proposed: readonly string[]
+    added: readonly string[]
+    removed: readonly string[]
+    retained: readonly string[]
+    refused: readonly { permission: string; reason: string }[]
+}
+
+export function toRoleCapabilityDiff(
+    diff: IdentityRoleCapabilityDiff
+): AccessRoleCapabilityDiff {
+    return {
+        templateSlug: diff.templateSlug,
+        roleId: diff.roleId,
+        current: [...diff.current],
+        proposed: [...diff.proposed],
+        added: [...diff.added],
+        removed: [...diff.removed],
+        retained: [...diff.retained],
+        refused: diff.refused.map((entry) => ({
+            permission: entry.permission,
+            reason: entry.reason,
+        })),
+    }
+}
+
+export interface IdentityRoleGrant {
+    id: string
+    source: 'built-in' | 'role' | 'direct'
+    role: string | null
+    permissions: readonly string[]
+    scope: string
+    scopeId: string | null
+    effect: 'allow' | 'deny'
+    expiresAt: DateLike | null
+    notBefore: DateLike | null
+    condition: {
+        kind: 'owner' | 'environment' | 'time' | 'ip'
+        summary: string
+    } | null
+    inherited: boolean
+}
+
+export function toGrantExplanation(
+    grant: IdentityRoleGrant
+): AccessRoleGrantExplanation {
+    return {
+        id: grant.id,
+        source: grant.source,
+        role: grant.role,
+        permissions: [...grant.permissions],
+        scope: roleScopeOf(grant.scope),
+        scopeId: grant.scopeId,
+        effect: grant.effect,
+        expiresAt: toIsoOrNull(grant.expiresAt),
+        notBefore: toIsoOrNull(grant.notBefore),
+        condition:
+            grant.condition === null
+                ? null
+                : {
+                      kind: grant.condition.kind,
+                      summary: grant.condition.summary,
+                  },
+        inherited: grant.inherited,
+    }
+}
+
+export interface IdentityEffectiveDecision {
+    permission: string
+    allowed: boolean
+    reason: string
+    grantId: string | null
+    expiresAt: DateLike | null
+    conditions: readonly string[]
+}
+
+export function toEffectiveDecision(
+    decision: IdentityEffectiveDecision
+): AccessEffectiveDecision {
+    return {
+        permission: decision.permission,
+        allowed: decision.allowed,
+        reason: decision.reason,
+        grantId: decision.grantId,
+        expiresAt: toIsoOrNull(decision.expiresAt),
+        conditions: [...decision.conditions],
+    }
+}
+
+export interface IdentityEffectiveExplain {
+    subjectId: string
+    scope: string
+    scopeId: string | null
+    permission: string | null
+    allowed: boolean | null
+    builtIn: readonly string[]
+    custom: readonly string[]
+    permissions: readonly string[]
+    denied: readonly string[]
+    sources: readonly string[]
+    grants: readonly IdentityRoleGrant[]
+    decisions: readonly IdentityEffectiveDecision[]
+}
+
+export function toRoleEffectiveExplain(
+    explain: IdentityEffectiveExplain
+): AccessEffectiveExplain {
+    return {
+        subjectId: explain.subjectId,
+        scope: roleScopeOf(explain.scope),
+        scopeId: explain.scopeId,
+        permission: explain.permission,
+        allowed: explain.allowed,
+        builtIn: [...explain.builtIn],
+        custom: [...explain.custom],
+        permissions: [...explain.permissions],
+        denied: [...explain.denied],
+        sources: [...explain.sources],
+        grants: explain.grants.map(toGrantExplanation),
+        decisions: explain.decisions.map(toEffectiveDecision),
+    }
+}
+
+export interface IdentityRoleSimulation {
+    subjectId: string
+    scope: string
+    scopeId: string | null
+    applied: false
+    before: readonly string[]
+    after: readonly string[]
+    added: readonly string[]
+    removed: readonly string[]
+    denied: readonly string[]
+    decisions: readonly IdentityEffectiveDecision[]
+}
+
+export function toRoleSimulation(
+    simulation: IdentityRoleSimulation
+): AccessSimulation {
+    return {
+        subjectId: simulation.subjectId,
+        scope: roleScopeOf(simulation.scope),
+        scopeId: simulation.scopeId,
+        applied: false,
+        before: [...simulation.before],
+        after: [...simulation.after],
+        added: [...simulation.added],
+        removed: [...simulation.removed],
+        denied: [...simulation.denied],
+        decisions: simulation.decisions.map(toEffectiveDecision),
+    }
+}
+
+export interface IdentityRoleDecision {
+    id: number
+    at: DateLike
+    actorId: string
+    actorRole: string | null
+    actorKind: string
+    permission: string
+    resource: string
+    action: string
+    /** Identity stores the scope kind as free text; the screen uses the role vocabulary. */
+    scopeKind: string
+    scopeId: string | null
+    decision: 'allow' | 'deny'
+    mode: 'shadow' | 'enforce'
+    enforced: boolean
+    wouldStatus: number
+    reason: string
+    undeclared: boolean
+    correlationId: string | null
+}
+
+export function toRoleDecision(row: IdentityRoleDecision): AccessDecision {
+    return {
+        id: row.id,
+        at: toIso(row.at),
+        actorId: row.actorId,
+        actorRole: row.actorRole,
+        actorKind: row.actorKind,
+        permission: row.permission,
+        resource: row.resource,
+        action: row.action,
+        scope: roleScopeOf(row.scopeKind),
+        scopeId: row.scopeId,
+        decision: row.decision,
+        mode: row.mode,
+        enforced: row.enforced,
+        wouldStatus: row.wouldStatus,
+        reason: row.reason,
+        undeclared: row.undeclared,
+        correlationId: row.correlationId,
     }
 }

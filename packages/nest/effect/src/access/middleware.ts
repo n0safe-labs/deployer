@@ -9,10 +9,13 @@ import type {
     ScopeKind,
 } from '@deployer/auth/authz'
 
+import { actorOf } from '../authz'
 import { effectMiddleware } from '../effect-middleware'
 
+import { activeAccessMode, noteAccessMode } from './access-mode'
 import { type AccessArgs, type AuthenticatedContext } from './context'
 import { evaluate, type LineageOf } from './decision'
+import { recordAccessDecision } from './decision-log'
 import { describe } from './descriptor'
 import { AccessDenied, Forbidden, Unauthenticated } from './errors'
 import { AccessPolicy } from './policy'
@@ -214,6 +217,30 @@ const callerOf = (context: unknown) =>
             ...credentialFactsOf(context),
         }
     })
+
+/**
+ * One decision-log line for a middleware that DECLARES the answer instead of computing one.
+ *
+ * `accessPublic`, `accessSelf`, `accessDelegated` and `accessDeferred` do not read `AccessPolicy` — adding it to their
+ * requirements would widen every controller that declares one — so the entry carries the process's last known rollout
+ * mode. The permission is `access:<kind>`: these are declarations, not catalog grants, and the log says so instead of
+ * inventing a permission the catalog does not have.
+ */
+function recordDeclaration(args: {
+    readonly kind: 'self' | 'public' | 'delegated' | 'deferred'
+    readonly reason: string
+    readonly actor: Actor | null
+    readonly scope?: ScopeRef
+}): void {
+    recordAccessDecision({
+        actor: args.actor,
+        permission: `access:${args.kind}`,
+        scope: args.scope ?? { kind: 'platform' },
+        allowed: true,
+        reason: args.reason,
+        mode: activeAccessMode(),
+    })
+}
 
 function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
     resolve: (args: AccessArgs<unknown>) => readonly AnyRequirement[]
@@ -462,6 +489,17 @@ export function anyOf<const Rs extends readonly AnyRequirement[]>(
                 )
             )
             if (outcome._tag === 'Success') {
+                // The winning alternative, named: a refusal log alone would not say which of the alternatives was tried
+                // first, and that order is the policy. In shadow mode `evaluate` cannot fail, so the alternative that
+                // "matched" may still carry a would-deny: the entry reports that decision rather than assuming an allow.
+                recordAccessDecision({
+                    actor: caller,
+                    permission: spec.permission,
+                    scope: outcome.success.scope,
+                    allowed: outcome.success.decision?.allowed ?? true,
+                    reason: `anyOf: alternative "${spec.name}" matched`,
+                    mode: activeAccessMode(),
+                })
                 return yield* next({
                     context: {
                         access: {
@@ -478,6 +516,24 @@ export function anyOf<const Rs extends readonly AnyRequirement[]>(
                 new Error('anyOf needs at least one requirement')
             )
         }
+        // Every alternative refused: the final refusal names the permission and scope of the first one, which is what the
+        // caller sees, plus the reason every alternative is folded into.
+        const first = (requirements as readonly AnyRequirement[])[0]
+        const refusal =
+            firstFailure instanceof AccessDenied ? firstFailure : undefined
+        recordAccessDecision({
+            actor: caller,
+            permission:
+                refusal?.permission ?? first?.spec.permission ?? 'access:anyOf',
+            scope:
+                refusal?.scope ??
+                (first === undefined
+                    ? { kind: 'platform' }
+                    : { kind: first.spec.scope }),
+            allowed: false,
+            reason: `anyOf: no alternative matched (${refusal?.reason ?? 'refused'})`,
+            mode: activeAccessMode(),
+        })
         return yield* Effect.fail(firstFailure)
     })
     return describe(middleware, {
@@ -528,6 +584,7 @@ export function accessSelf<I extends object = object>(
                 reason: 'You can only act on your own record',
             })
         }
+        recordDeclaration({ kind: 'self', reason, actor: caller })
         return yield* next({
             context: { access: { self: { reason, id: caller.id } } },
         })
@@ -543,7 +600,12 @@ export function accessPublic(reason: string) {
     const middleware = effectMiddleware<
         never,
         { readonly access: { readonly public: { readonly reason: string } } }
-    >(function* ({ next }) {
+    >(function* ({ context, next }) {
+        recordDeclaration({
+            kind: 'public',
+            reason,
+            actor: actorOf(context),
+        })
         return yield* next({ context: { access: { public: { reason } } } })
     })
     return describe(middleware, { kind: 'public', reason })
@@ -571,7 +633,12 @@ export function accessDelegated(reason: string) {
                 readonly delegated: { readonly reason: string }
             }
         }
-    >(function* ({ next }) {
+    >(function* ({ context, next }) {
+        recordDeclaration({
+            kind: 'delegated',
+            reason,
+            actor: actorOf(context),
+        })
         return yield* next({
             context: { access: { delegated: { reason } } },
         })
@@ -592,7 +659,8 @@ export function accessDeferred(reason: string) {
         unknown,
         AuthenticatedContext
     >(function* ({ context, next }) {
-        yield* callerOf(context)
+        const caller = yield* callerOf(context)
+        recordDeclaration({ kind: 'deferred', reason, actor: caller })
         return yield* next({ context: { access: { deferred: { reason } } } })
     })
     return describe(middleware, { kind: 'deferred', reason })

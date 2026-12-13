@@ -6,9 +6,14 @@ import {
     roleAssignmentDeleteContract,
     roleAssignmentsListContract,
     roleCreateContract,
+    roleDecisionsContract,
     roleDeleteContract,
     roleEffectiveContract,
+    roleEffectiveExplainContract,
+    roleEffectiveSimulateContract,
     roleListContract,
+    roleTemplateDiffContract,
+    roleTemplatesListContract,
     roleUpdateContract,
 } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
@@ -123,6 +128,75 @@ export class RoleController {
                     scope: input.query.scope,
                     scopeId: input.query.scopeId ?? null,
                 })
+            })
+    }
+
+    @Implement(roleTemplatesListContract)
+    templates() {
+        return procedure(roleTemplatesListContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                const templates = yield* roles.templates(input.query?.scope)
+                return { templates }
+            })
+    }
+
+    @Implement(roleTemplateDiffContract)
+    templateDiff() {
+        return procedure(roleTemplateDiffContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.templateDiff(
+                    input.params.slug,
+                    input.query?.roleId ?? null
+                )
+            })
+    }
+
+    @Implement(roleEffectiveExplainContract)
+    explain() {
+        return procedure(roleEffectiveExplainContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.effectiveExplain({
+                    subjectId: input.query.subjectId,
+                    scope: input.query.scope,
+                    scopeId: input.query.scopeId ?? null,
+                    permission: input.query.permission ?? null,
+                })
+            })
+    }
+
+    @Implement(roleEffectiveSimulateContract)
+    simulate() {
+        return procedure(roleEffectiveSimulateContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.simulate({
+                    subjectId: input.subjectId,
+                    scope: input.scope,
+                    scopeId: input.scopeId,
+                    change: input.change,
+                })
+            })
+    }
+
+    @Implement(roleDecisionsContract)
+    decisions() {
+        return procedure(roleDecisionsContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.decisions(input.query.limit)
             })
     }
 }

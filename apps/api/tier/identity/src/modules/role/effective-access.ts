@@ -1,0 +1,389 @@
+import {
+    PERMISSIONS,
+    isPermissionAllowedAtScope,
+    type Permission,
+    type RoleScope,
+} from '@deployer/auth/authz'
+
+/**
+ * The pure half of `explain` / `simulate` (`AUTHZ-031`, `AUTHZ-043`).
+ *
+ * One evaluator, no I/O: the service supplies the live grants and the request facts,
+ * this module decides each permission. Keeping it pure is what lets the specs prove
+ * deny-first, expiry and the "never allow an unevaluatable condition" rule without a
+ * database, and it keeps the same answer for the drawer and the simulation preview.
+ */
+
+export type GrantConditionKind = 'owner' | 'environment' | 'time' | 'ip'
+
+export type GrantCondition = {
+    readonly kind: GrantConditionKind
+    readonly params: Readonly<Record<string, unknown>>
+}
+
+/** The facts an explain request has. `ip` / `environmentKind` are absent unless a caller supplies them. */
+export type RequestFacts = {
+    readonly subjectId: string
+    readonly now: Date
+    readonly environmentKind?: string
+    readonly ip?: string
+}
+
+/** A grant as the evaluator sees it, already expanded through its role. */
+export type EvaluatedGrant = {
+    readonly id: string
+    readonly roleId: string | null
+    readonly source: 'built-in' | 'role' | 'direct'
+    readonly role: string | null
+    /** The role's declared scope; null for a direct permission grant. */
+    readonly roleScope: RoleScope | null
+    readonly permissions: readonly string[]
+    readonly scope: RoleScope
+    readonly scopeId: string | null
+    readonly effect: 'allow' | 'deny'
+    readonly expiresAt: Date | null
+    readonly notBefore: Date | null
+    readonly condition: GrantCondition | null
+    readonly inherited: boolean
+}
+
+export type PermissionDecision = {
+    readonly permission: string
+    readonly allowed: boolean
+    readonly reason: string
+    readonly grantId: string | null
+    readonly expiresAt: string | null
+    readonly conditions: string[]
+}
+
+/** A short human sentence for a typed condition; the UI shows it beside the grant. */
+export function conditionSummary(
+    condition: GrantCondition | null
+): string | null {
+    if (condition === null) return null
+    const { kind, params } = condition
+    switch (kind) {
+        case 'owner': {
+            const ownerId =
+                typeof params.ownerId === 'string' ? params.ownerId : null
+            return ownerId === null
+                ? 'owner condition (no ownerId)'
+                : `only the owner (${ownerId})`
+        }
+        case 'environment': {
+            const environmentKind =
+                typeof params.kind === 'string' ? params.kind : null
+            return environmentKind === null
+                ? 'environment condition (no kind)'
+                : `only ${environmentKind} environments`
+        }
+        case 'time': {
+            const from =
+                typeof params.notBefore === 'string'
+                    ? params.notBefore
+                    : undefined
+            const until =
+                typeof params.notAfter === 'string'
+                    ? params.notAfter
+                    : undefined
+            if (from !== undefined && until !== undefined)
+                return `only between ${from} and ${until}`
+            if (from !== undefined) return `only from ${from}`
+            if (until !== undefined) return `only until ${until}`
+            return 'time condition (no window)'
+        }
+        case 'ip': {
+            const ip = typeof params.ip === 'string' ? params.ip : null
+            return ip === null ? 'ip condition (no ip)' : `only from ${ip}`
+        }
+    }
+}
+
+/**
+ * Whether a condition's predicate holds.
+ *
+ * `environment` and `ip` are REQUEST facts this preview does not have: with no fact the
+ * answer is a typed refusal, never an optimistic `true`. An allow whose condition cannot
+ * be evaluated must not become an allow.
+ */
+export function evaluateGrantCondition(
+    condition: GrantCondition,
+    facts: RequestFacts
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+    const { kind, params } = condition
+    switch (kind) {
+        case 'owner': {
+            const ownerId =
+                typeof params.ownerId === 'string' ? params.ownerId : null
+            if (ownerId === null)
+                return {
+                    ok: false,
+                    reason: 'owner condition has no ownerId',
+                }
+            return ownerId === facts.subjectId
+                ? { ok: true }
+                : {
+                      ok: false,
+                      reason: `owner is ${ownerId}, not the subject`,
+                  }
+        }
+        case 'environment': {
+            const expected =
+                typeof params.kind === 'string' ? params.kind : null
+            if (expected === null)
+                return {
+                    ok: false,
+                    reason: 'environment condition has no kind',
+                }
+            if (facts.environmentKind === undefined)
+                return {
+                    ok: false,
+                    reason: 'condition requires request facts (environment)',
+                }
+            return facts.environmentKind === expected
+                ? { ok: true }
+                : {
+                      ok: false,
+                      reason: `environment is ${facts.environmentKind}, not ${expected}`,
+                  }
+        }
+        case 'time': {
+            const now = facts.now.getTime()
+            const notBefore =
+                typeof params.notBefore === 'string'
+                    ? Date.parse(params.notBefore)
+                    : null
+            const notAfter =
+                typeof params.notAfter === 'string'
+                    ? Date.parse(params.notAfter)
+                    : null
+            if (
+                (notBefore !== null && Number.isNaN(notBefore)) ||
+                (notAfter !== null && Number.isNaN(notAfter))
+            )
+                return {
+                    ok: false,
+                    reason: 'time condition has an invalid window',
+                }
+            if (notBefore !== null && now < notBefore)
+                return {
+                    ok: false,
+                    reason: `time condition starts at ${new Date(notBefore).toISOString()}`,
+                }
+            if (notAfter !== null && now >= notAfter)
+                return {
+                    ok: false,
+                    reason: `time condition ended at ${new Date(notAfter).toISOString()}`,
+                }
+            return { ok: true }
+        }
+        case 'ip': {
+            if (facts.ip === undefined)
+                return {
+                    ok: false,
+                    reason: 'condition requires request facts (ip)',
+                }
+            const expected = typeof params.ip === 'string' ? params.ip : null
+            if (expected === null)
+                return { ok: false, reason: 'ip condition has no ip' }
+            return facts.ip === expected
+                ? { ok: true }
+                : { ok: false, reason: `ip is ${facts.ip}, not ${expected}` }
+        }
+    }
+}
+
+/** Every catalog permission the requested scope can hold. Bounds the decision list to the catalog. */
+export function catalogPermissionsAtScope(scope: RoleScope): Permission[] {
+    return (Object.keys(PERMISSIONS) as Permission[]).filter((permission) =>
+        isPermissionAllowedAtScope(permission, scope)
+    )
+}
+
+/** Whether a grant is declared at, above, or inside the requested scope. */
+export function grantAppliesAt(
+    grant: EvaluatedGrant,
+    requested: { readonly scope: RoleScope; readonly scopeId: string | null }
+): boolean {
+    if (grant.scope === 'global') return true
+    if (requested.scope === 'global') return false
+    if (grant.scope !== requested.scope) return false
+    return (
+        grant.scopeId === null ||
+        requested.scopeId === null ||
+        grant.scopeId === requested.scopeId
+    )
+}
+
+/**
+ * The scope a grant's permissions are intersected with.
+ *
+ * A global request still applies a project role through its DECLARED scope, so a project
+ * role's `user:delete` cannot become a platform capability merely because the question
+ * was asked at the platform level.
+ */
+function intersectionScope(
+    grant: EvaluatedGrant,
+    requested: RoleScope
+): RoleScope {
+    if (requested !== 'global') return requested
+    return grant.roleScope ?? grant.scope
+}
+
+function covers(
+    grant: EvaluatedGrant,
+    permission: string,
+    requested: RoleScope
+): boolean {
+    if (!grant.permissions.includes(permission)) return false
+    return isPermissionAllowedAtScope(
+        permission,
+        intersectionScope(grant, requested)
+    )
+}
+
+function describeGrant(grant: EvaluatedGrant): string {
+    if (grant.source === 'built-in') return `built-in role ${grant.role ?? ''}`
+    if (grant.source === 'direct') return `direct grant ${grant.id}`
+    return `role ${grant.role ?? ''} (${grant.id})`
+}
+
+function inactiveReason(grant: EvaluatedGrant, now: Date): string | null {
+    if (grant.notBefore !== null && grant.notBefore.getTime() > now.getTime())
+        return `grant not active until ${grant.notBefore.toISOString()}`
+    if (grant.expiresAt !== null && grant.expiresAt.getTime() <= now.getTime())
+        return `grant expired at ${grant.expiresAt.toISOString()}`
+    return null
+}
+
+/**
+ * Evaluate one permission through the grants that cover it.
+ *
+ * Deny-first: a live deny that applies wins over every allow. Expiry and `notBefore`
+ * are honoured before a condition is looked at. An allow whose condition cannot be
+ * evaluated is NOT an allow — the reason says which fact is missing.
+ */
+export function evaluatePermission(input: {
+    readonly permission: string
+    readonly grants: readonly EvaluatedGrant[]
+    readonly requested: {
+        readonly scope: RoleScope
+        readonly scopeId: string | null
+    }
+    readonly facts: RequestFacts
+}): PermissionDecision {
+    const { permission, grants, requested, facts } = input
+    const matching = grants.filter(
+        (grant) =>
+            grantAppliesAt(grant, requested) &&
+            covers(grant, permission, requested.scope)
+    )
+    const conditions = [
+        ...new Set(
+            matching.flatMap((grant) => {
+                const summary = conditionSummary(grant.condition)
+                return summary === null ? [] : [summary]
+            })
+        ),
+    ]
+
+    if (matching.length === 0)
+        return {
+            permission,
+            allowed: false,
+            reason: `no grant covers ${permission} at ${requested.scope}`,
+            grantId: null,
+            expiresAt: null,
+            conditions,
+        }
+
+    let denied: EvaluatedGrant | null = null
+    let allowed: EvaluatedGrant | null = null
+    let denialReason: string | null = null
+    let allowBlockedReason: string | null = null
+    let latestExpiry: string | null = null
+
+    for (const grant of matching) {
+        const inactive = inactiveReason(grant, facts.now)
+        if (inactive !== null) {
+            if (grant.effect === 'allow' && allowBlockedReason === null)
+                allowBlockedReason = inactive
+            if (grant.effect === 'deny' && denialReason === null)
+                denialReason = inactive
+            continue
+        }
+        const condition = grant.condition
+        const verdict =
+            condition === null
+                ? ({ ok: true } as const)
+                : evaluateGrantCondition(condition, facts)
+        if (!verdict.ok) {
+            if (grant.effect === 'allow' && allowBlockedReason === null)
+                allowBlockedReason = `condition not satisfied: ${verdict.reason}`
+            if (grant.effect === 'deny') {
+                // A deny whose predicate cannot be evaluated stays a deny (fail closed).
+                if (denied === null) {
+                    denied = grant
+                    denialReason = `denied by ${describeGrant(grant)} (condition could not be evaluated: ${verdict.reason})`
+                }
+            }
+            continue
+        }
+        if (grant.effect === 'deny') {
+            if (denied === null) {
+                denied = grant
+                denialReason = `denied by ${describeGrant(grant)}`
+            }
+            continue
+        }
+        if (allowed === null) allowed = grant
+        if (grant.expiresAt !== null) {
+            const expiry = grant.expiresAt.toISOString()
+            if (latestExpiry === null || expiry < latestExpiry)
+                latestExpiry = expiry
+        }
+    }
+
+    if (denied !== null)
+        return {
+            permission,
+            allowed: false,
+            reason: denialReason ?? `denied by ${describeGrant(denied)}`,
+            grantId: denied.id,
+            expiresAt: denied.expiresAt?.toISOString() ?? null,
+            conditions,
+        }
+
+    if (allowed !== null)
+        return {
+            permission,
+            allowed: true,
+            reason: `allowed by ${describeGrant(allowed)}`,
+            grantId: allowed.id,
+            expiresAt: latestExpiry,
+            conditions,
+        }
+
+    return {
+        permission,
+        allowed: false,
+        reason:
+            allowBlockedReason ??
+            `no live allow covers ${permission} at ${requested.scope}`,
+        grantId: null,
+        expiresAt: null,
+        conditions,
+    }
+}
+
+/** The permissions an explicit deny removed; used for the `denied` array of explain/simulate. */
+export function deniedPermissions(
+    decisions: readonly PermissionDecision[]
+): string[] {
+    return decisions
+        .filter(
+            (decision) =>
+                !decision.allowed && decision.reason.startsWith('denied by ')
+        )
+        .map((decision) => decision.permission)
+}

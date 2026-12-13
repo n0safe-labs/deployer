@@ -7,6 +7,7 @@ import {
     inArray,
     isNull,
     lte,
+    max,
     ne,
     notExists,
     or,
@@ -24,8 +25,11 @@ import type {
     CatalogueRole,
 } from '@deployer/auth/permissions'
 import {
+    authzDecisions,
     authzEpoch,
+    authzGrantConditions,
     authzGrants,
+    authzRoleTemplates,
     authzRoles,
     roles,
     user,
@@ -34,6 +38,8 @@ import {
     DatabasePort,
     type DatabaseShape,
 } from '@identity/core/database/database.port'
+
+import { conditionSummary } from './effective-access'
 
 /** One role, as the tables store it. `source` says which table answered. */
 export type RoleRow = {
@@ -72,6 +78,13 @@ export type RolePatch = {
     readonly resourceId?: string | null
 }
 
+/** A typed condition as the repository read it back. `summary` is the display sentence. */
+export type RoleAssignmentCondition = {
+    readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+    readonly params: Readonly<Record<string, unknown>>
+    readonly summary: string
+}
+
 /** A live custom-role assignment. */
 export type RoleAssignmentRow = {
     readonly id: string
@@ -86,8 +99,79 @@ export type RoleAssignmentRow = {
     readonly scope: ScopeKind
     readonly scopeId: string | null
     readonly effect: 'allow' | 'deny'
+    readonly expiresAt: Date | null
+    readonly notBefore: Date | null
+    readonly condition: RoleAssignmentCondition | null
+    readonly reason: string | null
     readonly createdAt: Date
 }
+
+/** One live grant of a subject, role-backed or direct, with its condition and expiry. */
+export type SubjectGrantRow = {
+    readonly id: string
+    readonly roleId: string | null
+    readonly roleName: string | null
+    readonly roleScope: ScopeKind | null
+    readonly permissions: string[]
+    readonly scope: ScopeKind
+    readonly scopeId: string | null
+    readonly effect: 'allow' | 'deny'
+    readonly expiresAt: Date | null
+    readonly notBefore: Date | null
+    readonly condition: {
+        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly params: Readonly<Record<string, unknown>>
+        readonly reason: string | null
+    } | null
+    readonly createdAt: Date
+}
+
+/** A role template row, as the editor reads it. */
+export type RoleTemplateRow = {
+    readonly id: string
+    readonly slug: string
+    readonly name: string
+    readonly label: string
+    readonly description: string | null
+    readonly scope: ScopeKind
+    readonly baseRoleSlug: string | null
+    readonly rank: number
+    readonly permissions: string[]
+    readonly kind: 'system' | 'custom'
+    readonly version: number
+    readonly createdAt: Date
+    readonly updatedAt: Date
+}
+
+/** A template row the boot seed writes; `slug` is the upsert key. */
+export type RoleTemplateSeedRow = Omit<
+    RoleTemplateRow,
+    'id' | 'createdAt' | 'updatedAt' | 'version'
+>
+
+/** The persisted decision log row, as the admin read returns it. */
+export type RoleDecisionRow = {
+    readonly id: number
+    readonly at: Date
+    readonly actorKind: string
+    readonly actorId: string
+    readonly actorRole: string | null
+    readonly permission: string
+    readonly resource: string
+    readonly action: string
+    readonly scopeKind: string
+    readonly scopeId: string | null
+    readonly decision: 'allow' | 'deny'
+    readonly mode: 'shadow' | 'enforce'
+    readonly enforced: boolean
+    readonly wouldStatus: number
+    readonly reason: string
+    readonly undeclared: boolean
+    readonly correlationId: string | null
+}
+
+/** What the writer appends; `id`/`at` are the database's. */
+export type NewDecisionRow = Omit<RoleDecisionRow, 'id' | 'at'>
 
 export type AssignmentFilter = {
     readonly subjectId?: string
@@ -104,6 +188,15 @@ export type AssignmentInput = {
     readonly scope: ScopeKind
     readonly scopeId: string | null
     readonly grantedBy: string
+    /** Defaults to `allow`; a deny writes an explicit refusal with a reason. */
+    readonly effect?: 'allow' | 'deny'
+    readonly expiresAt?: Date | null
+    readonly notBefore?: Date | null
+    readonly condition?: {
+        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly params: Readonly<Record<string, unknown>>
+    } | null
+    readonly reason?: string | null
 }
 
 export type RoleRepositoryShape = {
@@ -162,6 +255,29 @@ export type RoleRepositoryShape = {
     readonly unassign: (
         id: string
     ) => Effect.Effect<'revoked' | 'missing', never, DatabasePort>
+    /** Role templates, optionally narrowed to one stored scope. */
+    readonly listTemplates: (
+        scope?: ScopeKind
+    ) => Effect.Effect<RoleTemplateRow[], never, DatabasePort>
+    readonly findTemplateBySlug: (
+        slug: string
+    ) => Effect.Effect<RoleTemplateRow | null, never, DatabasePort>
+    /** Upsert on `slug`; a template edit does not change a decision, so no epoch bump. */
+    readonly seedTemplates: (
+        rows: readonly RoleTemplateSeedRow[]
+    ) => Effect.Effect<void, never, DatabasePort>
+    /** Every live grant of a subject, role-backed or direct, with condition and expiry. */
+    readonly listSubjectGrants: (
+        subjectId: string
+    ) => Effect.Effect<SubjectGrantRow[], never, DatabasePort>
+    /** Append decisions and prune the oldest beyond `DECISION_LOG_LIMIT`, in one transaction. */
+    readonly appendDecisions: (
+        entries: readonly NewDecisionRow[]
+    ) => Effect.Effect<void, never, DatabasePort>
+    /** Newest decisions first, bounded by `limit`. */
+    readonly recentDecisions: (
+        limit: number
+    ) => Effect.Effect<RoleDecisionRow[], never, DatabasePort>
     /** The account's stored platform role, or null when it does not exist. */
     readonly userRole: (
         userId: string
@@ -237,6 +353,131 @@ export async function bumpAuthzEpoch(
         })
 }
 
+/**
+ * The decision log's fixed window (`AUTHZ-030`).
+ *
+ * `appendDecisions` keeps the newest 5000 rows and deletes the rest inside the same
+ * transaction, so a busy explain loop cannot turn the table into an unbounded PII
+ * archive. It is exported so the contract's `bounded` answer and the retention spec
+ * read the same number.
+ */
+export const DECISION_LOG_LIMIT = 5000
+
+/** The newest id to DELETE, or null while the table is still inside its window. */
+export function retentionCutoff(
+    maxId: number,
+    keep: number = DECISION_LOG_LIMIT
+): number | null {
+    const cutoff = maxId - keep
+    return cutoff > 0 ? cutoff : null
+}
+
+/**
+ * The JSONB condition a grant carries.
+ *
+ * `authz_grants` requires a non-null condition for a deny, so a deny ALWAYS gets one
+ * (its reason when no typed predicate was supplied). An unconditional allow keeps the
+ * column null, as it always has.
+ */
+export function grantConditionJson(
+    effect: 'allow' | 'deny',
+    condition: {
+        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly params: Readonly<Record<string, unknown>>
+    } | null,
+    reason: string | null
+): Readonly<Record<string, unknown>> | null {
+    if (condition === null) {
+        if (effect === 'deny') return { reason: reason ?? 'denied' }
+        return null
+    }
+    return {
+        ...condition.params,
+        kind: condition.kind,
+        ...(reason === null ? {} : { reason }),
+    }
+}
+
+const CONDITION_KINDS: ReadonlySet<string> = new Set([
+    'owner',
+    'environment',
+    'time',
+    'ip',
+])
+
+function isConditionKind(
+    value: unknown
+): value is 'owner' | 'environment' | 'time' | 'ip' {
+    return typeof value === 'string' && CONDITION_KINDS.has(value)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+type ConditionColumns = {
+    readonly conditionJson: unknown
+    readonly conditionKind: string | null
+    readonly conditionParams: unknown
+    readonly conditionReason: string | null
+}
+
+/** The typed condition of a joined grant row, from the sibling row or the JSONB fallback. */
+function typedConditionOf(row: ConditionColumns): {
+    readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+    readonly params: Readonly<Record<string, unknown>>
+    readonly reason: string | null
+} | null {
+    if (isConditionKind(row.conditionKind)) {
+        return {
+            kind: row.conditionKind,
+            params: isRecord(row.conditionParams) ? row.conditionParams : {},
+            reason: row.conditionReason,
+        }
+    }
+    if (isRecord(row.conditionJson)) {
+        const kind = row.conditionJson.kind
+        if (isConditionKind(kind)) {
+            return {
+                kind,
+                params: Object.fromEntries(
+                    Object.entries(row.conditionJson).filter(
+                        ([key]) => key !== 'kind' && key !== 'reason'
+                    )
+                ),
+                reason:
+                    typeof row.conditionJson.reason === 'string'
+                        ? row.conditionJson.reason
+                        : null,
+            }
+        }
+    }
+    return null
+}
+
+/** The display form of a joined grant row's typed condition. */
+function conditionOf(row: ConditionColumns): RoleAssignmentCondition | null {
+    const typed = typedConditionOf(row)
+    if (typed === null) return null
+    const condition = { kind: typed.kind, params: typed.params }
+    return {
+        ...condition,
+        summary: conditionSummary(condition) ?? 'condition',
+    }
+}
+
+/** The reason a deny/condition carries, preferring the typed sibling row. */
+function conditionReasonOf(row: {
+    readonly conditionJson: unknown
+    readonly conditionReason: string | null
+}): string | null {
+    if (row.conditionReason !== null) return row.conditionReason
+    return isRecord(row.conditionJson) &&
+        typeof row.conditionJson.reason === 'string'
+        ? row.conditionJson.reason
+        : null
+}
+
 /** The `roles` row as the domain reads it. */
 function toBuiltInRow(
     row: typeof roles.$inferSelect,
@@ -279,17 +520,25 @@ function toCustomRow(
     }
 }
 
+type AssignmentJoinRow = {
+    readonly id: string
+    readonly subjectType: string
+    readonly subjectId: string
+    readonly roleId: string
+    readonly scopeType: string
+    readonly scopeId: string | null
+    readonly effect: string
+    readonly createdAt: Date
+    readonly expiresAt: Date | null
+    readonly notBefore: Date | null
+    readonly conditionJson: unknown
+    readonly conditionKind: string | null
+    readonly conditionParams: unknown
+    readonly conditionReason: string | null
+}
+
 function assignmentRow(
-    row: {
-        id: string
-        subjectType: string
-        subjectId: string
-        roleId: string
-        scopeType: string
-        scopeId: string | null
-        effect: string
-        createdAt: Date
-    },
+    row: AssignmentJoinRow,
     role: {
         name: string
         label: string | null
@@ -312,8 +561,75 @@ function assignmentRow(
         scope: row.scopeType as ScopeKind,
         scopeId: row.scopeId,
         effect: row.effect === 'deny' ? 'deny' : 'allow',
+        expiresAt: row.expiresAt,
+        notBefore: row.notBefore,
+        condition: conditionOf(row),
+        reason: conditionReasonOf(row),
         createdAt: row.createdAt,
     }
+}
+
+/** The template row as the editor reads it. */
+function templateRow(
+    row: typeof authzRoleTemplates.$inferSelect
+): RoleTemplateRow {
+    return {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        label: row.label,
+        description: row.description,
+        scope: row.scopeKind,
+        baseRoleSlug: row.baseRoleSlug,
+        rank: row.rank,
+        permissions: [...row.permissions],
+        kind: row.kind,
+        version: row.version,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+    }
+}
+
+/**
+ * The template upsert, on `slug`.
+ *
+ * Templates describe a picker; they do not grant anything, so this deliberately does
+ * not bump `authz_epoch`. `version` is not touched: a restart is not an edit.
+ */
+export async function upsertRoleTemplates(
+    db: DatabaseShape['db'],
+    rows: readonly RoleTemplateSeedRow[]
+): Promise<void> {
+    if (rows.length === 0) return
+    await db
+        .insert(authzRoleTemplates)
+        .values(
+            rows.map((row) => ({
+                slug: row.slug,
+                name: row.name,
+                label: row.label,
+                description: row.description,
+                scopeKind: row.scope,
+                baseRoleSlug: row.baseRoleSlug,
+                rank: row.rank,
+                permissions: [...row.permissions],
+                kind: row.kind,
+            }))
+        )
+        .onConflictDoUpdate({
+            target: authzRoleTemplates.slug,
+            set: {
+                name: sql`excluded.name`,
+                label: sql`excluded.label`,
+                description: sql`excluded.description`,
+                scopeKind: sql`excluded.scope_kind`,
+                baseRoleSlug: sql`excluded.base_role_slug`,
+                rank: sql`excluded.rank`,
+                permissions: sql`excluded.permissions`,
+                kind: sql`excluded.kind`,
+                updatedAt: new Date(),
+            },
+        })
 }
 
 /**
@@ -836,6 +1152,12 @@ export class RoleRepository extends Context.Service<
                             scopeType: authzGrants.scopeType,
                             scopeId: authzGrants.scopeId,
                             effect: authzGrants.effect,
+                            expiresAt: authzGrants.expiresAt,
+                            notBefore: authzGrants.notBefore,
+                            conditionJson: authzGrants.condition,
+                            conditionKind: authzGrantConditions.kind,
+                            conditionParams: authzGrantConditions.params,
+                            conditionReason: authzGrantConditions.reason,
                             createdAt: authzGrants.createdAt,
                             roleName: authzRoles.name,
                             roleLabel: authzRoles.label,
@@ -847,6 +1169,10 @@ export class RoleRepository extends Context.Service<
                         .innerJoin(
                             authzRoles,
                             eq(authzRoles.id, authzGrants.roleId)
+                        )
+                        .leftJoin(
+                            authzGrantConditions,
+                            eq(authzGrantConditions.grantId, authzGrants.id)
                         )
                         .where(and(...conditions))
                         .orderBy(desc(authzGrants.createdAt))
@@ -886,6 +1212,12 @@ export class RoleRepository extends Context.Service<
                             scopeType: authzGrants.scopeType,
                             scopeId: authzGrants.scopeId,
                             effect: authzGrants.effect,
+                            expiresAt: authzGrants.expiresAt,
+                            notBefore: authzGrants.notBefore,
+                            conditionJson: authzGrants.condition,
+                            conditionKind: authzGrantConditions.kind,
+                            conditionParams: authzGrantConditions.params,
+                            conditionReason: authzGrantConditions.reason,
                             createdAt: authzGrants.createdAt,
                             roleName: authzRoles.name,
                             roleLabel: authzRoles.label,
@@ -897,6 +1229,10 @@ export class RoleRepository extends Context.Service<
                         .innerJoin(
                             authzRoles,
                             eq(authzRoles.id, authzGrants.roleId)
+                        )
+                        .leftJoin(
+                            authzGrantConditions,
+                            eq(authzGrantConditions.grantId, authzGrants.id)
                         )
                         .where(
                             and(
@@ -938,6 +1274,15 @@ export class RoleRepository extends Context.Service<
                             .limit(1)
                         if (role === undefined) return null
 
+                        const effect = input.effect ?? 'allow'
+                        const reason = input.reason ?? null
+                        const typedCondition = input.condition ?? null
+                        const conditionJson = grantConditionJson(
+                            effect,
+                            typedCondition,
+                            reason
+                        )
+
                         // Reassignment is a replace: one live grant per (subject, role).
                         await tx
                             .update(authzGrants)
@@ -959,18 +1304,41 @@ export class RoleRepository extends Context.Service<
                                 subjectType: input.subjectType,
                                 subjectId: input.subjectId,
                                 roleId: input.roleId,
-                                effect: 'allow',
+                                effect,
                                 scopeType: input.scope,
                                 scopeId: input.scopeId,
+                                condition: conditionJson,
                                 source: 'manual',
                                 grantedBy: input.grantedBy,
+                                notBefore: input.notBefore ?? null,
+                                expiresAt: input.expiresAt ?? null,
                             })
                             .returning()
                         if (created === undefined)
                             throw new Error('grant insert returned no row')
+
+                        // The typed sibling row only exists when a predicate was supplied.
+                        // A deny WITHOUT one still carries `{ reason }` on the grant, which
+                        // is what the existing `authz_grants` CHECK requires.
+                        if (typedCondition !== null) {
+                            await tx.insert(authzGrantConditions).values({
+                                grantId: created.id,
+                                kind: typedCondition.kind,
+                                params: { ...typedCondition.params },
+                                reason,
+                            })
+                        }
+
                         await bumpAuthzEpoch(tx)
                         return assignmentRow(
-                            { ...created, roleId: input.roleId },
+                            {
+                                ...created,
+                                roleId: input.roleId,
+                                conditionJson,
+                                conditionKind: typedCondition?.kind ?? null,
+                                conditionParams: typedCondition?.params ?? null,
+                                conditionReason: reason,
+                            },
                             {
                                 name: role.name,
                                 label: role.label,
@@ -1004,6 +1372,188 @@ export class RoleRepository extends Context.Service<
                         return 'revoked' as const
                     })
                 )
+            })
+        }
+
+        listTemplates(
+            scope?: ScopeKind
+        ): ReturnType<RoleRepositoryShape['listTemplates']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const rows = await database.db
+                        .select()
+                        .from(authzRoleTemplates)
+                        .where(
+                            scope === undefined
+                                ? undefined
+                                : eq(authzRoleTemplates.scopeKind, scope)
+                        )
+                    return rows.map(templateRow)
+                })
+            })
+        }
+
+        findTemplateBySlug(
+            slug: string
+        ): ReturnType<RoleRepositoryShape['findTemplateBySlug']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const [row] = await database.db
+                        .select()
+                        .from(authzRoleTemplates)
+                        .where(eq(authzRoleTemplates.slug, slug))
+                        .limit(1)
+                    return row === undefined ? null : templateRow(row)
+                })
+            })
+        }
+
+        seedTemplates(
+            rows: readonly RoleTemplateSeedRow[]
+        ): ReturnType<RoleRepositoryShape['seedTemplates']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(() =>
+                    upsertRoleTemplates(database.db, rows)
+                )
+            })
+        }
+
+        listSubjectGrants(
+            subjectId: string
+        ): ReturnType<RoleRepositoryShape['listSubjectGrants']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const rows = await database.db
+                        .select({
+                            id: authzGrants.id,
+                            roleId: authzGrants.roleId,
+                            roleName: authzRoles.name,
+                            roleScope: authzRoles.scopeKind,
+                            rolePermissions: authzRoles.permissions,
+                            permissions: authzGrants.permissions,
+                            scopeType: authzGrants.scopeType,
+                            scopeId: authzGrants.scopeId,
+                            effect: authzGrants.effect,
+                            expiresAt: authzGrants.expiresAt,
+                            notBefore: authzGrants.notBefore,
+                            conditionJson: authzGrants.condition,
+                            conditionKind: authzGrantConditions.kind,
+                            conditionParams: authzGrantConditions.params,
+                            conditionReason: authzGrantConditions.reason,
+                            createdAt: authzGrants.createdAt,
+                        })
+                        .from(authzGrants)
+                        .leftJoin(
+                            authzRoles,
+                            eq(authzRoles.id, authzGrants.roleId)
+                        )
+                        .leftJoin(
+                            authzGrantConditions,
+                            eq(authzGrantConditions.grantId, authzGrants.id)
+                        )
+                        .where(
+                            and(
+                                eq(authzGrants.subjectType, 'user'),
+                                eq(authzGrants.subjectId, subjectId),
+                                isNull(authzGrants.revokedAt)
+                            )
+                        )
+                        .orderBy(desc(authzGrants.createdAt))
+
+                    return rows.map((row): SubjectGrantRow => {
+                        const typed = typedConditionOf(row)
+                        return {
+                            id: row.id,
+                            roleId: row.roleId,
+                            roleName: row.roleName,
+                            roleScope: row.roleScope as ScopeKind | null,
+                            permissions: [
+                                ...(row.rolePermissions ??
+                                    row.permissions ??
+                                    []),
+                            ],
+                            scope: row.scopeType as ScopeKind,
+                            scopeId: row.scopeId,
+                            effect: row.effect === 'deny' ? 'deny' : 'allow',
+                            expiresAt: row.expiresAt,
+                            notBefore: row.notBefore,
+                            condition: typed,
+                            createdAt: row.createdAt,
+                        }
+                    })
+                })
+            })
+        }
+
+        appendDecisions(
+            entries: readonly NewDecisionRow[]
+        ): ReturnType<RoleRepositoryShape['appendDecisions']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(() =>
+                    database.db.transaction(async (tx) => {
+                        if (entries.length > 0) {
+                            await tx.insert(authzDecisions).values(
+                                entries.map((entry) => ({
+                                    ...entry,
+                                }))
+                            )
+                        }
+                        // Retention and the append commit together: a reader never sees an
+                        // over-window table, and a failed prune cannot leave the append alone
+                        // (the transaction rolls both back).
+                        const [row] = await tx
+                            .select({ value: max(authzDecisions.id) })
+                            .from(authzDecisions)
+                        const cutoff = retentionCutoff(Number(row?.value ?? 0))
+                        if (cutoff !== null) {
+                            await tx
+                                .delete(authzDecisions)
+                                .where(lte(authzDecisions.id, cutoff))
+                        }
+                    })
+                )
+            })
+        }
+
+        recentDecisions(
+            limit: number
+        ): ReturnType<RoleRepositoryShape['recentDecisions']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const rows = await database.db
+                        .select()
+                        .from(authzDecisions)
+                        .orderBy(
+                            desc(authzDecisions.at),
+                            desc(authzDecisions.id)
+                        )
+                        .limit(limit)
+                    return rows.map((row): RoleDecisionRow => ({
+                        id: Number(row.id),
+                        at: row.at,
+                        actorKind: row.actorKind,
+                        actorId: row.actorId,
+                        actorRole: row.actorRole,
+                        permission: row.permission,
+                        resource: row.resource,
+                        action: row.action,
+                        scopeKind: row.scopeKind,
+                        scopeId: row.scopeId,
+                        decision: row.decision,
+                        mode: row.mode,
+                        enforced: row.enforced,
+                        wouldStatus: row.wouldStatus,
+                        reason: row.reason,
+                        undeclared: row.undeclared,
+                        correlationId: row.correlationId,
+                    }))
+                })
             })
         }
 

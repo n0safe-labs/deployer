@@ -163,6 +163,8 @@ export class AccessController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const roles = yield* AccessRolesService
+                // `input.template` is deliberately not forwarded: it is UI provenance, and
+                // identity derives the role from `permissions` alone.
                 return yield* roles.create({
                     name: input.name,
                     label: input.label,
@@ -249,6 +251,66 @@ export class AccessController {
             .effect(function* () {
                 const roles = yield* AccessRolesService
                 return yield* roles.scopeOptions()
+            })
+    }
+
+    @Implement(access.roles.templates)
+    roleTemplates() {
+        return procedure(access.roles.templates)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.templates(input.query?.scope)
+            })
+    }
+
+    @Implement(access.roles.templateDiff)
+    roleTemplateDiff() {
+        return procedure(access.roles.templateDiff)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.templateDiff(
+                    input.params.slug,
+                    input.query?.roleId
+                )
+            })
+    }
+
+    // ── Effective access, simulation and decisions ───────────────────────────
+
+    @Implement(access.effective)
+    effectiveAccess() {
+        return procedure(access.effective)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.effectiveExplain(input.query)
+            })
+    }
+
+    @Implement(access.simulate)
+    simulateAccess() {
+        return procedure(access.simulate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.simulate(input)
+            })
+    }
+
+    @Implement(access.decisionLog)
+    decisionLog() {
+        return procedure(access.decisionLog)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.decisions(input.query.limit)
             })
     }
 

@@ -22,15 +22,34 @@ function middlewaresOf(procedure: unknown): readonly unknown[] | undefined {
         : undefined
 }
 
-/** What a procedure declared about its access: the descriptor of its access middleware, or `undefined` when none. */
+/**
+ * Every access descriptor in a procedure's middleware chain, in order.
+ *
+ * A procedure must declare EXACTLY ONE (`AUTHZ-010`: `accessRequired`, `accessPublic`, `accessDelegated`, `accessSelf` or
+ * `accessDeferred`, where an `anyOf` is one declaration). More than one is ambiguous: the list is how the audit names the
+ * mistake instead of silently taking the first middleware it happens to see.
+ */
+export function accessDescriptorsOfProcedure(
+    procedure: unknown
+): readonly AccessDescriptor[] {
+    const found: AccessDescriptor[] = []
+    for (const middleware of middlewaresOf(procedure) ?? []) {
+        const descriptor = accessDescriptorOf(middleware)
+        if (descriptor !== undefined) found.push(descriptor)
+    }
+    return found
+}
+
+/**
+ * What a procedure declared about its access: the FIRST access descriptor, or `undefined` when none.
+ *
+ * Kept as the compatibility reader (`accessOfProcedure` is what the matrix and the boot log call); `auditRouter` uses
+ * {@link accessDescriptorsOfProcedure} so an ambiguous procedure is reported rather than narrowed to its first entry.
+ */
 export function accessOfProcedure(
     procedure: unknown
 ): AccessDescriptor | undefined {
-    for (const middleware of middlewaresOf(procedure) ?? []) {
-        const descriptor = accessDescriptorOf(middleware)
-        if (descriptor !== undefined) return descriptor
-    }
-    return undefined
+    return accessDescriptorsOfProcedure(procedure)[0]
 }
 
 export type AccessAudit = {
@@ -38,6 +57,13 @@ export type AccessAudit = {
     readonly declared: readonly string[]
     /** Procedures with no access middleware: the ones the boot refuses once the ledger is empty. */
     readonly undeclared: readonly string[]
+    /** Procedures that declared MORE THAN ONE access middleware: exactly one is required. */
+    readonly ambiguous: readonly {
+        readonly path: string
+        readonly count: number
+        /** The declared kinds in chain order (`required`, `public`, …), for a message that names the clash. */
+        readonly kinds: readonly string[]
+    }[]
     /** `accessPublic`, with the reason: the generated public surface, reviewed in pull requests. */
     readonly publicSurface: readonly {
         readonly path: string
@@ -61,18 +87,27 @@ export type AccessAudit = {
 export function auditRouter(router: unknown, prefix = ''): AccessAudit {
     const declared: string[] = []
     const undeclared: string[] = []
+    const ambiguous: { path: string; count: number; kinds: string[] }[] = []
     const publicSurface: { path: string; reason: string }[] = []
     const deferred: string[] = []
     const delegated: { path: string; reason: string }[] = []
 
     const visit = (node: unknown, path: string): void => {
         if (middlewaresOf(node) !== undefined) {
-            const descriptor = accessOfProcedure(node)
+            const descriptors = accessDescriptorsOfProcedure(node)
+            const descriptor = descriptors[0]
             if (descriptor === undefined) {
                 undeclared.push(path)
                 return
             }
             declared.push(path)
+            if (descriptors.length > 1) {
+                ambiguous.push({
+                    path,
+                    count: descriptors.length,
+                    kinds: descriptors.map((entry) => entry.kind),
+                })
+            }
             if (descriptor.kind === 'public')
                 publicSurface.push({ path, reason: descriptor.reason })
             if (descriptor.kind === 'deferred') deferred.push(path)
@@ -87,13 +122,23 @@ export function auditRouter(router: unknown, prefix = ''): AccessAudit {
         }
     }
     visit(router, prefix)
-    return { declared, undeclared, publicSurface, deferred, delegated }
+    return {
+        declared,
+        undeclared,
+        ambiguous,
+        publicSurface,
+        deferred,
+        delegated,
+    }
 }
 
 /**
  * The boot rule. `ledger` is the set of procedure paths still allowed to be undeclared while the migration runs
  * (`AUTHZ-012`); it only shrinks. Anything undeclared and not in the ledger is a violation, and so is a ledger entry
  * that no longer needs to be there (a stale entry hides the next regression).
+ *
+ * An ambiguous procedure is a violation too: its access is decided by whichever middleware the chain happens to reach
+ * first, which is exactly the kind of accident a default-deny gate exists to make impossible.
  */
 export function assertAccessDeclared(
     audit: AccessAudit,
@@ -104,9 +149,13 @@ export function assertAccessDeclared(
 } {
     const allowed = new Set(ledger)
     const violations = audit.undeclared.filter((path) => !allowed.has(path))
+    const ambiguous = audit.ambiguous.map(
+        (entry) =>
+            `${entry.path} declares ${String(entry.count)} access middlewares (${entry.kinds.join(', ')}); a procedure declares exactly one`
+    )
     const declared = new Set(audit.declared)
     const stale = ledger.filter((path) => declared.has(path))
-    return { violations, stale }
+    return { violations: [...violations, ...ambiguous], stale }
 }
 
 /**

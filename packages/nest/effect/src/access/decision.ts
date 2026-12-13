@@ -8,6 +8,8 @@ import {
     type ScopeKind,
 } from '@deployer/auth/authz'
 
+import { noteAccessMode } from './access-mode'
+import { recordAccessDecision } from './decision-log'
 import { AccessDenied } from './errors'
 import { AccessPolicy } from './policy'
 
@@ -41,6 +43,10 @@ export type Caller = Actor
  *
  * `off` records and does nothing else; `shadow` decides and logs but never refuses; `enforce` refuses with
  * `AccessDenied`. A scope that does not exist fails with `ScopeNotFound`, which reads as a 404.
+ *
+ * Every decision is recorded once in the bounded decision log (`AUTHZ-030`): an allow and a deny look the same to the
+ * caller in shadow mode, and the log is the only place the difference is visible before the flip. A decision that was
+ * only recorded carries `wouldStatus: 403` and `enforced: false`.
  */
 export function evaluate<R>(
     spec: RequirementSpec,
@@ -55,9 +61,20 @@ export function evaluate<R>(
     return Effect.gen(function* () {
         const options = yield* AccessPolicy
         const mode = options.modeFor?.(spec.permission) ?? options.mode
+        if (mode !== 'off') noteAccessMode(mode)
         const base = { permission: spec.permission, id }
 
         if (spec.orSelf && id !== undefined && id === caller.id) {
+            if (mode !== 'off') {
+                recordAccessDecision({
+                    actor: caller,
+                    permission: spec.permission,
+                    scope: scopeOf(spec, id),
+                    allowed: true,
+                    reason: 'self: the id is the caller',
+                    mode,
+                })
+            }
             return {
                 ...base,
                 scope: scopeOf(spec, id),
@@ -101,6 +118,15 @@ export function evaluate<R>(
             mode,
             enforced: mode === 'enforce',
             undeclared: false,
+            wouldStatus: decision.allowed ? 200 : 403,
+        })
+        recordAccessDecision({
+            actor: caller,
+            permission: spec.permission,
+            scope,
+            allowed: decision.allowed,
+            reason: decision.reason,
+            mode,
         })
         if (!decision.allowed && mode === 'enforce') {
             return yield* new AccessDenied({

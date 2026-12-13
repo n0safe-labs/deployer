@@ -1,0 +1,361 @@
+/**
+ * Pure view-model rules for role templates, the template diff and the access preview.
+ *
+ * No React and no server call: the editor and the preview panel only render what these return.
+ * The SERVER stays the authority — `templateDiff`, `effectiveExplain` and `simulate` come from
+ * identity through the BFF — so nothing here re-implements a permission decision.
+ */
+
+import type {
+    AccessEffectiveExplain,
+    AccessRoleTemplate,
+    AccessSimulation,
+} from '@deployer/bff-contracts'
+
+import { ROLE_SCOPES, type RoleScope } from './role-model'
+
+/** The three lists a template comparison names. */
+export type DiffKind = 'added' | 'removed' | 'retained'
+
+export interface PermissionDiff {
+    /** In the template, not in the current selection: applying it would grant these. */
+    added: string[]
+    /** In the current selection, not in the template: applying it would drop these. */
+    removed: string[]
+    /** In both. */
+    retained: string[]
+    /** Whether the template would change anything at all. */
+    unchanged: boolean
+}
+
+function sorted(keys: Iterable<string>): string[] {
+    return [...new Set(keys)].sort()
+}
+
+/**
+ * Compare a template's permissions with the editor's current selection.
+ *
+ * The template is the proposal and `selected` is the current draft, so `added` is what applying
+ * it would grant and `removed` what it would take away. `unchanged` saves the panel from drawing
+ * an empty diff as if it were a change.
+ */
+export function templateDiffFromSelection(
+    templatePermissions: readonly string[],
+    selected: ReadonlySet<string>
+): PermissionDiff {
+    const proposed = new Set(templatePermissions)
+    const added = sorted([...proposed].filter((key) => !selected.has(key)))
+    const removed = sorted([...selected].filter((key) => !proposed.has(key)))
+    const retained = sorted([...proposed].filter((key) => selected.has(key)))
+    return {
+        added,
+        removed,
+        retained,
+        unchanged: added.length === 0 && removed.length === 0,
+    }
+}
+
+/** The editor state a template can fill. */
+export interface TemplateDraft {
+    scope: RoleScope
+    rank: number
+    label: string
+    description: string
+    permissions?: readonly string[]
+}
+
+export interface TemplateDraftLimits {
+    /** The highest rank this caller may assign; the contract's cap when absent. */
+    maxRank?: number
+}
+
+/** The editor only offers these scopes; a `group` template keeps the draft's scope. */
+function clampScope(templateScope: string, draftScope: RoleScope): RoleScope {
+    return ROLE_SCOPES.includes(templateScope as RoleScope)
+        ? (templateScope as RoleScope)
+        : draftScope
+}
+
+/**
+ * Fill a new role from a template.
+ *
+ * Scope and rank are clamped to what the editor can submit (`-1..maxRank`, and only the offered
+ * scopes). Label and description are DEFAULTS: a non-empty draft value is kept so applying a
+ * template can never erase something the operator typed. Permissions are replaced, de-duplicated
+ * and sorted — the template is the starting point, and the diff panel shows exactly what moved.
+ */
+export function applyTemplateToDraft(
+    template: Pick<
+        AccessRoleTemplate,
+        'scope' | 'rank' | 'label' | 'description' | 'permissions'
+    >,
+    draft: TemplateDraft,
+    limits: TemplateDraftLimits = {}
+): TemplateDraft {
+    const maxRank = limits.maxRank ?? 10
+    const rank = Number.isFinite(template.rank) ? Math.trunc(template.rank) : 0
+    return {
+        scope: clampScope(template.scope, draft.scope),
+        permissions: sorted(template.permissions),
+        rank: Math.min(maxRank, Math.max(-1, rank)),
+        label: draft.label.trim() === '' ? template.label : draft.label,
+        description:
+            draft.description.trim() === ''
+                ? (template.description ?? '')
+                : draft.description,
+    }
+}
+
+/** The status tone for one diff row; the word beside it carries the meaning too. */
+export function diffTone(kind: DiffKind): 'live' | 'fault' | 'idle' {
+    switch (kind) {
+        case 'added':
+            return 'live'
+        case 'removed':
+            return 'fault'
+        case 'retained':
+            return 'idle'
+    }
+}
+
+/** "+3 / −1 permissions", or a sentence when nothing moves. */
+export function summarizeDiff(diff: {
+    added: readonly string[]
+    removed: readonly string[]
+}): string {
+    if (diff.added.length === 0 && diff.removed.length === 0) {
+        return 'No permission change'
+    }
+    return `+${String(diff.added.length)} / −${String(diff.removed.length)} permissions`
+}
+
+function listOf(keys: readonly string[], max = 6): string {
+    if (keys.length <= max) return keys.join(', ')
+    return `${keys.slice(0, max).join(', ')} and ${String(keys.length - max)} more`
+}
+
+/** The action segment of a `resource:action` permission. */
+function actionOf(permission: string): string {
+    const separator = permission.lastIndexOf(':')
+    return separator < 0 ? permission : permission.slice(separator + 1)
+}
+
+/** A permission that changes the blast radius of an account, not merely its reach. */
+export function isRiskyPermission(permission: string): boolean {
+    const action = actionOf(permission)
+    return action === 'reveal' || action === 'admin'
+}
+
+export interface SimulationSummary {
+    before: string
+    after: string
+    added: string
+    removed: string
+    denied: string
+    /** At least one added permission is `reveal` or `admin`: stop and read before saving. */
+    risky: boolean
+    riskyPermissions: string[]
+}
+
+function plural(count: number, word: string): string {
+    return `${String(count)} ${word}${count === 1 ? '' : 's'}`
+}
+
+/** The proposal in words, plus the one flag that should stop an operator. */
+export function simulationSummary(
+    simulation: Pick<
+        AccessSimulation,
+        'before' | 'after' | 'added' | 'removed' | 'denied'
+    >
+): SimulationSummary {
+    const riskyPermissions = sorted(simulation.added.filter(isRiskyPermission))
+    return {
+        before: `${plural(simulation.before.length, 'permission')} before`,
+        after: `${plural(simulation.after.length, 'permission')} after`,
+        added:
+            simulation.added.length === 0
+                ? 'Adds nothing'
+                : `Adds ${listOf(sorted(simulation.added))}`,
+        removed:
+            simulation.removed.length === 0
+                ? 'Removes nothing'
+                : `Removes ${listOf(sorted(simulation.removed))}`,
+        denied:
+            simulation.denied.length === 0
+                ? 'Nothing stays denied'
+                : `Still denied: ${listOf(sorted(simulation.denied))}`,
+        risky: riskyPermissions.length > 0,
+        riskyPermissions,
+    }
+}
+
+export interface EffectiveRow {
+    permission: string
+    allowed: boolean
+    reason: string
+    grantId: string | null
+    source: string | null
+    role: string | null
+    condition: string | null
+    expiresAt: string | null
+}
+
+/**
+ * One row per evaluated permission, with the grant that produced it.
+ *
+ * The decision is the server's verdict; the grant is matched by id (or, when the decision names
+ * none, by the first grant that carries the permission with the same effect). Permissions the
+ * decision list did not enumerate are filled from `permissions`/`denied` so the panel never
+ * silently omits an allowed capability.
+ */
+export function effectiveRows(explain: AccessEffectiveExplain): EffectiveRow[] {
+    const grantById = new Map(explain.grants.map((grant) => [grant.id, grant]))
+    const rows = new Map<string, EffectiveRow>()
+    const add = (row: EffectiveRow) => {
+        if (!rows.has(row.permission)) rows.set(row.permission, row)
+    }
+
+    for (const decision of explain.decisions) {
+        const grant =
+            (decision.grantId === null
+                ? undefined
+                : grantById.get(decision.grantId)) ??
+            explain.grants.find(
+                (entry) =>
+                    entry.permissions.includes(decision.permission) &&
+                    entry.effect === (decision.allowed ? 'allow' : 'deny')
+            )
+        add({
+            permission: decision.permission,
+            allowed: decision.allowed,
+            reason: decision.reason,
+            grantId: decision.grantId,
+            source: grant?.source ?? null,
+            role: grant?.role ?? null,
+            condition:
+                decision.conditions.length > 0
+                    ? decision.conditions.join('; ')
+                    : (grant?.condition?.summary ?? null),
+            expiresAt: decision.expiresAt ?? grant?.expiresAt ?? null,
+        })
+    }
+
+    for (const permission of explain.permissions) {
+        add({
+            permission,
+            allowed: true,
+            reason: 'Granted',
+            grantId: null,
+            source: null,
+            role: null,
+            condition: null,
+            expiresAt: null,
+        })
+    }
+    for (const permission of explain.denied) {
+        add({
+            permission,
+            allowed: false,
+            reason: 'Denied',
+            grantId: null,
+            source: null,
+            role: null,
+            condition: null,
+            expiresAt: null,
+        })
+    }
+
+    return [...rows.values()].sort((left, right) =>
+        left.permission.localeCompare(right.permission)
+    )
+}
+
+/** One sentence for the preview header. */
+export function explainSummary(explain: AccessEffectiveExplain): string {
+    if (explain.permission !== null && explain.allowed !== null) {
+        return explain.allowed
+            ? 'Allowed for this subject at this scope'
+            : 'Denied for this subject at this scope'
+    }
+    return `${String(explain.permissions.length)} allowed · ${String(explain.denied.length)} denied · ${plural(explain.grants.length, 'grant')}`
+}
+
+// ── Grant terms ──────────────────────────────────────────────────────────────
+
+/** The typed condition kinds the identity evaluator accepts. */
+export type GrantConditionKind = 'owner' | 'environment' | 'time' | 'ip'
+
+/** The editor's raw condition inputs; every one is optional and trimmed before sending. */
+export interface GrantConditionFields {
+    ownerId?: string | undefined
+    environmentKind?: string | undefined
+    notBefore?: string | undefined
+    notAfter?: string | undefined
+    ip?: string | undefined
+}
+
+/**
+ * A `datetime-local` (or ISO) value as the instant the contract expects.
+ *
+ * `null` for blank or unparseable input, never `Invalid Date`. The browser hands a local wall
+ * time with no zone, so `new Date` resolves it in the operator's zone and `toISOString` carries
+ * the real instant across the wire.
+ */
+export function localDateTimeToIso(value: string): string | null {
+    const trimmed = value.trim()
+    if (trimmed === '') return null
+    const date = new Date(trimmed)
+    return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+/**
+ * The params the identity evaluator reads, keyed exactly as it reads them.
+ *
+ * `owner` sends `ownerId`, `environment` sends `kind`, `time` sends `notBefore`/`notAfter`, and
+ * `ip` sends `ip`. Empty fields are omitted rather than sent as `''`, so the server can refuse a
+ * condition it cannot evaluate instead of silently matching everything.
+ */
+export function grantConditionParams(
+    kind: GrantConditionKind,
+    fields: GrantConditionFields
+): Record<string, unknown> {
+    const ownerId = (fields.ownerId ?? '').trim()
+    const environment = (fields.environmentKind ?? '').trim()
+    const ip = (fields.ip ?? '').trim()
+    switch (kind) {
+        case 'owner':
+            return ownerId === '' ? {} : { ownerId }
+        case 'environment':
+            return environment === '' ? {} : { kind: environment }
+        case 'time': {
+            const notBefore = localDateTimeToIso(fields.notBefore ?? '')
+            const notAfter = localDateTimeToIso(fields.notAfter ?? '')
+            return {
+                ...(notBefore === null ? {} : { notBefore }),
+                ...(notAfter === null ? {} : { notAfter }),
+            }
+        }
+        case 'ip':
+            return ip === '' ? {} : { ip }
+    }
+}
+
+/** Shared labels so the editor and the preview always name the parameter they send. */
+export const GRANT_CONDITION_LABEL: Readonly<
+    Record<GrantConditionKind, string>
+> = {
+    owner: 'Owner id (`ownerId`)',
+    environment: 'Environment kind (`kind`)',
+    time: 'Time window (`notBefore` / `notAfter`)',
+    ip: 'IP range (`ip`)',
+}
+
+export const GRANT_CONDITION_HINT: Readonly<
+    Record<GrantConditionKind, string>
+> = {
+    owner: 'The owner account id, sent as `ownerId`; the grant only applies to that owner.',
+    environment:
+        'The environment kind, sent as `kind`, such as staging or production. A preview cannot evaluate it without the target environment; the stored grant can.',
+    time: '`notBefore` / `notAfter` ISO timestamps; either may be blank. The evaluator applies both.',
+    ip: 'Sent as `ip`. A preview has no request facts, so the server answers that the condition needs them; the stored grant is evaluated against the real caller.',
+}

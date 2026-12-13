@@ -219,3 +219,15 @@ export const authzPolicies = pgTable(
         index('authz_policies_priority_idx').on(table.enabled, table.priority),
     ]
 )
+
+/**
+ * The C01 additions, re-exported here so the existing identity barrel
+ * (`./index.ts`) needs no edit: `export * from './authz'` reaches all three.
+ *
+ * - `authz-grant-conditions`: the typed condition of one grant.
+ * - `authz-role-templates`: the role editor's named starting points.
+ * - `authz-decisions`: the bounded decision log.
+ */
+export * from './authz-grant-conditions'
+export * from './authz-role-templates'
+export * from './authz-decisions'
