@@ -8,15 +8,20 @@ import {
 import { useCallback, useState } from 'react'
 
 import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { orpc } from '@/lib/orpc'
+import {
+    withInvalidationOnSuccess,
+    wrapWithInvalidations,
+} from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
-import { queryKeys } from '@/lib/query-keys'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { settingsEndpoints } from './endpoints'
 import { exportFileName } from './format'
-import { settingsInvalidations } from './invalidations'
+import {
+    settingsAuthInvalidationKeys,
+    settingsAuthKeys,
+    settingsInvalidations,
+} from './invalidations'
 
 /**
  * Everything the settings section reads and writes.
@@ -28,13 +33,6 @@ import { settingsInvalidations } from './invalidations'
  *    sessions. They need a WebAuthn ceremony or the session token in the browser, and no
  *    service contract exposes them.
  */
-
-// ─── Keys ───────────────────────────────────────────────────────────────────
-
-const authKeys = {
-    sessions: queryKeys.list('settings-auth', { kind: 'sessions' }),
-    passkeys: queryKeys.list('settings-auth', { kind: 'passkeys' }),
-} as const
 
 /** What a Better Auth client call answers: a value or an error, never a throw. */
 interface AuthResult {
@@ -137,6 +135,7 @@ export function useStopImpersonating() {
 
 /** Rename the account (Better Auth owns the user row). */
 export function useUpdateProfile() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Save name',
         success: 'Name saved',
@@ -146,7 +145,10 @@ export function useUpdateProfile() {
                 'The name could not be saved'
             )
         },
-        invalidate: [orpc.settings.accountGet.key(), SESSION_QUERY_KEY],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.profile
+        ),
     })
 }
 
@@ -174,6 +176,7 @@ export interface ChangePasswordInput {
 }
 
 export function useChangePassword() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Change password',
         success: 'Password changed',
@@ -183,7 +186,10 @@ export function useChangePassword() {
                 'The password could not be changed'
             )
         },
-        invalidate: [authKeys.sessions],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.sessions
+        ),
     })
 }
 
@@ -215,7 +221,7 @@ function pickArray<T>(payload: unknown, key: string): T[] {
  */
 export function usePasskeys() {
     return useQuery({
-        queryKey: authKeys.passkeys,
+        queryKey: settingsAuthKeys.passkeys,
         queryFn: async (): Promise<PasskeyRow[]> => {
             const result = await authClient.$fetch<unknown>(
                 '/passkey/list-user-passkeys',
@@ -231,6 +237,7 @@ export function usePasskeys() {
 }
 
 export function useAddPasskey() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Add passkey',
         success: 'Passkey added',
@@ -240,11 +247,15 @@ export function useAddPasskey() {
             )) as AuthResult | undefined
             unwrap(result, 'The passkey was not registered')
         },
-        invalidate: [authKeys.passkeys],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.passkeys
+        ),
     })
 }
 
 export function useDeletePasskey() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Remove passkey',
         success: 'Passkey removed',
@@ -254,7 +265,10 @@ export function useDeletePasskey() {
             })) as AuthResult | undefined
             unwrap(result, 'The passkey was not removed')
         },
-        invalidate: [authKeys.passkeys],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.passkeys
+        ),
     })
 }
 
@@ -266,6 +280,7 @@ export function useDeletePasskey() {
  * read refetches so the page shows what the server now says.
  */
 export function useVerifyWithPasskey() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Verify with a passkey',
         success: 'Verified. Critical actions are unlocked for five minutes',
@@ -274,7 +289,10 @@ export function useVerifyWithPasskey() {
                 AuthResult | undefined
             unwrap(result, 'The passkey check did not complete')
         },
-        invalidate: [orpc.settings.key()],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.settings
+        ),
     })
 }
 
@@ -292,7 +310,7 @@ export interface SessionRow {
 /** Every device that holds a session for this account, not just this browser. */
 export function useSessions() {
     return useQuery({
-        queryKey: authKeys.sessions,
+        queryKey: settingsAuthKeys.sessions,
         queryFn: async (): Promise<SessionRow[]> => {
             const result = (await authClient.listSessions()) as AuthResult
             const data = unwrap(result, 'Sessions could not be read')
@@ -303,6 +321,7 @@ export function useSessions() {
 }
 
 export function useRevokeSession() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Sign out device',
         success: 'Device signed out',
@@ -312,11 +331,15 @@ export function useRevokeSession() {
                 'The device was not signed out'
             )
         },
-        invalidate: [authKeys.sessions],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.sessions
+        ),
     })
 }
 
 export function useRevokeOtherSessions() {
+    const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Sign out other devices',
         success: 'Other devices signed out',
@@ -326,7 +349,10 @@ export function useRevokeOtherSessions() {
                 'The other devices were not signed out'
             )
         },
-        invalidate: [authKeys.sessions],
+        onSuccess: withInvalidationOnSuccess(
+            queryClient,
+            settingsAuthInvalidationKeys.sessions
+        ),
     })
 }
 

@@ -7,8 +7,9 @@ import { orpc } from '@/lib/orpc'
  *
  * The Better Auth calls in `hooks.ts` (passkeys, password, two-factor,
  * sessions, profile rename) are NOT oRPC procedures and have no alias
- * here: their mutations keep their manual `invalidate:` keys, documented
- * at each hook.
+ * here: the passkey, password, session and profile-rename mutations
+ * invalidate through `settingsAuthInvalidationKeys` in
+ * `invalidations.ts`, via the standalone `withInvalidationOnSuccess`.
  */
 export const settingsEndpoints = {
     accountGet: orpc.settings.accountGet,

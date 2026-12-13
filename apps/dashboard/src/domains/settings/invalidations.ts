@@ -1,9 +1,39 @@
 'use client'
 
+import { SESSION_QUERY_KEY } from '@/lib/auth'
 import { defineInvalidations } from '@/lib/invalidation'
 import { orpc } from '@/lib/orpc'
+import { queryKeys } from '@/lib/query-keys'
 
 import { settingsEndpoints } from './endpoints'
+
+/**
+ * The Better Auth query keys the settings reads hang off.
+ *
+ * Defined here rather than in `hooks.ts` so the read queries and the
+ * auth-mutation invalidations below share one definition: renaming a
+ * kind in one place cannot silently strand the other.
+ */
+export const settingsAuthKeys = {
+    sessions: queryKeys.list('settings-auth', { kind: 'sessions' }),
+    passkeys: queryKeys.list('settings-auth', { kind: 'passkeys' }),
+} as const
+
+/**
+ * Keys refreshed when a Better Auth mutation succeeds.
+ *
+ * These mutations are not oRPC leaves, so they cannot go through
+ * `settingsInvalidations` below; the hooks hand the matching factory
+ * to the standalone `withInvalidationOnSuccess` helper from
+ * `@/lib/invalidation` instead. The factories defer key construction
+ * to success time, like the `X_KEYS` factories in the other domains.
+ */
+export const settingsAuthInvalidationKeys = {
+    profile: () => [orpc.settings.accountGet.key(), SESSION_QUERY_KEY],
+    sessions: () => [settingsAuthKeys.sessions],
+    passkeys: () => [settingsAuthKeys.passkeys],
+    settings: () => [orpc.settings.key()],
+} as const
 
 /**
  * Node writes refresh the node read; secret generation writes refresh the
