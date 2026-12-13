@@ -9,3 +9,11 @@ export const Route = {
     params: z.object({}),
     search: z.looseObject({}),
 }
+
+export const GET = {
+    result: z.object({
+        ok: z.literal(true),
+        api: z.enum(['up', 'down', 'unknown']),
+        checkedAt: z.string(),
+    }),
+}
