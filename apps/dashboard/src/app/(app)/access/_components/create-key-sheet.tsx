@@ -21,7 +21,11 @@ import {
     useKeyScopeProjects,
     useRoleCatalogue,
 } from '@/domains/access/hooks'
-import { defaultKeyScope, type KeyScopeType } from '@/domains/access/key-model'
+import {
+    buildCreateKeyPayload,
+    defaultKeyScope,
+    type KeyScopeType,
+} from '@/domains/access/models/key-model'
 import { expiryPresets } from '@/domains/access-extras/model'
 
 const SCOPE_OPTIONS = [
@@ -142,27 +146,18 @@ export function CreateKeySheet({
                 const preset = presets.find(
                     (entry) => entry.value === values.expiry
                 )
-                mint.mutate({
-                    name: values.name.trim(),
-                    role: values.role || defaultRole,
-                    expiresInDays: preset?.days ?? maxExpiryDays,
-                    ...(scopeType === 'platform'
-                        ? { scope: { type: 'platform' as const } }
-                        : scopeType === 'project'
-                          ? {
-                                scope: {
-                                    type: 'project' as const,
-                                    projectId: effectiveProjectId,
-                                },
-                            }
-                          : {
-                                scope: {
-                                    type: 'environment' as const,
-                                    projectId: effectiveProjectId,
-                                    environmentId: effectiveEnvironmentId,
-                                },
-                            }),
-                })
+                mint.mutate(
+                    buildCreateKeyPayload({
+                        name: values.name,
+                        role: values.role,
+                        defaultRole,
+                        expiryDays: preset?.days,
+                        maxExpiryDays,
+                        scopeType,
+                        projectId: effectiveProjectId,
+                        environmentId: effectiveEnvironmentId,
+                    })
+                )
             })}
             pending={mint.pending}
             submitDisabled={

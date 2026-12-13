@@ -37,6 +37,59 @@ export function defaultKeyScope(
     return { type: 'platform', projectId: null }
 }
 
+/** The scope a create-key payload carries, as the BFF contract discriminates it. */
+export type CreateKeyScope =
+    | { readonly type: 'platform' }
+    | { readonly type: 'project'; readonly projectId: string }
+    | {
+          readonly type: 'environment'
+          readonly projectId: string
+          readonly environmentId: string
+      }
+
+/** What minting a key sends: the name, the role ceiling, the lifetime and the scope. */
+export type CreateKeyPayload = {
+    readonly name: string
+    readonly role: string
+    readonly expiresInDays: number
+    readonly scope: CreateKeyScope
+}
+
+/**
+ * The payload the create-key sheet submits, built in one pure place so the
+ * contract is testable without rendering the sheet. Behaviour is verbatim
+ * what the sheet used to build inline: the name is trimmed, an unchosen
+ * role falls back to the lowest-ranked offer, an unresolvable expiry preset
+ * falls back to the service cap, and the scope is the explicit choice.
+ */
+export function buildCreateKeyPayload(input: {
+    readonly name: string
+    readonly role: string
+    readonly defaultRole: string
+    /** Days from the chosen expiry preset; `undefined` when none resolved. */
+    readonly expiryDays: number | undefined
+    readonly maxExpiryDays: number
+    readonly scopeType: KeyScopeType
+    readonly projectId: string
+    readonly environmentId: string
+}): CreateKeyPayload {
+    return {
+        name: input.name.trim(),
+        role: input.role || input.defaultRole,
+        expiresInDays: input.expiryDays ?? input.maxExpiryDays,
+        scope:
+            input.scopeType === 'platform'
+                ? { type: 'platform' }
+                : input.scopeType === 'project'
+                  ? { type: 'project', projectId: input.projectId }
+                  : {
+                        type: 'environment',
+                        projectId: input.projectId,
+                        environmentId: input.environmentId,
+                    },
+    }
+}
+
 /** A short label for a scope when the read supplied no name; never a guessed name. */
 export function scopeIdLabel(
     kind: 'project' | 'environment',
