@@ -207,7 +207,7 @@ describe('records and links', () => {
     it('links a route to the routes view of its group', () => {
         expect(groupPathOfRoute({ path: 'acme/shop/api' })).toBe('acme/shop')
         expect(routeHref({ path: 'acme/shop/api' })).toBe(
-            '/groups/acme/shop?tab=network&net=routes'
+            '/groups/acme/shop?net=routes&tab=network'
         )
         expect(routeHref({ path: 'api' })).toBe('/groups')
     })

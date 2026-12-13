@@ -6,6 +6,7 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { Button, Checkbox, Select, TextInput } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { GroupsPath } from '@/routes'
 
 import { groupById, pathOfGroup } from '../../path'
 import { optionsOf } from '../../schema/availability'
@@ -36,11 +37,13 @@ export function fixHref(
     target: string,
     section: string | undefined
 ): string {
-    const base = `/groups/${pathOfGroup(state, target)}`
-    if (section === undefined) return base
+    const segments = pathOfGroup(state, target)
+        .split('/')
+        .filter((part) => part !== '')
+    if (section === undefined) return GroupsPath({ path: segments })
     if (section === 'access' || section === 'environments')
-        return `${base}?tab=${section}`
-    return `${base}?tab=settings&section=${encodeURIComponent(section)}`
+        return GroupsPath({ path: segments }, { tab: section })
+    return GroupsPath({ path: segments }, { tab: 'settings', section })
 }
 
 function Problem({ id, children }: { id: string; children: string }) {

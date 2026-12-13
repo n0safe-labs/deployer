@@ -180,7 +180,7 @@ describe('usageLine', () => {
 describe('groupSettingsHref', () => {
     it('keeps the slashes of the path and opens the Domains settings', () => {
         expect(groupSettingsHref('northwind/billing')).toBe(
-            '/groups/northwind/billing?tab=settings&section=domains'
+            '/groups/northwind/billing?section=domains&tab=settings'
         )
     })
 })

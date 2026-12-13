@@ -6,6 +6,8 @@ import type {
     NetworkLaneRecord,
 } from '@deployer/bff-contracts'
 
+import { GroupsPath } from '@/routes'
+
 import { groupById, pathOfGroup } from '../../tree/path'
 import { hasValue } from '../../tree/settings'
 import { sameContent, ttlLabel } from '../records'
@@ -174,7 +176,10 @@ export function sortZones(
 
 /** The address of a group's domain settings. */
 export function groupDomainsHref(path: string): string {
-    return `/groups/${path}?tab=settings&section=domains`
+    return GroupsPath(
+        { path: path.split('/').filter((part) => part !== '') },
+        { tab: 'settings', section: 'domains' }
+    )
 }
 
 export interface ZoneUse {

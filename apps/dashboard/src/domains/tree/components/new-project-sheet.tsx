@@ -12,6 +12,8 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
+import { Groups } from '@/routes'
+
 import { treeEndpoints } from '../endpoints'
 import { groupHref } from '../components/path-crumbs'
 import { pathOfGroup } from '../path'
@@ -55,13 +57,13 @@ export function NewProjectSheet({
                 onOpenChange(false)
                 router.push(
                     group === undefined
-                        ? '/groups'
+                        ? Groups()
                         : groupHref(pathOfGroup(tree, group.id))
                 )
             } catch {
                 // The project exists; opening Groups lets the normal tree sync find it.
                 onOpenChange(false)
-                router.push('/groups')
+                router.push(Groups())
             }
         })()
     })

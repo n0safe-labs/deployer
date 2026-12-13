@@ -21,6 +21,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { NetworkProviders } from '@/routes'
 
 import {
     useInspectDomain,
@@ -338,7 +339,7 @@ export function ServeSheet({
                                         : 'Add a DNS account first, under '}
                                     {accounts.isError ? null : (
                                         <AppLink
-                                            href="/network/providers"
+                                            href={NetworkProviders()}
                                             className="text-foreground underline"
                                         >
                                             DNS accounts

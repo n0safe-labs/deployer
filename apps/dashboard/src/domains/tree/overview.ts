@@ -1,3 +1,5 @@
+import { GroupsPath, ServicesServiceId } from '@/routes'
+
 import { instancesOf, visibleEnvironments } from './environments'
 import { boundaryOf } from './exposure'
 import { ancestorChain, depthOf, pathOfGroup, pathOfService } from './path'
@@ -75,7 +77,9 @@ function plural(count: number, one: string, many: string): string {
 }
 
 function groupHref(path: string): string {
-    return `/groups/${path}`
+    return GroupsPath({
+        path: path.split('/').filter((part) => part !== ''),
+    })
 }
 
 /** True for a reserved group, anything below one, and a group whose chain to the root is broken. */
@@ -157,7 +161,9 @@ function withoutEnvironment(state: TreeState): AttentionItem[] {
                 ? `${first.name} has no environment chosen. ${group.name} declares ${names}.`
                 : `${plural(services.length, 'service', 'services')} in ${group.name} have no environment chosen. The group declares ${names}.`,
             actionLabel: single ? 'Choose environments' : 'Open group',
-            href: single ? `/services/${first.id}` : groupHref(path),
+            href: single
+                ? ServicesServiceId({ serviceId: first.id })
+                : groupHref(path),
             path,
         })
     }
@@ -177,7 +183,7 @@ function tooDeep(state: TreeState): AttentionItem[] {
             label: ATTENTION_LABEL['too-deep'],
             message: `${service.name} sits ${String(level)} levels down. Paths deeper than ${String(SUGGESTED_DEPTH)} levels are hard to read and to move.`,
             actionLabel: 'Open service',
-            href: `/services/${service.id}`,
+            href: ServicesServiceId({ serviceId: service.id }),
             path: pathOfService(state, service.id),
         }))
 }
@@ -291,12 +297,12 @@ function actionOf(fix: Fix | null): string {
 
 /** Where a requirement is fixed: the right tab, or the Settings section, of the group it is about. */
 function setupHref(path: string, fix: Fix | null): string {
-    const base = groupHref(path)
+    const segments = path.split('/').filter((part) => part !== '')
     const section = fix !== null && 'section' in fix ? fix.section : undefined
-    if (section === undefined) return base
+    if (section === undefined) return GroupsPath({ path: segments })
     if (section === 'environments' || section === 'access')
-        return `${base}?tab=${section}`
-    return `${base}?tab=settings&section=${section}`
+        return GroupsPath({ path: segments }, { tab: section })
+    return GroupsPath({ path: segments }, { tab: 'settings', section })
 }
 
 /**

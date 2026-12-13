@@ -3,6 +3,8 @@ import type {
     NetworkTunnels,
 } from '@deployer/bff-contracts'
 
+import { GroupsPath } from '@/routes'
+
 import { pathOfGroup, pathOfService, serviceById } from '../../tree/path'
 import { hasValue, resolveSetting } from '../../tree/settings'
 
@@ -100,12 +102,10 @@ export function usageLine(usage: ProviderUsage): string {
 
 /** Where a group's Domains settings are. The path keeps its slashes. */
 export function groupSettingsHref(path: string): string {
-    const safe = path
-        .split('/')
-        .filter((part) => part !== '')
-        .map(encodeURIComponent)
-        .join('/')
-    return `/groups/${safe}?tab=settings&section=domains`
+    return GroupsPath(
+        { path: path.split('/').filter((part) => part !== '') },
+        { tab: 'settings', section: 'domains' }
+    )
 }
 
 /**

@@ -44,6 +44,7 @@ import { resolveSetting } from '@/domains/tree/settings'
 import { setSetting } from '@/domains/tree/state'
 import { AppLink } from '@/lib/app-link'
 import { useNow } from '@/lib/use-now'
+import { NetworkProviders } from '@/routes'
 
 import {
     useAddProjectDomain,
@@ -262,7 +263,7 @@ function DomainRecords({
                                 ? 'The chosen account could not be read.'
                                 : 'The chosen account is no longer connected.'}{' '}
                             <AppLink
-                                href="/network/providers"
+                                href={NetworkProviders()}
                                 className="font-medium underline underline-offset-2"
                             >
                                 Manage accounts
@@ -292,7 +293,7 @@ function DomainRecords({
                             <>
                                 No DNS account is connected.{' '}
                                 <AppLink
-                                    href="/network/providers"
+                                    href={NetworkProviders()}
                                     className="font-medium underline underline-offset-2"
                                 >
                                     Connect one

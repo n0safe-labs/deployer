@@ -20,6 +20,7 @@ import { validateWrite } from '@/domains/tree/settings'
 import { removeSetting, setSetting } from '@/domains/tree/state'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceId } from '@/routes'
 
 import { ReplaceTokenSheet } from '../dns-providers'
 import {
@@ -731,7 +732,9 @@ function UsedByBlock({ provider }: { provider: NetworkDnsProvider }) {
                         className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0"
                     >
                         <AppLink
-                            href={`/services/${encodeURIComponent(use.serviceId)}`}
+                            href={ServicesServiceId({
+                                serviceId: use.serviceId,
+                            })}
                             className="font-medium underline-offset-2 hover:underline"
                         >
                             {use.path}

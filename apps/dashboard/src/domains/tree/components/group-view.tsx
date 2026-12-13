@@ -40,6 +40,7 @@ import { ProjectTransferPanel } from '@/domains/project-transfer/project-transfe
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { InternalGroupView } from '@/domains/tree/components/internal/internal-group-view'
 import { AppLink } from '@/lib/app-link'
+import { Groups, GroupsPath } from '@/routes'
 
 import { instancesOf, visibleEnvironments } from '../environments'
 import { boundaryOf } from '../exposure'
@@ -333,7 +334,9 @@ export function GroupView({ groupId }: { groupId: string }) {
                     hint="It may have been deleted or moved."
                     action={
                         <Button asChild>
-                            <AppLink href="/groups">Back to all groups</AppLink>
+                            <AppLink href={Groups()}>
+                                Back to all groups
+                            </AppLink>
                         </Button>
                     }
                 />
@@ -967,7 +970,14 @@ export function GroupView({ groupId }: { groupId: string }) {
                 onCreated={(created, landing) => {
                     router.push(
                         landing === 'settings'
-                            ? `${groupHref(created)}?section=ownership`
+                            ? GroupsPath(
+                                  {
+                                      path: created
+                                          .split('/')
+                                          .filter((part) => part !== ''),
+                                  },
+                                  { section: 'ownership' }
+                              )
                             : groupHref(created)
                     )
                 }}
@@ -994,7 +1004,7 @@ export function GroupView({ groupId }: { groupId: string }) {
                     )
                     router.replace(
                         parent === undefined
-                            ? '/groups'
+                            ? Groups()
                             : groupHref(pathOfGroup(state, parent.id))
                     )
                 }}

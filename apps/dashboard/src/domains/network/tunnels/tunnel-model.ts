@@ -1,5 +1,7 @@
 import type { NetworkLaneRecord, NetworkTunnel } from '@deployer/bff-contracts'
 
+import { Groups, GroupsPath } from '@/routes'
+
 /**
  * What the tunnels page decides, kept pure: the order tunnels are listed in, the sentence that
  * explains a state, which routes and DNS records sit behind a tunnel, how a name is validated and
@@ -158,7 +160,12 @@ export function groupPathOfRoute(route: Pick<RouteLike, 'path'>): string {
 /** Link to the Network tab of a route's group, on its routes view. A route with no group goes to the groups list. */
 export function routeHref(route: Pick<RouteLike, 'path'>): string {
     const group = groupPathOfRoute(route)
-    return group === '' ? '/groups' : `/groups/${group}?tab=network&net=routes`
+    return group === ''
+        ? Groups()
+        : GroupsPath(
+              { path: group.split('/').filter((part) => part !== '') },
+              { tab: 'network', net: 'routes' }
+          )
 }
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/

@@ -1,3 +1,5 @@
+import { GroupsPath } from '@/routes'
+
 import { visibleEnvironments } from './environments'
 import { canReach, EXPOSURE_ORDER, exposureLabel } from './exposure'
 import {
@@ -153,7 +155,10 @@ export type SettingsPageId = (typeof SETTINGS_PAGES)[number]
 
 /** The settings page of a group or service, opened on one page. */
 export function settingsHref(path: string, page: SettingsPageId): string {
-    return `/groups/${path}?tab=settings&section=${page}`
+    return GroupsPath(
+        { path: path.split('/').filter((part) => part !== '') },
+        { tab: 'settings', section: page }
+    )
 }
 
 export function plural(count: number, one: string, many: string): string {

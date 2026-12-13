@@ -5,6 +5,7 @@ import { ArrowUpLeft, ChevronRight, CircleDot, Lock, Tag } from 'lucide-react'
 import { CopyButton, Panel, cn } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { GroupsPath } from '@/routes'
 
 import { keyDef } from '../catalog'
 import {
@@ -144,7 +145,11 @@ export function ServicePlacementPanel({
                         In <span className="font-mono">{groupPath}</span>{' '}
                         {onMove === undefined ? (
                             <AppLink
-                                href={`/groups/${groupPath}`}
+                                href={GroupsPath({
+                                    path: groupPath
+                                        .split('/')
+                                        .filter((part) => part !== ''),
+                                })}
                                 className="text-primary font-medium hover:underline"
                             >
                                 Move

@@ -1,5 +1,14 @@
 import type { NetworkDnsProvider } from '@deployer/bff-contracts'
 
+import {
+    NetworkProviders,
+    NetworkProvidersProviderId,
+    NetworkProvidersProviderIdDomains,
+    NetworkProvidersProviderIdTunnels,
+    NetworkProvidersProviderIdZones,
+    NetworkProvidersProviderIdZonesZoneId,
+} from '@/routes'
+
 /**
  * The Network section is organised around PROVIDERS, not around features. A provider is an account
  * the platform holds a token for (today Cloudflare is the only kind with a browser); what it can do
@@ -164,11 +173,20 @@ export function providerHref(
     page?: 'zones' | 'domains' | 'tunnels',
     rest?: string
 ): string {
-    const base = `/network/providers/${encodeURIComponent(providerId)}`
-    if (page === undefined) return base
-    return rest === undefined
-        ? `${base}/${page}`
-        : `${base}/${page}/${encodeURIComponent(rest)}`
+    if (page === undefined) return NetworkProvidersProviderId({ providerId })
+    if (page === 'zones')
+        return rest === undefined
+            ? NetworkProvidersProviderIdZones({ providerId })
+            : NetworkProvidersProviderIdZonesZoneId({
+                  providerId,
+                  zoneId: rest,
+              })
+    if (page === 'domains') {
+        const base = NetworkProvidersProviderIdDomains({ providerId })
+        return rest === undefined ? base : `${base}/${encodeURIComponent(rest)}`
+    }
+    const base = NetworkProvidersProviderIdTunnels({ providerId })
+    return rest === undefined ? base : `${base}/${encodeURIComponent(rest)}`
 }
 
-export const PROVIDERS_HREF = '/network/providers'
+export const PROVIDERS_HREF = NetworkProviders()

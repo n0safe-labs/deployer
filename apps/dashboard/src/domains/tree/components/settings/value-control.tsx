@@ -14,6 +14,15 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import {
+    AccessRoles,
+    AccessUsers,
+    Fleet,
+    NetworkProviders,
+    SettingsIntegrations,
+    SettingsIntegrationsNotifications,
+    SettingsRegistries,
+} from '@/routes'
 
 import { optionLabel, unitWord } from './spec-model'
 
@@ -81,11 +90,11 @@ const LOWER_FORMATS = new Set([
 const PROVIDER_ROUTES: Partial<
     Record<ProviderKind, { href: string; label: string }>
 > = {
-    dns: { href: '/network/providers', label: 'Open DNS accounts' },
-    git: { href: '/settings/integrations', label: 'Open integrations' },
-    registry: { href: '/settings/registries', label: 'Open registries' },
+    dns: { href: NetworkProviders(), label: 'Open DNS accounts' },
+    git: { href: SettingsIntegrations(), label: 'Open integrations' },
+    registry: { href: SettingsRegistries(), label: 'Open registries' },
     notification: {
-        href: '/settings/integrations/notifications',
+        href: SettingsIntegrationsNotifications(),
         label: 'Open channels',
     },
 }
@@ -151,13 +160,13 @@ function EmptyChoices({
             route = PROVIDER_ROUTES[source.provider] ?? null
         }
     } else if (source.kind === 'owners') {
-        route = { href: '/access/users', label: 'Open people' }
+        route = { href: AccessUsers(), label: 'Open people' }
     } else if (source.kind === 'roles') {
-        route = { href: '/access/roles', label: 'Open roles' }
+        route = { href: AccessRoles(), label: 'Open roles' }
     } else if (source.kind === 'regions') {
         message =
             'No node reports a region yet. Give a node a region label in Fleet.'
-        route = { href: '/fleet', label: 'Open fleet' }
+        route = { href: Fleet(), label: 'Open fleet' }
     }
     return (
         <div className="border-border max-w-prose space-y-2 rounded-lg border border-dashed px-3 py-3 text-sm">

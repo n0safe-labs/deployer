@@ -33,9 +33,10 @@ import {
     useReleasePreviews,
 } from '@/domains/releases/hooks'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 import { useNow } from '@/lib/use-now'
-import { useUrlState } from '@/lib/use-url-state'
+import { ReleasesPreviews, ReleasesReleaseId } from '@/routes'
 
 import type { TreeState } from '../types'
 
@@ -307,7 +308,7 @@ function ProjectPreviews({ projectId }: { projectId: string }) {
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
-                    href={`/releases/${row.releaseId}`}
+                    href={ReleasesReleaseId({ releaseId: row.releaseId })}
                     className="hover:underline"
                 >
                     <DeploymentStatusMark status={row.releaseStatus} />
@@ -358,7 +359,7 @@ function ProjectPreviews({ projectId }: { projectId: string }) {
                 description="Temporary deployments of this project’s services, backed by a deployment. Open one from its address or follow its deployment."
                 actions={
                     <Button asChild variant="secondary" size="sm">
-                        <AppLink href="/releases/previews">
+                        <AppLink href={ReleasesPreviews()}>
                             Manage all previews
                         </AppLink>
                     </Button>
@@ -459,7 +460,7 @@ function ProjectPreviews({ projectId }: { projectId: string }) {
                                 hint="A preview appears when a change matches a service’s trigger rules. Edit the policy on that service’s Previews tab, or use its simulator to see what the saved rules would do."
                                 action={
                                     <Button asChild variant="secondary">
-                                        <AppLink href="/releases/previews">
+                                        <AppLink href={ReleasesPreviews()}>
                                             Manage all previews
                                         </AppLink>
                                     </Button>

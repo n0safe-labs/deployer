@@ -9,13 +9,16 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Groups, GroupsPath, ServicesServiceId } from '@/routes'
 
 import { ancestorChain, pathOfGroup } from '../path'
 
 import type { GroupNode, ServiceNode, TreeState } from '../types'
 
 export function groupHref(path: string): string {
-    return `/groups/${path}`
+    return GroupsPath({
+        path: path.split('/').filter((part) => part !== ''),
+    })
 }
 
 /** The top-level group (a real project) nearest above a group, when there is one. */
@@ -30,7 +33,7 @@ export function realProjectOf(
 
 /** The service page when the service sits under a real project, otherwise its preview page. */
 export function serviceHref(_state: TreeState, service: ServiceNode): string {
-    return `/services/${service.id}`
+    return ServicesServiceId({ serviceId: service.id })
 }
 
 /** How many levels show before the middle ones fold into a menu. */
@@ -50,7 +53,7 @@ export function PathCrumbs({
     leaf?: string
 }) {
     const chain = ancestorChain(state, groupId)
-    const items: Crumb[] = [{ label: 'Groups', href: '/groups' }]
+    const items: Crumb[] = [{ label: 'Groups', href: Groups() }]
     chain.forEach((group, index) => {
         const isLast = index === chain.length - 1 && leaf === undefined
         items.push(

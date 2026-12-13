@@ -20,6 +20,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Network } from '@/routes'
 
 import {
     useAdoptLaneRecord,
@@ -141,7 +142,7 @@ export function LaneRecordsPanel() {
                         hint="Only the local lane answers, and *.localhost resolves to loopback without a record. A private or public lane adds the records it needs."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/network">
+                                <AppLink href={Network()}>
                                     Configure a lane
                                 </AppLink>
                             </Button>

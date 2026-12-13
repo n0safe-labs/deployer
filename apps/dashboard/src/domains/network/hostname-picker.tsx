@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Field, Select, TextInput } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { NetworkProviders } from '@/routes'
 
 import { useNetworkDnsProviders, useNetworkDnsZones } from './hooks'
 
@@ -119,7 +120,7 @@ export function HostnamePicker({
                 {active.length === 0 && !accounts.isPending ? (
                     <p className="text-muted-foreground mt-1 text-sm">
                         <AppLink
-                            href="/network/providers"
+                            href={NetworkProviders()}
                             className="text-foreground underline"
                         >
                             Add a DNS account

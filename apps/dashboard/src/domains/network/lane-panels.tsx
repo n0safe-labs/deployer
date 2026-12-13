@@ -22,6 +22,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Fleet, NetworkProviders } from '@/routes'
 
 import { useCheckHostname, useNetworkPublicIp } from './hooks'
 import { exposureMark, recordMark } from './words'
@@ -162,7 +163,7 @@ export function MeshPanel({ overview }: { overview: NetworkOverview }) {
             title="Mesh"
             actions={
                 <Button asChild size="sm">
-                    <AppLink href="/fleet">Open the fleet</AppLink>
+                    <AppLink href={Fleet()}>Open the fleet</AppLink>
                 </Button>
             }
             padded
@@ -281,7 +282,7 @@ export function DnsSummary({ overview }: { overview: NetworkOverview }) {
             title="DNS"
             actions={
                 <Button asChild size="sm">
-                    <AppLink href="/network/providers">
+                    <AppLink href={NetworkProviders()}>
                         Open DNS records
                     </AppLink>
                 </Button>

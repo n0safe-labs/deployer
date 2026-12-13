@@ -1,3 +1,11 @@
+import {
+    Network,
+    NetworkProviders,
+    SettingsAlerts,
+    SettingsIntegrations,
+    SettingsRegistries,
+} from '@/routes'
+
 import { keyDef } from './catalog'
 import { visibleEnvironments } from './environments'
 import { ancestorChain, groupById, serviceById } from './path'
@@ -329,15 +337,15 @@ export interface Requirement {
 }
 
 const CONNECT: Record<ProviderKind, { href: string; label: string }> = {
-    git: { href: '/settings/integrations', label: 'Connect a git host' },
-    registry: { href: '/settings/registries', label: 'Add a registry' },
-    dns: { href: '/network/providers', label: 'Connect DNS' },
+    git: { href: SettingsIntegrations(), label: 'Connect a git host' },
+    registry: { href: SettingsRegistries(), label: 'Add a registry' },
+    dns: { href: NetworkProviders(), label: 'Connect DNS' },
     secrets: {
-        href: '/settings/integrations',
+        href: SettingsIntegrations(),
         label: 'Connect a secret manager',
     },
-    notification: { href: '/settings/alerts', label: 'Add an alert channel' },
-    certificate: { href: '/network', label: 'Add a certificate issuer' },
+    notification: { href: SettingsAlerts(), label: 'Add an alert channel' },
+    certificate: { href: Network(), label: 'Add a certificate issuer' },
 }
 
 function providerLabel(provider: ProviderKind): string {

@@ -62,8 +62,8 @@ function tree(settings: SettingEntry[]): TreeState {
     }
 }
 
-const HREF_ROOT = '/groups/northwind?tab=settings&section=domains'
-const HREF_SHOP = '/groups/northwind/shop?tab=settings&section=domains'
+const HREF_ROOT = '/groups/northwind?section=domains&tab=settings'
+const HREF_SHOP = '/groups/northwind/shop?section=domains&tab=settings'
 
 describe('domainsInUse', () => {
     it('lists the platform domain first, then each distinct group domain, normalised', () => {

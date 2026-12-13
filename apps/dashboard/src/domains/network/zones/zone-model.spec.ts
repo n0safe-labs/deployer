@@ -233,7 +233,7 @@ describe('groupsUsingZone', () => {
         ])
         expect(uses[1]?.groupName).toBe('Shop')
         expect(uses[1]?.href).toBe(
-            '/groups/northwind/shop?tab=settings&section=domains'
+            '/groups/northwind/shop?section=domains&tab=settings'
         )
     })
 

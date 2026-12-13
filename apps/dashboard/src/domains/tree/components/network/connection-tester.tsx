@@ -12,12 +12,13 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Groups, GroupsPath } from '@/routes'
 
 import { exposureLabel } from '../../exposure'
 import { decisionTrail, type TrailTarget } from '../../network'
 import { pathOfGroup, pathOfNode, serviceById, servicesBelow } from '../../path'
 import { useTree } from '../../store'
-import { groupHref, serviceHref } from '../path-crumbs'
+import { serviceHref } from '../path-crumbs'
 
 import { InlinePicker, type PickOption } from './policy-builder'
 
@@ -27,12 +28,14 @@ import type { TreeState } from '../../types'
 function hrefOf(state: TreeState, target: TrailTarget): string {
     if (target.kind === 'service') {
         const service = serviceById(state, target.nodeId)
-        return service === undefined ? '/groups' : serviceHref(state, service)
+        return service === undefined ? Groups() : serviceHref(state, service)
     }
-    const base = groupHref(pathOfGroup(state, target.nodeId))
+    const segments = pathOfGroup(state, target.nodeId)
+        .split('/')
+        .filter((part) => part !== '')
     return target.kind === 'rules'
-        ? `${base}?tab=network&net=policies`
-        : `${base}?section=network`
+        ? GroupsPath({ path: segments }, { tab: 'network', net: 'policies' })
+        : GroupsPath({ path: segments }, { section: 'network' })
 }
 
 /**

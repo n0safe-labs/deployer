@@ -1,3 +1,5 @@
+import { GroupsPath } from '@/routes'
+
 import { groupById, pathOfGroup } from '../../path'
 
 import type { GroupGrantView, GroupRole } from '../../access-store'
@@ -139,6 +141,13 @@ export function grantSource(
         href:
             group === undefined
                 ? null
-                : `/groups/${pathOfGroup(state, group.id)}?tab=access`,
+                : GroupsPath(
+                      {
+                          path: pathOfGroup(state, group.id)
+                              .split('/')
+                              .filter((part) => part !== ''),
+                      },
+                      { tab: 'access' }
+                  ),
     }
 }

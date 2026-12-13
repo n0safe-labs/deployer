@@ -143,7 +143,7 @@ function fixture(): TreeState {
 describe('settings links and hosts', () => {
     it('links to a settings page of a node', () => {
         expect(settingsHref('company/storefront', 'domains')).toBe(
-            '/groups/company/storefront?tab=settings&section=domains'
+            '/groups/company/storefront?section=domains&tab=settings'
         )
     })
 

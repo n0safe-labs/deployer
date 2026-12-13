@@ -1,3 +1,10 @@
+import {
+    NetworkProviders,
+    SettingsAlerts,
+    SettingsIntegrations,
+    SettingsRegistries,
+} from '@/routes'
+
 import { ancestorChain, groupById } from '../../path'
 import { allowedSet } from '../../policy'
 import {
@@ -45,7 +52,7 @@ export const USE_ROWS: readonly UseRowDef[] = [
         key: 'providers.gitHost',
         allowKey: 'providers.allow.git',
         purpose: 'code',
-        connectHref: '/settings/integrations',
+        connectHref: SettingsIntegrations(),
         connectLabel: 'Open Integrations',
     },
     {
@@ -53,7 +60,7 @@ export const USE_ROWS: readonly UseRowDef[] = [
         key: 'providers.registry',
         allowKey: 'providers.allow.registry',
         purpose: 'images',
-        connectHref: '/settings/registries',
+        connectHref: SettingsRegistries(),
         connectLabel: 'Open Registries',
     },
     {
@@ -61,7 +68,7 @@ export const USE_ROWS: readonly UseRowDef[] = [
         key: 'domains.dnsProvider',
         allowKey: 'providers.allow.dns',
         purpose: 'DNS',
-        connectHref: '/network/providers',
+        connectHref: NetworkProviders(),
         connectLabel: 'Open DNS accounts',
     },
     {
@@ -69,7 +76,7 @@ export const USE_ROWS: readonly UseRowDef[] = [
         key: 'providers.secretManager',
         allowKey: 'providers.allow.secrets',
         purpose: 'secrets',
-        connectHref: '/settings/integrations',
+        connectHref: SettingsIntegrations(),
         connectLabel: 'Open Integrations',
     },
     {
@@ -77,7 +84,7 @@ export const USE_ROWS: readonly UseRowDef[] = [
         key: 'operations.alertChannel',
         allowKey: 'providers.allow.notification',
         purpose: 'alerts',
-        connectHref: '/settings/alerts',
+        connectHref: SettingsAlerts(),
         connectLabel: 'Open Alerts',
     },
 ]
