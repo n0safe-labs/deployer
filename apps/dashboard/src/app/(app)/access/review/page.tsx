@@ -13,6 +13,9 @@ import {
     Button,
     ConfirmDialog,
     DataTable,
+    Dialog,
+    DialogClose,
+    DialogContent,
     EmptyState,
     errorMessage,
     Field,
@@ -25,7 +28,12 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
+import {
+    useAccessCapabilities,
+    usePeople,
+    useRoleCatalogue,
+} from '@/domains/access/hooks'
+import { roleScopeLabel } from '@/domains/access/models/role-model'
 import {
     useAccessReview,
     useAccessReviews,
@@ -42,6 +50,7 @@ import {
     recurrenceLabel,
     reviewCampaignScope,
     reviewGrantLabel,
+    reviewLastUsedLabel,
     reviewProgress,
     reviewStatusLabel,
 } from '@/domains/access-extras/model'
@@ -50,7 +59,11 @@ import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { AccessUsersUserId } from '@/routes'
 
-const STATE = { review: param.string() }
+const STATE = {
+    review: param.string(),
+    scope: param.string(),
+    roleId: param.string(),
+}
 
 /** The first 100 accounts, matching the people screen: every account on a small install. */
 const REVIEWERS_PAGE = {
@@ -83,55 +96,69 @@ function DecisionButtons({
     isYou,
     disabled,
     onDecide,
+    onRevoke,
 }: {
     item: AccessReviewItem
     isYou: boolean
     disabled: boolean
     onDecide: (decision: AccessReviewDecision) => void
+    onRevoke: () => void
 }) {
-    const decide = (decision: AccessReviewDecision) => {
-        onDecide(decision)
-    }
+    // A platform role is held via `user.role`; there is no revocable grant row.
+    const revokeBlocked =
+        item.grantKind === 'platform_role' ||
+        item.grantSnapshot.kind === 'platform_role' ||
+        !item.grantSnapshot.revocable
+    const revokeBlockedReason = revokeBlocked
+        ? (item.grantSnapshot.revokeBlockedReason ??
+          'This platform role cannot be revoked in a review.')
+        : null
     return (
-        <span className="flex flex-wrap items-center gap-2">
-            <Button
-                size="sm"
-                variant={item.decision === 'keep' ? 'primary' : 'quiet'}
-                aria-pressed={item.decision === 'keep'}
-                disabled={disabled}
-                onClick={() => {
-                    decide('keep')
-                }}
-            >
-                Keep
-            </Button>
-            <Button
-                size="sm"
-                variant={item.decision === 'revoke' ? 'danger' : 'quiet'}
-                aria-pressed={item.decision === 'revoke'}
-                disabled={disabled || isYou}
-                title={
-                    isYou
-                        ? 'You cannot revoke your own access in a review'
-                        : undefined
-                }
-                onClick={() => {
-                    decide('revoke')
-                }}
-            >
-                Revoke
-            </Button>
-            <Button
-                size="sm"
-                variant={item.decision === 'flag' ? 'primary' : 'quiet'}
-                aria-pressed={item.decision === 'flag'}
-                disabled={disabled}
-                onClick={() => {
-                    decide('flag')
-                }}
-            >
-                Flag
-            </Button>
+        <span className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+                <Button
+                    size="sm"
+                    variant={item.decision === 'keep' ? 'primary' : 'quiet'}
+                    aria-pressed={item.decision === 'keep'}
+                    disabled={disabled}
+                    onClick={() => {
+                        onDecide('keep')
+                    }}
+                >
+                    Keep
+                </Button>
+                <Button
+                    size="sm"
+                    variant={item.decision === 'revoke' ? 'danger' : 'quiet'}
+                    aria-pressed={item.decision === 'revoke'}
+                    disabled={disabled || isYou || revokeBlocked}
+                    title={
+                        revokeBlockedReason ??
+                        (isYou
+                            ? 'You cannot revoke your own access in a review'
+                            : undefined)
+                    }
+                    onClick={onRevoke}
+                >
+                    Revoke
+                </Button>
+                <Button
+                    size="sm"
+                    variant={item.decision === 'flag' ? 'primary' : 'quiet'}
+                    aria-pressed={item.decision === 'flag'}
+                    disabled={disabled}
+                    onClick={() => {
+                        onDecide('flag')
+                    }}
+                >
+                    Flag
+                </Button>
+            </span>
+            {revokeBlockedReason === null ? null : (
+                <span className="text-muted-foreground block text-xs">
+                    {revokeBlockedReason}
+                </span>
+            )}
         </span>
     )
 }
@@ -145,10 +172,14 @@ function DecisionButtons({
  */
 function CreateReviewForm({
     viewerId,
+    initialScope = 'organization',
+    initialRoleId = '',
     onCreated,
     onCancel,
 }: {
     viewerId: string
+    initialScope?: AccessReviewScope
+    initialRoleId?: string
     onCreated: (campaignId: string) => void
     onCancel: () => void
 }) {
@@ -157,11 +188,13 @@ function CreateReviewForm({
         viewerId === '' ? [] : [viewerId]
     )
     const [name, setName] = useState('')
-    const [scope, setScope] = useState<AccessReviewScope>('organization')
+    const [scope, setScope] = useState<AccessReviewScope>(initialScope)
     const [projectId, setProjectId] = useState('')
+    const [roleId, setRoleId] = useState(initialRoleId)
     const [recurrence, setRecurrence] = useState<AccessReviewRecurrence>('none')
     const [dueDay, setDueDay] = useState('')
     const projects = useReviewProjects()
+    const roles = useRoleCatalogue()
     const create = useCreateAccessReview((campaign) => {
         onCreated(campaign.id)
     })
@@ -169,12 +202,19 @@ function CreateReviewForm({
         value: project.id,
         label: project.name,
     }))
+    const roleOptions = (roles.data?.roles ?? []).map((role) => ({
+        value: role.id,
+        label: role.label,
+        description: `${roleScopeLabel(role.scope)}${role.holders === null ? '' : ` · ${String(role.holders)} ${role.holders === 1 ? 'holder' : 'holders'}`}`,
+    }))
     const problem =
         name.trim() === ''
             ? 'Name the review'
             : scope === 'project' && projectId === ''
               ? 'Choose the project this review covers'
-              : undefined
+              : scope === 'role' && roleId.trim() === ''
+                ? 'Choose the role this review covers'
+                : undefined
 
     return (
         <div className="border-border space-y-4 rounded-lg border p-4">
@@ -207,12 +247,15 @@ function CreateReviewForm({
                         value={scope}
                         onValueChange={(next) => {
                             setScope(
-                                next === 'project' ? 'project' : 'organization'
+                                next === 'project' || next === 'role'
+                                    ? next
+                                    : 'organization'
                             )
                         }}
                         options={[
                             { value: 'organization', label: 'Organization' },
                             { value: 'project', label: 'Project' },
+                            { value: 'role', label: 'Role' },
                         ]}
                     />
                 </Field>
@@ -227,6 +270,20 @@ function CreateReviewForm({
                             onValueChange={setProjectId}
                             options={projectOptions}
                             placeholder="Choose a project"
+                        />
+                    </Field>
+                ) : null}
+                {scope === 'role' ? (
+                    <Field
+                        label="Role"
+                        required
+                        hint="Only holders of this role are reviewed."
+                    >
+                        <Select
+                            value={roleId}
+                            onValueChange={setRoleId}
+                            options={roleOptions}
+                            placeholder="Choose a role"
                         />
                     </Field>
                 ) : null}
@@ -300,6 +357,12 @@ function CreateReviewForm({
                     organization scope still works.
                 </InlineAlert>
             ) : null}
+            {roles.isError ? (
+                <InlineAlert tone="warn" title="Roles could not be read">
+                    A role-scoped review needs the role list. The organization
+                    scope still works.
+                </InlineAlert>
+            ) : null}
             {create.error ? (
                 <InlineAlert tone="danger" title="The review was not created">
                     {errorMessage(create.error)}
@@ -316,6 +379,7 @@ function CreateReviewForm({
                             name: name.trim(),
                             scope,
                             ...(scope === 'project' ? { projectId } : {}),
+                            ...(scope === 'role' ? { roleId } : {}),
                             recurrence,
                             ...(dueAtOf(dueDay) === undefined
                                 ? {}
@@ -357,6 +421,8 @@ export default function AccessReviewPage() {
     const [creating, setCreating] = useState(false)
     const [completing, setCompleting] = useState(false)
     const [cancelling, setCancelling] = useState(false)
+    const [revoking, setRevoking] = useState<AccessReviewItem | null>(null)
+    const [revokeNote, setRevokeNote] = useState('')
 
     const canRead = caps.known && caps.can('audit:read')
     const canWrite =
@@ -422,7 +488,7 @@ export default function AccessReviewPage() {
 
     const pickerOptions = campaigns.map((row) => ({
         value: row.id,
-        label: `${row.name} — ${reviewStatusLabel(row.status)}`,
+        label: `${row.name} — ${reviewCampaignScope(row.scope, row.projectId, row.roleName)} — ${reviewStatusLabel(row.status)}`,
         description: row.overdue
             ? 'Overdue'
             : row.dueAt === null
@@ -435,6 +501,14 @@ export default function AccessReviewPage() {
             {creating ? (
                 <CreateReviewForm
                     viewerId={viewerId}
+                    initialScope={
+                        state.scope === 'role' ||
+                        state.scope === 'project' ||
+                        state.scope === 'organization'
+                            ? state.scope
+                            : undefined
+                    }
+                    initialRoleId={state.roleId}
                     onCreated={(campaignId) => {
                         setCreating(false)
                         set({ review: campaignId })
@@ -512,7 +586,8 @@ export default function AccessReviewPage() {
                             <Badge>
                                 {reviewCampaignScope(
                                     campaign.scope,
-                                    campaign.projectId
+                                    campaign.projectId,
+                                    campaign.roleName
                                 )}
                             </Badge>
                             <Badge>
@@ -672,9 +747,13 @@ export default function AccessReviewPage() {
                             hint={
                                 campaign.scope === 'project'
                                     ? 'No role grants are scoped to this project. Project collaborators and group grants are a separate model and are not reviewed by this campaign.'
-                                    : campaign.status === 'draft'
-                                      ? 'Start the review to snapshot the organization’s members and platform role grants.'
-                                      : 'No organization members or platform role grants were found.'
+                                    : campaign.scope === 'role'
+                                      ? campaign.status === 'draft'
+                                          ? "Start the review to freeze this role's holders."
+                                          : 'No grants are held for this role.'
+                                      : campaign.status === 'draft'
+                                        ? 'Start the review to snapshot the organization’s members and platform role grants.'
+                                        : 'No organization members or platform role grants were found.'
                             }
                         />
                     ) : (
@@ -682,7 +761,7 @@ export default function AccessReviewPage() {
                             caption="Grants in this review"
                             rows={items}
                             getRowId={(item) => item.id}
-                            minWidth={960}
+                            minWidth={1080}
                             maxHeight="none"
                             columns={[
                                 {
@@ -723,6 +802,25 @@ export default function AccessReviewPage() {
                                     ),
                                 },
                                 {
+                                    id: 'lastUsed',
+                                    header: 'Last used',
+                                    hideBelow: 'md',
+                                    cell: (item) =>
+                                        item.grantSnapshot.lastUsedAt ===
+                                        null ? (
+                                            <span className="text-muted-foreground">
+                                                {reviewLastUsedLabel(null)}
+                                            </span>
+                                        ) : (
+                                            <Time
+                                                value={
+                                                    item.grantSnapshot
+                                                        .lastUsedAt
+                                                }
+                                            />
+                                        ),
+                                },
+                                {
                                     id: 'decision',
                                     header: 'Decision',
                                     cell: (item) => (
@@ -745,6 +843,10 @@ export default function AccessReviewPage() {
                                                     },
                                                     body: { decision },
                                                 })
+                                            }}
+                                            onRevoke={() => {
+                                                setRevokeNote('')
+                                                setRevoking(item)
                                             }}
                                         />
                                     ),
@@ -818,6 +920,84 @@ export default function AccessReviewPage() {
                     setCancelling(false)
                 }}
             />
+            <Dialog
+                open={revoking !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRevoking(null)
+                }}
+            >
+                <DialogContent
+                    title={
+                        revoking === null
+                            ? 'Revoke this grant?'
+                            : `Revoke ${revoking.grantSnapshot.roleLabel ?? revoking.grantSnapshot.role} from ${revoking.subjectLabel}?`
+                    }
+                    description="Recording a revoke. It is applied through the identity service when the review completes."
+                    footer={
+                        <>
+                            <DialogClose asChild>
+                                <Button>Cancel</Button>
+                            </DialogClose>
+                            <Button
+                                variant="danger"
+                                loading={decide.pending}
+                                disabled={
+                                    campaign?.scope === 'role' &&
+                                    revokeNote.trim() === ''
+                                }
+                                onClick={() => {
+                                    if (
+                                        campaign === undefined ||
+                                        revoking === null
+                                    ) {
+                                        return
+                                    }
+                                    const note = revokeNote.trim()
+                                    if (
+                                        campaign.scope === 'role' &&
+                                        note === ''
+                                    ) {
+                                        return
+                                    }
+                                    decide.mutate({
+                                        params: {
+                                            id: campaign.id,
+                                            itemId: revoking.id,
+                                        },
+                                        body: {
+                                            decision: 'revoke',
+                                            ...(note === '' ? {} : { note }),
+                                        },
+                                    })
+                                    setRevoking(null)
+                                }}
+                            >
+                                Revoke grant
+                            </Button>
+                        </>
+                    }
+                >
+                    <Field
+                        label="Reason"
+                        required={campaign?.scope === 'role'}
+                        optional={campaign?.scope !== 'role'}
+                        hint={
+                            campaign?.scope === 'role'
+                                ? 'A reason is required for a role review. It is recorded with the decision.'
+                                : 'Why this grant should be revoked. It is recorded with the decision.'
+                        }
+                    >
+                        <TextInput
+                            value={revokeNote}
+                            maxLength={500}
+                            autoComplete="off"
+                            onChange={(event) => {
+                                setRevokeNote(event.target.value)
+                            }}
+                        />
+                    </Field>
+                </DialogContent>
+            </Dialog>
         </>
     )
 }

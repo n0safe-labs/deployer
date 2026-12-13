@@ -543,9 +543,20 @@ const SCOPE_LABELS: Readonly<Record<string, string>> = {
 /** The grant in words: role plus where it applies. */
 export function reviewGrantLabel(item: {
     grantKind: string
-    grantSnapshot: { scope: string | null; scopeId: string | null }
+    grantSnapshot: {
+        scope: string | null
+        scopeId: string | null
+        kind?: string | undefined
+    }
     grantRef: { scopeId: string | null }
 }): string {
+    // A platform role is held via `user.role`, not a revocable grant row.
+    if (
+        item.grantKind === 'platform_role' ||
+        item.grantSnapshot.kind === 'platform_role'
+    ) {
+        return 'Platform role'
+    }
     const scope = item.grantSnapshot.scope ?? item.grantKind
     const label = SCOPE_LABELS[scope] ?? scope
     const id = item.grantSnapshot.scopeId ?? item.grantRef.scopeId
@@ -554,13 +565,31 @@ export function reviewGrantLabel(item: {
         : `${label} ${id}`
 }
 
-/** The campaign's scope in words, with the project id when it has one. */
+/**
+ * When the holder was last recorded active, in words.
+ *
+ * `null` means the audit store has no event for them — that is not proof they were
+ * never active, so the words say exactly that.
+ */
+export function reviewLastUsedLabel(lastUsedAt: string | null): string {
+    return lastUsedAt === null ? 'No recorded activity' : lastUsedAt
+}
+
+/** The campaign's scope in words, with the project id or role name when it has one. */
 export function reviewCampaignScope(
     scope: string,
-    projectId: string | null
+    projectId: string | null,
+    roleName?: string | null
 ): string {
     if (scope === 'project') {
         return projectId === null ? 'Project' : `Project ${projectId}`
+    }
+    if (scope === 'role') {
+        return roleName === null ||
+            roleName === undefined ||
+            roleName.trim() === ''
+            ? 'Role'
+            : `Role ${roleName}`
     }
     return 'Whole organization'
 }

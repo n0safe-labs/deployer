@@ -189,6 +189,7 @@ describe('effectiveRows', () => {
                 conditions: [],
             },
         ],
+        unattributed: [],
     }
 
     it('matches the decision to its grant and fills the permissions it did not enumerate', () => {

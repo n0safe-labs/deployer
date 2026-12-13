@@ -25,7 +25,11 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { RISK_WORD, ROLE_NAME_PATTERN, roleSlug } from '@/domains/access/models/format'
+import {
+    RISK_WORD,
+    ROLE_NAME_PATTERN,
+    roleSlug,
+} from '@/domains/access/models/format'
 import {
     useAccessCapabilities,
     useCreateRole,
@@ -357,6 +361,12 @@ export function RoleEditor({
         >
             <div className="space-y-4">
                 <StepUpNotice quiet />
+                {role !== null && role.template !== null ? (
+                    <p className="text-muted-foreground text-sm">
+                        Started from template "{role.template}". Editing
+                        permissions does not change the template.
+                    </p>
+                ) : null}
                 <Field
                     label="Start from a template"
                     hint="The server filters templates to the scope you chose. Applying the template replaces the capabilities and fills the rank, label and description defaults."

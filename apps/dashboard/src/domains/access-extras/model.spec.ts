@@ -19,6 +19,7 @@ import {
     recurrenceLabel,
     reviewCampaignScope,
     reviewGrantLabel,
+    reviewLastUsedLabel,
     reviewOverdue,
     reviewProgress,
     reviewStatusLabel,
@@ -277,6 +278,29 @@ describe('access review dates and labels', () => {
                 grantRef: { scopeId: 'p-1' },
             })
         ).toBe('Project p-1')
+        expect(reviewCampaignScope('role', null, 'release-manager')).toBe(
+            'Role release-manager'
+        )
+        expect(reviewCampaignScope('role', null, null)).toBe('Role')
+        expect(reviewCampaignScope('role', null)).toBe('Role')
+        expect(
+            reviewGrantLabel({
+                grantKind: 'platform_role',
+                grantSnapshot: {
+                    scope: 'platform',
+                    scopeId: null,
+                    kind: 'platform_role',
+                },
+                grantRef: { scopeId: null },
+            })
+        ).toBe('Platform role')
+    })
+
+    it('says no recorded activity when the audit store has no event', () => {
+        expect(reviewLastUsedLabel(null)).toBe('No recorded activity')
+        expect(reviewLastUsedLabel('2026-12-01T10:30:00.000Z')).toBe(
+            '2026-12-01T10:30:00.000Z'
+        )
     })
 })
 
