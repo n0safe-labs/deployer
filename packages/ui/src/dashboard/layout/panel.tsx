@@ -52,7 +52,7 @@ export function Panel({
                         <div className="flex items-baseline gap-2.5">
                             <Heading
                                 id={headingId}
-                                className="font-display text-xl leading-[26px] font-semibold"
+                                className="font-display text-xl leading-7 font-semibold"
                             >
                                 {title}
                             </Heading>
@@ -112,7 +112,7 @@ export function Section({
                 <div className="min-w-0">
                     <Heading
                         id={headingId}
-                        className="font-display text-xl leading-[26px] font-semibold"
+                        className="font-display text-xl leading-7 font-semibold"
                     >
                         {title}
                     </Heading>

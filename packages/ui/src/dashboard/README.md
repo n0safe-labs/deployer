@@ -24,7 +24,7 @@ import {
   (`bg-card`, `text-muted-foreground`, `border-border`, `bg-live-soft`, `text-fault`…). No hex.
 - **The root font size is 16px** (set in `globals.css`), so Tailwind's scale is true: spacing is
   on the 8px grid (`gap-2` = 8, `p-4` = 16, `h-9` = 36), `text-sm` is the 14/20 body, `text-xs`
-  the 12/16 meta, `text-xl` the 20/26 section title. Body text is never below 14; 12 is for
+  the 12/16 meta, `text-xl` the 20/28 section title. Body text is never below 14; 12 is for
   meta only (timestamps, counts, tooltips).
 - **One radius** (`rounded-lg`, 8px), **rules not shadows**, a global 2px focus ring
   (`:focus-visible`; never `outline-none` it away), motion only to answer an action (the global

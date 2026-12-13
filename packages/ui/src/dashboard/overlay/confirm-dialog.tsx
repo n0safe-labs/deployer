@@ -133,7 +133,7 @@ function ConfirmBody({
             className="flex min-h-0 flex-col"
         >
             <div className="space-y-3 overflow-y-auto px-6 pt-6 pb-4">
-                <AlertDialogPrimitive.Title className="font-display text-xl leading-[26px] font-semibold">
+                <AlertDialogPrimitive.Title className="font-display text-xl leading-7 font-semibold">
                     {title}
                 </AlertDialogPrimitive.Title>
                 <AlertDialogPrimitive.Description asChild>

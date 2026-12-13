@@ -54,7 +54,7 @@ export function OverlayHeader({
                 hideTitle && 'sr-only'
             )}
         >
-            <Title className="font-display text-xl leading-[26px] font-semibold">
+            <Title className="font-display text-xl leading-7 font-semibold">
                 {title}
             </Title>
             {description ? (
