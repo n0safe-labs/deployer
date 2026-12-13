@@ -22,10 +22,14 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useIncidents, useServiceCatalog } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
+import { AppLink } from '@/lib/nav/app-link'
 import { isNotFound } from '@/lib/orpc'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import {
     InboxIncidentsIncidentId,
     SettingsIntegrationsNotifications,
@@ -56,6 +60,10 @@ const LIST = {
     window: param.oneOf(INCIDENT_WINDOWS, '30d'),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 export default function IncidentsPage() {
@@ -306,6 +314,46 @@ export default function IncidentsPage() {
                                 value: window,
                                 label: INCIDENT_WINDOW_LABELS[window],
                             }))}
+                        />
+                        <SavedViewControls
+                            screen="incidents"
+                            currentFilters={serialiseFilters(
+                                savedViewAllowedFilterKeys.incidents,
+                                {
+                                    state: state.state,
+                                    severity: state.severity,
+                                    service: state.service,
+                                    window: state.window,
+                                }
+                            )}
+                            filtersActive={filtered}
+                            onApply={(view) => {
+                                const filters = view.filters
+                                const nextState = savedString(filters.state)
+                                const nextSeverity = savedString(
+                                    filters.severity
+                                )
+                                const nextWindow = savedString(filters.window)
+                                set({
+                                    state: (
+                                        STATES as readonly string[]
+                                    ).includes(nextState)
+                                        ? (nextState as (typeof STATES)[number])
+                                        : 'all',
+                                    severity: (
+                                        SEVERITIES as readonly string[]
+                                    ).includes(nextSeverity)
+                                        ? (nextSeverity as (typeof SEVERITIES)[number])
+                                        : 'all',
+                                    service: savedString(filters.service),
+                                    window: (
+                                        INCIDENT_WINDOWS as readonly string[]
+                                    ).includes(nextWindow)
+                                        ? (nextWindow as IncidentWindow)
+                                        : '30d',
+                                    offset: 0,
+                                })
+                            }}
                         />
                     </div>
                 }

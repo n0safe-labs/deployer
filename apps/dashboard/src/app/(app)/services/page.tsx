@@ -44,22 +44,23 @@ import {
     sortServices,
     STATUS_FILTERS,
     type BulkAction,
-    type SavedView,
     type ServiceEntry,
     type StatusFilter,
 } from '@/domains/services-index/model'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { groupHref } from '@/domains/tree/components/path-crumbs'
-import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
-import type { TreeState } from '@/domains/tree/types'
-import { AppLink } from '@/lib/app-link'
-import { serviceTypeLabel } from '@/lib/service-labels'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
+import type { TreeState } from '@/domains/tree/core/types'
+import { AppLink } from '@/lib/nav/app-link'
+import { serviceTypeLabel } from '@/domains/services/format'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Databases, Releases, ServicesServiceId } from '@/routes'
-
-import { SavedViews } from './_components/saved-views'
 
 const LIST = {
     q: param.string(),
@@ -115,6 +116,25 @@ function externalLabel(url: string): string {
     } catch {
         return url
     }
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
+
+/** A stored `sort` filter (`<id>:<direction>`) back to the list's sort state. */
+function parseSavedSort(value: unknown) {
+    const fallback = { id: 'name', direction: 'asc' as const }
+    if (typeof value !== 'string') return fallback
+    const at = value.lastIndexOf(':')
+    if (at <= 0) return fallback
+    const direction = value.slice(at + 1)
+    return (
+        normalizeSort({
+            id: value.slice(0, at),
+            direction: direction === 'desc' ? 'desc' : 'asc',
+        }) ?? fallback
+    )
 }
 
 /** The group id a filter value stands for. Older saved views hold a platform project id. */
@@ -184,6 +204,15 @@ export default function ServicesPage() {
         [tree, treeServices]
     )
     const underId = resolveGroupFilter(tree, state.under)
+    // The project context a saved view may scope to: the project of the
+    // group the list is narrowed to, when one is selected and known.
+    const underProjectId =
+        underId === ''
+            ? undefined
+            : (tree.groups.find((group) => group.id === underId)?.projectId ??
+              (tree.groups.some((group) => group.projectId === underId)
+                  ? underId
+                  : undefined))
     const allowedIds = useMemo(
         () =>
             underId === '' || !treeReady
@@ -790,23 +819,38 @@ export default function ServicesPage() {
                     ]}
                 />
             </div>
-            <SavedViews
-                current={{
-                    q: state.q,
-                    project: state.under,
-                    kind: state.kind,
-                    status: state.status,
-                    group: state.group,
-                    sort,
-                }}
-                onApply={(view: SavedView) => {
+            <SavedViewControls
+                screen="services"
+                projectId={underProjectId}
+                currentFilters={serialiseFilters(
+                    savedViewAllowedFilterKeys.services,
+                    {
+                        q: state.q,
+                        under: state.under,
+                        kind: state.kind,
+                        status: state.status,
+                        group: state.group,
+                        sort:
+                            sort === null
+                                ? null
+                                : `${sort.id}:${sort.direction}`,
+                    }
+                )}
+                filtersActive={filtersActive}
+                onApply={(view) => {
+                    const filters = view.filters
+                    const status = savedString(filters.status)
                     set({
-                        q: view.q,
-                        under: view.project,
-                        kind: view.kind,
-                        status: view.status,
-                        group: view.group,
-                        sort: normalizeSort(view.sort),
+                        q: savedString(filters.q),
+                        under: savedString(filters.under),
+                        kind: savedString(filters.kind),
+                        status: (STATUS_FILTERS as readonly string[]).includes(
+                            status
+                        )
+                            ? (status as StatusFilter)
+                            : 'all',
+                        group: filters.group === true,
+                        sort: parseSavedSort(filters.sort),
                         offset: 0,
                     })
                 }}
