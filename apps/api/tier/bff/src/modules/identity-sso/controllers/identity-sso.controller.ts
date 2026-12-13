@@ -2,7 +2,11 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessPublic,
+    procedure,
+} from '@deployer/nest-effect'
 
 import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
@@ -11,10 +15,26 @@ import { IdentitySsoService } from '../services/identity-sso.service'
 const contract = bffContract.identitySso
 
 /**
+ * Identity re-checks the permission on the leg it receives (`identity/modules/sso`);
+ * the BFF only forwards the caller's credentials, so the decision belongs there.
+ */
+const DELEGATED_READ =
+    'identity checks settings:read on the delegated leg; the BFF forwards the caller credentials'
+
+/** Writes are platform configuration: identity re-checks `settings:manage` on its leg. */
+const DELEGATED_WRITE =
+    'identity checks settings:manage on the delegated leg; the BFF forwards the caller credentials'
+
+/** The sign-in page runs before a session exists, and identity exposes no secret here. */
+const PUBLIC_PICKER =
+    'the sign-in picker runs before a session exists; identity returns only enabled providers'
+
+/**
  * SSO/OIDC provider administration, SCIM tokens and the public sign-in picker (`SEC-080`, `SEC-081`).
  *
  * Every administration procedure is delegated: identity re-checks `settings:read` / `settings:manage`
- * on the leg it receives. The picker is public because it runs before a session exists.
+ * on the leg it receives. The picker is public because it runs before a session exists, and identity
+ * returns only the enabled providers' public metadata.
  */
 @Controller()
 export class IdentitySsoController {
@@ -22,6 +42,7 @@ export class IdentitySsoController {
     list() {
         return procedure(contract.providers.list)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
             .effect(function* () {
                 const sso = yield* IdentitySsoService
                 return yield* sso.list()
@@ -32,6 +53,7 @@ export class IdentitySsoController {
     create() {
         return procedure(contract.providers.create)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.create(input)
@@ -42,6 +64,7 @@ export class IdentitySsoController {
     update() {
         return procedure(contract.providers.update)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.update(input.params.id, input.body ?? {})
@@ -52,6 +75,7 @@ export class IdentitySsoController {
     remove() {
         return procedure(contract.providers.remove)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.remove(input.params.id)
@@ -62,6 +86,7 @@ export class IdentitySsoController {
     probe() {
         return procedure(contract.providers.probe)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.probe(input.discoveryUrl)
@@ -72,6 +97,7 @@ export class IdentitySsoController {
     publicProviders() {
         return procedure(contract.publicProviders)
             .use(publicAccess())
+            .use(accessPublic(PUBLIC_PICKER))
             .effect(function* () {
                 const sso = yield* IdentitySsoService
                 return yield* sso.publicProviders()
@@ -82,6 +108,7 @@ export class IdentitySsoController {
     listScimTokens() {
         return procedure(contract.scimTokens.list)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
             .effect(function* () {
                 const sso = yield* IdentitySsoService
                 return yield* sso.listScimTokens()
@@ -92,6 +119,7 @@ export class IdentitySsoController {
     createScimToken() {
         return procedure(contract.scimTokens.create)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.createScimToken(input.name)
@@ -102,6 +130,7 @@ export class IdentitySsoController {
     revokeScimToken() {
         return procedure(contract.scimTokens.revoke)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.revokeScimToken(input.params.id)
@@ -112,6 +141,7 @@ export class IdentitySsoController {
     getMfaPolicy() {
         return procedure(contract.securityPolicy.get)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
             .effect(function* () {
                 const sso = yield* IdentitySsoService
                 return yield* sso.getMfaPolicy()
@@ -122,6 +152,7 @@ export class IdentitySsoController {
     updateMfaPolicy() {
         return procedure(contract.securityPolicy.update)
             .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.updateMfaPolicy(input)

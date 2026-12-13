@@ -1,10 +1,13 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import { kubernetesClusterContract } from '@deployer/runtime-contracts'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { KubernetesClusterRegistry } from '../kubernetes/registry/kubernetes-cluster-registry.service'
+
+import { KubernetesCluster } from './kubernetes-clusters.resources'
 
 /**
  * The Kubernetes cluster registry: list/create/update/remove and one live probe.
@@ -21,53 +24,60 @@ import { KubernetesClusterRegistry } from '../kubernetes/registry/kubernetes-clu
 export class KubernetesClustersController {
     @Implement(kubernetesClusterContract.list)
     list() {
-        return procedure(kubernetesClusterContract.list).effect(function* () {
-            const registry = yield* KubernetesClusterRegistry
-            return yield* registry.list()
-        })
+        return procedure(kubernetesClusterContract.list)
+            .use(requireAuth())
+            .use(accessRequired(KubernetesCluster.can('read')))
+            .effect(function* () {
+                const registry = yield* KubernetesClusterRegistry
+                return yield* registry.list()
+            })
     }
 
     @Implement(kubernetesClusterContract.create)
     create() {
-        return procedure(kubernetesClusterContract.create).effect(function* ({
-            input,
-        }) {
-            const registry = yield* KubernetesClusterRegistry
-            return yield* registry.create(input)
-        })
+        return procedure(kubernetesClusterContract.create)
+            .use(requireAuth())
+            .use(accessRequired(KubernetesCluster.can('operate')))
+            .effect(function* ({ input }) {
+                const registry = yield* KubernetesClusterRegistry
+                return yield* registry.create(input)
+            })
     }
 
     @Implement(kubernetesClusterContract.update)
     update() {
-        return procedure(kubernetesClusterContract.update).effect(function* ({
-            input,
-        }) {
-            const registry = yield* KubernetesClusterRegistry
-            return yield* registry.update(
-                input.params.clusterId,
-                input.body ?? {}
-            )
-        })
+        return procedure(kubernetesClusterContract.update)
+            .use(requireAuth())
+            .use(accessRequired(KubernetesCluster.can('operate')))
+            .effect(function* ({ input }) {
+                const registry = yield* KubernetesClusterRegistry
+                return yield* registry.update(
+                    input.params.clusterId,
+                    input.body ?? {}
+                )
+            })
     }
 
     @Implement(kubernetesClusterContract.remove)
     remove() {
-        return procedure(kubernetesClusterContract.remove).effect(function* ({
-            input,
-        }) {
-            const registry = yield* KubernetesClusterRegistry
-            yield* registry.remove(input.params.clusterId)
-            return { success: true }
-        })
+        return procedure(kubernetesClusterContract.remove)
+            .use(requireAuth())
+            .use(accessRequired(KubernetesCluster.can('operate')))
+            .effect(function* ({ input }) {
+                const registry = yield* KubernetesClusterRegistry
+                yield* registry.remove(input.params.clusterId)
+                return { success: true }
+            })
     }
 
     @Implement(kubernetesClusterContract.probe)
     probe() {
-        return procedure(kubernetesClusterContract.probe).effect(function* ({
-            input,
-        }) {
-            const registry = yield* KubernetesClusterRegistry
-            return yield* registry.probe(input.params.clusterId)
-        })
+        return procedure(kubernetesClusterContract.probe)
+            .use(requireAuth())
+            .use(accessRequired(KubernetesCluster.can('operate')))
+            .effect(function* ({ input }) {
+                const registry = yield* KubernetesClusterRegistry
+                return yield* registry.probe(input.params.clusterId)
+            })
     }
 }

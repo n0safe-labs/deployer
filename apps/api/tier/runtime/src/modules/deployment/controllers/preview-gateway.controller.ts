@@ -1,12 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, procedure } from '@deployer/nest-effect'
 import {
     previewGatewayStateContract,
     previewGatewayWakeContract,
 } from '@deployer/runtime-contracts'
-import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { PreviewGatewayService } from '../services/preview-gateway.service'
 
@@ -20,7 +19,11 @@ export class PreviewGatewayController {
     @Implement(previewGatewayStateContract)
     state() {
         return procedure(previewGatewayStateContract)
-            .use(publicAccess())
+            .use(
+                accessPublic(
+                    'a browser on a preview host has no session; the state names the deployment and a token, and the token authorizes the wake'
+                )
+            )
             .effect(function* ({ input }) {
                 const gateway = yield* PreviewGatewayService
                 return yield* gateway.state(input.query.host)
@@ -30,7 +33,11 @@ export class PreviewGatewayController {
     @Implement(previewGatewayWakeContract)
     wake() {
         return procedure(previewGatewayWakeContract)
-            .use(publicAccess())
+            .use(
+                accessPublic(
+                    'a browser on a preview host has no session; the state names the deployment and a token, and the token authorizes the wake'
+                )
+            )
             .effect(function* ({ input }) {
                 const gateway = yield* PreviewGatewayService
                 return yield* gateway.wake(input.deploymentId, input.token)

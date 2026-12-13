@@ -54,8 +54,6 @@ const TEST_FILE = /\.(?:spec|test)\.ts$/
  * anonymous by design) when the check landed.
  */
 export const LEGACY_UNDECLARED: Readonly<Record<string, string>> = {
-    'apps/api/tier/bff/src/modules/identity-sso/controllers/identity-sso.controller.ts':
-        'delegates every administration call to svc-identity, which re-checks settings:read/manage on the leg it receives; the BFF leg itself declares nothing yet',
     'apps/api/tier/fleet/src/modules/enrollment/enrollment.controller.ts':
         'anonymous by design: the caller is a node that is not in the fleet yet, and its join token is the authorization the service verifies',
     'apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.controller.ts':
@@ -66,12 +64,6 @@ export const LEGACY_UNDECLARED: Readonly<Record<string, string>> = {
         'setup wizard (the setup app\u2019s surface): pre-account bootstrap, no account to authorize against',
     'apps/api/tier/orchestrator/src/modules/upgrade/upgrade.controller.ts':
         'CLI-driven upgrade: the CLI verifies the release before it calls, and no account is guaranteed mid-upgrade',
-    'apps/api/tier/runtime/src/modules/build-servers/build-servers.controller.ts':
-        'runtime build-daemon settings: the write paths use requireAuth + requirePlatformRole, but the controller declares no access middleware',
-    'apps/api/tier/runtime/src/modules/deployment/controllers/preview-gateway.controller.ts':
-        'the public preview gateway: a browser on a preview host has no session, and the wake token authorizes; it needs accessPublic(reason), not a permission',
-    'apps/api/tier/runtime/src/modules/runners/controllers/kubernetes-clusters.controller.ts':
-        'the runtime Kubernetes cluster registry: contract binding only, no declaration yet',
 }
 
 type ControllerSource = { path: string; text: string }
