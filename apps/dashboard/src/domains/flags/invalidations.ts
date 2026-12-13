@@ -1,0 +1,29 @@
+'use client'
+
+import type { QueryKey } from '@tanstack/react-query'
+
+import { defineInvalidations } from '@/lib/invalidation'
+
+import { flagsEndpoints, type FlagsEndpoints } from './endpoints'
+
+/** Every flag read; the old scope was the whole flat `flagsOrpc.key()`. */
+type FlagsQueryKeyFactories = Pick<
+    { [K in keyof FlagsEndpoints]: () => QueryKey },
+    'list' | 'get' | 'events'
+>
+
+const flagsQueryKeys = (keys: FlagsQueryKeyFactories): QueryKey[] => [
+    keys.list(),
+    keys.get(),
+    keys.events(),
+]
+
+/**
+ * Any flag write moves every flag read. `evaluate` deliberately has NO
+ * entry: it writes nothing and the preview panel renders its own answer.
+ */
+export const flagsInvalidations = defineInvalidations(flagsEndpoints, {
+    create: ({ keys }) => flagsQueryKeys(keys),
+    update: ({ keys }) => flagsQueryKeys(keys),
+    delete: ({ keys }) => flagsQueryKeys(keys),
+})
