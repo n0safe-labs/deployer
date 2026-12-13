@@ -3,6 +3,7 @@ import {
     makeDockerEngine,
     resolveDockerClient,
 } from '@deployer/docker'
+import type { DockerEngineShape } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
 
@@ -14,7 +15,10 @@ import { TunnelService } from '../tunnel/tunnel.service'
 
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
+import { CommandRunner, InstallPreflight } from './install-preflight'
+import { InstallerService } from './installer.service'
 import { LifecycleService } from './lifecycle.service'
+import { LocalSnapshotService } from './local-snapshot.service'
 import { LazyNodeConfigRepository } from './local-state'
 import { OrchestratorClient } from './orchestrator-client'
 import {
@@ -25,10 +29,12 @@ import {
 import { ReleaseService } from './release.service'
 import { SetupSessionClient } from './setup-session-client'
 
+import type { CommandRunnerShape } from './install-preflight'
 import type { DeployerConfig } from '../runtime/config'
 
 /** Provider surface for the local read paths; commands are registered elsewhere. */
 export function localServicesModule(config: DeployerConfig) {
+    const productRoot = resolveProductRoot({ env: config.rawEnv })
     return class LocalServicesModule extends createModuleContext({
         providers: [
             {
@@ -65,9 +71,7 @@ export function localServicesModule(config: DeployerConfig) {
                 useFactory: () => {
                     const settings = resolveComposeSettings({
                         env: config.rawEnv,
-                        productRoot: resolveProductRoot({
-                            env: config.rawEnv,
-                        }),
+                        productRoot,
                         stateDir: config.stateDir,
                         localStack: config.localStack,
                         orchestratorUrl: config.endpoints.orchestratorUrl,
@@ -81,13 +85,51 @@ export function localServicesModule(config: DeployerConfig) {
                 },
             },
             {
+                provide: CommandRunner,
+                useClass: CommandRunner.live,
+            },
+            {
+                provide: InstallPreflight,
+                useFactory: (
+                    docker: DockerEngineShape,
+                    runner: CommandRunnerShape
+                ) =>
+                    new InstallPreflight.live({
+                        env: config.rawEnv,
+                        productRoot,
+                        dataPath: config.stateDir,
+                        docker,
+                        runner,
+                    }),
+                inject: [DockerEngine, CommandRunner],
+            },
+            {
+                provide: InstallerService,
+                useFactory: () =>
+                    new InstallerService.live({
+                        env: config.rawEnv,
+                        productRoot,
+                        dataPath: config.stateDir,
+                        ...(config.localStack === undefined
+                            ? {}
+                            : { localStack: config.localStack }),
+                        orchestratorUrl: config.endpoints.orchestratorUrl,
+                    }),
+            },
+            {
+                provide: LocalSnapshotService,
+                useFactory: () =>
+                    new LocalSnapshotService.live({
+                        env: config.rawEnv,
+                        productRoot,
+                    }),
+            },
+            {
                 provide: BackupGate,
                 useFactory: () => {
                     const settings = resolveComposeSettings({
                         env: config.rawEnv,
-                        productRoot: resolveProductRoot({
-                            env: config.rawEnv,
-                        }),
+                        productRoot,
                         stateDir: config.stateDir,
                         localStack: config.localStack,
                         orchestratorUrl: config.endpoints.orchestratorUrl,
@@ -147,6 +189,10 @@ export function localServicesModule(config: DeployerConfig) {
             DockerEngine,
             OrchestratorClient,
             ComposeStack,
+            CommandRunner,
+            InstallPreflight,
+            InstallerService,
+            LocalSnapshotService,
             BackupGate,
             ReleaseService,
             TunnelService,

@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type {
     BackupsDownload,
@@ -13,6 +13,32 @@ import {
 } from '@deployer/runtime-contracts'
 
 import { BackupsClientsPort } from '../backups.ports'
+
+import { BackupScheduleService } from './backup-schedule.service'
+
+/** A safe sentence for the ledger; a domain error's public message wins. */
+function errorText(cause: unknown): string {
+    if (typeof cause === 'object' && cause !== null) {
+        const publicMessage = (cause as { readonly publicMessage?: unknown })
+            .publicMessage
+        if (typeof publicMessage === 'function') {
+            const message: unknown = (publicMessage as () => unknown).call(
+                cause
+            )
+            if (typeof message === 'string' && message.trim() !== '') {
+                return message.trim().slice(0, 1_000)
+            }
+        }
+        const message = (cause as { readonly message?: unknown }).message
+        if (typeof message === 'string' && message.trim() !== '') {
+            return message.trim().slice(0, 1_000)
+        }
+    }
+    if (cause instanceof Error && cause.message.trim() !== '') {
+        return cause.message.trim().slice(0, 1_000)
+    }
+    return String(cause).slice(0, 1_000)
+}
 
 function toItem(backup: PlatformDbBackup): BackupsItem {
     return {
@@ -84,11 +110,45 @@ class BackupsServiceImpl {
     create() {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
+            const ledger = yield* BackupScheduleService
             const runtime = clients.effectFor(
                 'runtime',
                 platformDbBackupContract
             )
-            return toItem(yield* runtime.create({}))
+
+            // A manual dump shares the scheduler's ledger, so the schedule
+            // panel can answer "what did the control plane try" without
+            // treating the runtime's archive list as an attempt history.
+            const run = yield* ledger.recordManualStart()
+            const attempted = yield* Effect.result(runtime.create({}))
+            if (Result.isFailure(attempted)) {
+                yield* ledger
+                    .recordManualFailure(run.id, errorText(attempted.failure))
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `The manual platform backup failure could not be recorded: ${String(cause)}`
+                            )
+                        )
+                    )
+                return yield* Effect.fail(attempted.failure)
+            }
+
+            const backup = attempted.success
+            yield* ledger
+                .recordManualCompletion(run.id, {
+                    backupId: backup.id,
+                    sizeBytes: backup.sizeBytes,
+                    sha256: backup.sha256,
+                })
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `The manual platform backup success could not be recorded: ${String(cause)}`
+                        )
+                    )
+                )
+            return toItem(backup)
         })
     }
 

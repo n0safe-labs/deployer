@@ -2,11 +2,16 @@
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
-import type { BackupsDownload } from '@deployer/bff-contracts'
+import type {
+    BackupsDownload,
+    BackupsScheduleUpdate,
+} from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { scheduleIntervalLabel } from './model'
 
 /**
  * The `/backups` screen's data.
@@ -19,6 +24,58 @@ export function useBackups() {
     return useQuery({
         ...orpc.backups.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/** The stored schedule; the panel never infers it from the archive list. */
+export function useBackupSchedule() {
+    return useQuery({
+        ...orpc.backups.schedule.queryOptions({ input: {} }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** The control plane's attempt ledger, newest first. */
+export function useBackupRuns(limit = 20) {
+    return useQuery({
+        ...orpc.backups.runs.queryOptions({ input: { query: { limit } } }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * Save the schedule.
+ *
+ * The list is invalidated too: a new retention count changes which archives the
+ * next tick prunes, and a drill-after toggle changes the drill facts shown on
+ * the platform panel. The schedule and the ledger are the direct answers.
+ */
+export function useUpdateBackupSchedule() {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Save backup schedule',
+        success: (schedule) =>
+            schedule.enabled
+                ? `Scheduled platform backups every ${scheduleIntervalLabel(schedule.intervalSeconds)}`
+                : 'Scheduled platform backups disabled',
+        mutationFn: (input: BackupsScheduleUpdate) =>
+            orpcClient.backups.updateSchedule(input),
+        invalidate: [
+            orpc.backups.key(),
+            orpc.backups.schedule.key(),
+            orpc.backups.runs.key(),
+        ],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.key(),
+            })
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.schedule.key(),
+            })
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.runs.key(),
+            })
+        },
     })
 }
 

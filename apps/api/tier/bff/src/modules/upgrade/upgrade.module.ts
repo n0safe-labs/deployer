@@ -1,11 +1,15 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { UpgradeController } from './controllers/upgrade.controller'
+import { UpgradeRunRepository } from './repositories/upgrade-run.repository'
+import { UpgradePreflightService } from './services/upgrade.preflight'
 import { UpgradeService } from './services/upgrade.service'
 import {
+    UpgradeBackupClientsPort,
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
@@ -16,8 +20,10 @@ import { makeUpgradeReleaseSource } from './upgrade.source'
  * Platform upgrade — `/upgrade`.
  *
  * The orchestrator owns the upgrade coordinator and journal; this module owns
- * the screen's composition and the console access rule. The client port is
- * bound to the ONE `@Global()` registry with `useExisting`.
+ * the screen's composition, the durable run history, the preflight the control
+ * plane can actually prove, and the platform backup `begin` takes. The clients
+ * port is bound to the ONE `@Global()` registry with `useExisting`; the backup
+ * gets its own long-deadline registry because a `pg_dump` is not a read.
  */
 export class UpgradeModule extends createModuleContext(
     {
@@ -27,6 +33,11 @@ export class UpgradeModule extends createModuleContext(
             {
                 provide: UpgradeClientsPort,
                 useExisting: ServiceClientRegistry,
+            },
+            {
+                provide: UpgradeBackupClientsPort,
+                useFactory: () =>
+                    new ServiceClientRegistry({ timeoutMs: 900_000 }),
             },
             {
                 provide: UpgradeEnvPort,
@@ -43,8 +54,17 @@ export class UpgradeModule extends createModuleContext(
                     }),
                 inject: [EnvService],
             },
+            {
+                provide: UpgradeRunRepository,
+                useClass: UpgradeRunRepository.live,
+            },
+            {
+                provide: UpgradePreflightService,
+                useClass: UpgradePreflightService.live,
+            },
             { provide: UpgradeService, useClass: UpgradeService.live },
         ],
     },
-    UpgradeService
+    UpgradeService,
+    DatabasePort
 ) {}

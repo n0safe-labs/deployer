@@ -137,6 +137,120 @@ export const backupsDrillResultSchema = z.object({
 })
 export type BackupsDrillResult = z.output<typeof backupsDrillResultSchema>
 
+/** The cadence bounds the schedule row enforces (a 5 minute floor, a 31 day roof). */
+export const BACKUP_SCHEDULE_INTERVAL_MIN_SECONDS = 300
+export const BACKUP_SCHEDULE_INTERVAL_MAX_SECONDS = 2_678_400
+/** Retention bounds; the newest completed archive is never pruned. */
+export const BACKUP_SCHEDULE_RETENTION_MIN = 1
+export const BACKUP_SCHEDULE_RETENTION_MAX = 100
+
+/**
+ * The control plane's own backup schedule, stored in the platform database.
+ *
+ * ── THE LEDGER IS THE HONEST PART ───────────────────────────────────────────
+ * `lastSuccessAt`/`lastBackupId` are observations written by an attempt that
+ * really produced an archive; a failed tick writes `lastError` and leaves
+ * `lastSuccessAt` alone. The screen must never derive "last success" from the
+ * runtime's archive list, because that list also contains manual backups and
+ * backups made before this schedule existed.
+ *
+ * ── THE BACKGROUND CREDENTIAL IS NAMED, NOT IMPLIED ─────────────────────────
+ * The scheduler runs outside a request, so the service client has no caller
+ * session to relay. `backgroundCredentialConfigured` reports whether the BFF
+ * has `OBSERVABILITY_BACKGROUND_API_KEY`; when it is false the tick is refused
+ * by the runtime and the refusal is recorded, never hidden.
+ */
+export const backupsScheduleSchema = z.object({
+    enabled: z.boolean(),
+    intervalSeconds: z
+        .number()
+        .int()
+        .min(BACKUP_SCHEDULE_INTERVAL_MIN_SECONDS)
+        .max(BACKUP_SCHEDULE_INTERVAL_MAX_SECONDS),
+    retentionKeep: z
+        .number()
+        .int()
+        .min(BACKUP_SCHEDULE_RETENTION_MIN)
+        .max(BACKUP_SCHEDULE_RETENTION_MAX),
+    /** Run a scratch-database restore drill after every scheduled backup. */
+    drillAfter: z.boolean(),
+    /** When the BFF will attempt the next run; null when disabled. */
+    nextRunAt: z.string().nullable(),
+    /** The last tick that started, whatever its outcome. */
+    lastAttemptAt: z.string().nullable(),
+    /** The last tick that produced an archive. */
+    lastSuccessAt: z.string().nullable(),
+    /** The runtime backup id of the last successful scheduled run. */
+    lastBackupId: z.uuid().nullable(),
+    /** The last failure, or the last retention warning; cleared by a success. */
+    lastError: z.string().nullable(),
+    /** Whether the BFF can call the runtime from a background fiber at all. */
+    backgroundCredentialConfigured: z.boolean(),
+    updatedAt: z.string(),
+})
+export type BackupsSchedule = z.output<typeof backupsScheduleSchema>
+
+/**
+ * A full replacement of the stored schedule; every value is explicit.
+ *
+ * A schedule write is not destructive on its own — the scheduler is the actor
+ * that later deletes pruned archives — so no `confirm` is required. The panel
+ * still sends the complete state, because a partial body would make "keep what
+ * I did not mention" depend on the previous row.
+ */
+export const backupsScheduleUpdateSchema = z.object({
+    enabled: z.boolean(),
+    intervalSeconds: z
+        .number()
+        .int()
+        .min(BACKUP_SCHEDULE_INTERVAL_MIN_SECONDS)
+        .max(BACKUP_SCHEDULE_INTERVAL_MAX_SECONDS),
+    retentionKeep: z
+        .number()
+        .int()
+        .min(BACKUP_SCHEDULE_RETENTION_MIN)
+        .max(BACKUP_SCHEDULE_RETENTION_MAX),
+    drillAfter: z.boolean(),
+})
+export type BackupsScheduleUpdate = z.output<typeof backupsScheduleUpdateSchema>
+
+/**
+ * One control-plane attempt.
+ *
+ * The runtime archive list answers "which archives exist". This row answers
+ * "what did the control plane try, when, and what happened" — a refused tick
+ * has no archive and still has a row.
+ */
+export const backupsRunSchema = z.object({
+    id: z.uuid(),
+    trigger: z.enum(['scheduled', 'manual']),
+    status: z.enum(['running', 'completed', 'failed']),
+    /** The archive this attempt produced, once it exists. */
+    backupId: z.uuid().nullable(),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    sha256: z.string().nullable(),
+    drillStatus: z.enum(['not-requested', 'passed', 'failed']),
+    drillMessage: z.string().nullable(),
+    /** Completed archives this attempt pruned; 0 when retention deleted nothing. */
+    pruned: z.number().int().nonnegative(),
+    /** A safe sentence; never a credential or an archive body. */
+    error: z.string().nullable(),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable(),
+})
+export type BackupsRun = z.output<typeof backupsRunSchema>
+
+export const backupsRunsSchema = z.object({
+    runs: z.array(backupsRunSchema),
+})
+export type BackupsRuns = z.output<typeof backupsRunsSchema>
+
+/** Newest first; one screen's worth of ledger rows, not an export. */
+export const backupsRunsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+})
+export type BackupsRunsQuery = z.output<typeof backupsRunsQuerySchema>
+
 const backupId = z.uuid()
 const listOps = standard.zod(backupsListSchema, 'backupsList')
 const createOps = standard.zod(backupsItemSchema, 'backupsCreate')
@@ -145,6 +259,12 @@ const restoreOps = standard.zod(backupsRestoreResultSchema, 'backupsRestore')
 const deleteOps = standard.zod(backupsDeleteResultSchema, 'backupsDelete')
 const copyOps = standard.zod(backupsCopyResultSchema, 'backupsCopy')
 const drillOps = standard.zod(backupsDrillResultSchema, 'backupsDrill')
+const scheduleOps = standard.zod(backupsScheduleSchema, 'backupsSchedule')
+const scheduleUpdateOps = standard.zod(
+    backupsScheduleSchema,
+    'backupsScheduleUpdate'
+)
+const runsOps = standard.zod(backupsRunsSchema, 'backupsRuns')
 
 export const backupsListContract = listOps
     .read()
@@ -210,6 +330,37 @@ export const backupsDeleteContract = deleteOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** The stored schedule plus the scheduler's last observations. */
+export const backupsScheduleContract = scheduleOps
+    .read()
+    .path('/schedule')
+    .input(z.object({}))
+    .output(backupsScheduleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Replace the schedule. The BFF scheduler is the actor, so this is a plain
+ * write: the row is read by every replica on the next tick and no restart is
+ * needed. `updatedBy` is the caller's session, never a body field.
+ */
+export const backupsScheduleUpdateContract = scheduleUpdateOps
+    .create()
+    .path('/schedule')
+    .input((b) => b.body(backupsScheduleUpdateSchema))
+    .output(backupsScheduleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** The control plane's attempt ledger, newest first. */
+export const backupsRunsContract = runsOps
+    .list()
+    .path('/runs')
+    .input((b) => b.query(backupsRunsQuerySchema))
+    .output(backupsRunsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const backupsContract = oc
     .meta(openapi({ tags: ['Platform backups'], prefix: '/backups' }))
     .router({
@@ -220,6 +371,9 @@ export const backupsContract = oc
         delete: backupsDeleteContract,
         copy: backupsCopyContract,
         drill: backupsDrillContract,
+        schedule: backupsScheduleContract,
+        updateSchedule: backupsScheduleUpdateContract,
+        runs: backupsRunsContract,
     })
 
 export type BackupsContract = typeof backupsContract

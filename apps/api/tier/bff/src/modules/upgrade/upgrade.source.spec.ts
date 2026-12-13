@@ -13,13 +13,13 @@ describe('the release document source', () => {
     it('prefers the comma-separated channel indexes and deduplicates them', () => {
         const source = makeUpgradeReleaseSource({
             indexUrls:
-                ' https://releases.example/stable.json , https://releases.example/beta.json ',
+                ' https://releases.example/stable.json , https://releases.example/canary.json ',
             manifestUrl: 'https://releases.example/release-manifest.json',
         })
 
         expect(source.urls).toEqual([
             'https://releases.example/stable.json',
-            'https://releases.example/beta.json',
+            'https://releases.example/canary.json',
         ])
     })
 

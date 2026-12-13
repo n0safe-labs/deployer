@@ -9,20 +9,29 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 
-import type { BackupsItem } from '@deployer/bff-contracts'
+import type {
+    BackupsItem,
+    BackupsRun,
+    BackupsSchedule,
+    BackupsScheduleUpdate,
+} from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
     DataTable,
     EmptyState,
+    Field,
     InlineAlert,
     KeyValueList,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
+    Select,
     Skeleton,
     StatusMark,
+    Switch,
+    TextInput,
     Time,
     formatBytes,
     type DataTableColumn,
@@ -31,14 +40,20 @@ import {
 import { isForbiddenError } from '@/domains/access/format'
 import {
     useBackups,
+    useBackupRuns,
+    useBackupSchedule,
     useCopyPlatformBackupToDestination,
     useCreatePlatformBackup,
     useDeletePlatformBackup,
     useDownloadPlatformBackup,
     useDrillPlatformBackup,
     useRestorePlatformBackup,
+    useUpdateBackupSchedule,
 } from '@/domains/backups/hooks'
 import {
+    SCHEDULE_INTERVALS,
+    SCHEDULE_RETENTION_MAX,
+    SCHEDULE_RETENTION_MIN,
     backupArchiveCounts,
     backupEncryptionStatus,
     backupNeedsCopy,
@@ -51,6 +66,13 @@ import {
     drillDetail,
     drillStatus,
     encryptionKeyStatus,
+    nextRunLabel,
+    runDrillMark,
+    runStatusMark,
+    runTriggerLabel,
+    scheduleIntervalLabel,
+    scheduleValidation,
+    schedulerCredentialState,
     shortChecksum,
     sourceDestinationLabel,
 } from '@/domains/backups/model'
@@ -192,6 +214,190 @@ const columns: DataTableColumn<BackupsItem>[] = [
     },
 ]
 
+const runColumns: DataTableColumn<BackupsRun>[] = [
+    {
+        id: 'startedAt',
+        header: 'Started',
+        primary: true,
+        cell: (run) => <Time value={run.startedAt} />,
+    },
+    {
+        id: 'trigger',
+        header: 'Trigger',
+        cell: (run) => runTriggerLabel(run.trigger),
+    },
+    {
+        id: 'status',
+        header: 'Status',
+        cell: (run) => {
+            const mark = runStatusMark(run.status)
+            return <StatusMark tone={mark.tone} word={mark.word} />
+        },
+    },
+    {
+        id: 'size',
+        header: 'Size',
+        align: 'end',
+        cell: (run) =>
+            run.sizeBytes === null ? '—' : formatBytes(run.sizeBytes),
+    },
+    {
+        id: 'drill',
+        header: 'Drill',
+        cell: (run) => {
+            const mark = runDrillMark(run.drillStatus)
+            return <StatusMark tone={mark.tone} word={mark.word} />
+        },
+    },
+    {
+        id: 'detail',
+        header: 'Detail',
+        hideBelow: 'lg',
+        cell: (run) => run.error ?? run.drillMessage ?? '—',
+    },
+]
+
+/**
+ * The interval choices plus the stored value when the API set one the panel
+ * does not offer, so a cadence chosen outside this form stays visible instead of
+ * silently becoming the placeholder.
+ */
+function intervalOptions(stored: number) {
+    const offered = SCHEDULE_INTERVALS.map((entry) => ({
+        value: String(entry.value),
+        label: entry.label,
+    }))
+    if (SCHEDULE_INTERVALS.some((entry) => entry.value === stored)) {
+        return offered
+    }
+    return [
+        { value: String(stored), label: scheduleIntervalLabel(stored) },
+        ...offered,
+    ]
+}
+
+function NextRunValue({ schedule }: { schedule: BackupsSchedule }) {
+    if (!schedule.enabled || schedule.nextRunAt === null) {
+        return <>{nextRunLabel(schedule)}</>
+    }
+    return <Time value={schedule.nextRunAt} />
+}
+
+/**
+ * The schedule's editor.
+ *
+ * Keyed by the four stored values in the caller, so a save (or another
+ * operator's change) re-seeds the draft, while a scheduler tick that only
+ * touches `updatedAt` cannot discard an unsaved edit. The Save button is
+ * disabled while a field is out of range, which means an impossible value is
+ * never sent even though the contract would refuse it.
+ */
+function ScheduleEditor({
+    schedule,
+    pending,
+    onSave,
+}: {
+    schedule: BackupsSchedule
+    pending: boolean
+    onSave: (input: BackupsScheduleUpdate) => void
+}) {
+    const [enabled, setEnabled] = useState(schedule.enabled)
+    const [intervalSeconds, setIntervalSeconds] = useState(
+        String(schedule.intervalSeconds)
+    )
+    const [retentionKeep, setRetentionKeep] = useState(
+        String(schedule.retentionKeep)
+    )
+    const [drillAfter, setDrillAfter] = useState(schedule.drillAfter)
+
+    const parsedInterval = Number(intervalSeconds)
+    const parsedRetention = Number(retentionKeep)
+    const issues = scheduleValidation({
+        intervalSeconds: parsedInterval,
+        retentionKeep: parsedRetention,
+    })
+    const intervalIssue = issues.find(
+        (issue) => issue.field === 'intervalSeconds'
+    )
+    const retentionIssue = issues.find(
+        (issue) => issue.field === 'retentionKeep'
+    )
+    const dirty =
+        enabled !== schedule.enabled ||
+        drillAfter !== schedule.drillAfter ||
+        parsedInterval !== schedule.intervalSeconds ||
+        parsedRetention !== schedule.retentionKeep
+
+    return (
+        <form
+            className="space-y-4"
+            onSubmit={(event) => {
+                event.preventDefault()
+                if (issues.length > 0) return
+                onSave({
+                    enabled,
+                    intervalSeconds: parsedInterval,
+                    retentionKeep: parsedRetention,
+                    drillAfter,
+                })
+            }}
+        >
+            <Switch
+                checked={enabled}
+                onCheckedChange={setEnabled}
+                label="Enable scheduled platform backups"
+                description="The BFF claims the schedule each tick and dumps the control-plane Postgres. A disabled schedule never runs, even when an interval is stored."
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                    label="Interval"
+                    hint="How long the BFF waits after an attempt before the next one."
+                    error={intervalIssue?.message}
+                >
+                    <Select
+                        value={String(parsedInterval)}
+                        onValueChange={setIntervalSeconds}
+                        options={intervalOptions(schedule.intervalSeconds)}
+                        aria-label="Backup interval"
+                    />
+                </Field>
+                <Field
+                    label="Keep completed backups"
+                    hint={`${String(SCHEDULE_RETENTION_MIN)}–${String(SCHEDULE_RETENTION_MAX)}. The newest completed archive is never pruned, even when it is older than the rest.`}
+                    error={retentionIssue?.message}
+                >
+                    <TextInput
+                        type="number"
+                        inputMode="numeric"
+                        min={SCHEDULE_RETENTION_MIN}
+                        max={SCHEDULE_RETENTION_MAX}
+                        value={retentionKeep}
+                        onChange={(event) => {
+                            setRetentionKeep(event.target.value)
+                        }}
+                        aria-label="Completed backups to keep"
+                    />
+                </Field>
+            </div>
+            <Switch
+                checked={drillAfter}
+                onCheckedChange={setDrillAfter}
+                label="Run a restore drill after each scheduled backup"
+                description="The runtime restores the fresh archive into a generated scratch database, verifies it and drops it again. A failed drill is recorded but does not mark the archive failed."
+            />
+            <div className="flex justify-end">
+                <Button
+                    type="submit"
+                    loading={pending}
+                    disabled={pending || !dirty || issues.length > 0}
+                >
+                    Save schedule
+                </Button>
+            </div>
+        </form>
+    )
+}
+
 /**
  * Platform database backups: the control-plane Postgres snapshots kept in the
  * `deployer-db-backups` Docker volume.
@@ -204,6 +410,9 @@ const columns: DataTableColumn<BackupsItem>[] = [
  */
 export default function BackupsPage() {
     const query = useBackups()
+    const scheduleQuery = useBackupSchedule()
+    const runsQuery = useBackupRuns(20)
+    const updateSchedule = useUpdateBackupSchedule()
     const create = useCreatePlatformBackup()
     const restore = useRestorePlatformBackup()
     const remove = useDeletePlatformBackup()
@@ -222,6 +431,10 @@ export default function BackupsPage() {
     const destination = data?.destination ?? null
     const secondaryDestination = data?.secondaryDestination ?? null
     const counts = backupArchiveCounts(rows)
+    const schedule = scheduleQuery.data ?? null
+    const runs = runsQuery.data?.runs ?? []
+    const credential =
+        schedule === null ? null : schedulerCredentialState(schedule)
     const busy =
         create.pending ||
         restore.pending ||
@@ -318,14 +531,17 @@ export default function BackupsPage() {
                         description={
                             <>
                                 The last successful dump, its age and the
-                                configured retention. Automatic backups are
-                                configured on the server by{' '}
+                                configured retention. The runtime's environment
+                                fallback (
                                 <span className="font-mono">
                                     PLATFORM_DB_BACKUP_INTERVAL_SECONDS
                                 </span>
-                                ; this screen does not read the schedule. Only
-                                the newest backup's drill is shown; the contract
-                                does not expose a drill history.
+                                ) is separate from the stored schedule below:
+                                the BFF scheduler reads the row, so a cadence
+                                changed here survives a deploy. Only the newest
+                                archive's drill is shown on this panel; the
+                                attempt ledger below records every scheduled
+                                drill.
                             </>
                         }
                     >
@@ -376,8 +592,8 @@ export default function BackupsPage() {
                                     ),
                                 },
                                 {
-                                    label: 'Retention',
-                                    value: `${String(data.retentionKeep)} newest completed backups; the newest is never pruned`,
+                                    label: 'Runtime retention',
+                                    value: `${String(data.retentionKeep)} newest completed backups; the newest is never pruned. The stored schedule can keep fewer, and cannot exceed this runtime ceiling.`,
                                 },
                                 {
                                     label: 'Format',
@@ -452,6 +668,187 @@ export default function BackupsPage() {
                                 },
                             ]}
                         />
+                    </Panel>
+
+                    <Panel
+                        title="Schedule"
+                        padded
+                        description={
+                            <>
+                                The control plane's own cadence, stored in the
+                                platform database so it survives a deploy and
+                                every replica reads one row. Destination health
+                                and the newest archive's drill stay under
+                                Platform database above: this panel schedules
+                                the same dumps and never invents a second
+                                archive. The runtime also prunes to its own{' '}
+                                <span className="font-mono">
+                                    PLATFORM_DB_BACKUP_KEEP
+                                </span>{' '}
+                                after every dump, so a stored count above that
+                                ceiling cannot keep more archives than the
+                                runtime allows.
+                            </>
+                        }
+                    >
+                        {scheduleQuery.isPending ? (
+                            <div aria-busy="true">
+                                <Skeleton className="h-40 w-full" />
+                            </div>
+                        ) : scheduleQuery.isError || schedule === null ? (
+                            <ReadError
+                                what="the backup schedule"
+                                onRetry={() => {
+                                    void scheduleQuery.refetch()
+                                }}
+                            />
+                        ) : (
+                            <>
+                                {credential !== null && !credential.ready ? (
+                                    <InlineAlert
+                                        tone="warn"
+                                        title="Scheduled runs will be refused"
+                                        className="mb-4"
+                                    >
+                                        {credential.detail} The manual “Back up
+                                        now” button above uses your own session
+                                        and still works.
+                                    </InlineAlert>
+                                ) : null}
+                                <ScheduleEditor
+                                    key={`${String(schedule.enabled)}:${String(schedule.intervalSeconds)}:${String(schedule.retentionKeep)}:${String(schedule.drillAfter)}`}
+                                    schedule={schedule}
+                                    pending={updateSchedule.pending}
+                                    onSave={(input) => {
+                                        updateSchedule.mutate(input)
+                                    }}
+                                />
+                                <div className="mt-6">
+                                    <KeyValueList
+                                        items={[
+                                            {
+                                                label: 'Next run',
+                                                value: (
+                                                    <NextRunValue
+                                                        schedule={schedule}
+                                                    />
+                                                ),
+                                            },
+                                            {
+                                                label: 'Last attempt',
+                                                value:
+                                                    schedule.lastAttemptAt ===
+                                                    null ? (
+                                                        'Never'
+                                                    ) : (
+                                                        <Time
+                                                            value={
+                                                                schedule.lastAttemptAt
+                                                            }
+                                                        />
+                                                    ),
+                                            },
+                                            {
+                                                label: 'Last scheduled success',
+                                                value:
+                                                    schedule.lastSuccessAt ===
+                                                    null ? (
+                                                        'No scheduled success recorded'
+                                                    ) : (
+                                                        <span className="flex flex-wrap items-center gap-2">
+                                                            <Time
+                                                                value={
+                                                                    schedule.lastSuccessAt
+                                                                }
+                                                            />
+                                                            {schedule.lastBackupId ===
+                                                            null ? null : (
+                                                                <span className="text-muted-foreground font-mono text-xs">
+                                                                    {schedule.lastBackupId.slice(
+                                                                        0,
+                                                                        8
+                                                                    )}
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    ),
+                                            },
+                                            {
+                                                label: 'Last error',
+                                                value:
+                                                    schedule.lastError ??
+                                                    'None',
+                                            },
+                                            {
+                                                label: 'Scheduler credential',
+                                                value: (
+                                                    <span className="flex flex-col gap-1">
+                                                        <StatusMark
+                                                            tone={
+                                                                credential ===
+                                                                null
+                                                                    ? 'idle'
+                                                                    : credential.tone
+                                                            }
+                                                            word={
+                                                                credential ===
+                                                                null
+                                                                    ? 'Not checked'
+                                                                    : credential.word
+                                                            }
+                                                        />
+                                                        {credential ===
+                                                        null ? null : (
+                                                            <span className="text-muted-foreground text-sm">
+                                                                {
+                                                                    credential.detail
+                                                                }
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                ),
+                                            },
+                                        ]}
+                                    />
+                                </div>
+                            </>
+                        )}
+                    </Panel>
+
+                    <Panel
+                        title="Control-plane attempt ledger"
+                        meta={`${String(runs.length)} recent ${runs.length === 1 ? 'attempt' : 'attempts'}`}
+                        description="Every scheduled tick and manual backup the BFF started, including a refusal that produced no archive. This is the attempt history, not the archive table below: a failed attempt has no archive and still appears here."
+                    >
+                        {runsQuery.isPending ? (
+                            <div className="p-4" aria-busy="true">
+                                <Skeleton className="h-32 w-full" />
+                            </div>
+                        ) : runsQuery.isError ? (
+                            <div className="p-4">
+                                <ReadError
+                                    what="the backup attempt ledger"
+                                    onRetry={() => {
+                                        void runsQuery.refetch()
+                                    }}
+                                />
+                            </div>
+                        ) : (
+                            <DataTable
+                                caption="Platform backup attempts"
+                                rows={runs}
+                                getRowId={(run) => run.id}
+                                columns={runColumns}
+                                loading={runsQuery.isLoading}
+                                maxHeight="none"
+                                empty={
+                                    <EmptyState
+                                        title="No attempts yet"
+                                        hint="A scheduled tick or a manual backup records a row here, including a refusal."
+                                    />
+                                }
+                            />
+                        )}
                     </Panel>
 
                     <Panel

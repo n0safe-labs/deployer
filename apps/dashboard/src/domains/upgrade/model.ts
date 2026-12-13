@@ -1,7 +1,12 @@
 import type {
+    UpgradeChannel,
     UpgradePlan,
+    UpgradePreflight,
+    UpgradePreflightCheck,
+    UpgradeRunRecord,
     UpgradeRunStatus,
     UpgradeStep,
+    UpgradeStepState,
     UpgradeStatus,
     UpgradeUpdateSource,
 } from '@deployer/bff-contracts'
@@ -18,6 +23,45 @@ export function isUpgradeOperator(role: string | null | undefined): boolean {
         role !== null &&
         role !== undefined &&
         (UPGRADE_OPERATOR_ROLES as readonly string[]).includes(role)
+    )
+}
+
+/**
+ * The two product channels, with the honest description of each.
+ *
+ * `canary` follows the release tooling's `next` channel. It is not a nightly
+ * build: a nightly is an untested artifact and is never offered as an upgrade
+ * path here.
+ */
+export const UPGRADE_CHANNELS: readonly {
+    readonly channel: UpgradeChannel
+    readonly label: string
+    readonly description: string
+}[] = [
+    {
+        channel: 'stable',
+        label: 'Stable',
+        description: 'The release channel for production upgrades.',
+    },
+    {
+        channel: 'canary',
+        label: 'Canary',
+        description:
+            'Follows the release tooling’s next channel. It is not a nightly build.',
+    },
+]
+
+export function upgradeChannelLabel(channel: UpgradeChannel | null): string {
+    return channel === null
+        ? 'Channel not recorded'
+        : (UPGRADE_CHANNELS.find((entry) => entry.channel === channel)?.label ??
+              channel)
+}
+
+export function upgradeChannelDescription(channel: UpgradeChannel): string {
+    return (
+        UPGRADE_CHANNELS.find((entry) => entry.channel === channel)
+            ?.description ?? ''
     )
 }
 
@@ -114,6 +158,129 @@ export function updateSourceLabel(source: UpgradeUpdateSource): string {
     }
 }
 
+// ─── Preflight ──────────────────────────────────────────────────────────────
+
+export interface PreflightCheckView {
+    id: UpgradePreflightCheck['id']
+    label: string
+    detail: string
+    fix: string | null
+    tone: 'live' | 'fault' | 'idle'
+    word: string
+}
+
+/**
+ * One row per check, with the tone the panel draws. `unknown` is `idle`, never
+ * green: the control plane did not verify it, and the screen says so.
+ */
+export function preflightChecksView(
+    report: UpgradePreflight
+): PreflightCheckView[] {
+    return report.checks.map((check) => ({
+        id: check.id,
+        label: check.label,
+        detail: check.detail,
+        fix: check.fix,
+        ...preflightOutcomeMark(check.outcome),
+    }))
+}
+
+function preflightOutcomeMark(outcome: UpgradePreflightCheck['outcome']): {
+    tone: PreflightCheckView['tone']
+    word: string
+} {
+    switch (outcome) {
+        case 'ok':
+            return { tone: 'live', word: 'OK' }
+        case 'failed':
+            return { tone: 'fault', word: 'Failed' }
+        case 'unknown':
+            return { tone: 'idle', word: 'Unknown' }
+    }
+}
+
+/** "2 ok, 1 unknown, 0 failed" — every check is counted, none is hidden. */
+export function preflightSummary(report: UpgradePreflight): string {
+    const count = (outcome: UpgradePreflightCheck['outcome']) =>
+        report.checks.filter((check) => check.outcome === outcome).length
+    return `${String(count('ok'))} ok, ${String(count('unknown'))} unknown, ${String(count('failed'))} failed`
+}
+
+/**
+ * The readiness sentence. `ready` means no check failed; it does not mean every
+ * check passed, so a ready-with-unknowns report reads differently from a fully
+ * verified one.
+ */
+export function preflightReadyCopy(
+    report: UpgradePreflight | null | undefined
+): string {
+    if (report === null || report === undefined) {
+        return 'No preflight has been run.'
+    }
+    if (report.targetVersion === null) {
+        return 'No target version is known, so this preflight cannot say the upgrade is ready.'
+    }
+    const failed = report.checks.filter(
+        (check) => check.outcome === 'failed'
+    ).length
+    if (failed > 0) {
+        return `Preflight failed: ${String(failed)} check(s) failed. Fix them before applying.`
+    }
+    if (!report.ready) {
+        return 'Not verified: no preflight was recorded for this run.'
+    }
+    const unknown = report.checks.filter(
+        (check) => check.outcome === 'unknown'
+    ).length
+    if (unknown > 0) {
+        return `Ready with ${String(unknown)} unknown check(s): the control plane could not verify them, and the node verifies them during apply.`
+    }
+    return 'Ready: every preflight check passed.'
+}
+
+// ─── Run history ────────────────────────────────────────────────────────────
+
+export function runChannelLabel(run: UpgradeRunRecord): string {
+    return upgradeChannelLabel(run.channel)
+}
+
+/** A run observed through status, not planned here, has no channel or source. */
+export function runOriginLabel(run: UpgradeRunRecord): string {
+    return run.channel === null
+        ? 'Observed outside the console'
+        : 'Planned in the console'
+}
+
+export function runBackupLabel(run: UpgradeRunRecord): string {
+    return run.backupId === null
+        ? 'No verified backup recorded'
+        : `Backup ${run.backupId}`
+}
+
+export function runAttemptsLabel(attempts: number): string {
+    return attempts === 1 ? '1 attempt' : `${String(attempts)} attempts`
+}
+
+export function upgradeStepMark(state: UpgradeStepState): {
+    tone: 'idle' | 'motion' | 'live' | 'fault'
+    word: string
+} {
+    switch (state) {
+        case 'done':
+            return { tone: 'live', word: 'Done' }
+        case 'active':
+            return { tone: 'motion', word: 'In progress' }
+        case 'failed':
+            return { tone: 'fault', word: 'Failed' }
+        case 'skipped':
+            return { tone: 'idle', word: 'Skipped' }
+        case 'unknown':
+            return { tone: 'idle', word: 'Unknown' }
+        case 'pending':
+            return { tone: 'idle', word: 'Pending' }
+    }
+}
+
 /** How many canonical steps are done, for the one determinate bar this screen shows. */
 export function completedSteps(steps: readonly UpgradeStep[]): number {
     return steps.filter((step) => step.state === 'done').length
@@ -125,7 +292,13 @@ export function completedSteps(steps: readonly UpgradeStep[]): number {
  */
 export function stepProgress(steps: readonly UpgradeStep[]): number | null {
     if (steps.length === 0) return null
-    if (steps.some((step) => step.state === 'unknown')) return null
+    if (
+        steps.some(
+            (step) => step.state === 'unknown' || step.state === 'failed'
+        )
+    ) {
+        return null
+    }
     return Math.round((completedSteps(steps) / steps.length) * 100)
 }
 
@@ -143,8 +316,11 @@ export type UpgradeIntent =
  * The exact bodies the BFF accepts. Kept in one place so a button, a dialog and
  * a test cannot disagree about `confirm` or about what apply names.
  */
-export function planBody(): { readonly confirm: true } {
-    return { confirm: true }
+export function planBody(channel: UpgradeChannel = 'stable'): {
+    readonly confirm: true
+    readonly channel: UpgradeChannel
+} {
+    return { confirm: true, channel }
 }
 
 export function beginBody(planId: string): {

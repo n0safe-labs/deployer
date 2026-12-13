@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     buildUpgradeUpdates,
     compareUpgradeVersions,
+    findUpgradeTargetRelease,
     parseUpgradeDocument,
     upgradeChannelOfRelease,
 } from './upgrade.updates'
@@ -39,7 +40,7 @@ const base = {
 }
 
 describe('the update check', () => {
-    it('offers stable and beta, newest first, and names the newer releases', () => {
+    it('offers stable and canary, newest first, and names the newer releases', () => {
         const result = buildUpgradeUpdates({
             ...base,
             documents: [
@@ -52,7 +53,7 @@ describe('the update check', () => {
                     ]),
                 },
                 {
-                    url: 'https://releases.example/beta/channel-index.json',
+                    url: 'https://releases.example/canary/channel-index.json',
                     text: index('next', [
                         { version: '1.3.0-beta.1', notes: ['Preview.'] },
                     ]),
@@ -60,15 +61,15 @@ describe('the update check', () => {
             ],
             sourceUrls: [
                 'https://releases.example/stable/channel-index.json',
-                'https://releases.example/beta/channel-index.json',
+                'https://releases.example/canary/channel-index.json',
             ],
         })
 
         const stable = result.channels.find(
             (channel) => channel.channel === 'stable'
         )
-        const beta = result.channels.find(
-            (channel) => channel.channel === 'beta'
+        const canary = result.channels.find(
+            (channel) => channel.channel === 'canary'
         )
 
         expect(result.source).toBe('channel-index')
@@ -79,9 +80,9 @@ describe('the update check', () => {
             '1.1.0',
         ])
         expect(stable?.latest?.notes).toEqual(['Safer rollbacks.'])
-        expect(beta?.latest?.version).toBe('1.3.0-beta.1')
-        expect(beta?.updateAvailable).toBe(true)
-        expect(beta?.latest?.channel).toBe('beta')
+        expect(canary?.latest?.version).toBe('1.3.0-beta.1')
+        expect(canary?.updateAvailable).toBe(true)
+        expect(canary?.latest?.channel).toBe('canary')
     })
 
     it('reads a single manifest as the one channel it declares', () => {
@@ -109,7 +110,7 @@ describe('the update check', () => {
         expect(result.channels[0]?.latest?.notes).toEqual(['A major release.'])
         expect(result.channels[1]?.latest).toBeNull()
         expect(result.warnings.join(' ')).toContain(
-            'No beta release document is configured'
+            'No canary release document is configured'
         )
     })
 
@@ -188,8 +189,9 @@ describe('the update check', () => {
 describe('release vocabulary', () => {
     it('maps the release tooling channel names to the screen channels', () => {
         expect(upgradeChannelOfRelease('stable')).toBe('stable')
-        expect(upgradeChannelOfRelease('next')).toBe('beta')
-        expect(upgradeChannelOfRelease('beta')).toBe('beta')
+        expect(upgradeChannelOfRelease('next')).toBe('canary')
+        expect(upgradeChannelOfRelease('canary')).toBe('canary')
+        expect(upgradeChannelOfRelease('beta')).toBe('canary')
         expect(upgradeChannelOfRelease('nightly')).toBeNull()
         expect(upgradeChannelOfRelease('dev')).toBeNull()
     })
@@ -209,6 +211,77 @@ describe('release vocabulary', () => {
         expect(parsed?.releases.map((release) => release.version)).toEqual([
             '1.1.0',
         ])
+        expect(parsed?.schemaGlobal).toBeNull()
+    })
+
+    it('carries release.schema.global from a manifest and prefers it for the target', () => {
+        const parsed = parseUpgradeDocument(
+            JSON.stringify({
+                schema: 1,
+                release: {
+                    version: '2.0.0',
+                    channel: 'stable',
+                    schema: {
+                        local: 160,
+                        global: '20261213092000_0160_upgrade_runs',
+                        minAppVersion: '1.0.0',
+                    },
+                },
+            })
+        )
+
+        expect(parsed?.schemaGlobal).toBe('20261213092000_0160_upgrade_runs')
+        expect(
+            findUpgradeTargetRelease(
+                [
+                    {
+                        url: 'https://releases.example/canary/index.json',
+                        text: index('next', [{ version: '2.1.0' }]),
+                    },
+                    {
+                        url: 'https://releases.example/stable/index.json',
+                        text: index('stable', [{ version: '2.0.0' }]),
+                    },
+                    {
+                        url: 'https://releases.example/stable/manifest.json',
+                        text: JSON.stringify({
+                            schema: 1,
+                            release: {
+                                version: '2.0.0',
+                                channel: 'stable',
+                                schema: {
+                                    local: 160,
+                                    global: '20261213092000_0160_upgrade_runs',
+                                    minAppVersion: '1.0.0',
+                                },
+                            },
+                        }),
+                    },
+                ],
+                'stable',
+                '2.0.0'
+            )?.schemaGlobal
+        ).toBe('20261213092000_0160_upgrade_runs')
+    })
+
+    it('picks the newest release on the channel when no target is named', () => {
+        const target = findUpgradeTargetRelease(
+            [
+                {
+                    url: 'https://releases.example/stable/index.json',
+                    text: index('stable', [
+                        { version: '1.1.0' },
+                        { version: '1.2.0' },
+                    ]),
+                },
+            ],
+            'stable',
+            null
+        )
+        expect(target).toMatchObject({
+            version: '1.2.0',
+            schemaGlobal: null,
+        })
     })
 
     it('orders semver, including prereleases', () => {

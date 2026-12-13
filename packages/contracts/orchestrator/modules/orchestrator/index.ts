@@ -351,7 +351,12 @@ export const orchestratorUpgradePlanProcedure = upgradePlanOps
 export const orchestratorUpgradeBeginContract = upgradeStatusOps
     .create()
     .path('/orchestrator/upgrade/begin')
-    .input(z.object({ planId: z.string().min(1) }))
+    .input(
+        z.object({
+            planId: z.string().min(1),
+            backupVerified: z.boolean().optional(),
+        })
+    )
     .output(orchestratorUpgradeStatusSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

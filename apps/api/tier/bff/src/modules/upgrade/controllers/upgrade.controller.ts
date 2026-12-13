@@ -15,7 +15,7 @@ import { UpgradeService } from '../services/upgrade.service'
 const UPGRADE_ROLES = ['superAdmin', 'admin', 'operator'] as const
 
 const DELEGATED =
-    'the orchestrator owns the upgrade journal, plan/operation ids, image and version checks, health gate and terminal states; the BFF adds only the platform-operations gate and the confirmation rule'
+    'the orchestrator owns the upgrade journal, plan/operation ids, image and version checks, health gate and terminal states; the BFF adds only the platform-operations gate, the confirmation rule, the preflight it can prove, the platform backup begin takes, and the durable run history'
 
 const contract = bffContract.upgrade
 
@@ -59,9 +59,12 @@ export class UpgradeController {
             .use(requireAuth())
             .use(requirePlatformRole([...UPGRADE_ROLES]))
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ input, context }) {
                 const upgrade = yield* UpgradeService
-                return yield* upgrade.plan(input.confirm)
+                return yield* upgrade.plan(
+                    { confirm: input.confirm, channel: input.channel },
+                    context.auth.requireAuth().user.id
+                )
             })
     }
 
@@ -98,6 +101,32 @@ export class UpgradeController {
             .effect(function* ({ input }) {
                 const upgrade = yield* UpgradeService
                 return yield* upgrade.rollback(input.operationId, input.confirm)
+            })
+    }
+
+    @Implement(contract.preflight)
+    preflight() {
+        return procedure(contract.preflight)
+            .use(requireAuth())
+            .use(requirePlatformRole([...UPGRADE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const upgrade = yield* UpgradeService
+                return yield* upgrade.preflight(input, new Date().toISOString())
+            })
+    }
+
+    @Implement(contract.runs)
+    runs() {
+        return procedure(contract.runs)
+            .use(requireAuth())
+            .use(requirePlatformRole([...UPGRADE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const upgrade = yield* UpgradeService
+                return yield* upgrade.runs(
+                    (input).query.limit
+                )
             })
     }
 }

@@ -1,15 +1,21 @@
-import type {
-    BackupCopySource,
-    BackupDrillResult,
-    BackupEncryptionState,
-    BackupEncryptionStatus,
-    BackupsItem,
-    BackupsStatus,
-    BackupRemoteStatus,
+import {
+    BACKUP_SCHEDULE_INTERVAL_MAX_SECONDS,
+    BACKUP_SCHEDULE_INTERVAL_MIN_SECONDS,
+    BACKUP_SCHEDULE_RETENTION_MAX,
+    BACKUP_SCHEDULE_RETENTION_MIN,
+    type BackupCopySource,
+    type BackupDrillResult,
+    type BackupEncryptionState,
+    type BackupEncryptionStatus,
+    type BackupsItem,
+    type BackupsRun,
+    type BackupsSchedule,
+    type BackupsStatus,
+    type BackupRemoteStatus,
 } from '@deployer/bff-contracts'
 
 export interface BackupStatusMark {
-    tone: 'live' | 'motion' | 'fault'
+    tone: 'live' | 'motion' | 'fault' | 'idle'
     word: string
 }
 
@@ -272,4 +278,143 @@ export function drillDetail(result: BackupDrillResult | null): string | null {
         return `${String(result.fileCount)} ${result.fileCount === 1 ? 'file' : 'files'}`
     }
     return null
+}
+
+// ─── The control plane's own schedule and attempt ledger ───────────────────
+
+/** The bounds the contract and the schedule table agree on. */
+export const SCHEDULE_INTERVAL_MIN_SECONDS =
+    BACKUP_SCHEDULE_INTERVAL_MIN_SECONDS
+export const SCHEDULE_INTERVAL_MAX_SECONDS =
+    BACKUP_SCHEDULE_INTERVAL_MAX_SECONDS
+export const SCHEDULE_RETENTION_MIN = BACKUP_SCHEDULE_RETENTION_MIN
+export const SCHEDULE_RETENTION_MAX = BACKUP_SCHEDULE_RETENTION_MAX
+
+/** The five cadences the panel offers, in seconds. */
+export const SCHEDULE_INTERVALS = [
+    { value: 3_600, label: '1 hour' },
+    { value: 21_600, label: '6 hours' },
+    { value: 43_200, label: '12 hours' },
+    { value: 86_400, label: '1 day' },
+    { value: 604_800, label: '7 days' },
+] as const
+
+const INTERVAL_LABELS = new Map<number, string>(
+    SCHEDULE_INTERVALS.map((entry) => [entry.value, entry.label] as const)
+)
+
+/**
+ * A stored cadence as words. A value the panel does not offer (set through the
+ * API or seeded by an operator) is named honestly instead of rounded to a
+ * neighbour the operator did not choose.
+ */
+export function scheduleIntervalLabel(seconds: number): string {
+    return INTERVAL_LABELS.get(seconds) ?? `Every ${String(seconds)} seconds`
+}
+
+/**
+ * The next attempt the stored schedule implies.
+ *
+ * `Disabled` comes from `enabled`, never from a missing date: a disabled row and
+ * an enabled row whose first tick has not been planned are different facts.
+ */
+export function nextRunLabel(
+    schedule: Pick<BackupsSchedule, 'enabled' | 'nextRunAt'>
+): string {
+    if (!schedule.enabled) return 'Disabled'
+    return schedule.nextRunAt ?? 'Due on the next tick'
+}
+
+export interface ScheduleValidationIssue {
+    field: 'intervalSeconds' | 'retentionKeep'
+    message: string
+}
+
+/**
+ * The bounds the Save button enforces before the request.
+ *
+ * The contract and the table enforce the same range; checking here keeps an
+ * impossible value from ever being sent and names which field to fix.
+ */
+export function scheduleValidation(input: {
+    readonly intervalSeconds: number
+    readonly retentionKeep: number
+}): ScheduleValidationIssue[] {
+    const issues: ScheduleValidationIssue[] = []
+    if (
+        !Number.isSafeInteger(input.intervalSeconds) ||
+        input.intervalSeconds < SCHEDULE_INTERVAL_MIN_SECONDS ||
+        input.intervalSeconds > SCHEDULE_INTERVAL_MAX_SECONDS
+    ) {
+        issues.push({
+            field: 'intervalSeconds',
+            message: `Choose an interval between ${String(SCHEDULE_INTERVAL_MIN_SECONDS)} seconds and 31 days.`,
+        })
+    }
+    if (
+        !Number.isSafeInteger(input.retentionKeep) ||
+        input.retentionKeep < SCHEDULE_RETENTION_MIN ||
+        input.retentionKeep > SCHEDULE_RETENTION_MAX
+    ) {
+        issues.push({
+            field: 'retentionKeep',
+            message: `Keep between ${String(SCHEDULE_RETENTION_MIN)} and ${String(SCHEDULE_RETENTION_MAX)} completed backups.`,
+        })
+    }
+    return issues
+}
+
+export interface SchedulerCredentialState {
+    ready: boolean
+    tone: 'live' | 'idle'
+    word: string
+    detail: string
+}
+
+/**
+ * Whether a scheduled tick can authenticate at all.
+ *
+ * The scheduler is a background fiber with no request session. Without the
+ * BFF's background key the runtime refuses the call, so the panel must say so
+ * before the first failed tick — and must not imply the schedule is broken when
+ * only its credential is missing. Manual backups are unaffected.
+ */
+export function schedulerCredentialState(
+    schedule: Pick<BackupsSchedule, 'backgroundCredentialConfigured'>
+): SchedulerCredentialState {
+    if (schedule.backgroundCredentialConfigured) {
+        return {
+            ready: true,
+            tone: 'live',
+            word: 'Ready',
+            detail: 'The scheduler has a background credential for runtime calls.',
+        }
+    }
+    return {
+        ready: false,
+        tone: 'idle',
+        word: 'Not configured',
+        detail: 'The scheduler has no background credential (OBSERVABILITY_BACKGROUND_API_KEY). Scheduled runs will be refused until it is set for the BFF; manual backups use your own session and still work.',
+    }
+}
+
+/** The ledger's status words; `running` is a tick in flight, not a failure. */
+export function runStatusMark(status: BackupsRun['status']): BackupStatusMark {
+    if (status === 'completed') return { tone: 'live', word: 'Completed' }
+    if (status === 'failed') return { tone: 'fault', word: 'Failed' }
+    return { tone: 'motion', word: 'Running' }
+}
+
+/** `Scheduled` / `Manual`, as the ledger's trigger column. */
+export function runTriggerLabel(trigger: BackupsRun['trigger']): string {
+    return trigger === 'scheduled' ? 'Scheduled' : 'Manual'
+}
+
+/** A drill that was not requested is not a passed drill. */
+export function runDrillMark(
+    status: BackupsRun['drillStatus']
+): BackupStatusMark {
+    if (status === 'passed') return { tone: 'live', word: 'Passed' }
+    if (status === 'failed') return { tone: 'fault', word: 'Failed' }
+    return { tone: 'idle', word: 'Not requested' }
 }

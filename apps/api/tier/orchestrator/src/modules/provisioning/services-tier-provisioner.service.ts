@@ -594,6 +594,57 @@ class ServicesTierProvisionerImpl {
                 env.push(`${name}=${value}`)
         }
 
+        // ── THE BACKGROUND CREDENTIAL AND THE BACKUP POLICY ──────────────────
+        // C04: the BFF's scheduled platform backup is a background fiber with no
+        // AsyncLocalStorage session, so its only identity is the background key.
+        // The runtime is the only actor that writes platform archives, so the
+        // destination/encryption policy and the reachable database network must
+        // reach IT. A swarm task inherits nothing from the compose project.
+        if (app.name === this.serviceName('bff')) {
+            const backgroundKey =
+                process.env.OBSERVABILITY_BACKGROUND_API_KEY?.trim()
+            if (backgroundKey !== undefined && backgroundKey !== '') {
+                env.push(`OBSERVABILITY_BACKGROUND_API_KEY=${backgroundKey}`)
+            }
+        }
+        if (app.name === this.serviceName('runtime')) {
+            const backupKeys = [
+                'BACKUP_S3_ENDPOINT',
+                'BACKUP_S3_REGION',
+                'BACKUP_S3_BUCKET',
+                'BACKUP_S3_ACCESS_KEY_ID',
+                'BACKUP_S3_SECRET_ACCESS_KEY',
+                'BACKUP_S3_SESSION_TOKEN',
+                'BACKUP_S3_PREFIX',
+                'BACKUP_S3_FORCE_PATH_STYLE',
+                'BACKUP_S3_SECONDARY_ENDPOINT',
+                'BACKUP_S3_SECONDARY_REGION',
+                'BACKUP_S3_SECONDARY_BUCKET',
+                'BACKUP_S3_SECONDARY_ACCESS_KEY_ID',
+                'BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY',
+                'BACKUP_S3_SECONDARY_SESSION_TOKEN',
+                'BACKUP_S3_SECONDARY_PREFIX',
+                'BACKUP_S3_SECONDARY_FORCE_PATH_STYLE',
+                'BACKUP_ENCRYPTION_KEY',
+                'BACKUP_ENCRYPTION_KDF_SECRET',
+                'BACKUP_ENCRYPTION_KEYS',
+                'BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION',
+                'PLATFORM_DB_BACKUP_KEEP',
+            ] as const
+            for (const name of backupKeys) {
+                const value = process.env[name]?.trim()
+                if (value !== undefined && value !== '') {
+                    env.push(`${name}=${value}`)
+                }
+            }
+            // The swarm database is the overlay, not the compose bridge.
+            env.push(`PLATFORM_DB_BACKUP_NETWORK=${this.platformNetworkName()}`)
+            // The stored schedule is the one scheduler; leave the runtime's
+            // environment-first loop disabled so two dumps are not taken.
+            env.push('PLATFORM_DB_BACKUP_INTERVAL_SECONDS=0')
+            env.push('PLATFORM_DB_BACKUP_DRILL_AFTER=false')
+        }
+
         // ── WHETHER THE DASHBOARD IS A SUPERVISED SERVICE AT ALL ─────────────
         // Both flags travel TOGETHER, because they are two halves of one decision and
         // the BFF reads them in a fixed order:

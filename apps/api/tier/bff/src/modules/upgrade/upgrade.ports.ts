@@ -17,6 +17,20 @@ export class UpgradeClientsPort extends Context.Service<
 >()('bff/UpgradeClientsPort') {}
 
 /**
+ * The long-deadline client used for the pre-upgrade platform backup.
+ *
+ * A `pg_dump` is not a read: a normal registry deadline would cancel it
+ * mid-dump and leave a half-written archive. This is a separate registry
+ * instance with a 15-minute deadline, built from the same options, so the
+ * caller's ALS identity still rides on every call. It exists for exactly one
+ * call (`runtime platformDbBackupContract.create`) in `begin`.
+ */
+export class UpgradeBackupClientsPort extends Context.Service<
+    UpgradeBackupClientsPort,
+    Pick<ServiceClientRegistry, 'effectFor'>
+>()('bff/UpgradeBackupClientsPort') {}
+
+/**
  * The environment reads the update check needs.
  *
  * `DEPLOYER_RELEASE_VERSION` is the exact release the running image was built

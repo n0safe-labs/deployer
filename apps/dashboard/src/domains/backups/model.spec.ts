@@ -16,6 +16,13 @@ import {
     drillStatus,
     encryptionKeyStatus,
     lastCompletedBackup,
+    nextRunLabel,
+    runDrillMark,
+    runStatusMark,
+    runTriggerLabel,
+    scheduleIntervalLabel,
+    scheduleValidation,
+    schedulerCredentialState,
     shortChecksum,
     sortBackupsNewestFirst,
     sourceDestinationLabel,
@@ -311,5 +318,94 @@ describe('the backups screen model', () => {
                 fileCount: 3,
             })
         ).toBe('3 files')
+    })
+})
+
+describe('the platform backup schedule model', () => {
+    it('names the five offered cadences and does not round an unknown one', () => {
+        expect(scheduleIntervalLabel(3_600)).toBe('1 hour')
+        expect(scheduleIntervalLabel(21_600)).toBe('6 hours')
+        expect(scheduleIntervalLabel(43_200)).toBe('12 hours')
+        expect(scheduleIntervalLabel(86_400)).toBe('1 day')
+        expect(scheduleIntervalLabel(604_800)).toBe('7 days')
+        expect(scheduleIntervalLabel(900)).toBe('Every 900 seconds')
+    })
+
+    it('reads the next run from enabled plus nextRunAt, never from the archive list', () => {
+        expect(nextRunLabel({ enabled: false, nextRunAt: null })).toBe(
+            'Disabled'
+        )
+        expect(nextRunLabel({ enabled: true, nextRunAt: null })).toBe(
+            'Due on the next tick'
+        )
+        expect(
+            nextRunLabel({
+                enabled: true,
+                nextRunAt: '2026-01-02T00:00:00.000Z',
+            })
+        ).toBe('2026-01-02T00:00:00.000Z')
+    })
+
+    it('rejects an interval or retention value outside the stored bounds', () => {
+        expect(
+            scheduleValidation({
+                intervalSeconds: 86_400,
+                retentionKeep: 7,
+            })
+        ).toEqual([])
+        const tooFast = scheduleValidation({
+            intervalSeconds: 299,
+            retentionKeep: 7,
+        })
+        expect(tooFast).toHaveLength(1)
+        expect(tooFast[0]?.field).toBe('intervalSeconds')
+        const tooMany = scheduleValidation({
+            intervalSeconds: 86_400,
+            retentionKeep: 101,
+        })
+        expect(tooMany[0]?.field).toBe('retentionKeep')
+        expect(
+            scheduleValidation({
+                intervalSeconds: Number.NaN,
+                retentionKeep: 0,
+            })
+        ).toHaveLength(2)
+    })
+
+    it('calls the scheduler ready only when the background credential exists', () => {
+        expect(
+            schedulerCredentialState({
+                backgroundCredentialConfigured: true,
+            })
+        ).toMatchObject({ ready: true, tone: 'live', word: 'Ready' })
+        const missing = schedulerCredentialState({
+            backgroundCredentialConfigured: false,
+        })
+        expect(missing.ready).toBe(false)
+        expect(missing.detail).toContain('OBSERVABILITY_BACKGROUND_API_KEY')
+        expect(missing.detail).toContain('manual backups')
+    })
+
+    it('marks an attempt without calling a running row or a skipped drill a failure', () => {
+        expect(runStatusMark('running')).toEqual({
+            tone: 'motion',
+            word: 'Running',
+        })
+        expect(runStatusMark('completed')).toEqual({
+            tone: 'live',
+            word: 'Completed',
+        })
+        expect(runStatusMark('failed')).toEqual({
+            tone: 'fault',
+            word: 'Failed',
+        })
+        expect(runTriggerLabel('scheduled')).toBe('Scheduled')
+        expect(runTriggerLabel('manual')).toBe('Manual')
+        expect(runDrillMark('not-requested')).toEqual({
+            tone: 'idle',
+            word: 'Not requested',
+        })
+        expect(runDrillMark('passed').tone).toBe('live')
+        expect(runDrillMark('failed').tone).toBe('fault')
     })
 })

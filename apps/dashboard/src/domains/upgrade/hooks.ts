@@ -2,11 +2,19 @@
 
 import { useEffect } from 'react'
 
+import type { UpgradeChannel } from '@deployer/bff-contracts'
+
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { applyBody, beginBody, planBody, rollbackBody } from './model'
+import {
+    applyBody,
+    beginBody,
+    planBody,
+    preflightReadyCopy,
+    rollbackBody,
+} from './model'
 
 /**
  * How often an open upgrade screen re-reads the release channel documents.
@@ -35,7 +43,7 @@ export function useUpgradeStatus(enabled = true) {
 }
 
 /**
- * The advisory update check: stable and beta, with the releases between the
+ * The advisory update check: stable and canary, with the releases between the
  * running version and the newest one. A failure to read a release document is
  * part of the answer (`warnings`/`source`), so this query only errors when the
  * BFF itself cannot answer.
@@ -61,12 +69,47 @@ export function useUpgradeUpdates(enabled = true) {
     return query
 }
 
+/**
+ * The control plane's recorded history. It is read when the screen opens and
+ * after every mutation that can add or change a row; it never polls.
+ */
+export function useUpgradeRuns(limit = 10, enabled = true) {
+    return useQuery({
+        ...orpc.upgrade.runs.queryOptions({
+            input: { query: { limit } },
+        }),
+        enabled,
+        staleTime: 15_000,
+    })
+}
+
+/**
+ * Run the advisory preflight. POST because it reads release documents and the
+ * database, but it records nothing; the button says "Run preflight", not
+ * "Verify node", because images and disk stay unknown here.
+ */
+export function useUpgradePreflight() {
+    return useMutationToast({
+        label: 'Run preflight',
+        success: (report) => preflightReadyCopy(report),
+        mutationFn: (input: {
+            readonly channel: UpgradeChannel
+            readonly targetVersion?: string
+        }) => orpcClient.upgrade.preflight(input),
+    })
+}
+
 export function usePlanUpgrade() {
     return useMutationToast({
         label: 'Plan upgrade',
         success: (plan) => `Upgrade plan ${plan.planId} recorded`,
-        mutationFn: () => orpcClient.upgrade.plan(planBody()),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.updates.key()],
+        mutationFn: (channel: UpgradeChannel) =>
+            orpcClient.upgrade.plan(planBody(channel)),
+        invalidate: [
+            orpc.upgrade.status.key(),
+            orpc.upgrade.runs.key(),
+            orpc.upgrade.updates.key(),
+        ],
     })
 }
 
@@ -79,7 +122,7 @@ export function useBeginUpgrade() {
                 : `Upgrade operation ${status.operationId} begun`,
         mutationFn: (planId: string) =>
             orpcClient.upgrade.begin(beginBody(planId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.updates.key()],
+        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
     })
 }
 
@@ -89,7 +132,7 @@ export function useApplyUpgrade() {
         success: (status) => `Upgrade is ${status.status}`,
         mutationFn: (operationId: string) =>
             orpcClient.upgrade.apply(applyBody(operationId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.updates.key()],
+        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
     })
 }
 
@@ -99,6 +142,6 @@ export function useRollbackUpgrade() {
         success: (status) => `Upgrade is ${status.status}`,
         mutationFn: (operationId: string) =>
             orpcClient.upgrade.rollback(rollbackBody(operationId)),
-        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.updates.key()],
+        invalidate: [orpc.upgrade.status.key(), orpc.upgrade.runs.key()],
     })
 }

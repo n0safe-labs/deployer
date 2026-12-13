@@ -1,11 +1,14 @@
 'use client'
 
-import { Play, RefreshCw, Rocket, Undo2 } from 'lucide-react'
+import { Play, RefreshCw, Rocket, ShieldCheck, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
     UpgradeChannel,
     UpgradePlan,
+    UpgradePreflight,
+    UpgradeRunRecord,
+    UpgradeStatus,
     UpgradeStep,
 } from '@deployer/bff-contracts'
 import {
@@ -20,6 +23,7 @@ import {
     ProgressBar,
     ReadError,
     StatusMark,
+    TextInput,
     Time,
 } from '@deployer/ui/dashboard'
 
@@ -28,20 +32,32 @@ import {
     useBeginUpgrade,
     usePlanUpgrade,
     useRollbackUpgrade,
+    useUpgradePreflight,
+    useUpgradeRuns,
     useUpgradeStatus,
     useUpgradeUpdates,
 } from '@/domains/upgrade/hooks'
 import {
+    UPGRADE_CHANNELS,
     actionLabel,
     completedSteps,
     confirmationFor,
     isUpgradeForbidden,
     isUpgradeOperator,
     plannedRunHasNoPlan,
+    preflightChecksView,
+    preflightReadyCopy,
+    preflightSummary,
+    runAttemptsLabel,
+    runBackupLabel,
+    runChannelLabel,
+    runOriginLabel,
     statusVersionLabel,
     stepProgress,
     updateSourceLabel,
     upgradeActions,
+    upgradeChannelDescription,
+    upgradeStepMark,
     upgradeStatusMark,
     type UpgradeIntent,
 } from '@/domains/upgrade/model'
@@ -51,16 +67,16 @@ import { useSession } from '@/lib/auth'
  * Platform upgrade.
  *
  * ── WHAT THIS PAGE CAN AND CANNOT DO ───────────────────────────────────────
- * The orchestrator owns the journal and the coordinator. The console can record a
- * plan, begin it and then apply the operation the coordinator issued. It cannot
- * resolve a release, verify a backup, pull images or replace the orchestrator:
- * `deployer upgrade` (the CLI/release path) owns those steps. Apply therefore
- * refuses unless the orchestrator already runs the target release and every
- * planned image is present.
+ * The orchestrator owns the journal and the coordinator. The console can run
+ * the preflight it can actually prove, record a plan, take the platform backup
+ * and then apply the operation the coordinator issued. It cannot read the
+ * node's image store or filesystem, and it does not replace the orchestrator:
+ * `deployer upgrade` (the CLI/release path) owns what happens outside the tier.
+ * The preflight says which checks are unknown instead of drawing them green.
  *
- * The orchestrator exposes no upgrade stream, no channel list and no changelog.
- * Status is read on demand and reread every five seconds only while a run is in
- * flight; the page says "not exposed" rather than inventing either.
+ * The orchestrator exposes no upgrade stream. Status is read on demand and
+ * reread after every mutation; the page says "not exposed" rather than
+ * inventing one.
  */
 export default function UpgradePage() {
     const { data: session } = useSession()
@@ -71,11 +87,16 @@ export default function UpgradePage() {
     const canRead = operator || permissionChecked
     const statusQuery = useUpgradeStatus(canRead)
     const updatesQuery = useUpgradeUpdates(canRead)
+    const runsQuery = useUpgradeRuns(10, canRead)
     const status = statusQuery.data ?? null
     const updates = updatesQuery.data ?? null
+    const runs = runsQuery.data?.runs ?? []
     const [plan, setPlan] = useState<UpgradePlan | null>(null)
+    const [plannedChannel, setPlannedChannel] =
+        useState<UpgradeChannel>('stable')
     const [pending, setPending] = useState<UpgradeIntent | null>(null)
     const [channel, setChannel] = useState<UpgradeChannel>('stable')
+    const [targetVersion, setTargetVersion] = useState('')
     const channelState =
         updates?.channels.find((entry) => entry.channel === channel) ?? null
 
@@ -83,6 +104,7 @@ export default function UpgradePage() {
     const beginMutation = useBeginUpgrade()
     const applyMutation = useApplyUpgrade()
     const rollbackMutation = useRollbackUpgrade()
+    const preflightMutation = useUpgradePreflight()
     const mutationPending =
         planMutation.pending ||
         beginMutation.pending ||
@@ -98,12 +120,18 @@ export default function UpgradePage() {
     const progress = status === null ? null : stepProgress(status.steps)
     const mark = status === null ? null : upgradeStatusMark(status.status)
     const planAction = actions.find((action) => action.kind === 'plan')
+    const preflight =
+        preflightMutation.data ?? plan?.preflight ?? status?.preflight ?? null
+    const currentRun = findCurrentRun(status, plan, runs)
+    const checks = preflight === null ? [] : preflightChecksView(preflight)
+    const preflightMark = preflightMarkFor(preflight)
 
     async function runPending() {
         if (pending === null) return
         if (pending.kind === 'plan') {
-            const created = await planMutation.mutateAsync()
+            const created = await planMutation.mutateAsync(channel)
             setPlan(created)
+            setPlannedChannel(channel)
         } else if (pending.kind === 'begin') {
             await beginMutation.mutateAsync(pending.planId)
         } else if (pending.kind === 'apply') {
@@ -114,19 +142,31 @@ export default function UpgradePage() {
         setPending(null)
     }
 
+    function runPreflight() {
+        preflightMutation.mutate({
+            channel,
+            ...(targetVersion.trim().length === 0
+                ? {}
+                : { targetVersion: targetVersion.trim() }),
+        })
+    }
+
     return (
         <PageFrame>
             <PageHeader
                 title="Upgrade"
-                description="The orchestrator’s upgrade journal: plan, begin and apply the operation it issued, or roll a failed run back. Release resolution, image pulls and the orchestrator replacement stay with the release/CLI path."
+                description="The control plane’s upgrade record: run the preflight, plan, begin with a platform backup, then apply the operation the orchestrator issued. Release resolution and image pulls stay with the release/CLI path."
                 actions={
                     <>
                         <Button
                             variant="secondary"
                             onClick={() => {
                                 void statusQuery.refetch()
+                                void runsQuery.refetch()
                             }}
-                            loading={statusQuery.isFetching}
+                            loading={
+                                statusQuery.isFetching || runsQuery.isFetching
+                            }
                             disabled={!operator}
                         >
                             <RefreshCw aria-hidden />
@@ -215,7 +255,7 @@ export default function UpgradePage() {
                     <Panel
                         title="Current run"
                         meta={<StatusMark tone={mark.tone} word={mark.word} />}
-                        description="The coordinator’s latest journal row. A status read names the latest run; the plan id and image map are only in the plan response."
+                        description="The control plane’s latest recorded run. A status read names the latest run; the plan id and image map are only in the plan response."
                         padded
                     >
                         <KeyValueList
@@ -246,6 +286,58 @@ export default function UpgradePage() {
                                     mono: true,
                                 },
                                 {
+                                    label: 'Backup',
+                                    value:
+                                        status.backupId === null
+                                            ? 'No verified backup recorded'
+                                            : status.backupId,
+                                    mono: status.backupId !== null,
+                                },
+                                ...(status.backupVerifiedAt === null
+                                    ? []
+                                    : [
+                                          {
+                                              label: 'Backup verified',
+                                              value: (
+                                                  <Time
+                                                      value={
+                                                          status.backupVerifiedAt
+                                                      }
+                                                  />
+                                              ),
+                                          },
+                                      ]),
+                                ...(currentRun === null
+                                    ? []
+                                    : [
+                                          {
+                                              label: 'Attempts',
+                                              value: runAttemptsLabel(
+                                                  currentRun.attempts
+                                              ),
+                                          },
+                                          {
+                                              label: 'Recorded',
+                                              value: (
+                                                  <span className="flex flex-wrap gap-2">
+                                                      <Time
+                                                          value={
+                                                              currentRun.createdAt
+                                                          }
+                                                      />
+                                                      <span className="text-muted-foreground">
+                                                          updated{' '}
+                                                          <Time
+                                                              value={
+                                                                  currentRun.updatedAt
+                                                              }
+                                                          />
+                                                      </span>
+                                                  </span>
+                                              ),
+                                          },
+                                      ]),
+                                {
                                     label: 'Detail',
                                     value: status.detail ?? 'No detail',
                                 },
@@ -271,8 +363,8 @@ export default function UpgradePage() {
                                 <p className="text-muted-foreground text-xs">
                                     {String(completedSteps(status.steps))} of{' '}
                                     {String(status.steps.length)} steps done.
-                                    Failed and rolled-back runs have no stage
-                                    history, so no percentage is drawn for them.
+                                    Failed, rolled-back and unknown stages have
+                                    no determinate percentage, so none is drawn.
                                 </p>
                             </div>
                         )}
@@ -342,13 +434,149 @@ export default function UpgradePage() {
 
                     <Panel
                         title="Ordered steps"
-                        description="The canonical order from the coordinator’s status enum. A failed or rolled-back run replaces its stage with the terminal status, so those steps are shown as unknown rather than guessed."
+                        description="The canonical order from the coordinator’s status enum. A recognised failure code marks the failing step; a failed or rolled-back run the console cannot place stays unknown rather than guessed. The backup step is green only when this control plane recorded the backup."
                         padded
                     >
                         <StepList steps={status.steps} />
                     </Panel>
                 </>
             ) : null}
+
+            <Panel
+                title="Preflight"
+                meta={
+                    <StatusMark
+                        tone={preflightMark.tone}
+                        word={preflightMark.word}
+                    />
+                }
+                description="What the control plane can verify before an upgrade. Images and disk belong to the node and the CLI, so they are reported unknown here — never green."
+                actions={
+                    <Button
+                        variant="secondary"
+                        onClick={runPreflight}
+                        loading={preflightMutation.pending}
+                        disabled={!operator || !canRead}
+                    >
+                        <ShieldCheck aria-hidden />
+                        Run preflight
+                    </Button>
+                }
+                padded
+            >
+                {!operator ? (
+                    <p className="text-muted-foreground text-sm">
+                        The preflight is part of the platform-operations
+                        surface. The BFF refuses it for any other role.
+                    </p>
+                ) : null}
+
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-end gap-3">
+                        <div className="space-y-1.5">
+                            <span className="text-muted-foreground text-sm">
+                                Channel
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                                {UPGRADE_CHANNELS.map((entry) => (
+                                    <Button
+                                        key={entry.channel}
+                                        size="sm"
+                                        variant={
+                                            entry.channel === channel
+                                                ? 'primary'
+                                                : 'secondary'
+                                        }
+                                        aria-pressed={entry.channel === channel}
+                                        onClick={() => {
+                                            setChannel(entry.channel)
+                                        }}
+                                        title={entry.description}
+                                    >
+                                        {entry.label}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="min-w-48 space-y-1.5">
+                            <label
+                                className="text-muted-foreground text-sm"
+                                htmlFor="upgrade-target-version"
+                            >
+                                Target version
+                            </label>
+                            <TextInput
+                                id="upgrade-target-version"
+                                value={targetVersion}
+                                placeholder="Newest on the channel"
+                                mono
+                                onChange={(event) => {
+                                    setTargetVersion(event.target.value)
+                                }}
+                            />
+                        </div>
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                        {upgradeChannelDescription(channel)}
+                    </p>
+
+                    {preflight === null ? (
+                        <EmptyState
+                            title="No preflight yet"
+                            hint="Run the preflight to record the version and migration comparison. Images and disk stay unknown: the control plane cannot read the node."
+                        />
+                    ) : (
+                        <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <StatusMark
+                                    tone={preflightMark.tone}
+                                    word={preflightMark.word}
+                                />
+                                <span className="text-muted-foreground text-xs">
+                                    {preflightSummary(preflight)}
+                                </span>
+                            </div>
+                            <p className="text-muted-foreground text-sm">
+                                {preflightReadyCopy(preflight)}
+                            </p>
+                            <ul className="divide-border divide-y rounded-lg border">
+                                {checks.map((check) => (
+                                    <li
+                                        key={check.id}
+                                        className="space-y-1 px-3 py-3"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="font-medium">
+                                                {check.label}
+                                            </span>
+                                            <StatusMark
+                                                tone={check.tone}
+                                                word={check.word}
+                                            />
+                                        </div>
+                                        <p className="text-muted-foreground text-sm">
+                                            {check.detail}
+                                        </p>
+                                        {check.fix === null ? null : (
+                                            <p className="text-sm">
+                                                <span className="text-muted-foreground">
+                                                    Fix:{' '}
+                                                </span>
+                                                {check.fix}
+                                            </p>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="text-muted-foreground text-xs">
+                                Checked <Time value={preflight.checkedAt} />.
+                                The CLI preflight on the node checks images and
+                                disk; this console does not claim it did.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            </Panel>
 
             <Panel
                 title="Latest plan"
@@ -385,6 +613,10 @@ export default function UpgradePage() {
                                     mono: true,
                                 },
                                 {
+                                    label: 'Channel',
+                                    value: plannedChannel,
+                                },
+                                {
                                     label: 'Current version',
                                     value:
                                         plan.currentVersion ?? 'Not reported',
@@ -403,6 +635,28 @@ export default function UpgradePage() {
                                 },
                             ]}
                         />
+
+                        {plan.preflight === null ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="This plan carries no preflight"
+                            >
+                                The plan was recorded without a persisted
+                                preflight, so the version and migration checks
+                                are unknown for it. Run the preflight before
+                                applying.
+                            </InlineAlert>
+                        ) : (
+                            <div className="space-y-1 text-sm">
+                                <p className="font-medium">
+                                    Preflight at plan time
+                                </p>
+                                <p className="text-muted-foreground">
+                                    {preflightSummary(plan.preflight)} —{' '}
+                                    {preflightReadyCopy(plan.preflight)}
+                                </p>
+                            </div>
+                        )}
 
                         {plan.images.length === 0 ? (
                             <InlineAlert
@@ -447,6 +701,41 @@ export default function UpgradePage() {
 
                         <StepList steps={plan.steps} />
                     </div>
+                )}
+            </Panel>
+
+            <Panel
+                title="Recent runs"
+                description="The control plane’s durable history, newest first. A run started by the CLI is mirrored here with no channel; its backup step stays unknown because this console did not verify it."
+                padded
+            >
+                {!canRead ? (
+                    <p className="text-muted-foreground text-sm">
+                        The run history is part of the platform-operations
+                        surface. The BFF refuses it for any other role.
+                    </p>
+                ) : canRead && runsQuery.isError ? (
+                    <ReadError
+                        what="the recorded upgrade runs"
+                        onRetry={() => {
+                            void runsQuery.refetch()
+                        }}
+                    />
+                ) : runsQuery.isPending ? (
+                    <p className="text-muted-foreground text-sm">
+                        Reading the recorded upgrade runs…
+                    </p>
+                ) : runs.length === 0 ? (
+                    <EmptyState
+                        title="No runs recorded"
+                        hint="Nothing has been planned or observed since this control plane started keeping history."
+                    />
+                ) : (
+                    <ul className="divide-border divide-y rounded-lg border">
+                        {runs.map((run) => (
+                            <RunRow key={run.id} run={run} />
+                        ))}
+                    </ul>
                 )}
             </Panel>
 
@@ -505,12 +794,7 @@ export default function UpgradePage() {
                 {updates !== null ? (
                     <div className="space-y-4">
                         <div className="flex flex-wrap items-center gap-2">
-                            {(
-                                [
-                                    { channel: 'stable', label: 'Stable' },
-                                    { channel: 'beta', label: 'Beta' },
-                                ] as const
-                            ).map((entry) => (
+                            {UPGRADE_CHANNELS.map((entry) => (
                                 <Button
                                     key={entry.channel}
                                     size="sm"
@@ -519,9 +803,11 @@ export default function UpgradePage() {
                                             ? 'primary'
                                             : 'secondary'
                                     }
+                                    aria-pressed={entry.channel === channel}
                                     onClick={() => {
                                         setChannel(entry.channel)
                                     }}
+                                    title={entry.description}
                                 >
                                     {entry.label}
                                 </Button>
@@ -538,6 +824,10 @@ export default function UpgradePage() {
                                 Check now
                             </Button>
                         </div>
+
+                        <p className="text-muted-foreground text-xs">
+                            {upgradeChannelDescription(channel)}
+                        </p>
 
                         <KeyValueList
                             items={[
@@ -686,6 +976,14 @@ export default function UpgradePage() {
                 pending={mutationPending}
                 onConfirm={runPending}
             >
+                {pending?.kind === 'begin' ? (
+                    <p className="text-muted-foreground text-sm">
+                        Begin first takes a platform database backup and records
+                        its id on the run. If the backup does not complete, the
+                        upgrade does not begin. This console cannot prove a
+                        backup the runtime did not take.
+                    </p>
+                ) : null}
                 {pending?.kind === 'apply' ? (
                     <p className="text-muted-foreground text-sm">
                         The running version must already be the target and the
@@ -704,6 +1002,72 @@ export default function UpgradePage() {
                 ) : null}
             </ConfirmDialog>
         </PageFrame>
+    )
+}
+
+function findCurrentRun(
+    status: UpgradeStatus | null,
+    plan: UpgradePlan | null,
+    runs: readonly UpgradeRunRecord[]
+): UpgradeRunRecord | null {
+    if (status === null || status.status === 'idle') return null
+    if (status.operationId !== null) {
+        return (
+            runs.find((run) => run.operationId === status.operationId) ?? null
+        )
+    }
+    if (plan !== null) {
+        return runs.find((run) => run.planId === plan.planId) ?? null
+    }
+    return (
+        runs.find(
+            (run) =>
+                run.operationId === null &&
+                run.targetVersion === status.targetVersion &&
+                run.status === status.status
+        ) ?? null
+    )
+}
+
+function preflightMarkFor(preflight: UpgradePreflight | null): {
+    tone: 'idle' | 'motion' | 'live' | 'fault'
+    word: string
+} {
+    if (preflight === null) return { tone: 'idle', word: 'Not run' }
+    if (preflight.targetVersion === null) {
+        return { tone: 'idle', word: 'No target' }
+    }
+    if (preflight.checks.some((check) => check.outcome === 'failed')) {
+        return { tone: 'fault', word: 'Failed' }
+    }
+    if (!preflight.ready) {
+        return { tone: 'idle', word: 'Not verified' }
+    }
+    if (preflight.checks.some((check) => check.outcome === 'unknown')) {
+        return { tone: 'idle', word: 'Ready with unknowns' }
+    }
+    return { tone: 'live', word: 'Ready' }
+}
+
+function RunRow({ run }: { run: UpgradeRunRecord }) {
+    const mark = upgradeStatusMark(run.status)
+    return (
+        <li className="space-y-1 px-3 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">
+                    {run.currentVersion ?? 'Unknown'} → {run.targetVersion}
+                </span>
+                <StatusMark tone={mark.tone} word={mark.word} />
+            </div>
+            <p className="text-muted-foreground text-xs">
+                {runChannelLabel(run)} · {runOriginLabel(run)} ·{' '}
+                {runAttemptsLabel(run.attempts)} · {runBackupLabel(run)} ·{' '}
+                <Time value={run.createdAt} />
+            </p>
+            {run.detail === null ? null : (
+                <p className="text-sm">{run.detail}</p>
+            )}
+        </li>
     )
 }
 
@@ -729,7 +1093,7 @@ function StepList({ steps }: { steps: readonly UpgradeStep[] }) {
     return (
         <ol className="space-y-3">
             {steps.map((step, index) => {
-                const state = stepState(step)
+                const state = upgradeStepMark(step.state)
                 return (
                     <li key={step.id} className="flex items-start gap-3">
                         <span className="text-muted-foreground w-5 shrink-0 pt-0.5 text-right font-mono text-xs">
@@ -749,14 +1113,4 @@ function StepList({ steps }: { steps: readonly UpgradeStep[] }) {
             })}
         </ol>
     )
-}
-
-function stepState(step: UpgradeStep): {
-    tone: 'idle' | 'motion' | 'live' | 'fault'
-    word: string
-} {
-    if (step.state === 'done') return { tone: 'live', word: 'Done' }
-    if (step.state === 'active') return { tone: 'motion', word: 'In progress' }
-    if (step.state === 'unknown') return { tone: 'idle', word: 'Unknown' }
-    return { tone: 'idle', word: 'Pending' }
 }

@@ -4,12 +4,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import type { PlatformDbBackup } from '@deployer/runtime-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { BackupsClientsPort } from '../backups.ports'
+import { BackupRunRepository } from '../repositories/backup-run.repository'
 
+import { BackupScheduleService } from './backup-schedule.service'
 import { BackupsService } from './backups.service'
 
 const BACKUP_ID = '33333333-3333-4333-8333-333333333333'
+const RUN_ID = '55555555-5555-4555-8555-555555555555'
 const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 
 const backup = (
@@ -56,14 +60,34 @@ const backup = (
 
 const makeService = (runtime: Record<string, unknown>) => {
     const effectFor = vi.fn(() => runtime)
+    const recordManualStart = vi.fn(() => Effect.succeed({ id: RUN_ID }))
+    const recordManualCompletion = vi.fn(() => Effect.void)
+    const recordManualFailure = vi.fn(() => Effect.void)
     const service = provideTo(new BackupsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(BackupsClientsPort, {
                 effectFor,
-            } as never)
+            } as never),
+            Effect.provideService(BackupScheduleService, {
+                recordManualStart,
+                recordManualCompletion,
+                recordManualFailure,
+            } as never),
+            // The ledger methods carry the repository/database requirement in
+            // their shape; the fakes above do no I/O, so the tags only need to
+            // be satisfied for the type, not called.
+            Effect.provideService(BackupRunRepository, {} as never),
+            Effect.provideService(DatabasePort, {} as never)
         )
     )
-    return { service, effectFor, runtime }
+    return {
+        service,
+        effectFor,
+        runtime,
+        recordManualStart,
+        recordManualCompletion,
+        recordManualFailure,
+    }
 }
 
 describe('the backups screen mapping', () => {
@@ -131,9 +155,10 @@ describe('the backups screen mapping', () => {
     })
 
     it('maps the create result to the screen item', async () => {
-        const { service } = makeService({
-            create: vi.fn(() => Effect.succeed(backup())),
-        })
+        const { service, recordManualStart, recordManualCompletion } =
+            makeService({
+                create: vi.fn(() => Effect.succeed(backup())),
+            })
         const result = await Effect.runPromise(service.create())
         expect(result).toMatchObject({
             id: BACKUP_ID,
@@ -143,6 +168,29 @@ describe('the backups screen mapping', () => {
         })
         expect(result.secondary.status).toBe('not-configured')
         expect(result.sourceDestination).toBeNull()
+        expect(recordManualStart).toHaveBeenCalledTimes(1)
+        expect(recordManualCompletion).toHaveBeenCalledWith(RUN_ID, {
+            backupId: BACKUP_ID,
+            sizeBytes: 2048,
+            sha256: SHA,
+        })
+    })
+
+    it('records a failed manual backup and rethrows the runtime refusal', async () => {
+        const refusal = new Error('pg_dump failed')
+        const { service, recordManualFailure, recordManualCompletion } =
+            makeService({
+                create: vi.fn(() => Effect.fail(refusal)),
+            })
+
+        const error = await Effect.runPromise(Effect.flip(service.create()))
+
+        expect(error).toBe(refusal)
+        expect(recordManualFailure).toHaveBeenCalledWith(
+            RUN_ID,
+            'pg_dump failed'
+        )
+        expect(recordManualCompletion).not.toHaveBeenCalled()
     })
 
     it('forwards a download and a restore confirmation unchanged', async () => {

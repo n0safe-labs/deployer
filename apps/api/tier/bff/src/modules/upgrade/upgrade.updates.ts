@@ -1,3 +1,5 @@
+import z from 'zod/v4'
+
 import type {
     UpgradeChannel,
     UpgradeChannelState,
@@ -5,7 +7,6 @@ import type {
     UpgradeUpdateSource,
     UpgradeUpdates,
 } from '@deployer/bff-contracts'
-import z from 'zod/v4'
 
 /**
  * The update check's document reader and reduction.
@@ -53,6 +54,16 @@ const manifestSchema = z.object({
     release: noteSchema.extend({
         channel: z.string().min(1).optional(),
         createdAt: z.string().min(1).optional(),
+        /**
+         * The schema a release was built against. `global` is the latest
+         * migration folder name; the preflight compares it with the database's
+         * applied journal. Older documents may omit it, which stays unknown.
+         */
+        schema: z
+            .object({
+                global: z.string().min(1),
+            })
+            .optional(),
     }),
 })
 
@@ -68,6 +79,15 @@ export type UpgradeSourceFailure = {
     readonly reason: string
 }
 
+/** One release as the preflight needs it: a version and the schema it carries. */
+export type UpgradeTargetRelease = {
+    readonly version: string
+    readonly channel: UpgradeChannel
+    /** `release.schema.global`, when the document is a manifest that names it. */
+    readonly schemaGlobal: string | null
+    readonly url: string
+}
+
 export type BuildUpgradeUpdatesInput = {
     readonly currentVersion: string | null
     readonly documents: readonly UpgradeSourceDocument[]
@@ -81,6 +101,8 @@ type ParsedDocument = {
     readonly channel: UpgradeChannel | null
     readonly rawChannel: string
     readonly releases: readonly UpgradeRelease[]
+    /** Only a release manifest names the schema; a channel index does not. */
+    readonly schemaGlobal: string | null
 }
 
 type Semver = {
@@ -150,16 +172,20 @@ export function compareUpgradeVersions(left: string, right: string): number {
           : 1
 }
 
-/** `beta` is the product name for the release tooling's `next` channel. */
+/**
+ * `canary` is the product name for the release tooling's `next` channel; the
+ * legacy `beta` spelling is accepted for documents written before the rename.
+ */
 export function upgradeChannelOfRelease(
     channel: string
 ): UpgradeChannel | null {
     switch (channel) {
         case 'stable':
             return 'stable'
+        case 'canary':
         case 'beta':
         case 'next':
-            return 'beta'
+            return 'canary'
         default:
             return null
     }
@@ -220,6 +246,7 @@ export function parseUpgradeDocument(text: string): ParsedDocument | null {
             channel,
             rawChannel: index.data.channel,
             releases,
+            schemaGlobal: null,
         }
     }
 
@@ -241,7 +268,61 @@ export function parseUpgradeDocument(text: string): ParsedDocument | null {
                     null
             ),
         ],
+        schemaGlobal: manifest.data.release.schema?.global ?? null,
     }
+}
+
+/**
+ * The release a preflight is about: the requested version on the channel, or
+ * the newest one the channel names. A manifest's `release.schema.global` is
+ * carried along because it is the only document that states which migrations
+ * the target expects; a channel index cannot, so the answer stays `null`.
+ *
+ * A manifest wins over a channel index that names the same version: only the
+ * manifest can answer the schema question.
+ */
+export function findUpgradeTargetRelease(
+    documents: readonly UpgradeSourceDocument[],
+    channel: UpgradeChannel,
+    targetVersion: string | null
+): UpgradeTargetRelease | null {
+    const candidates: UpgradeTargetRelease[] = []
+    for (const document of documents) {
+        const parsed = parseUpgradeDocument(document.text)
+        if (parsed?.channel !== channel) continue
+        for (const release of parsed.releases) {
+            candidates.push({
+                version: release.version,
+                channel,
+                schemaGlobal: parsed.schemaGlobal,
+                url: document.url,
+            })
+        }
+    }
+    if (candidates.length === 0) return null
+
+    if (targetVersion !== null) {
+        const exact = candidates.filter(
+            (candidate) => candidate.version === targetVersion
+        )
+        return (
+            exact.find((candidate) => candidate.schemaGlobal !== null) ??
+            exact[0] ??
+            null
+        )
+    }
+
+    const newest = [...candidates].sort((left, right) =>
+        compareUpgradeVersions(right.version, left.version)
+    )[0]
+    if (newest === undefined) return null
+    return (
+        candidates.find(
+            (candidate) =>
+                candidate.version === newest.version &&
+                candidate.schemaGlobal !== null
+        ) ?? newest
+    )
 }
 
 function documentSource(
@@ -315,7 +396,7 @@ export function buildUpgradeUpdates(
         }
         if (entry.channel === null) {
             warnings.push(
-                `The release document at ${document.url} declares channel '${entry.rawChannel}'; this screen offers stable and beta only.`
+                `The release document at ${document.url} declares channel '${entry.rawChannel}'; this screen offers stable and canary only.`
             )
             continue
         }
@@ -346,14 +427,14 @@ export function buildUpgradeUpdates(
 
     const byChannel: Record<UpgradeChannel, UpgradeRelease[]> = {
         stable: [],
-        beta: [],
+        canary: [],
     }
     for (const entry of parsed) {
         if (entry.channel === null) continue
         byChannel[entry.channel].push(...entry.releases)
     }
 
-    for (const channel of ['stable', 'beta'] as const) {
+    for (const channel of ['stable', 'canary'] as const) {
         const releases = byChannel[channel]
         const configured = parsed.some((entry) => entry.channel === channel)
         if (!configured && parsed.length > 0) {
@@ -381,10 +462,10 @@ export function buildUpgradeUpdates(
                 parsed.some((entry) => entry.channel === 'stable')
             ),
             channelState(
-                'beta',
-                byChannel.beta,
+                'canary',
+                byChannel.canary,
                 input.currentVersion,
-                parsed.some((entry) => entry.channel === 'beta')
+                parsed.some((entry) => entry.channel === 'canary')
             ),
         ],
         source: documentSource(

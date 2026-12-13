@@ -9,6 +9,7 @@ import {
     requirePlatformRole,
 } from '@/core/modules/auth/orpc/middlewares'
 
+import { BackupScheduleService } from '../services/backup-schedule.service'
 import { BackupsService } from '../services/backups.service'
 
 /** The existing platform-administration gate; `audit:read` alone is not enough. */
@@ -16,6 +17,9 @@ const PLATFORM_BACKUP_ROLES = ['superAdmin', 'admin', 'operator'] as const
 
 const DELEGATED =
     'the runtime owns the platform database dump, archive volume, retention and restore refusal; the BFF forwards the caller credentials'
+
+const DELEGATED_SCHEDULE =
+    'the BFF stores the control-plane schedule and its attempt ledger in the platform database; the runtime remains the only actor that writes archives, and a scheduled tick is refused when the BFF has no background credential'
 
 const contract = bffContract.backups
 
@@ -60,7 +64,9 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.download(input.params.backupId)
+                return yield* backups.download(
+                    (input).params.backupId
+                )
             })
     }
 
@@ -73,7 +79,7 @@ export class BackupsController {
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
                 return yield* backups.restore(
-                    input.params.backupId,
+                    (input as { params: { backupId: string } }).params.backupId,
                     input.body.confirm
                 )
             })
@@ -87,7 +93,9 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.copy(input.params.backupId)
+                return yield* backups.copy(
+                    (input).params.backupId
+                )
             })
     }
 
@@ -99,7 +107,9 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.drill(input.params.backupId)
+                return yield* backups.drill(
+                    (input).params.backupId
+                )
             })
     }
 
@@ -111,7 +121,57 @@ export class BackupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const backups = yield* BackupsService
-                return yield* backups.delete(input.params.backupId)
+                return yield* backups.delete(
+                    (input).params.backupId
+                )
+            })
+    }
+
+    /** The stored schedule and the scheduler's last observations. */
+    @Implement(contract.schedule)
+    schedule() {
+        return procedure(contract.schedule)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PLATFORM_BACKUP_ROLES]))
+            .use(accessDelegated(DELEGATED_SCHEDULE))
+            .effect(function* () {
+                const schedules = yield* BackupScheduleService
+                return yield* schedules.get()
+            })
+    }
+
+    /**
+     * Replace the schedule.
+     *
+     * The actor is the authenticated user, read here because this layer is the
+     * only one holding the session; the body's values are the whole schedule and
+     * are revalidated by the service, so a direct call cannot widen a bound.
+     */
+    @Implement(contract.updateSchedule)
+    updateSchedule() {
+        return procedure(contract.updateSchedule)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PLATFORM_BACKUP_ROLES]))
+            .use(accessDelegated(DELEGATED_SCHEDULE))
+            .effect(function* ({ context, input }) {
+                const schedules = yield* BackupScheduleService
+                return yield* schedules.update(
+                    input,
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    /** The control plane's attempt ledger, newest first. */
+    @Implement(contract.runs)
+    runs() {
+        return procedure(contract.runs)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PLATFORM_BACKUP_ROLES]))
+            .use(accessDelegated(DELEGATED_SCHEDULE))
+            .effect(function* ({ input }) {
+                const schedules = yield* BackupScheduleService
+                return yield* schedules.listRuns(input.query.limit)
             })
     }
 }
