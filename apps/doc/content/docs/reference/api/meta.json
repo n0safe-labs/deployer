@@ -2,6 +2,7 @@
     "title": "API namespaces",
     "pages": [
         "access",
+        "activity",
         "ai",
         "alerts",
         "audit",
@@ -13,6 +14,7 @@
         "buildServers",
         "cdn",
         "chatops",
+        "comments",
         "config",
         "containers",
         "databases",

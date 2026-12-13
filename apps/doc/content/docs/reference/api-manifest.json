@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 847,
+  "operationCount": 856,
   "namespaces": [
     {
       "namespace": "access",
@@ -365,6 +365,43 @@
           "path": "/access/users/{id}/suspension",
           "summary": "Create a new accessUser",
           "description": "Create a new accessUser in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "activity",
+      "operations": [
+        {
+          "name": "activity.list",
+          "method": "GET",
+          "path": "/activity",
+          "summary": "List bffActivityPages",
+          "description": "Retrieve a list of bffActivityPages",
+          "tags": []
+        },
+        {
+          "name": "activity.watches.list",
+          "method": "GET",
+          "path": "/watches",
+          "summary": "List bffWatchLists",
+          "description": "Retrieve a list of bffWatchLists",
+          "tags": []
+        },
+        {
+          "name": "activity.watches.unwatch",
+          "method": "POST",
+          "path": "/watches/unwatch",
+          "summary": "Create a new bffWatchAck",
+          "description": "Create a new bffWatchAck in the system",
+          "tags": []
+        },
+        {
+          "name": "activity.watches.watch",
+          "method": "POST",
+          "path": "/watches",
+          "summary": "Create a new bffWatchWatch",
+          "description": "Create a new bffWatchWatch in the system",
           "tags": []
         }
       ]
@@ -1614,6 +1651,51 @@
           "path": "/chatops/invocations",
           "summary": "ChatOps invocation audit rows",
           "description": "Retrieve a list of chatopsInvocationss",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "comments",
+      "operations": [
+        {
+          "name": "comments.create",
+          "method": "POST",
+          "path": "/comments",
+          "summary": "Create a new bffComment",
+          "description": "Create a new bffComment in the system",
+          "tags": []
+        },
+        {
+          "name": "comments.history",
+          "method": "GET",
+          "path": "/comments/{commentId}/history",
+          "summary": "Get bffCommentHistory by commentId",
+          "description": "Retrieve a specific bffCommentHistory by their commentId",
+          "tags": []
+        },
+        {
+          "name": "comments.list",
+          "method": "GET",
+          "path": "/comments",
+          "summary": "List bffCommentPages",
+          "description": "Retrieve a list of bffCommentPages",
+          "tags": []
+        },
+        {
+          "name": "comments.remove",
+          "method": "DELETE",
+          "path": "/comments/{commentId}",
+          "summary": "Delete bffCommentRemoved",
+          "description": "Delete a bffCommentRemoved by commentId",
+          "tags": []
+        },
+        {
+          "name": "comments.update",
+          "method": "PUT",
+          "path": "/comments/{commentId}",
+          "summary": "Update an existing bffComment",
+          "description": "Update an existing bffComment in the system",
           "tags": []
         }
       ]

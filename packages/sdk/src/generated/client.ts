@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:a52cdd6cefbcb01a).
- * Operations generated: 842.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:f00d496f329d9298).
+ * Operations generated: 851.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -105,6 +105,14 @@ import type {
     AccessUsersSetRoleResponse,
     AccessUsersSetSuspensionRequest,
     AccessUsersSetSuspensionResponse,
+    ActivityListRequest,
+    ActivityListResponse,
+    ActivityWatchesListRequest,
+    ActivityWatchesListResponse,
+    ActivityWatchesUnwatchRequest,
+    ActivityWatchesUnwatchResponse,
+    ActivityWatchesWatchRequest,
+    ActivityWatchesWatchResponse,
     AiControlResponse,
     AiControlSetRequest,
     AiControlSetResponse,
@@ -342,6 +350,16 @@ import type {
     ChatopsConnectionsListResponse,
     ChatopsInvocationsListRequest,
     ChatopsInvocationsListResponse,
+    CommentsCreateRequest,
+    CommentsCreateResponse,
+    CommentsHistoryRequest,
+    CommentsHistoryResponse,
+    CommentsListRequest,
+    CommentsListResponse,
+    CommentsRemoveRequest,
+    CommentsRemoveResponse,
+    CommentsUpdateRequest,
+    CommentsUpdateResponse,
     ConfigDiffResponse,
     ConfigEffectiveResponse,
     ConfigExportResponse,
@@ -1682,6 +1700,7 @@ export class GeneratedDeployerClient {
     private readonly runtime: GeneratedRuntime
 
     readonly access: AccessNamespace
+    readonly activity: ActivityNamespace
     readonly ai: AiNamespace
     readonly alerts: AlertsNamespace
     readonly audit: AuditNamespace
@@ -1693,6 +1712,7 @@ export class GeneratedDeployerClient {
     readonly buildServers: BuildServersNamespace
     readonly cdn: CdnNamespace
     readonly chatops: ChatopsNamespace
+    readonly comments: CommentsNamespace
     readonly config: ConfigNamespace
     readonly containers: ContainersNamespace
     readonly databases: DatabasesNamespace
@@ -2372,6 +2392,66 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/access/simulate',
                         procedure: 'access.simulate',
                         hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.activity = {
+            watches: {
+                list: (
+                    input?: ActivityWatchesListRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ActivityWatchesListResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/watches',
+                            procedure: 'activity.watches.list',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                watch: (
+                    input: ActivityWatchesWatchRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ActivityWatchesWatchResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate: '/watches',
+                            procedure: 'activity.watches.watch',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+                unwatch: (
+                    input: ActivityWatchesUnwatchRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ActivityWatchesUnwatchResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate: '/watches/unwatch',
+                            procedure: 'activity.watches.unwatch',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+            },
+            list: (
+                input: ActivityListRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ActivityListResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/activity',
+                        procedure: 'activity.list',
+                        hasBody: false,
                     },
                     input,
                     options
@@ -4125,6 +4205,78 @@ export class GeneratedDeployerClient {
                         method: 'GET',
                         pathTemplate: '/chatops/invocations',
                         procedure: 'chatops.invocationsList',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.comments = {
+            list: (
+                input: CommentsListRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<CommentsListResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/comments',
+                        procedure: 'comments.list',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            create: (
+                input: CommentsCreateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<CommentsCreateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/comments',
+                        procedure: 'comments.create',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            update: (
+                input: CommentsUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<CommentsUpdateResponse>(
+                    {
+                        method: 'PUT',
+                        pathTemplate: '/comments/{commentId}',
+                        procedure: 'comments.update',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            remove: (
+                input: CommentsRemoveRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<CommentsRemoveResponse>(
+                    {
+                        method: 'DELETE',
+                        pathTemplate: '/comments/{commentId}',
+                        procedure: 'comments.remove',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            history: (
+                input: CommentsHistoryRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<CommentsHistoryResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/comments/{commentId}/history',
+                        procedure: 'comments.history',
                         hasBody: false,
                     },
                     input,
@@ -13881,6 +14033,33 @@ export interface AccessUsersNamespace {
     ): Promise<AccessUsersSetSuspensionResponse>
 }
 
+export interface ActivityNamespace {
+    watches: ActivityWatchesNamespace
+    /** List bffActivityPages */
+    list(
+        input: ActivityListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ActivityListResponse>
+}
+
+export interface ActivityWatchesNamespace {
+    /** List bffWatchLists */
+    list(
+        input?: ActivityWatchesListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ActivityWatchesListResponse>
+    /** Create a new bffWatchAck */
+    unwatch(
+        input: ActivityWatchesUnwatchRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ActivityWatchesUnwatchResponse>
+    /** Create a new bffWatchWatch */
+    watch(
+        input: ActivityWatchesWatchRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ActivityWatchesWatchResponse>
+}
+
 export interface AiNamespace {
     /** Get aiControl by id */
     control(options?: GeneratedCallOptions): Promise<AiControlResponse>
@@ -14558,6 +14737,34 @@ export interface ChatopsNamespace {
     ): Promise<ChatopsInvocationsListResponse>
 }
 
+export interface CommentsNamespace {
+    /** Create a new bffComment */
+    create(
+        input: CommentsCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<CommentsCreateResponse>
+    /** Get bffCommentHistory by commentId */
+    history(
+        input: CommentsHistoryRequest,
+        options?: GeneratedCallOptions
+    ): Promise<CommentsHistoryResponse>
+    /** List bffCommentPages */
+    list(
+        input: CommentsListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<CommentsListResponse>
+    /** Delete bffCommentRemoved */
+    remove(
+        input: CommentsRemoveRequest,
+        options?: GeneratedCallOptions
+    ): Promise<CommentsRemoveResponse>
+    /** Update an existing bffComment */
+    update(
+        input: CommentsUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<CommentsUpdateResponse>
+}
+
 export interface ConfigNamespace {
     /** List configDiffs */
     diff(options?: GeneratedCallOptions): Promise<ConfigDiffResponse>
@@ -14963,7 +15170,7 @@ export interface DeclarativeSecretsNamespace {
 }
 
 export interface DevSessionsNamespace {
-    /** Get devSessionsCurrent by id */
+    /** List devSessionsCurrents */
     current(
         input: DevSessionsCurrentRequest,
         options?: GeneratedCallOptions

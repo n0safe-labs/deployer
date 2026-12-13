@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:a52cdd6cefbcb01a).
- * Operations generated: 842.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:f00d496f329d9298).
+ * Operations generated: 851.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -1968,6 +1968,92 @@ export interface AccessUsersSetSuspensionRequest {
 export type AccessUsersSetSuspensionResponse = {
     id: string
     suspended: boolean
+}
+
+export interface ActivityListRequest {
+    query: {
+        actorId?: string
+        from?: string
+        kinds?: string[]
+        page?: number
+        pageSize?: number
+        projectId: string
+        to?: string
+    }
+}
+
+export type ActivityListResponse = {
+    items: {
+        actorId: string | null
+        actorKind: 'user' | 'system'
+        actorName: string | null
+        createdAt: string
+        detail: string | null
+        href: string
+        id: string
+        isOwn: boolean
+        kind: string
+        projectId: string
+        resourceId: string
+        resourceKind:
+            | 'project'
+            | 'service'
+            | 'release'
+            | 'incident'
+            | 'deployment'
+            | 'environment'
+        resourceLabel: string | null
+    }[]
+    page: number
+    pageSize: number
+    total: number
+}
+
+export interface ActivityWatchesListRequest {
+    query?: {
+        projectId?: string
+    }
+}
+
+export type ActivityWatchesListResponse = {
+    items: {
+        createdAt: string
+        id: string
+        projectId: string
+        resourceId: string
+        resourceKind: 'project' | 'service'
+        resourceLabel: string | null
+    }[]
+    total: number
+}
+
+export interface ActivityWatchesUnwatchRequest {
+    body: {
+        resourceId: string
+        resourceKind: 'project' | 'service'
+    }
+}
+
+export type ActivityWatchesUnwatchResponse = {
+    ok: boolean
+}
+
+export interface ActivityWatchesWatchRequest {
+    body: {
+        projectId: string
+        resourceId: string
+        resourceKind: 'project' | 'service'
+    }
+}
+
+export type ActivityWatchesWatchResponse = {
+    subscription: {
+        createdAt: string
+        id: string
+        projectId: string
+        resourceId: string
+        resourceKind: 'project' | 'service'
+    }
 }
 
 export type AiControlResponse = {
@@ -6533,6 +6619,126 @@ export type ChatopsInvocationsListResponse = {
             | 'not_configured'
             | 'unauthorized'
     }[]
+}
+
+export interface CommentsCreateRequest {
+    body: {
+        body: string
+        mentionUserIds?: string[]
+        projectId?: string | null
+        resourceId: string
+        resourceKind: 'project' | 'service' | 'release' | 'incident'
+    }
+}
+
+export type CommentsCreateResponse = {
+    author: {
+        email: string
+        id: string
+        name: string
+    } | null
+    body: string
+    canDelete: boolean
+    canEdit: boolean
+    createdAt: string
+    editedAt: string | null
+    id: string
+    mentionUserIds: string[]
+    projectId: string | null
+    resourceId: string
+    resourceKind: 'project' | 'service' | 'release' | 'incident'
+    updatedAt: string
+}
+
+export interface CommentsHistoryRequest {
+    params: {
+        commentId: string
+    }
+}
+
+export type CommentsHistoryResponse = {
+    commentId: string
+    items: {
+        body: string
+        commentId: string
+        createdAt: string
+        editedBy: string | null
+        id: string
+    }[]
+}
+
+export interface CommentsListRequest {
+    query: {
+        page?: number
+        pageSize?: number
+        projectId?: string | null
+        resourceId: string
+        resourceKind: 'project' | 'service' | 'release' | 'incident'
+    }
+}
+
+export type CommentsListResponse = {
+    items: {
+        author: {
+            email: string
+            id: string
+            name: string
+        } | null
+        body: string
+        canDelete: boolean
+        canEdit: boolean
+        createdAt: string
+        editedAt: string | null
+        id: string
+        mentionUserIds: string[]
+        projectId: string | null
+        resourceId: string
+        resourceKind: 'project' | 'service' | 'release' | 'incident'
+        updatedAt: string
+    }[]
+    page: number
+    pageSize: number
+    total: number
+}
+
+export interface CommentsRemoveRequest {
+    params: {
+        commentId: string
+    }
+}
+
+export type CommentsRemoveResponse = {
+    commentId: string
+    deletedAt: string
+}
+
+export interface CommentsUpdateRequest {
+    params: {
+        commentId: string
+    }
+    body: {
+        body: string
+        mentionUserIds?: string[]
+    }
+}
+
+export type CommentsUpdateResponse = {
+    author: {
+        email: string
+        id: string
+        name: string
+    } | null
+    body: string
+    canDelete: boolean
+    canEdit: boolean
+    createdAt: string
+    editedAt: string | null
+    id: string
+    mentionUserIds: string[]
+    projectId: string | null
+    resourceId: string
+    resourceKind: 'project' | 'service' | 'release' | 'incident'
+    updatedAt: string
 }
 
 export type ConfigDiffResponse = {
@@ -13610,6 +13816,7 @@ export interface InboxAttentionListRequest {
             | 'access_review'
             | 'delivery_failure'
             | 'service'
+            | 'watch'
         limit?: number
         offset?: number
         severity?: 'blocking' | 'action'
@@ -13650,6 +13857,7 @@ export type InboxAttentionListResponse = {
             | 'access_review'
             | 'delivery_failure'
             | 'service'
+            | 'watch'
         lastSeenAt: string
         owner: {
             capability: string
@@ -14270,6 +14478,7 @@ export type InboxListResponse = {
             | 'access_review'
             | 'delivery_failure'
             | 'service'
+            | 'watch'
         owner: {
             capability: string
         }

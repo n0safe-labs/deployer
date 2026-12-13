@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**847 operations across 67 namespaces.**
+**856 operations across 69 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -19,6 +19,7 @@ Machine-readable document: `/openapi.json`
 ## Namespace pages
 
 - [`access`](/docs/reference/api/access) — 43 operations
+- [`activity`](/docs/reference/api/activity) — 4 operations
 - [`ai`](/docs/reference/api/ai) — 7 operations
 - [`alerts`](/docs/reference/api/alerts) — 11 operations
 - [`audit`](/docs/reference/api/audit) — 19 operations
@@ -30,6 +31,7 @@ Machine-readable document: `/openapi.json`
 - [`buildServers`](/docs/reference/api/buildServers) — 4 operations
 - [`cdn`](/docs/reference/api/cdn) — 8 operations
 - [`chatops`](/docs/reference/api/chatops) — 5 operations
+- [`comments`](/docs/reference/api/comments) — 5 operations
 - [`config`](/docs/reference/api/config) — 5 operations
 - [`containers`](/docs/reference/api/containers) — 12 operations
 - [`databases`](/docs/reference/api/databases) — 45 operations
@@ -141,6 +143,15 @@ Machine-readable document: `/openapi.json`
 | `access.users.setPassword` | `POST` | `/access/users/{id}/password` | Create a new accessUser |  |
 | `access.users.setRole` | `POST` | `/access/users/{id}/role` | Create a new accessUser |  |
 | `access.users.setSuspension` | `POST` | `/access/users/{id}/suspension` | Create a new accessUser |  |
+
+## activity
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `activity.list` | `GET` | `/activity` | List bffActivityPages |  |
+| `activity.watches.list` | `GET` | `/watches` | List bffWatchLists |  |
+| `activity.watches.unwatch` | `POST` | `/watches/unwatch` | Create a new bffWatchAck |  |
+| `activity.watches.watch` | `POST` | `/watches` | Create a new bffWatchWatch |  |
 
 ## ai
 
@@ -325,6 +336,16 @@ Machine-readable document: `/openapi.json`
 | `chatops.connectionsList` | `GET` | `/chatops/connections` | ChatOps connections (secrets are reported as configured booleans) |  |
 | `chatops.connectionUpdate` | `PUT` | `/chatops/connections/{id}` | Update a ChatOps connection |  |
 | `chatops.invocationsList` | `GET` | `/chatops/invocations` | ChatOps invocation audit rows |  |
+
+## comments
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `comments.create` | `POST` | `/comments` | Create a new bffComment |  |
+| `comments.history` | `GET` | `/comments/{commentId}/history` | Get bffCommentHistory by commentId |  |
+| `comments.list` | `GET` | `/comments` | List bffCommentPages |  |
+| `comments.remove` | `DELETE` | `/comments/{commentId}` | Delete bffCommentRemoved |  |
+| `comments.update` | `PUT` | `/comments/{commentId}` | Update an existing bffComment |  |
 
 ## config
 
