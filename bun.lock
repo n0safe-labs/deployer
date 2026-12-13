@@ -625,6 +625,7 @@
         "@deployer/setup-e2e": "*",
         "@deployer/shared": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "@orpc/client": "catalog:orpc",
@@ -802,7 +803,10 @@
         "deployer-mcp": "./dist/main.js",
       },
       "dependencies": {
+        "@deployer/orpc-utils": "*",
         "@deployer/sdk": "*",
+        "@deployer/shared-utils": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
       },
       "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
@@ -822,6 +826,7 @@
       "dependencies": {
         "@deployer/nest-effect": "*",
         "@deployer/setup-contracts": "*",
+        "@deployer/shared-utils": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "@nestjs/platform-express": "catalog:api:nest",
@@ -914,6 +919,7 @@
         "@deployer/setup-e2e": "*",
         "@deployer/ui": "*",
         "@n0safe-labs/logger": "^1.0.0",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
@@ -993,6 +999,8 @@
       "name": "@deployer/capabilities",
       "version": "0.0.0",
       "dependencies": {
+        "@deployer/shared-utils": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "zod": "catalog:utils",
       },
       "devDependencies": {
@@ -1019,6 +1027,7 @@
         "mock": "./src/cli.ts",
       },
       "dependencies": {
+        "@deployer/shared-utils": "*",
         "@n0safe-labs/type-guards": "^1.0.0",
         "dotenv": "catalog:dev",
         "zod": "catalog:utils",
@@ -1442,6 +1451,7 @@
       "name": "@deployer/deployer-config",
       "version": "0.0.0",
       "dependencies": {
+        "@n0safe-labs/type-guards": "^1.0.0",
         "yaml": "catalog:utils",
         "zod": "catalog:utils",
       },
@@ -1913,6 +1923,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@deployer/env": "*",
+        "@deployer/orpc-utils": "*",
       },
       "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
@@ -1988,6 +1999,7 @@
       "name": "@deployer/release",
       "version": "1.0.0",
       "dependencies": {
+        "@deployer/shared-utils": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "effect": "catalog:effect",
         "zod": "catalog:utils",
@@ -2047,7 +2059,9 @@
       "name": "@deployer/runtime-sdk",
       "version": "0.0.0",
       "dependencies": {
+        "@deployer/orpc-utils": "*",
         "@deployer/runtime-app-contracts": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
@@ -2106,6 +2120,9 @@
       "version": "0.1.0",
       "dependencies": {
         "@deployer/bff-contracts": "*",
+        "@deployer/orpc-utils": "*",
+        "@deployer/shared-utils": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
@@ -2164,6 +2181,7 @@
       "name": "@deployer/setup-e2e",
       "version": "0.0.0",
       "dependencies": {
+        "@deployer/shared-utils": "*",
         "zod": "catalog:utils",
       },
       "devDependencies": {
@@ -2175,6 +2193,25 @@
         "@n0safe-labs/pkg-build": "^1.0.3",
         "@types/node": "catalog:build",
         "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
+    "packages/shared-utils": {
+      "name": "@deployer/shared-utils",
+      "version": "1.0.0",
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/bun": "catalog:build",
+        "@types/dockerode": "^4.0.2",
+        "@types/node": "catalog:build",
+        "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
         "typescript": "catalog:build",
         "vitest": "catalog:testing",
       },
@@ -2951,6 +2988,8 @@
     "@deployer/setup-ui": ["@deployer/setup-ui@workspace:apps/setup/ui"],
 
     "@deployer/shared": ["@deployer/shared@workspace:apps/api/shared"],
+
+    "@deployer/shared-utils": ["@deployer/shared-utils@workspace:packages/shared-utils"],
 
     "@deployer/supervision": ["@deployer/supervision@workspace:packages/supervision"],
 
