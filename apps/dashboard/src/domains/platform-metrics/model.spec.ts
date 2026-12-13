@@ -20,7 +20,7 @@ import {
 describe('the metrics presentation', () => {
     it('links every alert code to the page that can act on it', () => {
         expect(alertLabel('node-down')).toBe('Node down')
-        expect(alertHref('node-down')).toBe('/fleet/nodes')
+        expect(alertHref('node-down')).toBe('/fleet')
         expect(alertHref('backup-overdue')).toBe('/backups')
         expect(alertHref('certificate-expiring')).toBe('/network/certificates')
         expect(alertHref('api-token-expiring')).toBe('/access/keys')

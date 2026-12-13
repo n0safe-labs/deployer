@@ -23,6 +23,7 @@ import {
 } from '@/domains/storage/hooks'
 import { isObjectStorageUnavailable } from '@/domains/storage/model'
 import { AppLink } from '@/lib/app-link'
+import { Groups } from '@/routes'
 
 const NO_PROJECT = ''
 
@@ -154,8 +155,8 @@ export function CreateBucketSheet({
                 <InlineAlert tone="danger" title="Could not read the projects">
                     {errorMessage(choices.error)} Leave the project empty to ask
                     for a platform bucket, or open{' '}
-                    <AppLink href="/projects" className="underline">
-                        Projects
+                    <AppLink href={Groups()} className="underline">
+                        Groups
                     </AppLink>{' '}
                     and retry.
                 </InlineAlert>

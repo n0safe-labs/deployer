@@ -44,6 +44,7 @@ import { AppLink } from '@/lib/app-link'
 import {
     AccessKeys,
     Backups,
+    Fleet,
     MetricsDashboards,
     MetricsTraces,
     NetworkCertificates,
@@ -403,7 +404,7 @@ export default function MetricsPage() {
                             description="Registry rows and the local Docker engine's inventory."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/fleet/nodes">Open</AppLink>
+                                    <AppLink href={Fleet()}>Open</AppLink>
                                 </Button>
                             }
                         >

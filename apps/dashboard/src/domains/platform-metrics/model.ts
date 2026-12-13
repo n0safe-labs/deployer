@@ -9,6 +9,7 @@ import type {
 import {
     AccessKeys,
     Backups,
+    Fleet,
     Metrics,
     NetworkCertificates,
     Releases,
@@ -18,8 +19,7 @@ import {
 const ALERTS: Readonly<
     Record<PlatformAlertCode, { label: string; href: string }>
 > = {
-    // No `/fleet/nodes` builder exists yet (only the per-node route), so this stays literal.
-    'node-down': { label: 'Node down', href: '/fleet/nodes' },
+    'node-down': { label: 'Node down', href: Fleet() },
     'deployment-failure-streak': {
         label: 'Deployment failure streak',
         href: Releases(),
