@@ -26,5 +26,12 @@ export const serviceRuntimeInvalidations = defineInvalidations(
         updateVariable: ({ keys }) => [keys.variables(), orpc.services.key()],
         rotateVariable: ({ keys }) => [keys.variables(), orpc.services.key()],
         removeVariable: ({ keys }) => [keys.variables(), orpc.services.key()],
+        // E07 feature 3 bulk writes refresh the same variables read. The two
+        // previews are reads and deliberately carry no invalidation.
+        applyVariablesImport: ({ keys }) => [
+            keys.variables(),
+            orpc.services.key(),
+        ],
+        deleteVariables: ({ keys }) => [keys.variables(), orpc.services.key()],
     }
 )

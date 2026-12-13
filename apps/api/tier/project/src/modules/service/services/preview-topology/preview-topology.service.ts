@@ -1,8 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import { ResourceNotFound } from '@/modules/project/domain/project.errors'
+import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
 
-import { ServiceStore } from '../repositories/service.repository'
+import { ServiceStore } from '../../repositories/service.repository'
 
 import {
     resolvePreviewTopology,

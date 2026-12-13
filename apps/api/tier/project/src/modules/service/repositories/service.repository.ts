@@ -50,7 +50,7 @@ import {
     listBuilder,
 } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
-import { ProjectConflict } from '@/modules/project/domain/project.errors'
+import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
 import {
     attempt,
     translateUniqueViolation,
@@ -65,7 +65,7 @@ import {
     normalizeVariableScopes,
     recordSecretChanges,
     stripMaskedEnvValues,
-} from '@project/modules/service/services/env-secrets'
+} from '@project/modules/service/services/env-secrets/env-secrets'
 
 type ServiceRow = typeof services.$inferSelect
 

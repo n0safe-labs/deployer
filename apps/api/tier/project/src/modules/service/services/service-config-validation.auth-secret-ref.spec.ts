@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { providerConfigIssues } from './service-config-validation'
+import { providerConfigIssues } from './service-config-validation/service-config-validation'
 
 /**
  * PROJ-023 — a source-auth reference that cannot resolve is refused at write time.

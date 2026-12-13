@@ -17,6 +17,11 @@ export const serviceRuntimeEndpoints = {
     updateVariable: orpc.services.updateVariable,
     rotateVariable: orpc.services.rotateVariable,
     removeVariable: orpc.services.removeVariable,
+    // E07 feature 3: `.env` dry-run import + bulk delete (Phase 2 BFF passthrough).
+    previewVariablesImport: orpc.services.previewVariablesImport,
+    applyVariablesImport: orpc.services.applyVariablesImport,
+    previewVariableDelete: orpc.services.previewVariableDelete,
+    deleteVariables: orpc.services.deleteVariables,
 } as const
 
 export type ServiceRuntimeEndpoints = typeof serviceRuntimeEndpoints

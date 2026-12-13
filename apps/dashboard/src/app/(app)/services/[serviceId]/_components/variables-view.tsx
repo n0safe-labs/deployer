@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import {
     availableBuiltinVariables,
@@ -41,7 +41,6 @@ import { runtimeEnvironmentKeys } from '@/domains/service-config/model'
 import {
     useApplyEnvironmentChanges,
     useDeleteVariable,
-    useImportVariables,
     useRotateVariable,
     useSaveVariable,
     useServiceVariables,
@@ -51,16 +50,17 @@ import {
     draftProblems,
     isValidKey,
     looksSecret,
-    parseEnv,
     resolutionLabel,
     SCOPE_LABEL,
     variableValueKind,
-    type EnvImportItem,
     type ServiceVariable,
     type VariableDraft,
     type VariableScope,
 } from '@/domains/service-runtime/variables'
 import { useService, useServiceEnvironments } from '@/domains/services/hooks'
+
+import { BulkDeleteSheet, EnvImportSheet } from './env-import'
+import { SecretReferenceBadge } from './secret-reference-cell'
 
 const SCOPE_OPTIONS = (['runtime', 'build', 'both'] as const).map((value) => ({
     value,
@@ -401,144 +401,6 @@ function VariableSheet({
     )
 }
 
-// ── paste .env ───────────────────────────────────────────────────────────────
-
-function PasteEnvSheet({
-    serviceId,
-    environmentId,
-    environmentName,
-    existingKeys,
-    open,
-    onOpenChange,
-}: {
-    serviceId: string
-    environmentId: string
-    environmentName: string
-    existingKeys: ReadonlySet<string>
-    open: boolean
-    onOpenChange: (open: boolean) => void
-}) {
-    const [text, setText] = useState('')
-    const parsed = useMemo(() => parseEnv(text), [text])
-    const items = useMemo<EnvImportItem[]>(
-        () =>
-            parsed.items.map((item) => ({
-                ...item,
-                exists: existingKeys.has(item.key),
-            })),
-        [parsed.items, existingKeys]
-    )
-    const updating = items.filter((item) => item.exists).length
-    const adding = items.length - updating
-    const secrets = items.filter((item) => item.secret).length
-    const run = useImportVariables(serviceId, environmentId)
-
-    const close = (next: boolean) => {
-        if (!next) setText('')
-        onOpenChange(next)
-    }
-
-    return (
-        <FormSheet
-            open={open}
-            onOpenChange={close}
-            title="Paste a .env file"
-            description={`One KEY=VALUE per line. Lines starting with # are ignored. Imported into ${environmentName}.`}
-            submitLabel={
-                items.length > 0
-                    ? `Import ${String(items.length)} variables`
-                    : 'Import variables'
-            }
-            pending={run.pending}
-            submitDisabled={items.length === 0}
-            size="lg"
-            onSubmit={(event) => {
-                event.preventDefault()
-                run.mutate(items, {
-                    onSuccess: () => {
-                        close(false)
-                    },
-                })
-            }}
-            error={run.error ? errorMessage(run.error) : undefined}
-        >
-            <div className="space-y-4">
-                <Field label="Contents">
-                    <Textarea
-                        value={text}
-                        onChange={(event) => {
-                            setText(event.target.value)
-                        }}
-                        mono
-                        rows={10}
-                        spellCheck={false}
-                        autoComplete="off"
-                        placeholder={
-                            'API_URL=https://api.example.com\nSESSION_SECRET=change-me'
-                        }
-                    />
-                </Field>
-
-                {text.trim() === '' ? (
-                    <p className="text-muted-foreground text-sm">
-                        Paste your file above to see what will change before
-                        anything is imported.
-                    </p>
-                ) : (
-                    <div className="space-y-3" aria-live="polite">
-                        <p className="text-sm">
-                            <span className="font-medium tabular-nums">
-                                {items.length}
-                            </span>{' '}
-                            {items.length === 1 ? 'variable' : 'variables'}{' '}
-                            found:{' '}
-                            <span className="tabular-nums">{adding}</span> new,{' '}
-                            <span className="tabular-nums">{updating}</span>{' '}
-                            replacing a value,{' '}
-                            <span className="tabular-nums">{secrets}</span> kept
-                            secret.
-                        </p>
-                        {parsed.duplicates.length > 0 ? (
-                            <InlineAlert tone="warn" title="Repeated keys">
-                                {parsed.duplicates.join(', ')} appear more than
-                                once. The last value wins.
-                            </InlineAlert>
-                        ) : null}
-                        {updating > 0 ? (
-                            <InlineAlert
-                                tone="warn"
-                                title="Existing values will be replaced"
-                            >
-                                {items
-                                    .filter((item) => item.exists)
-                                    .map((item) => item.key)
-                                    .join(', ')}{' '}
-                                already {updating === 1 ? 'exists' : 'exist'} in{' '}
-                                {environmentName}.
-                            </InlineAlert>
-                        ) : null}
-                        {parsed.invalid.length > 0 ? (
-                            <InlineAlert
-                                tone="danger"
-                                title={`${String(parsed.invalid.length)} ${parsed.invalid.length === 1 ? 'line' : 'lines'} skipped`}
-                            >
-                                <ul className="space-y-1">
-                                    {parsed.invalid.slice(0, 5).map((entry) => (
-                                        <li key={entry.line}>
-                                            Line {entry.line}: {entry.reason}.
-                                        </li>
-                                    ))}
-                                </ul>
-                                Fix them above, or import without them.
-                            </InlineAlert>
-                        ) : null}
-                    </div>
-                )}
-            </div>
-        </FormSheet>
-    )
-}
-
 // ── rotate a secret ──────────────────────────────────────────────────────────
 
 /**
@@ -668,6 +530,8 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
         override?: boolean
     } | null>(null)
     const [pasting, setPasting] = useState(false)
+    const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+    const [bulkDeleting, setBulkDeleting] = useState(false)
     const [deleting, setDeleting] = useState<ServiceVariable | null>(null)
     const [rotating, setRotating] = useState<ServiceVariable | null>(null)
     const [applying, setApplying] = useState(false)
@@ -683,6 +547,21 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             ? rows
             : rows.filter((row) => row.key.toLowerCase().includes(needle))
     }, [rows, filter])
+    const selectedRows = useMemo(
+        () => rows.filter((row) => selected.has(row.id)),
+        [rows, selected]
+    )
+
+    // Selection is per environment and per loaded rows: drop ids that the
+    // current environment (or a refetch) no longer has, never act on them.
+    useEffect(() => {
+        setSelected((prev) => {
+            const kept = new Set(
+                rows.filter((row) => prev.has(row.id)).map((row) => row.id)
+            )
+            return kept.size === prev.size ? prev : kept
+        })
+    }, [environmentId, rows])
 
     // The route needs a real environment id. Firing a read with a placeholder
     // name fails the contract's uuid check, so wait for the list instead.
@@ -753,6 +632,13 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             id: 'value',
             header: 'Value',
             cell: (row) => {
+                // E07 feature 1 (worker A): a secret-reference row shows its
+                // pointer, never a value — it wins over every literal kind.
+                if (row.secretReference) {
+                    return (
+                        <SecretReferenceBadge reference={row.secretReference} />
+                    )
+                }
                 const kind = variableValueKind(row)
                 // A legacy non-secret value that matched a provider credential
                 // shape is withheld by the read model; offering a reveal or copy
@@ -1057,6 +943,25 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                                   },
                               ]
                     }
+                    selection={{
+                        selected,
+                        onSelectedChange: setSelected,
+                        // Only this service's own rows can be bulk-deleted; a
+                        // shared environment row is overridden, never deleted here.
+                        isSelectable: (row) => row.source === 'service',
+                        rowLabel: (row) => `Select ${row.key}`,
+                    }}
+                    bulkActions={
+                        <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                                setBulkDeleting(true)
+                            }}
+                        >
+                            {`Delete ${String(selectedRows.length)} ${selectedRows.length === 1 ? 'variable' : 'variables'}`}
+                        </Button>
+                    }
                     rowActionsLabel={(row) => `Actions for ${row.key}`}
                 />
             </Panel>
@@ -1087,13 +992,24 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     }}
                 />
             ) : null}
-            <PasteEnvSheet
+            <EnvImportSheet
                 serviceId={serviceId}
                 environmentId={environmentId}
                 environmentName={environmentName}
-                existingKeys={existingKeys}
+                rows={rows}
                 open={pasting}
                 onOpenChange={setPasting}
+            />
+            <BulkDeleteSheet
+                serviceId={serviceId}
+                environmentId={environmentId}
+                environmentName={environmentName}
+                selectedRows={selectedRows}
+                open={bulkDeleting}
+                onOpenChange={setBulkDeleting}
+                onDeleted={() => {
+                    setSelected(new Set())
+                }}
             />
             <ConfirmDialog
                 open={deleting !== null}

@@ -36,6 +36,7 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ServiceController } from './controllers/service.controller'
+import { EnvImportRepository } from './repositories/env-import.repository'
 import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
 import { PreviewTopologyService } from './services/preview-topology.service'
@@ -47,6 +48,7 @@ import {
     ServiceEventService,
     ServiceEventServiceImpl,
 } from './services/service-event.service'
+import { EnvImportService } from './services/env-import/env-import.service'
 import { ServiceNetworkService } from './services/service-network.service'
 import { ServiceSettingsService } from './services/service-settings.service'
 import { ServiceService } from './services/service.service'
@@ -108,6 +110,11 @@ export class ServiceDomainModule extends createModuleContext(
                     new ServiceEventServiceImpl(pool),
                 inject: [CoreEventStreamPoolService],
             },
+            {
+                provide: EnvImportRepository,
+                useValue: EnvImportRepository.live,
+            },
+            { provide: EnvImportService, useValue: EnvImportService.live },
             { provide: ServiceStore, useValue: ServiceStore.live },
             { provide: ServiceService, useValue: ServiceService.live },
             {

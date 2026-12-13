@@ -36,14 +36,14 @@ import {
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
 import {
     ServiceSettingsRepository,
     type ServiceSettingsContext,
-} from '../repositories/service-settings.repository'
+} from '../../repositories/service-settings.repository'
 
 /** One key in the read model. A secret reports presence only. */
 export type ServiceSettingView = {

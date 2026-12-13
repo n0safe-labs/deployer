@@ -1,15 +1,15 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { ProjectForbidden } from '@/modules/project/domain/project.errors'
+import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { ServiceSettingsRepository } from '../repositories/service-settings.repository'
+import { ServiceSettingsRepository } from '../../repositories/service-settings.repository'
 
 import { ServiceSettingsService } from './service-settings.service'
 
-import type { ServiceSettingsContext } from '../repositories/service-settings.repository'
+import type { ServiceSettingsContext } from '../../repositories/service-settings.repository'
 
 const baseContext = (
     overrides: Partial<ServiceSettingsContext> = {}

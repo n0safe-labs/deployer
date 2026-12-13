@@ -50,6 +50,10 @@ describe('ServiceController', () => {
         ['networkGet', () => controller.networkGet()],
         ['networkUpdate', () => controller.networkUpdate()],
         ['networkProvisionRecord', () => controller.networkProvisionRecord()],
+        ['previewVariablesImport', () => controller.previewVariablesImport()],
+        ['applyVariablesImport', () => controller.applyVariablesImport()],
+        ['previewVariableDelete', () => controller.previewVariableDelete()],
+        ['deleteVariables', () => controller.deleteVariables()],
     ])('binds %s to a handler', (_name, build) => {
         const procedure = build() as unknown as { handler: unknown }
         expect(typeof procedure.handler).toBe('function')

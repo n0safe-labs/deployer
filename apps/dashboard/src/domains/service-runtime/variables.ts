@@ -11,7 +11,23 @@
  * template, the outcome and a display-only mask instead.
  */
 
+// The `.env` grammar is owned by the project contracts (pure module, no
+// framework imports) so the dashboard parser and the server preview apply
+// can never disagree. The relative path is deliberate: this app does not
+// declare `@deployer/project-contracts` (verified: the package specifier
+// does not resolve here), so the E07 integration doc carries the dep
+// addition + one-line swap for the primary.
+import {
+    classifyEnvImportItems,
+    isEnvImportMask,
+    parseEnvImport,
+    type EnvImportItemState,
+} from '../../../../../packages/contracts/project/modules/service/env-import'
+
 export type VariableScope = 'runtime' | 'build' | 'both'
+
+export type { EnvImportItemState }
+export { isEnvImportMask }
 
 /** Why a dynamic row failed, and what it read. Mirrors the contract's jsonb column. */
 export interface VariableReference {
@@ -66,6 +82,24 @@ export interface ServiceVariable {
     }[]
     /** The stored literal matched a credential shape; it is not editable here. */
     valueRedacted: boolean
+    /**
+     * E07 feature 1: a whole-value `${{secrets.NAME}}` pointer on a fixed row.
+     * Mirrors `projectVariableSchema.secretReference`; the badge component in
+     * the variables view renders it. Absent on every other row.
+     */
+    secretReference?: SecretReferenceLike | undefined
+}
+
+/** `projectVariable.secretReference`, mirrored (this domain owns no contract import). */
+export interface SecretReferenceLike {
+    name: string
+    resolvesTo: {
+        environmentId: string
+        environmentName: string | null
+        variableKey: string
+    } | null
+    readRule: 'project-read'
+    canRead?: boolean
 }
 
 export interface VariableDraft {
@@ -264,57 +298,118 @@ export interface EnvParseResult {
 }
 
 /**
- * KEY=VALUE per line; `#` comments, `export ` prefix and surrounding quotes are understood.
+ * Delegates to the shared grammar in `@deployer/project-contracts`' env-import
+ * module: `export ` prefixes, single/double quotes, multiline double-quoted
+ * values, escapes, trailing ` #` comments after unquoted values, CRLF/BOM,
+ * empty values, and duplicates (last wins). Invalid lines are reported with
+ * their 1-based line number, never silently dropped.
  *
  * An imported entry is always a fixed value: a `.env` file carries literals, and a
  * `${ … }` inside one is a shell or compose reference, not a template this platform
  * should start resolving behind the operator's back.
  */
 export function parseEnv(text: string): EnvParseResult {
-    const byKey = new Map<string, Omit<EnvImportItem, 'exists'>>()
-    const invalid: EnvParseResult['invalid'] = []
-    const duplicates = new Set<string>()
-    text.replace(/\r\n/g, '\n')
-        .split('\n')
-        .forEach((raw, index) => {
-            const line = raw.trim()
-            if (line === '' || line.startsWith('#')) return
-            const body = line.replace(/^export\s+/, '')
-            const eq = body.indexOf('=')
-            if (eq <= 0) {
-                invalid.push({
-                    line: index + 1,
-                    text: line,
-                    reason: 'Missing "=" between key and value',
-                })
-                return
-            }
-            const key = body.slice(0, eq).trim()
-            let value = body.slice(eq + 1).trim()
-            if (!isValidKey(key)) {
-                invalid.push({
-                    line: index + 1,
-                    text: line,
-                    reason: `"${key}" is not a valid key`,
-                })
-                return
-            }
-            if (
-                value.length >= 2 &&
-                ((value.startsWith('"') && value.endsWith('"')) ||
-                    (value.startsWith("'") && value.endsWith("'")))
-            ) {
-                value = value.slice(1, -1)
-            }
-            if (byKey.has(key)) duplicates.add(key)
-            byKey.set(key, {
-                key,
-                value,
-                secret: looksSecret(key),
-                scope: 'runtime',
-                dynamic: false,
-                template: null,
-            })
-        })
-    return { items: [...byKey.values()], invalid, duplicates: [...duplicates] }
+    const parsed = parseEnvImport(text)
+    return {
+        items: parsed.items.map((item) => ({
+            key: item.key,
+            value: item.value,
+            secret: looksSecret(item.key),
+            scope: 'runtime' as const,
+            dynamic: false,
+            template: null,
+        })),
+        invalid: parsed.invalid,
+        duplicates: parsed.duplicates,
+    }
+}
+
+/**
+ * One `KEY="value"` line the shared grammar reads back as exactly `value`
+ * (double-quote escapes only). Used to hand parsed items to the apply
+ * endpoint, which re-parses the blob server-side.
+ */
+export function formatEnvImportLine(key: string, value: string): string {
+    const escaped = value
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t')
+    return `${key}="${escaped}"`
+}
+
+export interface EnvImportDryRunItem extends Omit<EnvImportItem, 'exists'> {
+    state: Exclude<EnvImportItemState, 'invalid'>
+    line: number
+    existingId: string | null
+    existingScope: 'service' | 'environment' | null
+}
+
+export interface EnvImportDryRun {
+    items: EnvImportDryRunItem[]
+    invalid: EnvParseResult['invalid']
+    duplicates: string[]
+    summary: {
+        new: number
+        changed: number
+        unchanged: number
+        invalid: number
+    }
+}
+
+/**
+ * The client-side dry-run classification, before anything is written.
+ *
+ * A stored secret is masked on the wire (its `value` here is empty), so the
+ * operator cannot compare plaintext locally: an incoming mask sentinel
+ * (`***` / the bullet masks) counts as `unchanged`, and any other incoming
+ * value for an existing secret counts as `changed` — provisionally. The
+ * server preview (`previewVariablesImport`) compares the decrypted rows and
+ * is authoritative; this classification only shapes the dialog.
+ */
+export function dryRunEnvImport(
+    text: string,
+    rows: readonly ServiceVariable[]
+): EnvImportDryRun {
+    const parsed = parseEnvImport(text)
+    // Precedence for the classifier map (last row per key wins): shared
+    // environment rows first, this service's overrides on top.
+    const stored = [
+        ...rows.filter((row) => row.source === 'environment'),
+        ...rows.filter((row) => row.source === 'service'),
+    ].map((row) => ({
+        key: row.key,
+        id: row.id,
+        serviceId: row.source === 'service' ? row.serviceId : null,
+        value: row.value,
+        isSecret: row.secret,
+        isDynamic: row.dynamic,
+        template: row.template,
+    }))
+    const classified = classifyEnvImportItems(parsed.items, stored)
+    const items: EnvImportDryRunItem[] = classified.map((item) => ({
+        key: item.key,
+        value: item.value,
+        secret: item.isSecret,
+        scope: 'runtime' as const,
+        dynamic: false,
+        template: null,
+        state: item.state,
+        line: item.line,
+        existingId: item.existingId,
+        existingScope: item.existingScope,
+    }))
+    return {
+        items,
+        invalid: parsed.invalid,
+        duplicates: parsed.duplicates,
+        summary: {
+            new: items.filter((item) => item.state === 'new').length,
+            changed: items.filter((item) => item.state === 'changed').length,
+            unchanged: items.filter((item) => item.state === 'unchanged')
+                .length,
+            invalid: parsed.invalid.length,
+        },
+    }
 }

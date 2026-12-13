@@ -74,6 +74,7 @@ import {
     type ResolvedPreviewNode,
     type PreviewResolutionKind,
 } from './preview-topology'
+import { serviceVariablesImportContract } from './env-import-contracts'
 import {
     serviceSettingsContract,
     serviceSettingsExplainContract,
@@ -108,6 +109,8 @@ export const serviceContract = oc
         // DEPLOY-081: status (GET), create/rotate (POST) and revoke (DELETE) on one path.
         deployHook: serviceDeployHookRouter,
         settings: serviceSettingsContract,
+        // E07 feature 3: .env dry-run import + bulk delete (preview/apply/delete).
+        variablesImport: serviceVariablesImportContract,
     })
 
 export type ServiceContract = typeof serviceContract
@@ -200,6 +203,45 @@ export type {
     ServiceDeployHookStatus,
     ServicePromotionPolicyView,
 }
+
+export {
+    serviceVariablesImportContract,
+    serviceVariablesImportPreviewContract,
+    serviceVariablesImportApplyContract,
+    serviceVariablesDeletePreviewContract,
+    serviceVariablesDeleteContract,
+    envImportPreviewOutputSchema,
+    envImportApplyOutputSchema,
+    envImportDeletePreviewOutputSchema,
+    envImportDeleteOutputSchema,
+    envImportApplyBodySchema,
+    envImportDeleteBodySchema,
+    envImportTextSchema,
+} from './env-import-contracts'
+
+export type {
+    EnvImportPreviewOutput,
+    EnvImportApplyOutput,
+    EnvImportDeletePreviewOutput,
+    EnvImportDeleteOutput,
+} from './env-import-contracts'
+
+export {
+    parseEnvImport,
+    classifyEnvImportItems,
+    envImportLooksSecret,
+    isEnvImportMask,
+    ENV_IMPORT_MASK_VALUES,
+} from './env-import'
+
+export type {
+    EnvImportParsedItem,
+    EnvImportParseResult,
+    EnvImportInvalidLine,
+    EnvImportItemState,
+    EnvImportStoredLike,
+    EnvImportClassifiedItem,
+} from './env-import'
 
 export type {
     ResolvedPreviewNode,

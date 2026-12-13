@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     describeReference,
     draftProblems,
+    dryRunEnvImport,
     parseEnv,
     resolutionLabel,
     templateProblems,
@@ -75,6 +76,112 @@ describe('parseEnv', () => {
         expect(item?.dynamic).toBe(false)
         expect(item?.template).toBeNull()
         expect(item?.value).toBe('http://${HOST}:8080')
+    })
+
+    it('reads multiline double quotes, escapes, trailing comments, CRLF and BOM', () => {
+        const result = parseEnv(
+            '\uFEFFCERT="a\\nb"\r\nPLAIN=value # comment\r\nMULTI="one\ntwo"\r\nEMPTY='
+        )
+        expect(result.invalid).toEqual([])
+        expect(result.items.map((item) => [item.key, item.value])).toEqual([
+            ['CERT', 'a\nb'],
+            ['PLAIN', 'value'],
+            ['MULTI', 'one\ntwo'],
+            ['EMPTY', ''],
+        ])
+    })
+
+    it('reports invalid lines with numbers and lets the last duplicate win', () => {
+        const result = parseEnv('A=1\nBAD-KEY=2\nA=3\nNOEQUALS')
+        expect(result.items).toEqual([
+            {
+                key: 'A',
+                value: '3',
+                secret: false,
+                scope: 'runtime',
+                dynamic: false,
+                template: null,
+            },
+        ])
+        expect(result.duplicates).toEqual(['A'])
+        expect(result.invalid).toEqual([
+            {
+                line: 2,
+                text: 'BAD-KEY=2',
+                reason: '"BAD-KEY" is not a valid key',
+            },
+            {
+                line: 4,
+                text: 'NOEQUALS',
+                reason: 'Missing "=" between key and value',
+            },
+        ])
+    })
+})
+
+describe('dryRunEnvImport', () => {
+    const variable = (
+        overrides: Partial<ServiceVariable> & Pick<ServiceVariable, 'key'>
+    ): ServiceVariable =>
+        ({
+            id: `id-${overrides.key}`,
+            serviceId: 'svc-1',
+            source: 'service',
+            environmentId: 'env-1',
+            value: '',
+            secret: false,
+            scope: 'runtime',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            dynamic: false,
+            template: null,
+            resolutionStatus: 'resolved',
+            resolutionError: null,
+            lastResolved: null,
+            references: [],
+            maskedResolved: null,
+            hasResolvedValue: false,
+            secretVersion: 1,
+            previousVersion: null,
+            hasPreviousValue: false,
+            rotationPending: false,
+            rotatedAt: null,
+            scanFindings: [],
+            valueRedacted: false,
+            ...overrides,
+        }) as ServiceVariable
+
+    it('classifies new, changed and unchanged against the stored rows', () => {
+        const rows = [
+            variable({ key: 'SAME', value: 'x' }),
+            variable({ key: 'DIFF', value: 'old' }),
+            variable({ key: 'SHARED', value: 'env', source: 'environment' }),
+        ]
+        const run = dryRunEnvImport(
+            ['NEW=1', 'SAME=x', 'DIFF=new', 'SHARED=env'].join('\n'),
+            rows
+        )
+        expect(run.items.map((item) => [item.key, item.state])).toEqual([
+            ['NEW', 'new'],
+            ['SAME', 'unchanged'],
+            ['DIFF', 'changed'],
+            ['SHARED', 'unchanged'],
+        ])
+        expect(run.items[3]).toMatchObject({ existingScope: 'environment' })
+        expect(run.summary).toEqual({
+            new: 1,
+            changed: 1,
+            unchanged: 2,
+            invalid: 0,
+        })
+    })
+
+    it('treats an incoming mask for a stored secret as unchanged, others as changed', () => {
+        const rows = [variable({ key: 'TOKEN', secret: true, value: '' })]
+        const masked = dryRunEnvImport('TOKEN=***', rows)
+        const other = dryRunEnvImport('TOKEN=plain', rows)
+        expect(masked.items[0]?.state).toBe('unchanged')
+        expect(other.items[0]?.state).toBe('changed')
+        expect(other.items[0]?.secret).toBe(true)
     })
 })
 

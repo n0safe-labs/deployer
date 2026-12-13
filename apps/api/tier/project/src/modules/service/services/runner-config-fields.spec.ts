@@ -7,7 +7,7 @@ import {
     serviceRunnerUnavailableReason,
 } from '@deployer/contracts-entities'
 
-import { builderConfigIssues } from './service-config-validation'
+import { builderConfigIssues } from './service-config-validation/service-config-validation'
 
 /**
  * PROJ-045: what the Build tab offers must be what the write path accepts.
