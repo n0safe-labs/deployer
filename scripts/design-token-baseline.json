@@ -1,0 +1,100 @@
+{
+    "$comment": "Design-token ratchet. Literal colours/px already in dashboard screens. Regenerate with `bun scripts/check-design-tokens.ts --update` ONLY after shrinking, and never to accept a new screen value.",
+    "version": 1,
+    "counts": {
+        "apps/dashboard/src/app/(app)/fleet/_components/node-evacuation-panel.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/app/(app)/releases/[releaseId]/page.tsx": {
+            "palette": {
+                "bg-emerald-500": 1
+            }
+        },
+        "apps/dashboard/src/app/(app)/settings/email/page.tsx": {
+            "palette": {
+                "text-red-600": 1
+            }
+        },
+        "apps/dashboard/src/app/global-error.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/app/invite/[token]/page.tsx": {
+            "arbitrary-px": {
+                "text-[28px]": 1
+            }
+        },
+        "apps/dashboard/src/app/not-found.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/app/org-invite/[token]/page.tsx": {
+            "arbitrary-px": {
+                "text-[28px]": 1
+            }
+        },
+        "apps/dashboard/src/app/signin/page.tsx": {
+            "arbitrary-px": {
+                "text-[28px]": 1
+            }
+        },
+        "apps/dashboard/src/app/unavailable/page.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/components/shell/app-shell.tsx": {
+            "arbitrary-px": {
+                "max-w-[1280px]": 1
+            }
+        },
+        "apps/dashboard/src/components/shell/header.tsx": {
+            "arbitrary-px": {
+                "text-[10px]": 1
+            }
+        },
+        "apps/dashboard/src/components/shell/rail.tsx": {
+            "arbitrary-px": {
+                "size-[18px]": 1,
+                "text-[11px]": 1,
+                "text-[15px]": 1,
+                "w-[232px]": 1,
+                "w-[3px]": 1
+            }
+        },
+        "apps/dashboard/src/components/states/boot-screen.tsx": {
+            "arbitrary-px": {
+                "h-[2px]": 1
+            }
+        },
+        "apps/dashboard/src/components/states/route-error.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/domains/network/provider/provider-card.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/domains/network/tunnels.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/domains/network/tunnels/tunnel-card.tsx": {
+            "arbitrary-px": {
+                "leading-[26px]": 1
+            }
+        },
+        "apps/dashboard/src/domains/tree/components/settings/value-editor.tsx": {
+            "arbitrary-px": {
+                "text-[13px]": 2
+            }
+        }
+    }
+}
