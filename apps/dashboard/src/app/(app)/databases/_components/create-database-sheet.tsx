@@ -20,6 +20,7 @@ import {
 } from '@/domains/databases/hooks'
 import { DATABASE_ENGINE_OPTIONS } from '@/domains/databases/model'
 import { AppLink } from '@/lib/app-link'
+import { Databases, Groups } from '@/routes'
 
 const NO_PROJECT = ''
 
@@ -132,7 +133,7 @@ export function CreateDatabaseSheet({
                     title="A failed attempt can leave a row behind"
                 >
                     Open{' '}
-                    <AppLink href="/databases" className="underline">
+                    <AppLink href={Databases()} className="underline">
                         Databases
                     </AppLink>
                     , delete the failed database row (and its service entry if
@@ -279,7 +280,7 @@ export function CreateDatabaseSheet({
 
             {noProjects ? (
                 <Button asChild variant="secondary">
-                    <AppLink href="/groups">Open groups</AppLink>
+                    <AppLink href={Groups()}>Open groups</AppLink>
                 </Button>
             ) : null}
         </FormSheet>

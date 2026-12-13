@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import {
@@ -50,8 +50,10 @@ import {
     updateMark,
 } from '@/domains/swarm/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Fleet, FleetNetworks, FleetServices } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { FleetTabs } from '../../_components/fleet-tabs'
 import { formatLogTime } from '../../_utils/log-time'
@@ -270,7 +272,7 @@ function ConfigurationTab({ service }: { service: FleetSwarmService }) {
                             >
                                 <span>{network}</span>
                                 <AppLink
-                                    href={`/fleet/networks?network=${encodeURIComponent(network)}`}
+                                    href={FleetNetworks(undefined, { network })}
                                     className="text-primary hover:underline"
                                 >
                                     Inspect network
@@ -457,7 +459,7 @@ function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
 export default function FleetServiceDetailPage() {
     const params = useParams<{ serviceName: string }>()
     const name = safeDecode(params.serviceName)
-    const router = useRouter()
+    const pushFleetServices = usePush(FleetServices)
     const { state, set } = useUrlState(VIEW)
     const query = useFleetSwarmService(name)
     const { nodes } = useFleetPlacementNodes()
@@ -474,8 +476,8 @@ export default function FleetServiceDetailPage() {
         <Breadcrumbs
             link={AppLink}
             items={[
-                { label: 'Fleet', href: '/fleet' },
-                { label: 'Services', href: '/fleet/services' },
+                { label: 'Fleet', href: Fleet() },
+                { label: 'Services', href: FleetServices() },
                 { label: name },
             ]}
         />
@@ -507,7 +509,7 @@ export default function FleetServiceDetailPage() {
                         hint="It may have been removed, or it never ran in this swarm."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/fleet/services">
+                                <AppLink href={FleetServices()}>
                                     Back to services
                                 </AppLink>
                             </Button>
@@ -701,7 +703,7 @@ export default function FleetServiceDetailPage() {
                     setTarget(null)
                 }}
                 onRemoved={() => {
-                    router.push('/fleet/services')
+                    pushFleetServices({})
                 }}
             />
         </PageFrame>

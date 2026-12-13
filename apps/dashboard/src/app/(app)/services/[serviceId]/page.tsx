@@ -1,6 +1,5 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
 import type {
@@ -81,6 +80,8 @@ import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
 import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
 import { textValue } from '@/lib/text'
+import { Groups, GroupsPath, Releases, ReleasesReleaseId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { ServiceCompositionSummary } from './_components/composition-summary'
 import { InstanceScope } from './_components/instance-scope'
@@ -403,7 +404,7 @@ function NeedsPanel({
 function ReleaseRow({ release }: { release: Release }) {
     return (
         <AppLink
-            href={`/releases?run=${release.id}`}
+            href={Releases(undefined, { run: release.id })}
             className="hover:bg-muted/60 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors"
         >
             <span className="truncate font-medium">
@@ -426,7 +427,8 @@ function ReleaseRow({ release }: { release: Release }) {
 export default function ServicePage() {
     const { projectId, serviceId, groupPath } = useServiceRoute()
     const { state } = useTree()
-    const router = useRouter()
+    const pushGroup = usePush(GroupsPath)
+    const pushRelease = usePush(ReleasesReleaseId)
     const query = useService(serviceId)
     const health = useServiceHealth(serviceId)
     const environments = useServiceEnvironments(serviceId)
@@ -439,12 +441,14 @@ export default function ServicePage() {
     const detach = useDetachServiceDomain(serviceId)
     const remove = useRemoveServiceById(serviceId, {
         onSuccess: () => {
-            router.push(`/groups/${groupPath}`)
+            pushGroup({
+                path: groupPath.split('/').filter((part) => part !== ''),
+            })
         },
     })
     const restart = useRestartService(serviceId, {
         onStarted: (releaseId) => {
-            router.push(`/releases/${releaseId}`)
+            pushRelease({ releaseId })
         },
     })
     const applyEnvironmentChanges = useApplyEnvironmentChanges(serviceId)
@@ -484,8 +488,12 @@ export default function ServicePage() {
                                     : 'Open the group',
                             href:
                                 groupPath === ''
-                                    ? '/groups'
-                                    : `/groups/${groupPath}`,
+                                    ? Groups()
+                                    : GroupsPath({
+                                          path: groupPath
+                                              .split('/')
+                                              .filter((part) => part !== ''),
+                                      }),
                         }}
                     />
                 ) : (
@@ -598,7 +606,7 @@ export default function ServicePage() {
             text: `The latest deployment (${latest.name}) failed.`,
             action: (
                 <Button asChild size="sm">
-                    <AppLink href={`/releases?run=${latest.id}`}>
+                    <AppLink href={Releases(undefined, { run: latest.id })}>
                         See why it failed
                     </AppLink>
                 </Button>
@@ -613,7 +621,7 @@ export default function ServicePage() {
             text: `The deployment ${latest.name} is waiting for someone to approve it.`,
             action: (
                 <Button asChild size="sm">
-                    <AppLink href={`/releases?run=${latest.id}`}>
+                    <AppLink href={Releases(undefined, { run: latest.id })}>
                         Open the deployment
                     </AppLink>
                 </Button>
@@ -897,7 +905,9 @@ export default function ServicePage() {
                         ) : (
                             <div className="space-y-1">
                                 <AppLink
-                                    href={`/releases?run=${status.running.release.id}`}
+                                    href={Releases(undefined, {
+                                        run: status.running.release.id,
+                                    })}
                                     className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 hover:underline"
                                 >
                                     <DeploymentStatusMark
@@ -934,7 +944,9 @@ export default function ServicePage() {
                         ) : (
                             <div className="space-y-1">
                                 <AppLink
-                                    href={`/releases?run=${status.attempt.release.id}`}
+                                    href={Releases(undefined, {
+                                        run: status.attempt.release.id,
+                                    })}
                                     className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 hover:underline"
                                 >
                                     <StatusMark
@@ -1170,7 +1182,14 @@ export default function ServicePage() {
                             hint="Add an address under one of the group's verified domains to reach it from the internet."
                             action={
                                 <AppLink
-                                    href={`/groups/${groupPath}?tab=settings&section=domains`}
+                                    href={GroupsPath(
+                                        {
+                                            path: groupPath
+                                                .split('/')
+                                                .filter((part) => part !== ''),
+                                        },
+                                        { tab: 'settings', section: 'domains' }
+                                    )}
                                     className="text-primary text-sm font-medium hover:underline"
                                 >
                                     Manage the group&apos;s domains
@@ -1197,7 +1216,7 @@ export default function ServicePage() {
                     meta={`${String(earlier.length)} of ${String(Math.max(data.releasesTotal - 1, earlier.length))}`}
                     actions={
                         <AppLink
-                            href="/releases"
+                            href={Releases()}
                             className="text-primary text-sm font-medium hover:underline"
                         >
                             All deployments
@@ -1317,7 +1336,7 @@ export default function ServicePage() {
                             scopeEnvironmentId
                         )
                     setRedeploying(false)
-                    router.push(`/releases/${started.releaseId}`)
+                    pushRelease({ releaseId: started.releaseId })
                 }}
             />
             <NewReleaseSheet

@@ -46,8 +46,9 @@ import { regionCoverage } from '@/domains/fleet/regions-model'
 import { RegionCoveragePanel } from '@/domains/infra/components/region-coverage-panel'
 import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { FleetAdmissions, FleetCleanup, FleetNodesNodeId } from '@/routes'
 
 import { FleetTabs } from './_components/fleet-tabs'
 import { IssueTokenButton } from './_components/issue-token-button'
@@ -88,7 +89,7 @@ export default function FleetPage() {
     )
 
     const rowActions = (node: FleetNode): ActionMenuItem[] => [
-        { label: 'Open node', href: `/fleet/nodes/${node.id}` },
+        { label: 'Open node', href: FleetNodesNodeId({ nodeId: node.id }) },
         ...node.actions
             .filter((entry) => entry.allowed)
             .map((entry) => ({
@@ -146,7 +147,7 @@ export default function FleetPage() {
                     title={`${String(data.pendingAdmissions)} capacity ${data.pendingAdmissions === 1 ? 'request is' : 'requests are'} waiting`}
                     action={
                         <AppLink
-                            href="/fleet/admissions"
+                            href={FleetAdmissions()}
                             className="text-primary text-sm font-medium hover:underline"
                         >
                             Review requests
@@ -179,7 +180,7 @@ export default function FleetPage() {
                         cell: (node) => (
                             <span className="flex flex-wrap items-center gap-2">
                                 <AppLink
-                                    href={`/fleet/nodes/${node.id}`}
+                                    href={FleetNodesNodeId({ nodeId: node.id })}
                                     className="hover:underline"
                                 >
                                     {node.name}
@@ -362,7 +363,7 @@ export default function FleetPage() {
                 description="The policy that reclaims disk on this console node's engine, and every recorded run."
                 actions={
                     <Button asChild variant="secondary">
-                        <AppLink href="/fleet/cleanup">
+                        <AppLink href={FleetCleanup()}>
                             Open Docker cleanup
                         </AppLink>
                     </Button>

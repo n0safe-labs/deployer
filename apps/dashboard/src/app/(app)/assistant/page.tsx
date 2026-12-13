@@ -33,8 +33,9 @@ import { useIncidents } from '@/domains/inbox/hooks'
 import { useReleases } from '@/domains/releases/hooks'
 import { AppLink } from '@/lib/app-link'
 import { useOnline } from '@/lib/offline/use-online'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { InboxIncidentsIncidentId, ReleasesReleaseId } from '@/routes'
 
 const QUESTION_MAX = 500
 
@@ -229,7 +230,9 @@ export default function AssistantPage() {
                             />
                             {state.release === '' ? null : (
                                 <AppLink
-                                    href={`/releases/${encodeURIComponent(state.release)}`}
+                                    href={ReleasesReleaseId({
+                                        releaseId: state.release,
+                                    })}
                                     className="text-sm font-medium underline underline-offset-2"
                                 >
                                     Open the deployment record
@@ -260,7 +263,9 @@ export default function AssistantPage() {
                             />
                             {state.incident === '' ? null : (
                                 <AppLink
-                                    href={`/inbox/incidents/${encodeURIComponent(state.incident)}`}
+                                    href={InboxIncidentsIncidentId({
+                                        incidentId: state.incident,
+                                    })}
                                     className="text-sm font-medium underline underline-offset-2"
                                 >
                                     Open the incident record

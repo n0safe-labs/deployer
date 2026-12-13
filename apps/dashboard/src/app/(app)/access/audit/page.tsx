@@ -59,8 +59,9 @@ import {
     type SavedFilter,
 } from '@/domains/access-extras/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { AccessUsersUserId, Audit, ServicesServiceId } from '@/routes'
 
 const FILTERS = {
     action: param.string(),
@@ -116,7 +117,7 @@ function detailValue(
         if (person !== undefined) {
             return (
                 <AppLink
-                    href={`/access/users/${encodeURIComponent(value)}`}
+                    href={AccessUsersUserId({ userId: value })}
                     className="hover:underline"
                 >
                     {person.name}
@@ -128,7 +129,7 @@ function detailValue(
     if (key === 'serviceId') {
         return (
             <AppLink
-                href={`/services/${encodeURIComponent(value)}`}
+                href={ServicesServiceId({ serviceId: value })}
                 className="hover:underline"
             >
                 <MonoId value={value} short />
@@ -297,7 +298,7 @@ export default function AuditPage() {
                 title="This is the authentication event log"
                 action={
                     <AppLink
-                        href="/audit"
+                        href={Audit()}
                         className="text-primary text-sm font-medium hover:underline"
                     >
                         Open the platform audit log

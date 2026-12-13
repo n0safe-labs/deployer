@@ -17,6 +17,7 @@ import type { DataTableColumn } from '@deployer/ui/dashboard'
 import { LOCAL_BADGE, toPercent } from '@/domains/fleet/labels'
 import { peerStateTone, peerStateWord } from '@/domains/fleet/mesh-model'
 import { AppLink } from '@/lib/app-link'
+import { FleetMembership, FleetNodesNodeId } from '@/routes'
 
 /** How the overlay reaches a member, as one word. A node with no link is not silently "direct". */
 const LINK_WORDS: Record<NonNullable<MeshPeer['link']>, string> = {
@@ -44,7 +45,7 @@ const COLUMNS: readonly DataTableColumn<MeshPeer>[] = [
         cell: (peer) => (
             <span className="flex flex-wrap items-center gap-2">
                 <AppLink
-                    href={`/fleet/nodes/${peer.nodeId}`}
+                    href={FleetNodesNodeId({ nodeId: peer.nodeId })}
                     className="hover:underline"
                 >
                     <MonoId
@@ -192,7 +193,7 @@ export function PeerTable({
                         hint="The mesh agent answered but knows no member yet. A node joins from Membership."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/fleet/membership">
+                                <AppLink href={FleetMembership()}>
                                     Open Membership
                                 </AppLink>
                             </Button>

@@ -26,6 +26,7 @@ import {
     isAccessDenied,
     shortSourceRef,
 } from '@/domains/builds/model'
+import { ReleasesReleaseId } from '@/routes'
 
 import { AttemptDetailSheet } from './attempt-detail-sheet'
 
@@ -208,7 +209,9 @@ export function AttemptsPanel({
             href:
                 attempt.deploymentId === null
                     ? undefined
-                    : `/releases/${attempt.deploymentId}`,
+                    : ReleasesReleaseId({
+                          releaseId: attempt.deploymentId,
+                      }),
             disabled: attempt.deploymentId === null,
         },
     ]

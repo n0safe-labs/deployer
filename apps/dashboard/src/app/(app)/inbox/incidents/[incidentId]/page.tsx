@@ -39,6 +39,7 @@ import {
     useVerifyIncident,
 } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
+import { Audit, Inbox, InboxIncidents, ServicesServiceId } from '@/routes'
 
 import {
     entryKindWord,
@@ -153,8 +154,8 @@ export default function IncidentPage() {
         <Breadcrumbs
             link={AppLink}
             items={[
-                { label: 'Inbox', href: '/inbox' },
-                { label: 'Incidents', href: '/inbox/incidents' },
+                { label: 'Inbox', href: Inbox() },
+                { label: 'Incidents', href: InboxIncidents() },
                 { label: incident?.title ?? 'Incident' },
             ]}
         />
@@ -179,7 +180,7 @@ export default function IncidentPage() {
                         hint="It was pruned, or the link was never a whole incident. The inbox lists what is retained."
                         action={{
                             label: 'Back to incidents',
-                            href: '/inbox/incidents',
+                            href: InboxIncidents(),
                         }}
                     />
                 ) : query.isError ? (
@@ -479,7 +480,10 @@ export default function IncidentPage() {
                                             'Not a service incident'
                                         ) : (
                                             <AppLink
-                                                href={`/services/${encodeURIComponent(data.incident.serviceId)}`}
+                                                href={ServicesServiceId({
+                                                    serviceId:
+                                                        data.incident.serviceId,
+                                                })}
                                                 className="hover:underline"
                                             >
                                                 Open the service
@@ -490,7 +494,9 @@ export default function IncidentPage() {
                                     label: 'Platform audit',
                                     value: (
                                         <AppLink
-                                            href={`/audit?q=${encodeURIComponent(incidentId)}`}
+                                            href={Audit(undefined, {
+                                                q: incidentId,
+                                            })}
                                             className="hover:underline"
                                         >
                                             Search this incident in the audit

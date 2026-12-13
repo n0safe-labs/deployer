@@ -7,6 +7,13 @@ import { SectionTabs } from '@deployer/ui/dashboard'
 import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
+import {
+    Network,
+    NetworkCertificates,
+    NetworkMiddlewares,
+    NetworkProviders,
+    NetworkRoutes,
+} from '@/routes'
 
 /** The Network section: how clients reach the stack, the provider accounts it runs on, and its certificates. */
 export default function NetworkLayout({ children }: { children: ReactNode }) {
@@ -18,11 +25,11 @@ export default function NetworkLayout({ children }: { children: ReactNode }) {
                 current={pathname}
                 link={AppLink}
                 items={[
-                    { href: '/network', label: 'Overview', exact: true },
-                    { href: '/network/providers', label: 'Providers' },
-                    { href: '/network/routes', label: 'Routes' },
-                    { href: '/network/middlewares', label: 'Middleware' },
-                    { href: '/network/certificates', label: 'Certificates' },
+                    { href: Network(), label: 'Overview', exact: true },
+                    { href: NetworkProviders(), label: 'Providers' },
+                    { href: NetworkRoutes(), label: 'Routes' },
+                    { href: NetworkMiddlewares(), label: 'Middleware' },
+                    { href: NetworkCertificates(), label: 'Certificates' },
                 ]}
             />
             {children}

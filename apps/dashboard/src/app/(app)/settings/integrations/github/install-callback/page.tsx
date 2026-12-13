@@ -13,6 +13,7 @@ import {
 
 import { useFinishGithubInstall } from '@/domains/integrations/hooks'
 import { AppLink } from '@/lib/app-link'
+import { SettingsIntegrations } from '@/routes'
 
 /**
  * Where GitHub sends the browser after the app is installed (or an update is
@@ -47,7 +48,7 @@ export default function GithubInstallCallbackPage() {
 
     const back = (
         <Button asChild variant="secondary">
-            <AppLink href="/settings/integrations">
+            <AppLink href={SettingsIntegrations()}>
                 Back to Git providers
             </AppLink>
         </Button>

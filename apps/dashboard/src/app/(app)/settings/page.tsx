@@ -6,6 +6,7 @@ import { PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
+import { Access, Groups } from '@/routes'
 
 import {
     SETTINGS_GROUP_ORDER,
@@ -79,7 +80,7 @@ export default function SettingsPage() {
                     <span>
                         People, roles, invitations and API keys are under{' '}
                         <AppLink
-                            href="/access"
+                            href={Access()}
                             className="text-primary underline-offset-2 hover:underline"
                         >
                             Access
@@ -87,7 +88,7 @@ export default function SettingsPage() {
                         . Settings of one group or service live on its own page
                         under{' '}
                         <AppLink
-                            href="/groups"
+                            href={Groups()}
                             className="text-primary underline-offset-2 hover:underline"
                         >
                             Groups

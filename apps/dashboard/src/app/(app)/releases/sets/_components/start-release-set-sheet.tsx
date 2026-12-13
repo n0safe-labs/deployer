@@ -1,6 +1,5 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import {
@@ -17,6 +16,8 @@ import {
     useProjectEnvironments,
     useProjectGroups,
 } from '@/domains/tree/use-project-groups'
+import { ReleasesSetsReleaseSetId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 /**
  * "New release set": pick a group, the services to include and the environment they all go
@@ -33,7 +34,7 @@ export function StartReleaseSetSheet({
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const router = useRouter()
+    const pushReleaseSet = usePush(ReleasesSetsReleaseSetId)
     const projects = useProjectGroups()
     const [projectId, setProjectId] = useState('')
     const [selected, setSelected] = useState<ReadonlySet<string>>(
@@ -74,7 +75,7 @@ export function StartReleaseSetSheet({
         onStarted: (id) => {
             reset()
             onOpenChange(false)
-            router.push(`/releases/sets/${id}`)
+            pushReleaseSet({ releaseSetId: id })
         },
     })
 

@@ -31,8 +31,9 @@ import {
     releaseSetUnread,
 } from '@/domains/releases/release-set-models'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { ReleasesSetsReleaseSetId } from '@/routes'
 
 import { StartReleaseSetSheet } from './_components/start-release-set-sheet'
 
@@ -74,7 +75,9 @@ export default function ReleaseSetsPage() {
             cell: (row) => (
                 <div className="min-w-0">
                     <AppLink
-                        href={`/releases/sets/${row.id}`}
+                        href={ReleasesSetsReleaseSetId({
+                            releaseSetId: row.id,
+                        })}
                         className="font-medium hover:underline"
                     >
                         {`Release set ${row.id.slice(0, 8)}`}

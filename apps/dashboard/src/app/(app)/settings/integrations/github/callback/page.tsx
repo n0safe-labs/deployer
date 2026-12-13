@@ -13,6 +13,7 @@ import {
 
 import { useFinishGithubManifest } from '@/domains/integrations/hooks'
 import { AppLink } from '@/lib/app-link'
+import { SettingsIntegrations } from '@/routes'
 
 /**
  * Where GitHub sends the browser after it creates the app: it carries a one-time code.
@@ -33,7 +34,7 @@ export default function GithubCallbackPage() {
 
     const back = (
         <Button asChild variant="secondary">
-            <AppLink href="/settings/integrations">
+            <AppLink href={SettingsIntegrations()}>
                 Back to Git providers
             </AppLink>
         </Button>

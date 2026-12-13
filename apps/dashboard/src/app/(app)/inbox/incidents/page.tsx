@@ -24,8 +24,12 @@ import {
 import { useIncidents, useServiceCatalog } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import {
+    InboxIncidentsIncidentId,
+    SettingsIntegrationsNotifications,
+} from '@/routes'
 
 import {
     incidentSeverityMark,
@@ -172,7 +176,9 @@ export default function IncidentsPage() {
                         primary: true,
                         cell: (row) => (
                             <AppLink
-                                href={`/inbox/incidents/${encodeURIComponent(row.id)}`}
+                                href={InboxIncidentsIncidentId({
+                                    incidentId: row.id,
+                                })}
                                 className="font-medium hover:underline"
                             >
                                 {row.title}
@@ -338,7 +344,9 @@ export default function IncidentsPage() {
                             hint="An incident opens when a notification channel pages for a failed release, a silent node or an edge fault. Add a channel so alerts can reach you."
                             action={
                                 <Button asChild variant="secondary">
-                                    <AppLink href="/settings/integrations/notifications">
+                                    <AppLink
+                                        href={SettingsIntegrationsNotifications()}
+                                    >
                                         Add a notification channel
                                     </AppLink>
                                 </Button>

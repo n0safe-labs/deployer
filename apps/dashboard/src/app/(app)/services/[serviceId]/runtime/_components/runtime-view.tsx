@@ -1,7 +1,6 @@
 'use client'
 
 import { Copy, Download, Minus, Plus, ShieldCheck, Trash2 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import type {
@@ -83,6 +82,8 @@ import {
 } from '@/domains/service-config/runtime-hooks'
 import { useServiceEnvironments } from '@/domains/services/hooks'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 const STRATEGY_OPTIONS = [
     {
@@ -360,16 +361,16 @@ function RuntimeEditor({
     } = useDraft(draftFromOverview(saved, environmentNames))
     const save = useSaveRuntime(serviceId)
     const scale = useScaleRuntime(serviceId)
-    const router = useRouter()
+    const pushRelease = usePush(ReleasesReleaseId)
     const restart = useRestartService(serviceId, {
         onStarted: (releaseId) => {
-            router.push(`/releases/${releaseId}`)
+            pushRelease({ releaseId })
         },
     })
     const sleepPreview = useSleepPreview(serviceId)
     const wakePreview = useWakePreview(serviceId, {
         onStarted: (releaseId) => {
-            router.push(`/releases/${releaseId}`)
+            pushRelease({ releaseId })
         },
     })
     const [portOpen, setPortOpen] = useState(false)
@@ -396,7 +397,7 @@ function RuntimeEditor({
 
     const errors = validateRuntimeDraft(runtime)
     const errorCount = countRuntimeDraftErrors(errors)
-    const base = `/services/${serviceId}`
+    const base = ServicesServiceId({ serviceId })
 
     return (
         <>

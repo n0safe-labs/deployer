@@ -19,6 +19,7 @@ import { ServiceSkeleton } from './service-skeleton'
 import { ServiceTabs } from './service-tabs'
 
 import type { ReactNode } from 'react'
+import { Groups, GroupsPath } from '@/routes'
 
 /**
  * Shared header and tabs for the service sub-pages (logs, metrics, variables, settings...).
@@ -48,7 +49,7 @@ export function ServiceFrame({
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Groups', href: '/groups' },
+                                { label: 'Groups', href: Groups() },
                                 { label: 'Service' },
                             ]}
                         />
@@ -65,8 +66,12 @@ export function ServiceFrame({
                                     : 'Open the group',
                             href:
                                 groupPath === ''
-                                    ? '/groups'
-                                    : `/groups/${groupPath}`,
+                                    ? Groups()
+                                    : GroupsPath({
+                                          path: groupPath
+                                              .split('/')
+                                              .filter((part) => part !== ''),
+                                      }),
                         }}
                     />
                 ) : (

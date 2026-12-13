@@ -33,6 +33,7 @@ import {
     useRemoveGitConnection,
 } from '@/domains/previews/git-connections/hooks'
 import { AppLink } from '@/lib/app-link'
+import { Previews } from '@/routes'
 
 import { ConnectionSheet } from './_components/connection-sheet'
 import { RepositoriesSheet } from './_components/repositories-sheet'
@@ -229,7 +230,7 @@ export default function GitConnectionsPage() {
                 actions={
                     <>
                         <Button asChild variant="secondary">
-                            <AppLink href="/previews">
+                            <AppLink href={Previews()}>
                                 Pull-request previews
                             </AppLink>
                         </Button>

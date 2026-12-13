@@ -21,6 +21,7 @@ import { TreeBrowser } from '@/domains/tree/components/tree-browser'
 import { attentionOf } from '@/domains/tree/overview'
 import { useSchemaContext } from '@/domains/tree/schema/use-schema-context'
 import { useTree } from '@/domains/tree/store'
+import { Groups } from '@/routes'
 
 /** The home of the product: the company as a tree, what needs a look, and where to start. */
 export default function GroupsPage() {
@@ -39,7 +40,7 @@ export default function GroupsPage() {
             // eslint-disable-next-line react-hooks/set-state-in-effect -- ?new=1 is only readable in the browser; open the sheet after hydration
             setPreset(undefined)
             setGroupOpen(true)
-            router.replace('/groups', { scroll: false })
+            router.replace(Groups(), { scroll: false })
         }
     }, [router])
 

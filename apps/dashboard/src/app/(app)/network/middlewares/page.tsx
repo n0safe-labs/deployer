@@ -44,8 +44,9 @@ import { ConfigFields } from '@/domains/ingress/schema-form'
 import { GroupPicker } from '@/domains/tree/components/group-picker'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { NetworkRoutes } from '@/routes'
 
 const LIST = { sel: param.string() }
 
@@ -92,7 +93,7 @@ export default function MiddlewaresPage() {
                             New middleware
                         </Button>
                         <Button variant="quiet" asChild>
-                            <AppLink href="/network/routes">
+                            <AppLink href={NetworkRoutes()}>
                                 Publish from Routes
                             </AppLink>
                         </Button>

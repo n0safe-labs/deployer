@@ -35,8 +35,9 @@ import {
 } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
 import { humanizeStamps } from '@/lib/humanize'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Releases } from '@/routes'
 
 import { ApprovalSheet } from './_components/approval-sheet'
 import {
@@ -184,7 +185,7 @@ export default function InboxPage() {
                 actions={
                     <>
                         <Button asChild variant="secondary">
-                            <AppLink href="/releases">
+                            <AppLink href={Releases()}>
                                 Release approvals
                             </AppLink>
                         </Button>

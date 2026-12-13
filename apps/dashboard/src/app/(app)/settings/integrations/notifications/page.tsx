@@ -41,8 +41,9 @@ import {
     EventMatrix,
 } from '@/domains/notifications/components/event-matrix'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { SettingsIntegrationsDeliveries } from '@/routes'
 
 import { AcknowledgementsPanel } from './_components/acks-panel'
 import { DigestsPanel } from './_components/digests-panel'
@@ -325,7 +326,9 @@ export default function NotificationsPage() {
                         },
                         {
                             label: 'View delivery log',
-                            href: `/settings/integrations/deliveries?channel=${channel.id}`,
+                            href: SettingsIntegrationsDeliveries(undefined, {
+                                channel: channel.id,
+                            }),
                         },
                         {
                             label: 'Delete channel',

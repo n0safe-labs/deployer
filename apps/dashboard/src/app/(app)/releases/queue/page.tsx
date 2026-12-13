@@ -45,8 +45,9 @@ import {
     queueCountsWords,
 } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Releases, ReleasesReleaseId, ServicesServiceId } from '@/routes'
 
 /**
  * The release queue: what the runtime is waiting to build or roll out, the dead letters it gave
@@ -200,7 +201,9 @@ export default function ReleaseQueuePage() {
                             (row.serviceName ?? `job ${row.id.slice(0, 8)}`)
                         ) : (
                             <AppLink
-                                href={`/services/${row.serviceId}`}
+                                href={ServicesServiceId({
+                                    serviceId: row.serviceId,
+                                })}
                                 className="hover:underline"
                             >
                                 {row.serviceName ?? row.serviceId}
@@ -276,7 +279,7 @@ export default function ReleaseQueuePage() {
             : [
                   {
                       label: 'Open deployment',
-                      href: `/releases/${row.releaseId}`,
+                      href: ReleasesReleaseId({ releaseId: row.releaseId }),
                   },
               ]),
         {
@@ -306,7 +309,7 @@ export default function ReleaseQueuePage() {
                             Refresh
                         </Button>
                         <Button size="sm" variant="secondary" asChild>
-                            <AppLink href="/releases">All deployments</AppLink>
+                            <AppLink href={Releases()}>All deployments</AppLink>
                         </Button>
                     </>
                 }
@@ -400,7 +403,10 @@ export default function ReleaseQueuePage() {
                                                 asChild
                                             >
                                                 <AppLink
-                                                    href={`/releases/${row.releaseId}`}
+                                                    href={ReleasesReleaseId({
+                                                        releaseId:
+                                                            row.releaseId,
+                                                    })}
                                                 >
                                                     Open
                                                 </AppLink>

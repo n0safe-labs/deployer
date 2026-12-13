@@ -19,8 +19,8 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useFleetVolumes, useRemoveVolume } from '@/domains/fleet/hooks'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

@@ -20,6 +20,7 @@ import { PushPanel } from '@/domains/integrations/components/push-panel'
 import { useChannels } from '@/domains/integrations/hooks'
 import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
+import { SettingsIntegrationsNotifications } from '@/routes'
 
 import { NotificationPreferencesPanel } from './_components/preferences-panel'
 
@@ -112,7 +113,7 @@ export default function NotificationsPage() {
                 }
                 actions={
                     <Button asChild variant="secondary">
-                        <AppLink href="/settings/integrations/notifications">
+                        <AppLink href={SettingsIntegrationsNotifications()}>
                             Manage channels
                         </AppLink>
                     </Button>
@@ -141,7 +142,9 @@ export default function NotificationsPage() {
                             hint="A shared channel is one place alerts go: a Slack or Discord webhook, a signed webhook, or the devices of named accounts."
                             action={
                                 <Button asChild variant="primary">
-                                    <AppLink href="/settings/integrations/notifications">
+                                    <AppLink
+                                        href={SettingsIntegrationsNotifications()}
+                                    >
                                         Add a channel
                                     </AppLink>
                                 </Button>

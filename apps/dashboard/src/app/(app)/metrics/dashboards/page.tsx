@@ -31,8 +31,9 @@ import {
 import { readErrorFacts } from '@/domains/platform-metrics/model'
 import { RANGE_PRESETS } from '@/domains/platform-metrics/observability.model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Metrics, MetricsTraces } from '@/routes'
 
 import { CreateDashboardSheet } from './_components/create-dashboard-sheet'
 import { DashboardEditor } from './_components/dashboard-editor'
@@ -89,10 +90,10 @@ export default function DashboardsPage() {
                 actions={
                     <>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics">Metrics</AppLink>
+                            <AppLink href={Metrics()}>Metrics</AppLink>
                         </Button>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics/traces">Traces</AppLink>
+                            <AppLink href={MetricsTraces()}>Traces</AppLink>
                         </Button>
                         <Button
                             variant="quiet"

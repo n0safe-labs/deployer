@@ -28,8 +28,8 @@ import {
     revisionDiffLines,
     type Revision,
 } from '@/domains/service-config/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import { DeployHookPanel } from './deploy-hook-panel'
 import { DiffView, diffSummary } from './diff-view'

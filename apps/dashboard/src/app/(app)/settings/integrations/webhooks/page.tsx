@@ -18,6 +18,11 @@ import {
 
 import { useWebhooks } from '@/domains/integrations/hooks'
 import { AppLink } from '@/lib/app-link'
+import {
+    Network,
+    SettingsIntegrationsDeliveries,
+    SettingsIntegrationsNotifications,
+} from '@/routes'
 
 export default function WebhooksPage() {
     const query = useWebhooks()
@@ -64,7 +69,7 @@ export default function WebhooksPage() {
                                 title="This platform has no public address"
                                 action={
                                     <Button asChild variant="secondary">
-                                        <AppLink href="/network">
+                                        <AppLink href={Network()}>
                                             Open Network
                                         </AppLink>
                                     </Button>
@@ -172,7 +177,11 @@ export default function WebhooksPage() {
                 }
                 actions={
                     <Button asChild variant="secondary">
-                        <AppLink href="/settings/integrations/notifications?new=webhook">
+                        <AppLink
+                            href={SettingsIntegrationsNotifications(undefined, {
+                                new: 'webhook',
+                            })}
+                        >
                             Add webhook channel
                         </AppLink>
                     </Button>
@@ -214,11 +223,15 @@ export default function WebhooksPage() {
                     rowActions={(row) => [
                         {
                             label: 'View delivery log',
-                            href: `/settings/integrations/deliveries?channel=${row.channelId}`,
+                            href: SettingsIntegrationsDeliveries(undefined, {
+                                channel: row.channelId,
+                            }),
                         },
                         {
                             label: 'Edit channel',
-                            href: `/settings/integrations/notifications?edit=${row.channelId}`,
+                            href: SettingsIntegrationsNotifications(undefined, {
+                                edit: row.channelId,
+                            }),
                         },
                     ]}
                     rowActionsLabel={(row) => `Actions for ${row.name}`}
@@ -246,7 +259,14 @@ export default function WebhooksPage() {
                             hint="Add one to post signed alerts to your own endpoint."
                             action={
                                 <Button asChild variant="primary">
-                                    <AppLink href="/settings/integrations/notifications?new=webhook">
+                                    <AppLink
+                                        href={SettingsIntegrationsNotifications(
+                                            undefined,
+                                            {
+                                                new: 'webhook',
+                                            }
+                                        )}
+                                    >
                                         Add webhook channel
                                     </AppLink>
                                 </Button>

@@ -29,8 +29,9 @@ import {
 import { databaseStatus, engineLabel } from '@/domains/databases/model'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound, orpc } from '@/lib/orpc'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Databases } from '@/routes'
 
 import { BackupsTab } from './_components/backups-tab'
 import { ConnectionTab } from './_components/connection-tab'
@@ -110,7 +111,7 @@ export default function DatabasePage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Databases', href: '/databases' },
+                                { label: 'Databases', href: Databases() },
                                 { label: 'Database' },
                             ]}
                         />
@@ -130,7 +131,7 @@ export default function DatabasePage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Databases', href: '/databases' },
+                                { label: 'Databases', href: Databases() },
                                 { label: 'Database' },
                             ]}
                         />
@@ -142,7 +143,7 @@ export default function DatabasePage() {
                         hint="It was deleted, or the link is from before it existed. Open the databases list to see what is there."
                         action={{
                             label: 'Back to databases',
-                            href: '/databases',
+                            href: Databases(),
                         }}
                     />
                 ) : (
@@ -214,7 +215,7 @@ export default function DatabasePage() {
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Databases', href: '/databases' },
+                            { label: 'Databases', href: Databases() },
                             { label: database.name },
                         ]}
                     />

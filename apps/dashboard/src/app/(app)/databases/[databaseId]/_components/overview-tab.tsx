@@ -15,6 +15,7 @@ import {
 
 import { databaseStatus, engineLabel } from '@/domains/databases/model'
 import { AppLink } from '@/lib/app-link'
+import { FleetVolumes, Logs, ServicesServiceId } from '@/routes'
 
 /** What the runtime reports about the database, without asking for the password. */
 export function OverviewTab({ database }: { database: ManagedDatabase }) {
@@ -36,7 +37,11 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                 description="The runtime records the service and its named volume; HA state is on the HA tab. Status is the runtime's recorded lifecycle state, not a live Swarm task probe."
                 actions={
                     <Button asChild variant="secondary" size="sm">
-                        <AppLink href={`/logs?service=${database.serviceId}`}>
+                        <AppLink
+                            href={Logs(undefined, {
+                                service: database.serviceId,
+                            })}
+                        >
                             <ScrollText aria-hidden />
                             Open logs
                         </AppLink>
@@ -70,7 +75,9 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                             value: (
                                 <span className="flex flex-wrap items-center gap-1">
                                     <AppLink
-                                        href={`/services/${database.serviceId}`}
+                                        href={ServicesServiceId({
+                                            serviceId: database.serviceId,
+                                        })}
                                         className="font-mono text-sm break-all hover:underline"
                                     >
                                         {database.serviceId}
@@ -87,7 +94,7 @@ export function OverviewTab({ database }: { database: ManagedDatabase }) {
                             value: (
                                 <span className="flex flex-wrap items-center gap-1">
                                     <AppLink
-                                        href="/fleet/volumes"
+                                        href={FleetVolumes()}
                                         className="font-mono text-sm break-all hover:underline"
                                     >
                                         {database.volumeName}

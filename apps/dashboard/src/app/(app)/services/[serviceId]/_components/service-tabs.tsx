@@ -6,6 +6,21 @@ import { SectionTabs, type TabItem } from '@deployer/ui/dashboard'
 
 import { useProjectTopology } from '@/domains/topology/store'
 import { AppLink } from '@/lib/app-link'
+import {
+    ServicesServiceId,
+    ServicesServiceIdBuild,
+    ServicesServiceIdComponents,
+    ServicesServiceIdHealth,
+    ServicesServiceIdHistory,
+    ServicesServiceIdLogs,
+    ServicesServiceIdMetrics,
+    ServicesServiceIdPorts,
+    ServicesServiceIdPreviews,
+    ServicesServiceIdRuntime,
+    ServicesServiceIdSchedules,
+    ServicesServiceIdSettings,
+    ServicesServiceIdVariables,
+} from '@/routes'
 
 import { useServiceRoute } from './params'
 
@@ -13,31 +28,34 @@ function tabItems(
     serviceId: string,
     counts: { components?: number; ports?: number }
 ): TabItem[] {
-    const base = `/services/${serviceId}`
     return [
-        { href: base, label: 'Overview', exact: true },
         {
-            href: `${base}/components`,
+            href: ServicesServiceId({ serviceId }),
+            label: 'Overview',
+            exact: true,
+        },
+        {
+            href: ServicesServiceIdComponents({ serviceId }),
             label: 'Components',
             ...(counts.components === undefined
                 ? {}
                 : { count: counts.components }),
         },
         {
-            href: `${base}/ports`,
+            href: ServicesServiceIdPorts({ serviceId }),
             label: 'Ports',
             ...(counts.ports === undefined ? {} : { count: counts.ports }),
         },
-        { href: `${base}/logs`, label: 'Logs' },
-        { href: `${base}/metrics`, label: 'Metrics' },
-        { href: `${base}/variables`, label: 'Variables' },
-        { href: `${base}/settings`, label: 'Settings' },
-        { href: `${base}/build`, label: 'Build' },
-        { href: `${base}/runtime`, label: 'Runtime' },
-        { href: `${base}/health`, label: 'Health' },
-        { href: `${base}/previews`, label: 'Previews' },
-        { href: `${base}/schedules`, label: 'Schedules' },
-        { href: `${base}/history`, label: 'History' },
+        { href: ServicesServiceIdLogs({ serviceId }), label: 'Logs' },
+        { href: ServicesServiceIdMetrics({ serviceId }), label: 'Metrics' },
+        { href: ServicesServiceIdVariables({ serviceId }), label: 'Variables' },
+        { href: ServicesServiceIdSettings({ serviceId }), label: 'Settings' },
+        { href: ServicesServiceIdBuild({ serviceId }), label: 'Build' },
+        { href: ServicesServiceIdRuntime({ serviceId }), label: 'Runtime' },
+        { href: ServicesServiceIdHealth({ serviceId }), label: 'Health' },
+        { href: ServicesServiceIdPreviews({ serviceId }), label: 'Previews' },
+        { href: ServicesServiceIdSchedules({ serviceId }), label: 'Schedules' },
+        { href: ServicesServiceIdHistory({ serviceId }), label: 'History' },
     ]
 }
 

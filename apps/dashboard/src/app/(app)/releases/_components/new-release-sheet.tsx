@@ -1,6 +1,5 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
 import {
@@ -36,6 +35,8 @@ import {
     useProjectGroups,
 } from '@/domains/tree/use-project-groups'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 /** Services that deploy a saved container image: they have no branch or commit to choose. */
 const IMAGE_PROVIDERS = new Set(['container-registry', 'artifact-bundle'])
@@ -58,7 +59,7 @@ export function NewReleaseSheet({
     projectId?: string
     serviceId?: string
 }) {
-    const router = useRouter()
+    const pushRelease = usePush(ReleasesReleaseId)
     const projects = useProjectGroups()
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
     type Values = {
@@ -227,7 +228,7 @@ export function NewReleaseSheet({
         onStarted: (releaseId) => {
             close()
             onOpenChange(false)
-            router.push(`/releases/${releaseId}`)
+            pushRelease({ releaseId })
         },
     })
     const preview = useDryRunRelease()
@@ -273,7 +274,11 @@ export function NewReleaseSheet({
                     >
                         {composeGateReason(composeStatus)}{' '}
                         <AppLink
-                            href={`/services/${form.values.serviceId}#compose-source`}
+                            href={ServicesServiceId(
+                                { serviceId: form.values.serviceId },
+                                undefined,
+                                'compose-source'
+                            )}
                             className="underline"
                         >
                             Open the service’s compose source

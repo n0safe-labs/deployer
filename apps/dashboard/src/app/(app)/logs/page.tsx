@@ -29,8 +29,9 @@ import {
     type LogRange,
 } from '@/domains/logs/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Audit, ServicesServiceIdLogs, SettingsLogDrains } from '@/routes'
 
 import { SavedLogViews } from './_components/saved-views'
 
@@ -167,17 +168,19 @@ export default function LogsPage() {
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <Button asChild variant="quiet" size="sm">
-                            <AppLink href="/settings/log-drains">
+                            <AppLink href={SettingsLogDrains()}>
                                 Log drains
                             </AppLink>
                         </Button>
                         <Button asChild variant="quiet" size="sm">
-                            <AppLink href="/audit">Retention</AppLink>
+                            <AppLink href={Audit()}>Retention</AppLink>
                         </Button>
                         {state.service === '' ? null : (
                             <Button asChild variant="quiet" size="sm">
                                 <AppLink
-                                    href={`/services/${encodeURIComponent(state.service)}/logs`}
+                                    href={ServicesServiceIdLogs({
+                                        serviceId: state.service,
+                                    })}
                                 >
                                     Live tail
                                 </AppLink>

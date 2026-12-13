@@ -10,6 +10,7 @@ import {
 
 import { useServiceComponents } from '@/domains/service-config/service-health-hooks'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceIdComponents } from '@/routes'
 
 /**
  * What the service is made of, as the server records it: the declared processes and port
@@ -28,7 +29,7 @@ export function ServiceCompositionSummary({
             title="Components"
             actions={
                 <Button asChild size="sm">
-                    <AppLink href={`/services/${serviceId}/components`}>
+                    <AppLink href={ServicesServiceIdComponents({ serviceId })}>
                         View components
                     </AppLink>
                 </Button>

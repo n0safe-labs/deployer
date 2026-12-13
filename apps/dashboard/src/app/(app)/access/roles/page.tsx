@@ -30,8 +30,9 @@ import {
     roleScopeLabel,
 } from '@/domains/access/role-model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { AccessUsers } from '@/routes'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
@@ -171,7 +172,9 @@ export default function RolesPage() {
                                 </span>
                             ) : row.scope === 'global' ? (
                                 <AppLink
-                                    href={`/access/users?role=${encodeURIComponent(row.name)}`}
+                                    href={AccessUsers(undefined, {
+                                        role: row.name,
+                                    })}
                                     className="hover:underline"
                                 >
                                     {String(row.holders)}

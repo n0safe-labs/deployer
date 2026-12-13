@@ -46,8 +46,10 @@ import {
     STATUS_VALUES,
 } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Groups, ReleasesReleaseId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { NewReleaseSheet } from './_components/new-release-sheet'
 
@@ -65,6 +67,7 @@ const LIST = {
 
 export default function ReleasesPage() {
     const router = useRouter()
+    const pushRelease = usePush(ReleasesReleaseId)
     const [starting, setStarting] = useState(false)
     const { state, set } = useUrlState(LIST, { resetKeys: ['offset'] })
     // Clearing the filters keeps the sort, the page size and the search box semantics the list
@@ -76,7 +79,7 @@ export default function ReleasesPage() {
     // `/releases?run=<id>` is the link the Board and the inbox use: open that release.
     useEffect(() => {
         if (state.run !== '') {
-            router.replace(`/releases/${encodeURIComponent(state.run)}`)
+            router.replace(ReleasesReleaseId({ releaseId: state.run }))
         }
     }, [state.run, router])
 
@@ -101,7 +104,7 @@ export default function ReleasesPage() {
     })
     const retryRelease = useRetryRelease({
         onStarted: (id) => {
-            router.push(`/releases/${id}`)
+            pushRelease({ releaseId: id })
         },
     })
 
@@ -141,7 +144,7 @@ export default function ReleasesPage() {
             cell: (row) => (
                 <div className="min-w-0">
                     <AppLink
-                        href={`/releases/${row.id}`}
+                        href={ReleasesReleaseId({ releaseId: row.id })}
                         className="font-medium hover:underline"
                     >
                         {row.serviceName ?? row.name}
@@ -252,7 +255,10 @@ export default function ReleasesPage() {
     ]
 
     const rowActions = (row: ReleaseRow): ActionMenuItem[] => [
-        { label: 'Open deployment', href: `/releases/${row.id}` },
+        {
+            label: 'Open deployment',
+            href: ReleasesReleaseId({ releaseId: row.id }),
+        },
         ...(row.canRetry
             ? [
                   {
@@ -407,7 +413,7 @@ export default function ReleasesPage() {
                             hint="A deployment appears here when you deploy a service. Open a project to ship its first one."
                             action={
                                 <Button asChild variant="primary">
-                                    <AppLink href="/groups">
+                                    <AppLink href={Groups()}>
                                         Open groups
                                     </AppLink>
                                 </Button>

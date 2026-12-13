@@ -37,6 +37,7 @@ import {
     shortHash,
 } from '@/domains/databases/model'
 import { AppLink } from '@/lib/app-link'
+import { Backups } from '@/routes'
 
 import { BackupScheduleSheet } from './backup-schedule-sheet'
 
@@ -210,7 +211,7 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                             <AppLink href="?tab=pitr">Use PITR</AppLink>
                         </Button>
                         <Button asChild variant="quiet" size="sm">
-                            <AppLink href="/backups">
+                            <AppLink href={Backups()}>
                                 Platform control-plane backups
                             </AppLink>
                         </Button>

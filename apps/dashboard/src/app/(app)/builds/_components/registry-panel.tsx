@@ -38,6 +38,7 @@ import {
     shortDigest,
 } from '@/domains/builds/model'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId } from '@/routes'
 
 import { RegistryCredentialSheet } from './registry-credential-sheet'
 import { RegistryGcDialog } from './registry-gc-dialog'
@@ -263,7 +264,9 @@ export function RegistryPanel({
                     <span className="text-muted-foreground">—</span>
                 ) : (
                     <AppLink
-                        href={`/releases/${image.deploymentId}`}
+                        href={ReleasesReleaseId({
+                            releaseId: image.deploymentId,
+                        })}
                         className="hover:underline"
                     >
                         Open

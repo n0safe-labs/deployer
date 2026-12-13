@@ -23,6 +23,7 @@ import {
     signatureView,
 } from '@/domains/builds/model'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId } from '@/routes'
 
 import { EvidenceStatus } from './evidence-status'
 
@@ -130,7 +131,10 @@ export function ArtifactSheet({
                                     value:
                                         view.deploymentId === null ? null : (
                                             <AppLink
-                                                href={`/releases/${view.deploymentId}`}
+                                                href={ReleasesReleaseId({
+                                                    releaseId:
+                                                        view.deploymentId,
+                                                })}
                                                 className="hover:underline"
                                             >
                                                 Open deployment

@@ -5,6 +5,7 @@ import type {
     InboxPostmortemActionStatus,
     InboxPostmortemStatus,
 } from '@deployer/bff-contracts'
+import { InboxIncidentsIncidentIdPostmortem } from '@/routes'
 
 /**
  * The postmortem's presentation rules.
@@ -98,7 +99,7 @@ export function missingApprovalFields(
 
 /** The route of the document; the incident id contains `:` and `@`, so it is encoded. */
 export function postmortemPath(incidentId: string): string {
-    return `/inbox/incidents/${encodeURIComponent(incidentId)}/postmortem`
+    return InboxIncidentsIncidentIdPostmortem({ incidentId })
 }
 
 /** One editor line per list entry; blank lines are not entries. */

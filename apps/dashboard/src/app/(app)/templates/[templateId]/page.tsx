@@ -1,6 +1,6 @@
 'use client'
 
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import type { TemplateVersionDescriptor } from '@deployer/bff-contracts'
@@ -48,6 +48,13 @@ import {
 } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
+import {
+    ServicesServiceId,
+    ServicesServiceIdVariables,
+    Templates,
+    TemplatesTemplateId,
+} from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { InstallTemplateSheet } from './_components/install-template-sheet'
 import { TargetFactsPanel } from './_components/target-facts-panel'
@@ -83,7 +90,7 @@ const INSTALLABLE = new Set(['app', 'database'])
 export default function TemplatePage() {
     const params = useParams<{ templateId: string }>()
     const templateId = params.templateId
-    const router = useRouter()
+    const pushTemplate = usePush(TemplatesTemplateId)
     const [facts, setFacts] = useState<TemplateNodeFacts>({})
     const target = hasFacts(facts) ? facts : undefined
     const query = useTemplateDetail(templateId, target)
@@ -158,7 +165,7 @@ export default function TemplatePage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Templates', href: '/templates' },
+                                { label: 'Templates', href: Templates() },
                                 { label: 'Template' },
                             ]}
                         />
@@ -169,7 +176,7 @@ export default function TemplatePage() {
                         what="this template"
                         action={{
                             label: 'Back to templates',
-                            href: '/templates',
+                            href: Templates(),
                         }}
                     />
                 ) : (
@@ -217,7 +224,7 @@ export default function TemplatePage() {
             (versionRow) => versionRow.version === version
         )
         if (chosen === undefined) return
-        router.push(`/templates/${chosen.templateId}`)
+        pushTemplate({ templateId: chosen.templateId })
     }
 
     const startUpgrade = (installation: TemplateInstallation) => {
@@ -272,7 +279,7 @@ export default function TemplatePage() {
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Templates', href: '/templates' },
+                            { label: 'Templates', href: Templates() },
                             { label: row.name },
                         ]}
                     />
@@ -659,7 +666,9 @@ export default function TemplatePage() {
                                         <div className="flex flex-wrap items-center gap-2">
                                             <Button asChild variant="secondary">
                                                 <AppLink
-                                                    href={`/services/${serviceId}/variables`}
+                                                    href={ServicesServiceIdVariables(
+                                                        { serviceId }
+                                                    )}
                                                 >
                                                     Review service variables
                                                 </AppLink>
@@ -670,7 +679,9 @@ export default function TemplatePage() {
                                                 size="sm"
                                             >
                                                 <AppLink
-                                                    href={`/services/${serviceId}`}
+                                                    href={ServicesServiceId({
+                                                        serviceId,
+                                                    })}
                                                 >
                                                     Open service
                                                 </AppLink>

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { SectionTabs } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { Inbox, InboxIncidents } from '@/routes'
 
 /** The two views of the inbox section: the queue of rows, and the incident ledger. */
 export function InboxTabs() {
@@ -15,8 +16,8 @@ export function InboxTabs() {
             current={pathname}
             link={AppLink}
             items={[
-                { href: '/inbox', label: 'Inbox', exact: true },
-                { href: '/inbox/incidents', label: 'Incidents' },
+                { href: Inbox(), label: 'Inbox', exact: true },
+                { href: InboxIncidents(), label: 'Incidents' },
             ]}
         />
     )

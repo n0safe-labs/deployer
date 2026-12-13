@@ -1,7 +1,6 @@
 'use client'
 
 import { Boxes, Plus, RefreshCw } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { ServicesStorageBucketView } from '@deployer/bff-contracts'
@@ -39,8 +38,10 @@ import {
     type StorageStatusFilter,
 } from '@/domains/storage/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { StorageBucketId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { CreateBucketSheet } from './_components/create-bucket-sheet'
 
@@ -84,7 +85,7 @@ function projectLabel(
  * the runtime wrote it.
  */
 export default function StoragePage() {
-    const router = useRouter()
+    const pushBucket = usePush(StorageBucketId)
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
     const choices = useStorageProjectChoices()
     const query = useStorageBuckets(
@@ -129,7 +130,7 @@ export default function StoragePage() {
             cell: (bucket) => (
                 <span className="flex min-w-0 flex-col gap-0.5">
                     <AppLink
-                        href={`/storage/${bucket.id}`}
+                        href={StorageBucketId({ bucketId: bucket.id })}
                         className="truncate font-medium hover:underline"
                     >
                         {bucket.name}
@@ -333,12 +334,12 @@ export default function StoragePage() {
                         />
                     }
                     onRowClick={(bucket) => {
-                        router.push(`/storage/${bucket.id}`)
+                        pushBucket({ bucketId: bucket.id })
                     }}
                     rowActions={(bucket) => [
                         {
                             label: 'Open bucket',
-                            href: `/storage/${bucket.id}`,
+                            href: StorageBucketId({ bucketId: bucket.id }),
                         },
                         {
                             label: 'Delete bucket…',
@@ -382,7 +383,7 @@ export default function StoragePage() {
                 }}
                 onCreated={(bucket) => {
                     set({ create: false })
-                    router.push(`/storage/${bucket.id}`)
+                    pushBucket({ bucketId: bucket.id })
                 }}
             />
 

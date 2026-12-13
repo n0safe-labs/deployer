@@ -16,6 +16,7 @@ import {
     type SharedPortRow,
 } from '@/domains/tree/shared-ports'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceId, ServicesServiceIdPorts } from '@/routes'
 
 import { GroupValue } from './group-value'
 
@@ -60,7 +61,11 @@ export function DetailSheet({
                 size="lg"
                 footer={
                     <Button variant="primary" asChild>
-                        <AppLink href={`/services/${row.serviceId}/ports`}>
+                        <AppLink
+                            href={ServicesServiceIdPorts({
+                                serviceId: row.serviceId,
+                            })}
+                        >
                             Manage on the service’s Ports tab
                         </AppLink>
                     </Button>
@@ -74,7 +79,9 @@ export function DetailSheet({
                                     label: 'Service',
                                     value: (
                                         <AppLink
-                                            href={`/services/${row.serviceId}`}
+                                            href={ServicesServiceId({
+                                                serviceId: row.serviceId,
+                                            })}
                                             className="hover:underline"
                                         >
                                             {row.serviceName}
@@ -138,7 +145,10 @@ export function DetailSheet({
                                         >
                                             <span className="flex flex-wrap items-baseline gap-2">
                                                 <AppLink
-                                                    href={`/services/${consumer.serviceId}`}
+                                                    href={ServicesServiceId({
+                                                        serviceId:
+                                                            consumer.serviceId,
+                                                    })}
                                                     className="font-medium hover:underline"
                                                 >
                                                     {consumer.serviceName}

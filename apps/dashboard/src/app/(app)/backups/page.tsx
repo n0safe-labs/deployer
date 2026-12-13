@@ -77,6 +77,7 @@ import {
     sourceDestinationLabel,
 } from '@/domains/backups/model'
 import { AppLink } from '@/lib/app-link'
+import { Audit, Databases } from '@/routes'
 
 const columns: DataTableColumn<BackupsItem>[] = [
     {
@@ -456,12 +457,16 @@ export default function BackupsPage() {
                     denied ? undefined : (
                         <>
                             <Button variant="quiet" asChild>
-                                <AppLink href="/databases">
+                                <AppLink href={Databases()}>
                                     Managed databases
                                 </AppLink>
                             </Button>
                             <Button variant="quiet" asChild>
-                                <AppLink href="/audit?action=backup.restore">
+                                <AppLink
+                                    href={Audit(undefined, {
+                                        action: 'backup.restore',
+                                    })}
+                                >
                                     Audit history
                                 </AppLink>
                             </Button>

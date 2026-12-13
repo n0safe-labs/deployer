@@ -31,8 +31,9 @@ import {
     useVerifyPlatformAudit,
 } from '@/domains/platform-audit/hooks'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { AccessAudit } from '@/routes'
 
 import { DsarSection } from './_components/dsar-section'
 import { EvidenceSection } from './_components/evidence-section'
@@ -166,7 +167,7 @@ export default function PlatformAuditPage() {
                 the console and API. Sign-in, session and authorization events
                 live in{' '}
                 <AppLink
-                    href="/access/audit"
+                    href={AccessAudit()}
                     className="font-medium underline underline-offset-2"
                 >
                     Access audit

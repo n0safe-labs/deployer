@@ -21,6 +21,7 @@ import { resolveSetting } from '@/domains/tree/settings'
 import { useTree } from '@/domains/tree/store'
 import { ROOT_ID } from '@/domains/tree/types'
 import { AppLink } from '@/lib/app-link'
+import { GroupsPath } from '@/routes'
 
 /**
  * Company defaults: the root group is the company, and what it sets cascades to every group and
@@ -80,7 +81,11 @@ export default function CompanyDefaultsPage() {
                 description="The root group is the company. Whatever it sets is inherited by every group and service below, unless a group in between changes it."
                 actions={
                     <AppLink
-                        href={`/groups/${rootPath}`}
+                        href={GroupsPath({
+                            path: rootPath
+                                .split('/')
+                                .filter((part) => part !== ''),
+                        })}
                         className={LINK_CLASS}
                     >
                         Edit on its group page
@@ -159,7 +164,11 @@ export default function CompanyDefaultsPage() {
                             </p>
                             <p className="mt-3">
                                 <AppLink
-                                    href={`/groups/${platformPath}`}
+                                    href={GroupsPath({
+                                        path: platformPath
+                                            .split('/')
+                                            .filter((part) => part !== ''),
+                                    })}
                                     className={LINK_CLASS}
                                 >
                                     Open the platform services

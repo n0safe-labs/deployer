@@ -12,13 +12,21 @@ import {
 import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
+import {
+    Settings,
+    SettingsIntegrations,
+    SettingsIntegrationsChatops,
+    SettingsIntegrationsDeliveries,
+    SettingsIntegrationsNotifications,
+    SettingsIntegrationsWebhooks,
+} from '@/routes'
 
 const TABS = [
-    { href: '/settings/integrations', label: 'Git providers', exact: true },
-    { href: '/settings/integrations/notifications', label: 'Notifications' },
-    { href: '/settings/integrations/chatops', label: 'ChatOps' },
-    { href: '/settings/integrations/webhooks', label: 'Webhooks' },
-    { href: '/settings/integrations/deliveries', label: 'Delivery log' },
+    { href: SettingsIntegrations(), label: 'Git providers', exact: true },
+    { href: SettingsIntegrationsNotifications(), label: 'Notifications' },
+    { href: SettingsIntegrationsChatops(), label: 'ChatOps' },
+    { href: SettingsIntegrationsWebhooks(), label: 'Webhooks' },
+    { href: SettingsIntegrationsDeliveries(), label: 'Delivery log' },
 ] as const
 
 export default function IntegrationsLayout({
@@ -36,7 +44,7 @@ export default function IntegrationsLayout({
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Settings', href: '/settings' },
+                            { label: 'Settings', href: Settings() },
                             { label: 'Integrations' },
                         ]}
                     />

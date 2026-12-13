@@ -21,6 +21,7 @@ import { useGitProvider } from '@/domains/integrations/hooks'
 import { isAccessDenied } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
+import { SettingsIntegrations } from '@/routes'
 
 const SOURCE_LABEL = {
     github: 'GitHub',
@@ -31,7 +32,7 @@ const SOURCE_LABEL = {
 function BackLink() {
     return (
         <AppLink
-            href="/settings/integrations"
+            href={SettingsIntegrations()}
             className="underline underline-offset-2"
         >
             Back to Git providers
@@ -72,7 +73,7 @@ export default function GitIntegrationPage() {
                         hint="It was deleted, or the link is from before it existed."
                         action={{
                             label: 'Back to Git providers',
-                            href: '/settings/integrations',
+                            href: SettingsIntegrations(),
                         }}
                     />
                 </PageFrame>
@@ -150,7 +151,7 @@ export default function GitIntegrationPage() {
                     hint="It was deleted, or the link is from before it existed."
                     action={{
                         label: 'Back to Git providers',
-                        href: '/settings/integrations',
+                        href: SettingsIntegrations(),
                     }}
                 />
             </PageFrame>

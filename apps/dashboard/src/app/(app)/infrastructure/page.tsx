@@ -43,8 +43,9 @@ import { groupHref } from '@/domains/tree/components/path-crumbs'
 import { useTree } from '@/domains/tree/store'
 import { useTreeInfraGraph } from '@/domains/tree/use-tree-graph'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Groups } from '@/routes'
 
 const VIEWS = ['map', 'list'] as const
 const PANELS = ['node', 'findings', 'events'] as const
@@ -332,7 +333,7 @@ export default function InfrastructurePage() {
                         hint="The infrastructure map shows your groups, their services and instances. Add a group backed by a project to see it here."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/groups">Open groups</AppLink>
+                                <AppLink href={Groups()}>Open groups</AppLink>
                             </Button>
                         }
                     />

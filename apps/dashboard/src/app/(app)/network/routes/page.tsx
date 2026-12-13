@@ -52,8 +52,8 @@ import {
     type SplitBackend,
 } from '@/domains/ingress/routes-model'
 import { useTree } from '@/domains/tree/store'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 const TLS_MODES = [
     { value: 'inherit', label: 'Inherit' },

@@ -23,6 +23,32 @@ import {
 } from 'lucide-react'
 
 import type { LucideIcon } from 'lucide-react'
+import {
+    AppSettingsEnvironments,
+    SettingsAccount,
+    SettingsAlerts,
+    SettingsAuthentication,
+    SettingsBuildServers,
+    SettingsCompany,
+    SettingsEmail,
+    SettingsFlags,
+    SettingsIntegrations,
+    SettingsKubernetes,
+    SettingsLogDrains,
+    SettingsMetering,
+    SettingsNode,
+    SettingsNotifications,
+    SettingsOnCall,
+    SettingsPreferences,
+    SettingsRegistries,
+    SettingsSecrets,
+    SettingsSecretsProviders,
+    SettingsStatusPage,
+    SettingsUsage,
+    SettingsUsageBilling,
+    SettingsWebhooks,
+    SettingsWorkloadIdentity,
+} from '@/routes'
 
 /** The three jobs the Settings index and tab strip agree on. */
 export type SettingsAreaGroup = 'company' | 'you' | 'platform'
@@ -57,7 +83,7 @@ export const SETTINGS_GROUP_ORDER: readonly SettingsAreaGroup[] = [
  */
 export const SETTINGS_AREAS: readonly SettingsArea[] = [
     {
-        href: '/settings/company',
+        href: SettingsCompany(),
         title: 'Company defaults',
         description:
             'The root group is the company. See what it sets for every group and service below, and where to change it.',
@@ -65,7 +91,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'company',
     },
     {
-        href: '/settings/account',
+        href: SettingsAccount(),
         title: 'Account',
         description:
             'Your name and email, password, two-factor, passkeys, the devices signed in, and your data.',
@@ -73,7 +99,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'you',
     },
     {
-        href: '/settings/notifications',
+        href: SettingsNotifications(),
         title: 'Notifications',
         description:
             'Push notifications for this browser, and the platform channels that deliver alerts.',
@@ -81,7 +107,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'you',
     },
     {
-        href: '/settings/preferences',
+        href: SettingsPreferences(),
         title: 'Preferences',
         description:
             'Keyboard shortcuts and where the browser-local theme toggle lives.',
@@ -89,7 +115,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'you',
     },
     {
-        href: '/settings/node',
+        href: SettingsNode(),
         title: 'Console node',
         description:
             'The web app, the mesh agent and the bootstrap configuration of the node this console talks to.',
@@ -97,7 +123,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/authentication',
+        href: SettingsAuthentication(),
         title: 'Authentication',
         description:
             'Single sign-on, SCIM provisioning and the organization MFA policy.',
@@ -105,7 +131,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/workload-identity',
+        href: SettingsWorkloadIdentity(),
         title: 'Workload identity',
         description:
             'Federated OIDC identities workloads exchange for a capped platform token.',
@@ -113,7 +139,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/email',
+        href: SettingsEmail(),
         title: 'Email',
         description:
             'The SMTP transport, verification state and the addresses alert email must reach.',
@@ -121,7 +147,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/build-servers',
+        href: SettingsBuildServers(),
         title: 'Build server',
         description:
             'The remote Docker daemon builds run on, its probe, and the credential it uses.',
@@ -129,7 +155,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/secrets',
+        href: SettingsSecrets(),
         title: 'Secrets',
         description:
             'Which node holds each platform secret by fingerprint, and rotating or retiring a generation.',
@@ -137,7 +163,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/secrets/providers',
+        href: SettingsSecretsProviders(),
         title: 'Secrets providers',
         description:
             'External secret stores the platform can read and the values they provide.',
@@ -145,7 +171,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/webhooks',
+        href: SettingsWebhooks(),
         title: 'Webhooks',
         description:
             'Outbound webhook subscriptions, their delivery attempts and replay.',
@@ -153,7 +179,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/log-drains',
+        href: SettingsLogDrains(),
         title: 'Log drains',
         description:
             'Copy deployment and service logs to a webhook, Loki or an OTLP collector, with filters, batching and delivery history.',
@@ -161,7 +187,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/flags',
+        href: SettingsFlags(),
         title: 'Feature flags',
         description:
             'Persisted typed flags with platform, project, environment and service scopes, rollout and an audit trail.',
@@ -169,7 +195,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/alerts',
+        href: SettingsAlerts(),
         title: 'Alerts',
         description:
             'Alert rules, silences and maintenance windows. Incidents live in the inbox.',
@@ -177,7 +203,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/integrations',
+        href: SettingsIntegrations(),
         title: 'Integrations',
         description:
             'Git providers, notification channels, webhooks and the delivery log.',
@@ -185,7 +211,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/registries',
+        href: SettingsRegistries(),
         title: 'Registries',
         description:
             'The container registries images are pulled from, their credentials and a connection test.',
@@ -193,7 +219,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/environments',
+        href: AppSettingsEnvironments(),
         title: 'Environments',
         description:
             'Declared environments, their variable matrix, secret bindings and drift — secret values are never shown, only names, refs and hashes.',
@@ -201,7 +227,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/status-page',
+        href: SettingsStatusPage(),
         title: 'Status page',
         description:
             'Publish a public page from your real services and incident ledger, and preview what visitors see.',
@@ -209,7 +235,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/usage',
+        href: SettingsUsage(),
         title: 'Usage',
         description:
             'What each top-level group consumes, and reports you can download or have emailed on a schedule.',
@@ -217,7 +243,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/metering',
+        href: SettingsMetering(),
         title: 'Metering & quotas',
         description:
             'The metered CPU, memory, storage and egress behind cost, and the quotas that limit them.',
@@ -225,7 +251,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/usage/billing',
+        href: SettingsUsageBilling(),
         title: 'Billing & cost',
         description:
             'The billing account and plan, the price sheet and budgets that rate cost from stored metering, and invoices with their dunning.',
@@ -233,7 +259,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/on-call',
+        href: SettingsOnCall(),
         title: 'On-call',
         description:
             'Schedules, escalation policies and overrides for the people alerts page.',
@@ -241,7 +267,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
-        href: '/settings/kubernetes',
+        href: SettingsKubernetes(),
         title: 'Kubernetes',
         description:
             'The clusters service workloads can target, their credentials and routing defaults.',

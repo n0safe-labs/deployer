@@ -33,8 +33,8 @@ import {
     storeStatusWords,
     type RangePreset,
 } from '@/domains/platform-metrics/observability.model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 const RANGE_VALUES = RANGE_PRESETS.map((entry) => entry.value)
 

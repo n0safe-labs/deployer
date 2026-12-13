@@ -7,5 +7,8 @@ export const layout = false;
 export const Route = {
     name: 'SettingsAlerts',
     params: z.object({}),
-    search: z.looseObject({}),
+    // Search scaffolded from lib/url-state schemas — hand-maintain here.
+    search: z.looseObject({
+        incident: z.string().optional(),
+    }),
 }

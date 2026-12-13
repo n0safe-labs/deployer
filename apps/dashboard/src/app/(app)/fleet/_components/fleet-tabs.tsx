@@ -5,21 +5,36 @@ import { usePathname } from 'next/navigation'
 import { SectionTabs } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import {
+    Fleet,
+    FleetActivity,
+    FleetAdmissions,
+    FleetCleanup,
+    FleetContainers,
+    FleetEvents,
+    FleetImages,
+    FleetMembership,
+    FleetMesh,
+    FleetNetworks,
+    FleetProvision,
+    FleetServices,
+    FleetVolumes,
+} from '@/routes'
 
 const ITEMS = [
-    { href: '/fleet', label: 'Nodes', exact: true },
-    { href: '/fleet/provision', label: 'Provision' },
-    { href: '/fleet/admissions', label: 'Admissions' },
-    { href: '/fleet/membership', label: 'Membership' },
-    { href: '/fleet/mesh', label: 'Mesh' },
-    { href: '/fleet/services', label: 'Services' },
-    { href: '/fleet/containers', label: 'Containers' },
-    { href: '/fleet/networks', label: 'Networks' },
-    { href: '/fleet/images', label: 'Images' },
-    { href: '/fleet/volumes', label: 'Volumes' },
-    { href: '/fleet/cleanup', label: 'Cleanup' },
-    { href: '/fleet/events', label: 'Events' },
-    { href: '/fleet/activity', label: 'Activity' },
+    { href: Fleet(), label: 'Nodes', exact: true },
+    { href: FleetProvision(), label: 'Provision' },
+    { href: FleetAdmissions(), label: 'Admissions' },
+    { href: FleetMembership(), label: 'Membership' },
+    { href: FleetMesh(), label: 'Mesh' },
+    { href: FleetServices(), label: 'Services' },
+    { href: FleetContainers(), label: 'Containers' },
+    { href: FleetNetworks(), label: 'Networks' },
+    { href: FleetImages(), label: 'Images' },
+    { href: FleetVolumes(), label: 'Volumes' },
+    { href: FleetCleanup(), label: 'Cleanup' },
+    { href: FleetEvents(), label: 'Events' },
+    { href: FleetActivity(), label: 'Activity' },
 ]
 
 /** The Fleet section's own navigation. Each tab is a page with its own URL. */

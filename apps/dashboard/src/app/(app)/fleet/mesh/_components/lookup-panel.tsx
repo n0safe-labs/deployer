@@ -17,6 +17,7 @@ import { toPercent } from '@/domains/fleet/labels'
 import { useMeshLookup } from '@/domains/fleet/mesh-hooks'
 import { lookupSentence } from '@/domains/fleet/mesh-model'
 import { AppLink } from '@/lib/app-link'
+import { FleetNodesNodeId } from '@/routes'
 
 /**
  * Which replica a call about a service (and optionally a key) would reach. Submit-once: the
@@ -110,7 +111,9 @@ export function LookupPanel() {
                             label: 'Node',
                             value: (
                                 <AppLink
-                                    href={`/fleet/nodes/${replica.nodeId}`}
+                                    href={FleetNodesNodeId({
+                                        nodeId: replica.nodeId,
+                                    })}
                                     className="hover:underline"
                                 >
                                     <MonoId

@@ -8,6 +8,7 @@ import {
     type RouteErrorProps,
 } from '@/components/states/route-error'
 import { orpc } from '@/lib/orpc'
+import { ReleasesPreviews } from '@/routes'
 
 /** Two attempts in the same mount, then the plain anchor: a retry loop is never the answer. */
 const MAX_ATTEMPTS = 2
@@ -57,7 +58,7 @@ export default function SegmentError({ error, retry, reset }: RouteErrorProps) {
                 autoFocusRetry={false}
                 reassurance="The page needs a reload before the previews can be read again."
                 reload={{
-                    href: '/releases/previews',
+                    href: ReleasesPreviews(),
                     label: 'Reload previews',
                 }}
             />

@@ -1,6 +1,5 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import type {
@@ -41,8 +40,10 @@ import {
     matchesActiveWord,
 } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { SettingsIntegrationsAppsId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 /** Hand the manifest to GitHub: its create-app page takes it as a form post. */
 function postManifest(target: string, manifest: string) {
@@ -74,7 +75,7 @@ const SEARCH = {
 }
 
 export default function GitProvidersPage() {
-    const router = useRouter()
+    const pushIntegrationApp = usePush(SettingsIntegrationsAppsId)
     const { state, set } = useUrlState(SEARCH)
     const query = useGitProviders()
     const data = query.data
@@ -212,7 +213,9 @@ export default function GitProvidersPage() {
                             primary: true,
                             cell: (app) => (
                                 <AppLink
-                                    href={`/settings/integrations/apps/${app.id}`}
+                                    href={SettingsIntegrationsAppsId({
+                                        id: app.id,
+                                    })}
                                     className="font-medium underline-offset-2 hover:underline"
                                 >
                                     {app.name}
@@ -269,7 +272,7 @@ export default function GitProvidersPage() {
                         },
                     ]}
                     onRowClick={(app) => {
-                        router.push(`/settings/integrations/apps/${app.id}`)
+                        pushIntegrationApp({ id: app.id })
                     }}
                     rowActions={(app) => [
                         {
@@ -398,7 +401,9 @@ export default function GitProvidersPage() {
                             primary: true,
                             cell: (account) => (
                                 <AppLink
-                                    href={`/settings/integrations/apps/${account.id}`}
+                                    href={SettingsIntegrationsAppsId({
+                                        id: account.id,
+                                    })}
                                     className="font-medium underline-offset-2 hover:underline"
                                 >
                                     {account.name}
@@ -432,7 +437,7 @@ export default function GitProvidersPage() {
                         },
                     ]}
                     onRowClick={(account) => {
-                        router.push(`/settings/integrations/apps/${account.id}`)
+                        pushIntegrationApp({ id: account.id })
                     }}
                     rowActions={(account) => [
                         {

@@ -33,8 +33,9 @@ import {
 } from '@/domains/fleet/hooks'
 import { LOCAL_BADGE } from '@/domains/fleet/labels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { FleetNodesNodeId } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 import { IssueTokenButton } from '../_components/issue-token-button'
@@ -133,7 +134,9 @@ export default function FleetMembershipPage() {
                                 cell: (member) => (
                                     <span className="flex items-center gap-2">
                                         <AppLink
-                                            href={`/fleet/nodes/${member.nodeId}`}
+                                            href={FleetNodesNodeId({
+                                                nodeId: member.nodeId,
+                                            })}
                                             className="hover:underline"
                                         >
                                             {member.name}

@@ -36,8 +36,9 @@ import {
     type RangePreset,
 } from '@/domains/platform-metrics/observability.model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Metrics, MetricsDashboards } from '@/routes'
 
 import { TraceWaterfall } from './_components/trace-waterfall'
 
@@ -196,10 +197,10 @@ export default function TracesPage() {
                 actions={
                     <>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics">Metrics</AppLink>
+                            <AppLink href={Metrics()}>Metrics</AppLink>
                         </Button>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics/dashboards">
+                            <AppLink href={MetricsDashboards()}>
                                 Dashboards
                             </AppLink>
                         </Button>

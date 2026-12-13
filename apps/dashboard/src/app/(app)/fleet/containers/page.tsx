@@ -34,8 +34,9 @@ import {
 } from '@/domains/fleet/hooks'
 import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/labels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { FleetContainersContainerId } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -189,7 +190,9 @@ export default function FleetContainersPage() {
     const rowActions = (container: FleetContainer): ActionMenuItem[] => [
         {
             label: 'Open details',
-            href: `/fleet/containers/${encodeURIComponent(container.id)}`,
+            href: FleetContainersContainerId({
+                containerId: container.id,
+            }),
         },
         {
             label: 'View logs',
@@ -239,7 +242,9 @@ export default function FleetContainersPage() {
                         cell: (container) => (
                             <span className="flex flex-wrap items-center gap-2">
                                 <AppLink
-                                    href={`/fleet/containers/${encodeURIComponent(container.id)}`}
+                                    href={FleetContainersContainerId({
+                                        containerId: container.id,
+                                    })}
                                     className="hover:underline"
                                 >
                                     {container.name}

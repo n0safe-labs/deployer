@@ -1,6 +1,6 @@
 'use client'
 
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import {
@@ -41,11 +41,13 @@ import {
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
 import { useNow } from '@/lib/use-now'
+import { Previews } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 export default function PreviewDetailPage() {
     const params = useParams<{ previewId: string }>()
     const previewId = params.previewId ?? ''
-    const router = useRouter()
+    const pushPreviews = usePush(Previews)
     const query = usePrPreview(previewId)
     // Captured before the pending/error narrowing below, which otherwise
     // narrows `query` to `never` on the data-undefined path and hides refetch.
@@ -59,7 +61,7 @@ export default function PreviewDetailPage() {
     const back = (
         <Breadcrumbs
             items={[
-                { label: 'Previews', href: '/previews' },
+                { label: 'Previews', href: Previews() },
                 { label: 'Preview' },
             ]}
             link={AppLink}
@@ -85,7 +87,7 @@ export default function PreviewDetailPage() {
                         hint="It was deleted, or the link is from before it existed. Open the previews list to see what is there."
                         action={{
                             label: 'Back to previews',
-                            href: '/previews',
+                            href: Previews(),
                         }}
                     />
                 ) : (
@@ -139,7 +141,9 @@ export default function PreviewDetailPage() {
                 actions={
                     <>
                         <Button asChild variant="quiet">
-                            <AppLink href="/previews">Back to previews</AppLink>
+                            <AppLink href={Previews()}>
+                                Back to previews
+                            </AppLink>
                         </Button>
                         {canTeardownPreview(preview.status) ? (
                             <Button
@@ -405,7 +409,7 @@ export default function PreviewDetailPage() {
                 pending={remove.pending}
                 onConfirm={() =>
                     remove.mutateAsync({ id: preview.id }).then(() => {
-                        router.push('/previews')
+                        pushPreviews({})
                     })
                 }
             />

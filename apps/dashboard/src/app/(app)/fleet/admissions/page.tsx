@@ -28,8 +28,9 @@ import {
 import { useFleetAdmissions, useResolveAdmission } from '@/domains/fleet/hooks'
 import { formatCpu, formatMemoryMb } from '@/domains/fleet/labels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { FleetNodesNodeId } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -274,7 +275,9 @@ export default function FleetAdmissionsPage() {
                                 </span>
                             ) : (
                                 <AppLink
-                                    href={`/fleet/nodes/${request.requestedNodeId}`}
+                                    href={FleetNodesNodeId({
+                                        nodeId: request.requestedNodeId,
+                                    })}
                                     className="hover:underline"
                                 >
                                     {request.requestedNodeName}
@@ -287,7 +290,9 @@ export default function FleetAdmissionsPage() {
                         cell: (request) =>
                             request.decisionNodeId !== null ? (
                                 <AppLink
-                                    href={`/fleet/nodes/${request.decisionNodeId}`}
+                                    href={FleetNodesNodeId({
+                                        nodeId: request.decisionNodeId,
+                                    })}
                                     className="hover:underline"
                                 >
                                     {nodeLabel(

@@ -27,8 +27,8 @@ import {
     RANGE_VALUES,
     rangeWords,
 } from '@/domains/releases/models'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import type { ReactNode } from 'react'
 

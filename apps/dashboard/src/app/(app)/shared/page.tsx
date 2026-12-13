@@ -26,8 +26,14 @@ import {
 } from '@/domains/tree/shared-ports'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import {
+    Infrastructure,
+    Services,
+    ServicesServiceId,
+    ServicesServiceIdPorts,
+} from '@/routes'
 
 import { DetailSheet } from './_components/detail-sheet'
 import { GroupValue } from './_components/group-value'
@@ -167,10 +173,13 @@ export default function SharedServicesPage() {
                 set({ open: row.id })
             },
         },
-        { label: 'Open service', href: `/services/${row.serviceId}` },
+        {
+            label: 'Open service',
+            href: ServicesServiceId({ serviceId: row.serviceId }),
+        },
         {
             label: "Manage on the service's Ports tab",
-            href: `/services/${row.serviceId}/ports`,
+            href: ServicesServiceIdPorts({ serviceId: row.serviceId }),
         },
     ]
 
@@ -182,12 +191,14 @@ export default function SharedServicesPage() {
                 action={
                     emptyService === undefined ? (
                         <Button variant="primary" asChild>
-                            <AppLink href="/services">Open Services</AppLink>
+                            <AppLink href={Services()}>Open Services</AppLink>
                         </Button>
                     ) : (
                         <Button variant="primary" asChild>
                             <AppLink
-                                href={`/services/${emptyService.id}/ports`}
+                                href={ServicesServiceIdPorts({
+                                    serviceId: emptyService.id,
+                                })}
                             >
                                 Open {emptyService.name}’s Ports tab
                             </AppLink>
@@ -214,7 +225,7 @@ export default function SharedServicesPage() {
                         items={[
                             {
                                 label: 'Infrastructure',
-                                href: '/infrastructure',
+                                href: Infrastructure(),
                             },
                             { label: 'Shared services' },
                         ]}

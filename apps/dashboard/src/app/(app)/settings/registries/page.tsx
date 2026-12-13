@@ -1,6 +1,5 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import {
@@ -38,8 +37,10 @@ import {
     type Registry,
     type RegistryProbe,
 } from '@/domains/registries/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Services } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { RegistrySheet } from './_components/registry-sheet'
 
@@ -59,7 +60,7 @@ const LIST = {
 }
 
 export default function RegistriesPage() {
-    const router = useRouter()
+    const pushServices = usePush(Services)
     const { state, set } = useUrlState(LIST)
     const query = useRegistries()
     const registries = useMemo(() => query.data?.registries ?? [], [query.data])
@@ -407,9 +408,7 @@ export default function RegistriesPage() {
                         if (!next) setBrowsing(null)
                     }}
                     onUseImage={(image) => {
-                        router.push(
-                            `/services?new=1&image=${encodeURIComponent(image)}`
-                        )
+                        pushServices({}, { new: '1', image })
                     }}
                 />
             )}

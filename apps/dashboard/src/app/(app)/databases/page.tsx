@@ -1,7 +1,6 @@
 'use client'
 
 import { Database, Plus, RefreshCw } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useEffect, useMemo } from 'react'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
@@ -38,8 +37,10 @@ import {
     engineLabel,
 } from '@/domains/databases/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { DatabasesDatabaseId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { CreateDatabaseSheet } from './_components/create-database-sheet'
 
@@ -81,7 +82,7 @@ function projectLabel(
  * drafts. The list is a filtered server read; a row opens the database's own console.
  */
 export default function DatabasesPage() {
-    const router = useRouter()
+    const pushDatabase = usePush(DatabasesDatabaseId)
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
     const choices = useDatabaseProjectChoices()
     const query = useDatabases(
@@ -133,7 +134,7 @@ export default function DatabasesPage() {
             cell: (database) => (
                 <span className="flex min-w-0 flex-col gap-0.5">
                     <AppLink
-                        href={`/databases/${database.id}`}
+                        href={DatabasesDatabaseId({ databaseId: database.id })}
                         className="truncate font-medium hover:underline"
                     >
                         {database.name}
@@ -362,12 +363,14 @@ export default function DatabasesPage() {
                     toolbar={toolbar}
                     empty={empty}
                     onRowClick={(database) => {
-                        router.push(`/databases/${database.id}`)
+                        pushDatabase({ databaseId: database.id })
                     }}
                     rowActions={(database) => [
                         {
                             label: 'Open database',
-                            href: `/databases/${database.id}`,
+                            href: DatabasesDatabaseId({
+                                databaseId: database.id,
+                            }),
                         },
                     ]}
                     rowActionsLabel={(database) =>
@@ -398,7 +401,7 @@ export default function DatabasesPage() {
                 }}
                 onCreated={(database) => {
                     set({ create: false })
-                    router.push(`/databases/${database.id}`)
+                    pushDatabase({ databaseId: database.id })
                 }}
             />
         </PageFrame>

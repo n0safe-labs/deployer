@@ -39,6 +39,7 @@ import {
     weekdayLabel,
 } from '@/domains/on-call/model'
 import { isNotFound } from '@/lib/orpc'
+import { Settings } from '@/routes'
 
 import { OverrideSheet } from './_components/override-sheet'
 import { PolicySheet } from './_components/policy-sheet'
@@ -150,7 +151,7 @@ export default function OnCallPage() {
                         hint="The API answered that this platform has no on-call settings to read."
                         action={{
                             label: 'Back to settings',
-                            href: '/settings',
+                            href: Settings(),
                         }}
                     />
                 ) : (

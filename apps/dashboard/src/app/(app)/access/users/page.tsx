@@ -21,8 +21,9 @@ import {
 import { isForbiddenError } from '@/domains/access/format'
 import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { AccessUsersUserId } from '@/routes'
 
 import { InviteSheet } from '../_components/invite-sheet'
 import {
@@ -138,7 +139,7 @@ export default function PeoplePage() {
                         cell: (row) => (
                             <span className="flex items-center gap-2">
                                 <AppLink
-                                    href={`/access/users/${row.id}`}
+                                    href={AccessUsersUserId({ userId: row.id })}
                                     className="hover:underline"
                                 >
                                     {row.name}
@@ -306,7 +307,10 @@ export default function PeoplePage() {
                     )
                 }
                 rowActions={(row) => [
-                    { label: 'View person', href: `/access/users/${row.id}` },
+                    {
+                        label: 'View person',
+                        href: AccessUsersUserId({ userId: row.id }),
+                    },
                     ...personActionItems({
                         person: row,
                         caps,

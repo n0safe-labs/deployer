@@ -20,8 +20,9 @@ import { useReleaseApprovals } from '@/domains/releases/hooks'
 import { approvalProgressLabel } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
 import { useOnline } from '@/lib/offline/use-online'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Releases } from '@/routes'
 
 import { approvalStateMark } from './_components/approval-model'
 import { ApprovalSheet } from './_components/approval-sheet'
@@ -114,7 +115,7 @@ export default function ApprovalsPage() {
                         hint="A production release with an approval policy parks here until enough distinct people approve it. The queue refreshes when this page opens and when the window regains focus."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/releases">
+                                <AppLink href={Releases()}>
                                     Open deployments
                                 </AppLink>
                             </Button>

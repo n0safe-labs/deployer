@@ -19,8 +19,9 @@ import {
 import { useContainer } from '@/domains/containers/hooks'
 import { containerMark } from '@/domains/fleet/labels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Fleet, FleetContainers } from '@/routes'
 
 import { ContainerActions } from './_components/container-actions'
 import { FilesTab } from './_components/files-tab'
@@ -55,8 +56,8 @@ export default function ContainerDetailPage() {
         <Breadcrumbs
             link={AppLink}
             items={[
-                { label: 'Fleet', href: '/fleet' },
-                { label: 'Containers', href: '/fleet/containers' },
+                { label: 'Fleet', href: Fleet() },
+                { label: 'Containers', href: FleetContainers() },
                 { label: container?.name ?? 'Container' },
             ]}
         />
@@ -76,7 +77,7 @@ export default function ContainerDetailPage() {
                         hint="It was removed, or the address is wrong. The list shows what the engine runs now."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/fleet/containers">
+                                <AppLink href={FleetContainers()}>
                                     Back to containers
                                 </AppLink>
                             </Button>

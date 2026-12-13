@@ -25,6 +25,7 @@ import { SetupChecklist } from '@/domains/insights/components/setup-checklist'
 import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/app-link'
 import { humanizeStamps } from '@/lib/humanize'
+import { Fleet, Inbox, Releases } from '@/routes'
 
 import { NewReleaseSheet } from './releases/_components/new-release-sheet'
 
@@ -36,7 +37,7 @@ function ReleaseRow({ run }: { run: Release }) {
     return (
         <li>
             <AppLink
-                href={`/releases?run=${run.id}`}
+                href={Releases(undefined, { run: run.id })}
                 className={`${ROW} hover:bg-muted/60 transition-colors`}
             >
                 <span className="truncate font-medium">{run.name}</span>
@@ -314,7 +315,7 @@ export default function BoardPage() {
                                 }
                                 actions={
                                     <AppLink
-                                        href="/releases"
+                                        href={Releases()}
                                         className="text-primary text-sm font-medium hover:underline"
                                     >
                                         {t('board.allDeployments')}
@@ -353,7 +354,7 @@ export default function BoardPage() {
                         }
                         actions={
                             <AppLink
-                                href="/inbox"
+                                href={Inbox()}
                                 className="text-primary text-sm font-medium hover:underline"
                             >
                                 {t('board.openInbox')}
@@ -384,7 +385,7 @@ export default function BoardPage() {
                         unread={fleetUnread}
                         onRetry={() => void fleet.refetch()}
                         limit={4}
-                        seeAll="/fleet"
+                        seeAll={Fleet()}
                     />
                 </div>
             </div>

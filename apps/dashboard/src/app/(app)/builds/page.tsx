@@ -23,8 +23,8 @@ import {
     buildTabOf,
 } from '@/domains/builds/model'
 import { orpc } from '@/lib/orpc'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import { ArtifactsPanel } from './_components/artifacts-panel'
 import { AttemptsPanel } from './_components/attempts-panel'

@@ -51,8 +51,9 @@ import {
     sourceSummary,
 } from '@/domains/requests/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Logs, NetworkRoutes } from '@/routes'
 
 const METHODS: readonly RequestsMethod[] = [
     'GET',
@@ -273,7 +274,7 @@ function RequestsDetailSheet({
                                         '—'
                                     ) : (
                                         <AppLink
-                                            href="/network/routes"
+                                            href={NetworkRoutes()}
                                             className="underline underline-offset-2"
                                             title="Open the network routes"
                                         >
@@ -300,9 +301,9 @@ function RequestsDetailSheet({
                                         '—'
                                     ) : (
                                         <AppLink
-                                            href={`/logs?q=${encodeURIComponent(
-                                                detail.event.requestId
-                                            )}`}
+                                            href={Logs(undefined, {
+                                                q: detail.event.requestId,
+                                            })}
                                             className="underline underline-offset-2"
                                             title="Search the logs for this request id"
                                         >

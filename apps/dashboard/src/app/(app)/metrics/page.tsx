@@ -41,6 +41,16 @@ import {
     sourceLabel,
 } from '@/domains/platform-metrics/model'
 import { AppLink } from '@/lib/app-link'
+import {
+    AccessKeys,
+    Backups,
+    MetricsDashboards,
+    MetricsTraces,
+    NetworkCertificates,
+    PlatformHealth,
+    Releases,
+    ReleasesQueue,
+} from '@/routes'
 
 import { StoredMetricsPanel } from './_components/stored-metrics'
 
@@ -146,15 +156,15 @@ export default function MetricsPage() {
                 actions={
                     <>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics/traces">Traces</AppLink>
+                            <AppLink href={MetricsTraces()}>Traces</AppLink>
                         </Button>
                         <Button asChild variant="quiet">
-                            <AppLink href="/metrics/dashboards">
+                            <AppLink href={MetricsDashboards()}>
                                 Dashboards
                             </AppLink>
                         </Button>
                         <Button asChild variant="quiet">
-                            <AppLink href="/platform-health">
+                            <AppLink href={PlatformHealth()}>
                                 Platform health
                             </AppLink>
                         </Button>
@@ -282,7 +292,7 @@ export default function MetricsPage() {
                             description="Every deployment attempt by status, platform-wide."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/releases">Open</AppLink>
+                                    <AppLink href={Releases()}>Open</AppLink>
                                 </Button>
                             }
                         >
@@ -316,7 +326,13 @@ export default function MetricsPage() {
                             description="What is waiting, what a worker holds, and what will not retry without an operator."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/releases/queue#dead-letters">
+                                    <AppLink
+                                        href={ReleasesQueue(
+                                            undefined,
+                                            undefined,
+                                            'dead-letters'
+                                        )}
+                                    >
                                         Open
                                     </AppLink>
                                 </Button>
@@ -438,7 +454,7 @@ export default function MetricsPage() {
                             description="The platform database dump, its destination and the last restore drill."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/backups">Open</AppLink>
+                                    <AppLink href={Backups()}>Open</AppLink>
                                 </Button>
                             }
                         >
@@ -563,7 +579,7 @@ export default function MetricsPage() {
                             description="The last certificate each verified domain presented, as fleet probed it."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/network/certificates">
+                                    <AppLink href={NetworkCertificates()}>
                                         Open
                                     </AppLink>
                                 </Button>
@@ -617,7 +633,7 @@ export default function MetricsPage() {
                             description="The identity service exposes only the caller's own keys; this block is not a platform-wide token inventory."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
-                                    <AppLink href="/access/keys">Open</AppLink>
+                                    <AppLink href={AccessKeys()}>Open</AppLink>
                                 </Button>
                             }
                         >

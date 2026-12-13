@@ -19,8 +19,9 @@ import {
 import { useChannels, useDeliveries } from '@/domains/integrations/hooks'
 import { attemptMark } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { SettingsIntegrationsNotifications } from '@/routes'
 
 const STATUSES = ['all', 'delivered', 'failed', 'suppressed'] as const
 const SCHEMA = {
@@ -216,7 +217,9 @@ export default function DeliveryLogPage() {
                             action={
                                 state.channel === '' ? (
                                     <Button asChild variant="primary">
-                                        <AppLink href="/settings/integrations/notifications">
+                                        <AppLink
+                                            href={SettingsIntegrationsNotifications()}
+                                        >
                                             Open channels
                                         </AppLink>
                                     </Button>

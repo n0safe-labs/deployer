@@ -1,6 +1,6 @@
 'use client'
 
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import type { AccessSession } from '@deployer/bff-contracts'
@@ -31,6 +31,8 @@ import {
     useRevokeSession,
 } from '@/domains/access/hooks'
 import { AppLink } from '@/lib/app-link'
+import { Access, AccessAudit, AccessUsers } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import {
     PersonActionDialogs,
@@ -40,14 +42,14 @@ import {
 import { StepUpNotice, useStepUpBlocked } from '../../_components/step-up'
 
 const CRUMBS = [
-    { label: 'Access', href: '/access' },
-    { label: 'People', href: '/access/users' },
+    { label: 'Access', href: Access() },
+    { label: 'People', href: AccessUsers() },
 ]
 
 export default function PersonPage() {
     const params = useParams<{ userId: string }>()
     const userId = params.userId
-    const router = useRouter()
+    const pushAccessUsers = usePush(AccessUsers)
     const query = usePerson(userId)
     const caps = useAccessCapabilities()
     const blocked = useStepUpBlocked()
@@ -72,7 +74,7 @@ export default function PersonPage() {
                         hint="Opening another person’s access details requires a platform administrator role. You can still see your own account."
                         action={
                             <Button asChild>
-                                <AppLink href="/access/users">
+                                <AppLink href={AccessUsers()}>
                                     Back to people
                                 </AppLink>
                             </Button>
@@ -108,7 +110,7 @@ export default function PersonPage() {
                         hint="Opening another person’s access details requires a platform administrator role. The server refused this read."
                         action={
                             <Button asChild>
-                                <AppLink href="/access/users">
+                                <AppLink href={AccessUsers()}>
                                     Back to people
                                 </AppLink>
                             </Button>
@@ -150,7 +152,7 @@ export default function PersonPage() {
                         hint="The account may have been deleted, or the link may be older than the account it names. Go back to the list to find who you meant."
                         action={
                             <Button asChild>
-                                <AppLink href="/access/users">
+                                <AppLink href={AccessUsers()}>
                                     Back to people
                                 </AppLink>
                             </Button>
@@ -389,7 +391,9 @@ export default function PersonPage() {
                 actions={
                     caps.can('audit:read') ? (
                         <AppLink
-                            href={`/access/audit?targetId=${encodeURIComponent(person.id)}`}
+                            href={AccessAudit(undefined, {
+                                targetId: person.id,
+                            })}
                             className="text-primary text-sm font-medium hover:underline"
                         >
                             Open in the audit log
@@ -439,7 +443,7 @@ export default function PersonPage() {
                 }}
                 onRemoved={() => {
                     setTarget(null)
-                    router.push('/access/users')
+                    pushAccessUsers({})
                 }}
             />
             <ConfirmDialog

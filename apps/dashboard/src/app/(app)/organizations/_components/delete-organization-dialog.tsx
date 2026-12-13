@@ -7,6 +7,7 @@ import type { OrganizationSummary } from '@deployer/bff-contracts/modules/organi
 import { Button, ConfirmDialog, Panel } from '@deployer/ui/dashboard'
 
 import { useRemoveOrganization } from '@/domains/organizations/hooks'
+import { Organizations } from '@/routes'
 
 /**
  * Deleting an organization is the one data-destroying act on this screen. The server refuses
@@ -21,7 +22,7 @@ export function DeleteOrganizationPanel({
     const router = useRouter()
     const [open, setOpen] = useState(false)
     const remove = useRemoveOrganization(() => {
-        router.replace('/organizations')
+        router.replace(Organizations())
         router.refresh()
     })
 

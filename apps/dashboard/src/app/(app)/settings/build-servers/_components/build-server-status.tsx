@@ -24,6 +24,7 @@ import {
 } from '@/domains/build-servers/model'
 import { hostOf } from '@/domains/registries/model'
 import { AppLink } from '@/lib/app-link'
+import { SettingsRegistries } from '@/routes'
 
 /** The host part of a push prefix (`registry.example.com/team` → `registry.example.com`). */
 function prefixHost(prefix: string | null): string | null {
@@ -136,7 +137,7 @@ export function BuildServerStatusPanel({
                         title="No image registry configured"
                         action={
                             <Button asChild size="sm" variant="secondary">
-                                <AppLink href="/settings/registries">
+                                <AppLink href={SettingsRegistries()}>
                                     Open registries
                                 </AppLink>
                             </Button>
@@ -151,7 +152,7 @@ export function BuildServerStatusPanel({
                         title="Couldn’t confirm the push credential"
                         action={
                             <Button asChild size="sm" variant="secondary">
-                                <AppLink href="/settings/registries">
+                                <AppLink href={SettingsRegistries()}>
                                     Open registries
                                 </AppLink>
                             </Button>
@@ -167,7 +168,7 @@ export function BuildServerStatusPanel({
                         title={`No saved credential for ${pushHost ?? 'the push target'}`}
                         action={
                             <Button asChild size="sm" variant="secondary">
-                                <AppLink href="/settings/registries">
+                                <AppLink href={SettingsRegistries()}>
                                     Add a credential
                                 </AppLink>
                             </Button>

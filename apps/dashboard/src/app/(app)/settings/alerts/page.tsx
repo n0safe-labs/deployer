@@ -5,6 +5,7 @@ import { ArrowRight, Inbox } from 'lucide-react'
 import { Button, PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
+import { InboxIncidents } from '@/routes'
 
 import { AlertControlPanel } from './_components/alert-control-panel'
 import { MaintenancePanel } from './_components/maintenance-panel'
@@ -45,7 +46,7 @@ export default function AlertsPage() {
                             channel; they do not duplicate the incident record.
                         </p>
                         <Button asChild variant="secondary">
-                            <AppLink href="/inbox/incidents">
+                            <AppLink href={InboxIncidents()}>
                                 Open incidents
                                 <ArrowRight aria-hidden />
                             </AppLink>

@@ -38,9 +38,10 @@ import {
 } from '@/domains/certificates/model'
 import type { CertificateRow, CertStatus } from '@/domains/certificates/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
+import { param } from '@/lib/query/search-params'
 import { useNow } from '@/lib/use-now'
-import { useUrlState } from '@/lib/use-url-state'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Groups, GroupsPath } from '@/routes'
 
 /**
  * Every certificate this console node answers for, across all projects.
@@ -217,8 +218,16 @@ export default function NetworkCertificatesPage() {
                                             href={
                                                 row.groupPath === null ||
                                                 row.groupPath === ''
-                                                    ? '/groups'
-                                                    : `/groups/${row.groupPath}`
+                                                    ? Groups()
+                                                    : GroupsPath({
+                                                          path: row.groupPath
+                                                              .split('/')
+                                                              .filter(
+                                                                  (part) =>
+                                                                      part !==
+                                                                      ''
+                                                              ),
+                                                      })
                                             }
                                             className="text-muted-foreground truncate text-xs hover:underline"
                                         >

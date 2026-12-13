@@ -33,8 +33,9 @@ import {
 } from '@/domains/swarm/components/service-actions'
 import { replicaPercent, replicaTone, updateMark } from '@/domains/swarm/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { FleetServicesServiceName } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -119,7 +120,9 @@ export default function FleetServicesPage() {
                         sortable: true,
                         cell: (service) => (
                             <AppLink
-                                href={`/fleet/services/${encodeURIComponent(service.name)}`}
+                                href={FleetServicesServiceName({
+                                    serviceName: service.name,
+                                })}
                                 className="hover:underline"
                             >
                                 {service.name}

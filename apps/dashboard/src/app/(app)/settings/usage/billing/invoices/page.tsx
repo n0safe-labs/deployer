@@ -49,8 +49,8 @@ import {
     INVOICE_STATUS_LABELS,
 } from '@/domains/usage/billing/labels'
 import { formatMinor, invoiceStatusTone } from '@/domains/usage/billing/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import { TenantLine } from '../_components/tenant-line'
 

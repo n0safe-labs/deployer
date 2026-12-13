@@ -1,7 +1,6 @@
 'use client'
 
 import { Activity, KeyRound, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import type {
@@ -51,6 +50,8 @@ import {
     databaseReplicaSummary,
     databaseStatus,
 } from '@/domains/databases/model'
+import { Databases } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 function HealthSection({ databaseId }: { databaseId: string }) {
     const health = useDatabaseHealth(databaseId)
@@ -430,10 +431,10 @@ function RestoreSection({ database }: { database: ManagedDatabase }) {
 }
 
 function DeleteSection({ database }: { database: ManagedDatabase }) {
-    const router = useRouter()
+    const pushDatabases = usePush(Databases)
     const plan = useDatabaseDeletePlan(database.id)
     const remove = useDeleteDatabase(() => {
-        router.push('/databases')
+        pushDatabases({})
     })
     const [prepared, setPrepared] = useState<DatabaseDeletePlan | null>(null)
     const [keepVolume, setKeepVolume] = useState(true)

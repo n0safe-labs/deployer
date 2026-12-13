@@ -1,7 +1,6 @@
 'use client'
 
 import { LayoutTemplate } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 
 import {
     Badge,
@@ -23,8 +22,10 @@ import {
 import { useTemplateCatalogue } from '@/domains/templates/hooks'
 import { versionPickerOptions } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { TemplatesTemplateId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 const LIST = {
     q: param.string(),
@@ -43,7 +44,7 @@ const KIND_OPTIONS = [
  * row's own URL. Nothing on this screen advertises a transform target.
  */
 export default function TemplatesPage() {
-    const router = useRouter()
+    const pushTemplate = usePush(TemplatesTemplateId)
     const { state, set, reset } = useUrlState(LIST)
     const templates = useTemplateCatalogue()
 
@@ -138,7 +139,10 @@ export default function TemplatesPage() {
                                 key={entry.id}
                                 title={
                                     <AppLink
-                                        href={`/templates/${newest?.templateId ?? entry.id}`}
+                                        href={TemplatesTemplateId({
+                                            templateId:
+                                                newest?.templateId ?? entry.id,
+                                        })}
                                         className="hover:underline"
                                     >
                                         {entry.name}
@@ -198,9 +202,10 @@ export default function TemplatesPage() {
                                                         value
                                                 )
                                                 if (chosen === undefined) return
-                                                router.push(
-                                                    `/templates/${chosen.templateId}`
-                                                )
+                                                pushTemplate({
+                                                    templateId:
+                                                        chosen.templateId,
+                                                })
                                             }}
                                             options={versionPickerOptions(
                                                 versions

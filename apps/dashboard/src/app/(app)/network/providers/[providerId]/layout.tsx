@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter, usePathname } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
 import {
@@ -34,7 +34,6 @@ import {
 } from '@/domains/network/provider/use-provider-usage'
 import {
     CAPABILITY_LABEL,
-    PROVIDERS_HREF,
     capabilitiesOf,
     kindOf,
     providerHref,
@@ -42,6 +41,8 @@ import {
 } from '@/domains/network/provider-model'
 import { providerMark } from '@/domains/network/words'
 import { AppLink } from '@/lib/app-link'
+import { Network, NetworkProviders } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 type Dialog = 'token' | 'settings' | 'remove' | null
 
@@ -55,7 +56,7 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
     const canWrite = !caps.known || caps.can('dns.provider:write')
     const providerId = useProviderRouteId()
     const pathname = usePathname()
-    const router = useRouter()
+    const pushProviders = usePush(NetworkProviders)
     const query = useNetworkDnsProviders(canRead)
     const verify = useVerifyDnsProvider()
     const usage = useProviderUsage(providerId)
@@ -63,8 +64,8 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
     const [dialog, setDialog] = useState<Dialog>(null)
 
     const crumbs = (name: string) => [
-        { label: 'Network', href: '/network' },
-        { label: 'Providers', href: PROVIDERS_HREF },
+        { label: 'Network', href: Network() },
+        { label: 'Providers', href: NetworkProviders() },
         { label: name },
     ]
 
@@ -133,7 +134,7 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
                     }
                     action={{
                         label: 'Back to the providers',
-                        href: PROVIDERS_HREF,
+                        href: NetworkProviders(),
                     }}
                 />
             </PageFrame>
@@ -271,7 +272,7 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
                     if (!open) setDialog(null)
                 }}
                 onRemoved={() => {
-                    router.push(PROVIDERS_HREF)
+                    pushProviders({})
                 }}
             />
         </PageFrame>

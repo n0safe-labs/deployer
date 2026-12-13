@@ -33,6 +33,7 @@ import {
     signatureView,
 } from '@/domains/builds/model'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
 
 import { BuildLogPanel } from './build-log-panel'
 import { EvidenceStatus } from './evidence-status'
@@ -185,7 +186,9 @@ export function AttemptDetailSheet({
                                 value:
                                     view.deploymentId === null ? null : (
                                         <AppLink
-                                            href={`/releases/${view.deploymentId}`}
+                                            href={ReleasesReleaseId({
+                                                releaseId: view.deploymentId,
+                                            })}
                                             className="hover:underline"
                                         >
                                             Open deployment
@@ -197,7 +200,9 @@ export function AttemptDetailSheet({
                                 value:
                                     view.serviceId === null ? null : (
                                         <AppLink
-                                            href={`/services/${view.serviceId}`}
+                                            href={ServicesServiceId({
+                                                serviceId: view.serviceId,
+                                            })}
                                             className="hover:underline"
                                         >
                                             Open service

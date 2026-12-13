@@ -34,6 +34,7 @@ import {
 import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
+import { Settings, SettingsUsageBilling } from '@/routes'
 
 const RANGES: readonly { value: UsageRange; label: string }[] = [
     { value: '7d', label: '7 days' },
@@ -308,7 +309,7 @@ export default function MeteringPage() {
                     Cost is derived from the stored rollups and the active price
                     sheet, under{' '}
                     <AppLink
-                        href="/settings/usage/billing"
+                        href={SettingsUsageBilling()}
                         className="text-primary underline-offset-2 hover:underline"
                     >
                         Billing
@@ -325,7 +326,7 @@ export default function MeteringPage() {
                         hint="The API answered that this window has no metering to read."
                         action={{
                             label: 'Back to settings',
-                            href: '/settings',
+                            href: Settings(),
                         }}
                     />
                 ) : (

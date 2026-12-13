@@ -1,7 +1,7 @@
 'use client'
 
 import { Download, Pause, Play, RefreshCw } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import type {
@@ -91,6 +91,8 @@ import { useServiceLogStream } from '@/domains/service-config/observability-hook
 import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
 import { useNow } from '@/lib/use-now'
+import { AccessInvitations, Releases, ReleasesReleaseId } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 import { PassportSheet } from './_components/passport-sheet'
 import { ReplicasPanel } from './_components/replicas-panel'
@@ -160,7 +162,7 @@ export default function ReleasePage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Deployments', href: '/releases' },
+                                { label: 'Deployments', href: Releases() },
                                 { label: 'Deployment' },
                             ]}
                         />
@@ -172,7 +174,7 @@ export default function ReleasePage() {
                         hint="It may have been removed, or you may not have access to its project."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/releases">
+                                <AppLink href={Releases()}>
                                     Back to deployments
                                 </AppLink>
                             </Button>
@@ -207,7 +209,7 @@ function ReleaseView({
     refreshing: boolean
     settledAt: string | null
 }) {
-    const router = useRouter()
+    const pushRelease = usePush(ReleasesReleaseId)
     const { data: session } = useSession()
     const title = release.serviceName ?? release.name
     // Changes when the deployment settles; the replica panels re-read and re-subscribe on it.
@@ -229,7 +231,7 @@ function ReleaseView({
     const now = useNow()
 
     const open = (releaseId: string) => {
-        router.push(`/releases/${releaseId}`)
+        pushRelease({ releaseId })
     }
     const cancel = useCancelRelease({
         onDone: () => {
@@ -329,7 +331,9 @@ function ReleaseView({
             value:
                 release.serviceName === null ? null : (
                     <AppLink
-                        href={`/releases?service=${release.serviceId}`}
+                        href={Releases(undefined, {
+                            service: release.serviceId,
+                        })}
                         className="hover:underline"
                     >
                         {release.serviceName}
@@ -438,7 +442,7 @@ function ReleaseView({
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Deployments', href: '/releases' },
+                            { label: 'Deployments', href: Releases() },
                             { label: title },
                         ]}
                     />
@@ -590,7 +594,10 @@ function ReleaseView({
                         : `${release.autoRollback.reason ?? 'No reason was recorded.'} `}
                     {release.autoRollback.targetDeploymentId !== null ? (
                         <AppLink
-                            href={`/releases/${release.autoRollback.targetDeploymentId}`}
+                            href={ReleasesReleaseId({
+                                releaseId:
+                                    release.autoRollback.targetDeploymentId,
+                            })}
                         >
                             Open the restored deployment
                         </AppLink>
@@ -827,7 +834,7 @@ function ReleaseView({
                                 <p className="text-muted-foreground mt-1">
                                     Nobody else on the project?{' '}
                                     <AppLink
-                                        href="/access/invitations"
+                                        href={AccessInvitations()}
                                         className="font-medium underline underline-offset-2"
                                     >
                                         Invite a second approver
@@ -1093,7 +1100,10 @@ function ReleaseView({
                                         <p className="text-sm">
                                             From{' '}
                                             <AppLink
-                                                href={`/releases/${entry.fromReleaseId}`}
+                                                href={ReleasesReleaseId({
+                                                    releaseId:
+                                                        entry.fromReleaseId,
+                                                })}
                                                 className="font-medium hover:underline"
                                             >
                                                 {entry.fromReleaseId.slice(
@@ -1103,7 +1113,10 @@ function ReleaseView({
                                             </AppLink>{' '}
                                             to{' '}
                                             <AppLink
-                                                href={`/releases/${entry.toReleaseId}`}
+                                                href={ReleasesReleaseId({
+                                                    releaseId:
+                                                        entry.toReleaseId,
+                                                })}
                                                 className="font-medium hover:underline"
                                             >
                                                 {entry.toReleaseId.slice(0, 8)}
@@ -2216,7 +2229,9 @@ function ReleaseComparisonPanel({
             padded
             actions={
                 <AppLink
-                    href={`/releases/${comparison.previousReleaseId}`}
+                    href={ReleasesReleaseId({
+                        releaseId: comparison.previousReleaseId,
+                    })}
                     className="text-sm font-medium underline underline-offset-2"
                 >
                     Open previous

@@ -46,8 +46,9 @@ import {
     reviewStatusLabel,
 } from '@/domains/access-extras/model'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { AccessUsersUserId } from '@/routes'
 
 const STATE = { review: param.string() }
 
@@ -691,7 +692,9 @@ export default function AccessReviewPage() {
                                     cell: (item) => (
                                         <span className="flex flex-col">
                                             <AppLink
-                                                href={`/access/users/${item.subjectUserId}`}
+                                                href={AccessUsersUserId({
+                                                    userId: item.subjectUserId,
+                                                })}
                                                 className="hover:underline"
                                             >
                                                 {item.subjectLabel}

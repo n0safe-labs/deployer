@@ -55,8 +55,9 @@ import { useTree } from '@/domains/tree/store'
 import type { TreeState } from '@/domains/tree/types'
 import { AppLink } from '@/lib/app-link'
 import { serviceTypeLabel } from '@/lib/service-labels'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Databases, Releases, ServicesServiceId } from '@/routes'
 
 import { SavedViews } from './_components/saved-views'
 
@@ -348,7 +349,7 @@ export default function ServicesPage() {
         }
         return (
             <AppLink
-                href={`/releases?run=${release.release.id}`}
+                href={Releases(undefined, { run: release.release.id })}
                 className="inline-flex items-center gap-2 hover:underline"
             >
                 <DeploymentStatusMark status={release.release.status} />
@@ -364,7 +365,7 @@ export default function ServicesPage() {
             sortable: true,
             cell: (entry) => (
                 <AppLink
-                    href={`/services/${entry.id}`}
+                    href={ServicesServiceId({ serviceId: entry.id })}
                     className="hover:underline"
                 >
                     {entry.name}
@@ -651,7 +652,10 @@ export default function ServicesPage() {
     )
 
     const rowActions = (entry: ServiceEntry) => [
-        { label: 'Open service', href: `/services/${entry.id}` },
+        {
+            label: 'Open service',
+            href: ServicesServiceId({ serviceId: entry.id }),
+        },
         ...(groupPathOf(entry) === ''
             ? []
             : [{ label: 'Open group', href: groupHref(groupPathOf(entry)) }]),
@@ -843,7 +847,9 @@ export default function ServicesPage() {
                 actions={
                     <>
                         <Button variant="secondary" asChild>
-                            <AppLink href="/databases?create=1">
+                            <AppLink
+                                href={Databases(undefined, { create: true })}
+                            >
                                 <Database aria-hidden />
                                 Managed database
                             </AppLink>

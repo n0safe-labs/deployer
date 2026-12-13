@@ -19,6 +19,7 @@ import {
 
 import { useIncident } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
+import { Inbox, InboxIncidents, InboxIncidentsIncidentId } from '@/routes'
 
 import { CreatePostmortemSheet } from '../../../_components/create-postmortem-sheet'
 import { IncidentReportButton } from '../../../_components/incident-report-button'
@@ -50,11 +51,11 @@ export default function PostmortemPage() {
         <Breadcrumbs
             link={AppLink}
             items={[
-                { label: 'Inbox', href: '/inbox' },
-                { label: 'Incidents', href: '/inbox/incidents' },
+                { label: 'Inbox', href: Inbox() },
+                { label: 'Incidents', href: InboxIncidents() },
                 {
                     label: incidentTitle ?? 'Incident',
-                    href: `/inbox/incidents/${encodeURIComponent(incidentId)}`,
+                    href: InboxIncidentsIncidentId({ incidentId }),
                 },
                 { label: 'Postmortem' },
             ]}
@@ -64,9 +65,7 @@ export default function PostmortemPage() {
     const headerActions = (
         <>
             <Button asChild variant="secondary">
-                <AppLink
-                    href={`/inbox/incidents/${encodeURIComponent(incidentId)}`}
-                >
+                <AppLink href={InboxIncidentsIncidentId({ incidentId })}>
                     <ArrowLeft aria-hidden />
                     Back to incident
                 </AppLink>

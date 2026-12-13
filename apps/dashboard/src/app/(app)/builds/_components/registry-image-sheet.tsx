@@ -34,6 +34,7 @@ import {
     signatureView,
 } from '@/domains/builds/model'
 import { AppLink } from '@/lib/app-link'
+import { Builds, ReleasesReleaseId } from '@/routes'
 
 import { EvidenceStatus } from './evidence-status'
 
@@ -284,7 +285,10 @@ export function RegistryImageSheet({
                                     value:
                                         image.deploymentId === null ? null : (
                                             <AppLink
-                                                href={`/releases/${image.deploymentId}`}
+                                                href={ReleasesReleaseId({
+                                                    releaseId:
+                                                        image.deploymentId,
+                                                })}
                                                 className="hover:underline"
                                             >
                                                 Open deployment
@@ -470,7 +474,10 @@ export function RegistryImageSheet({
                                         asChild
                                     >
                                         <AppLink
-                                            href={`/builds?tab=artifacts&project=${projectId}`}
+                                            href={Builds(undefined, {
+                                                tab: 'artifacts',
+                                                project: projectId,
+                                            })}
                                         >
                                             Open Artifacts
                                         </AppLink>

@@ -36,6 +36,7 @@ import {
 } from '@/domains/releases/release-set-models'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
+import { Releases, ReleasesReleaseId, ReleasesSets } from '@/routes'
 
 import { RollbackSetDialog } from '../_components/rollback-set-dialog'
 
@@ -70,10 +71,10 @@ export default function ReleaseSetPage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Deployments', href: '/releases' },
+                                { label: 'Deployments', href: Releases() },
                                 {
                                     label: 'Release sets',
-                                    href: '/releases/sets',
+                                    href: ReleasesSets(),
                                 },
                                 { label: 'Release set' },
                             ]}
@@ -86,7 +87,7 @@ export default function ReleaseSetPage() {
                         hint="It may have been removed, or you may not have access to its project."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/releases/sets">
+                                <AppLink href={ReleasesSets()}>
                                     Back to release sets
                                 </AppLink>
                             </Button>
@@ -124,10 +125,10 @@ export default function ReleaseSetPage() {
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Deployments', href: '/releases' },
+                            { label: 'Deployments', href: Releases() },
                             {
                                 label: 'Release sets',
-                                href: '/releases/sets',
+                                href: ReleasesSets(),
                             },
                             { label: `Set ${releaseSet.id.slice(0, 8)}` },
                         ]}
@@ -245,7 +246,10 @@ export default function ReleaseSetPage() {
                                             {member.deploymentId ===
                                             null ? null : (
                                                 <AppLink
-                                                    href={`/releases/${member.deploymentId}`}
+                                                    href={ReleasesReleaseId({
+                                                        releaseId:
+                                                            member.deploymentId,
+                                                    })}
                                                     className="text-muted-foreground text-sm hover:underline"
                                                 >
                                                     Open deployment

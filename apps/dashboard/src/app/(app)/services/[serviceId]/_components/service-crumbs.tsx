@@ -6,6 +6,7 @@ import { PathCrumbs } from '@/domains/tree/components/path-crumbs'
 import { serviceById } from '@/domains/tree/path'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
+import { Groups } from '@/routes'
 
 /**
  * The path above a service: Groups, then every group down to the one it sits in, then the service.
@@ -24,7 +25,7 @@ export function ServiceCrumbs({
         return (
             <Breadcrumbs
                 link={AppLink}
-                items={[{ label: 'Groups', href: '/groups' }, { label: name }]}
+                items={[{ label: 'Groups', href: Groups() }, { label: name }]}
             />
         )
     }

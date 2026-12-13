@@ -16,6 +16,7 @@ import {
 import { MetricChart } from '@/components/charts/metric-chart'
 import { useContainerMetrics } from '@/domains/containers/hooks'
 import { AppLink } from '@/lib/app-link'
+import { ServicesServiceId } from '@/routes'
 
 function MonoList({ items, empty }: { items: string[]; empty: string }) {
     if (items.length === 0)
@@ -213,7 +214,9 @@ export function OverviewTab({
             value:
                 container.managed && container.managedServiceId ? (
                     <AppLink
-                        href={`/services/${container.managedServiceId}`}
+                        href={ServicesServiceId({
+                            serviceId: container.managedServiceId,
+                        })}
                         className="font-mono text-xs hover:underline"
                     >
                         {container.managedServiceId}

@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import {
@@ -32,8 +32,10 @@ import {
 import { bucketStatus } from '@/domains/storage/model'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Storage } from '@/routes'
+import { usePush } from '@/routes/hooks'
 
 const TABS = [
     'overview',
@@ -64,12 +66,12 @@ const TAB_LABELS: Record<(typeof TABS)[number], string> = {
 export default function StorageBucketPage() {
     const params = useParams<{ bucketId: string }>()
     const bucketId = params.bucketId
-    const router = useRouter()
+    const pushStorage = usePush(Storage)
     const { state, set } = useUrlState(VIEW)
     const query = useStorageBucket(bucketId)
     const refreshScope = useRefreshStorage()
     const remove = useDeleteStorageBucket(() => {
-        router.push('/storage')
+        pushStorage({})
     })
     const [deleteForce, setDeleteForce] = useState<boolean | null>(null)
     const [refreshing, setRefreshing] = useState(false)
@@ -92,7 +94,7 @@ export default function StorageBucketPage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Object storage', href: '/storage' },
+                                { label: 'Object storage', href: Storage() },
                                 { label: 'Bucket' },
                             ]}
                         />
@@ -112,7 +114,7 @@ export default function StorageBucketPage() {
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Object storage', href: '/storage' },
+                                { label: 'Object storage', href: Storage() },
                                 { label: 'Bucket' },
                             ]}
                         />
@@ -124,7 +126,7 @@ export default function StorageBucketPage() {
                         hint="It was deleted, or the link is from before it existed. Open the object-storage list to see what is there."
                         action={{
                             label: 'Back to object storage',
-                            href: '/storage',
+                            href: Storage(),
                         }}
                     />
                 ) : (
@@ -151,7 +153,7 @@ export default function StorageBucketPage() {
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Object storage', href: '/storage' },
+                            { label: 'Object storage', href: Storage() },
                             { label: bucket.name },
                         ]}
                     />

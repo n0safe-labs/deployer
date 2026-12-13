@@ -13,6 +13,7 @@ import { AppLink } from '@/lib/app-link'
 import { StepUpNotice } from './_components/step-up'
 
 import type { ReactNode } from 'react'
+import { AccessInvitations, AccessRoles, AccessUsers } from '@/routes'
 
 function Count({ value }: { value: number | null }): ReactNode {
     return value === null ? (
@@ -66,7 +67,7 @@ export default function AccessOverviewPage() {
                                 data.counts.accounts === null ? (
                                     <Count value={null} />
                                 ) : (
-                                    link('/access/users', data.counts.accounts)
+                                    link(AccessUsers(), data.counts.accounts)
                                 ),
                         },
                         {
@@ -76,7 +77,9 @@ export default function AccessOverviewPage() {
                                     <Count value={null} />
                                 ) : (
                                     link(
-                                        '/access/users?role=superAdmin',
+                                        AccessUsers(undefined, {
+                                            role: 'superAdmin',
+                                        }),
                                         data.counts.superAdmins
                                     )
                                 ),
@@ -88,7 +91,9 @@ export default function AccessOverviewPage() {
                                     <Count value={null} />
                                 ) : (
                                     link(
-                                        '/access/users?role=admin',
+                                        AccessUsers(undefined, {
+                                            role: 'admin',
+                                        }),
                                         data.counts.admins
                                     )
                                 ),
@@ -100,7 +105,9 @@ export default function AccessOverviewPage() {
                                     <Count value={null} />
                                 ) : (
                                     link(
-                                        '/access/users?status=suspended',
+                                        AccessUsers(undefined, {
+                                            status: 'suspended',
+                                        }),
                                         data.counts.suspended
                                     )
                                 ),
@@ -112,7 +119,7 @@ export default function AccessOverviewPage() {
                                     <Count value={null} />
                                 ) : (
                                     link(
-                                        '/access/invitations',
+                                        AccessInvitations(),
                                         data.counts.pendingInvitations
                                     )
                                 ),
@@ -124,7 +131,7 @@ export default function AccessOverviewPage() {
                                     <Count value={null} />
                                 ) : (
                                     link(
-                                        '/access/roles',
+                                        AccessRoles(),
                                         data.counts.platformRoles
                                     )
                                 ),

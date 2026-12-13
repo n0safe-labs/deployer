@@ -28,6 +28,7 @@ import { internalName, nodeAtPath, pathOfService } from '@/domains/tree/path'
 import { clearGroupRename, isRenamingFrom } from '@/domains/tree/rename-intent'
 import { useTree } from '@/domains/tree/store'
 import { AppLink } from '@/lib/app-link'
+import { Groups } from '@/routes'
 
 export default function GroupPathPage() {
     // A client page reads the segments with `useParams`, which is synchronous.
@@ -75,7 +76,7 @@ export default function GroupPathPage() {
                         hint={`There is no group or service at ${path}. It may have been renamed, moved or deleted.`}
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/groups">
+                                <AppLink href={Groups()}>
                                     Browse all groups
                                 </AppLink>
                             </Button>

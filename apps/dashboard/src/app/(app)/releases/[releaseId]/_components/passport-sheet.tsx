@@ -30,6 +30,7 @@ import {
     passportTimelineTone,
 } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
+import { ReleasesReleaseId } from '@/routes'
 
 /** The refusal's own words, so a missing and a tampered seal never read the same. */
 const REFUSAL: Record<
@@ -319,7 +320,9 @@ function ComparisonSection({ passport }: { passport: ReleasePassport }) {
             ) : (
                 <div className="space-y-4">
                     <AppLink
-                        href={`/releases/${comparison.previousReleaseId}`}
+                        href={ReleasesReleaseId({
+                            releaseId: comparison.previousReleaseId,
+                        })}
                         className="text-sm font-medium underline underline-offset-2"
                     >
                         Open the previous deployment
@@ -395,7 +398,9 @@ function AttemptsSection({
                         value:
                             passport.replayOfReleaseId === null ? null : (
                                 <AppLink
-                                    href={`/releases/${passport.replayOfReleaseId}`}
+                                    href={ReleasesReleaseId({
+                                        releaseId: passport.replayOfReleaseId,
+                                    })}
                                     className="font-medium hover:underline"
                                 >
                                     {passport.replayOfReleaseId.slice(0, 8)}

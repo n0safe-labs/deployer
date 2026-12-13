@@ -20,6 +20,7 @@ import {
 } from '@/domains/service-config/observability-hooks'
 import { logStreamStatus } from '@/domains/service-config/observability-logs.model'
 import { AppLink } from '@/lib/app-link'
+import { Logs } from '@/routes'
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
@@ -204,7 +205,7 @@ function LogsPanel({
                     Showing the newest {logs.maxLines.toLocaleString('en-US')}{' '}
                     lines. Older lines are in the{' '}
                     <AppLink
-                        href={`/logs?service=${serviceId}`}
+                        href={Logs(undefined, { service: serviceId })}
                         className="underline underline-offset-2"
                     >
                         Logs explorer

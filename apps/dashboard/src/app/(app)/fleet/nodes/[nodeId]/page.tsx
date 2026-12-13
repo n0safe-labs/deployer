@@ -43,8 +43,9 @@ import {
 } from '@/domains/fleet/labels'
 import { NodeResourcesPanel } from '@/domains/insights/components/node-panels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Fleet } from '@/routes'
 
 import { NodeActionDialog } from '../../_components/node-action-dialog'
 
@@ -142,7 +143,7 @@ export default function FleetNodePage() {
         <Breadcrumbs
             link={AppLink}
             items={[
-                { label: 'Fleet', href: '/fleet' },
+                { label: 'Fleet', href: Fleet() },
                 { label: data?.node?.name ?? 'Node' },
             ]}
         />
@@ -190,7 +191,7 @@ export default function FleetNodePage() {
                     />
                     <div>
                         <Button asChild variant="secondary">
-                            <AppLink href="/fleet">Back to the fleet</AppLink>
+                            <AppLink href={Fleet()}>Back to the fleet</AppLink>
                         </Button>
                     </div>
                 </PageFrame>
@@ -204,7 +205,7 @@ export default function FleetNodePage() {
                     hint="It may have been deleted. Go back to the fleet to see the nodes that are here."
                     action={
                         <Button asChild variant="secondary">
-                            <AppLink href="/fleet">Back to the fleet</AppLink>
+                            <AppLink href={Fleet()}>Back to the fleet</AppLink>
                         </Button>
                     }
                 />

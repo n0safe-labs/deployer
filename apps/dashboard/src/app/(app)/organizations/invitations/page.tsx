@@ -29,8 +29,9 @@ import {
     useRevokeInvitation,
 } from '@/domains/organizations/hooks'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Organizations } from '@/routes'
 
 import { InviteMemberSheet } from './../_components/invite-member-sheet'
 
@@ -137,7 +138,7 @@ export default function OrganizationInvitationsPage() {
                 hint="Invitations belong to one organization. Choose or create one first."
                 action={
                     <Button asChild variant="primary">
-                        <AppLink href="/organizations">
+                        <AppLink href={Organizations()}>
                             Choose an organization
                         </AppLink>
                     </Button>

@@ -27,6 +27,7 @@ import {
     useUpdateEmailSettings,
 } from '@/domains/email/hooks'
 import { isNotFound } from '@/lib/orpc'
+import { Settings } from '@/routes'
 
 /**
  * Email delivery settings.
@@ -97,7 +98,7 @@ export default function EmailSettingsPage() {
                         hint="The API answered that this platform has no email settings to read."
                         action={{
                             label: 'Back to settings',
-                            href: '/settings',
+                            href: Settings(),
                         }}
                     />
                 ) : (

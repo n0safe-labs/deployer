@@ -13,6 +13,15 @@ import { useAccessOverview } from '@/domains/access/hooks'
 import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
+import {
+    Access,
+    AccessAudit,
+    AccessInvitations,
+    AccessKeys,
+    AccessReview,
+    AccessRoles,
+    AccessUsers,
+} from '@/routes'
 
 /**
  * Access: one header and one set of tabs for the section's lists. A person's page has its own
@@ -24,7 +33,6 @@ export default function AccessLayout({ children }: { children: ReactNode }) {
     if (/^\/access\/users\/[^/]+/.test(pathname)) return <>{children}</>
 
     const counts = overview.data?.counts
-    const base = '/access'
     return (
         <PageFrame>
             <PageHeader
@@ -36,25 +44,25 @@ export default function AccessLayout({ children }: { children: ReactNode }) {
                 current={pathname}
                 link={AppLink}
                 items={[
-                    { href: base, label: 'Overview', exact: true },
+                    { href: Access(), label: 'Overview', exact: true },
                     {
-                        href: `${base}/users`,
+                        href: AccessUsers(),
                         label: 'People',
                         count: counts?.accounts ?? undefined,
                     },
                     {
-                        href: `${base}/invitations`,
+                        href: AccessInvitations(),
                         label: 'Invitations',
                         count: counts?.pendingInvitations ?? undefined,
                     },
                     {
-                        href: `${base}/roles`,
+                        href: AccessRoles(),
                         label: 'Roles',
                         count: counts?.platformRoles ?? undefined,
                     },
-                    { href: `${base}/review`, label: 'Access review' },
-                    { href: `${base}/keys`, label: 'API keys' },
-                    { href: `${base}/audit`, label: 'Audit log' },
+                    { href: AccessReview(), label: 'Access review' },
+                    { href: AccessKeys(), label: 'API keys' },
+                    { href: AccessAudit(), label: 'Audit log' },
                 ]}
             />
             {overview.data && overview.data.notChecked.length > 0 ? (

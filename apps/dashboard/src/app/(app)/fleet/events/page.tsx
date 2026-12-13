@@ -30,8 +30,8 @@ import {
     type FleetEngineEvent,
 } from '@/domains/fleet/swarm-hooks'
 import { EVENT_TYPES, filterSummary, toggleValue } from '@/domains/swarm/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

@@ -37,9 +37,10 @@ import {
 } from '@/domains/previews/pr-previews/hooks'
 import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
+import { param } from '@/lib/query/search-params'
 import { useNow } from '@/lib/use-now'
-import { useUrlState } from '@/lib/use-url-state'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { PreviewsPreviewId, SettingsIntegrationsGit } from '@/routes'
 
 import {
     PROVIDER_FILTERS,
@@ -94,7 +95,7 @@ export default function PreviewsPage() {
             cell: (row) => (
                 <div className="min-w-0">
                     <AppLink
-                        href={`/previews/${row.id}`}
+                        href={PreviewsPreviewId({ previewId: row.id })}
                         className="block truncate font-medium hover:underline"
                     >
                         {row.serviceName}
@@ -266,7 +267,7 @@ export default function PreviewsPage() {
     ]
 
     const rowActions = (row: PullRequestPreview): ActionMenuItem[] => [
-        { label: 'Inspect', href: `/previews/${row.id}` },
+        { label: 'Inspect', href: PreviewsPreviewId({ previewId: row.id }) },
         // A destroying or destroyed preview has nothing left to tear down;
         // offering the action would claim one can change something.
         ...(canTeardownPreview(row.status)
@@ -296,7 +297,7 @@ export default function PreviewsPage() {
                 actions={
                     <>
                         <Button asChild variant="secondary">
-                            <AppLink href="/settings/integrations/git">
+                            <AppLink href={SettingsIntegrationsGit()}>
                                 Git connections
                             </AppLink>
                         </Button>
@@ -379,7 +380,7 @@ export default function PreviewsPage() {
                             hint="A preview appears when a provider connection is registered, its webhook is delivered, and the service's preview policy asks for one."
                             action={
                                 <Button asChild variant="primary">
-                                    <AppLink href="/settings/integrations/git">
+                                    <AppLink href={SettingsIntegrationsGit()}>
                                         Open git connections
                                     </AppLink>
                                 </Button>

@@ -8,6 +8,12 @@ import { useActiveOrganization } from '@/domains/organizations/hooks'
 import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
+import {
+    Organizations,
+    OrganizationsInvitations,
+    OrganizationsMembers,
+    OrganizationsSettings,
+} from '@/routes'
 
 /**
  * Organizations: one header and one set of tabs for the section's four screens.
@@ -22,7 +28,6 @@ export default function OrganizationsLayout({
 }) {
     const pathname = usePathname()
     const { active } = useActiveOrganization()
-    const base = '/organizations'
 
     return (
         <PageFrame>
@@ -35,14 +40,14 @@ export default function OrganizationsLayout({
                 current={pathname}
                 link={AppLink}
                 items={[
-                    { href: base, label: 'Overview', exact: true },
+                    { href: Organizations(), label: 'Overview', exact: true },
                     {
-                        href: `${base}/members`,
+                        href: OrganizationsMembers(),
                         label: 'Members',
                         count: active?.memberCount ?? undefined,
                     },
-                    { href: `${base}/invitations`, label: 'Invitations' },
-                    { href: `${base}/settings`, label: 'Settings' },
+                    { href: OrganizationsInvitations(), label: 'Invitations' },
+                    { href: OrganizationsSettings(), label: 'Settings' },
                 ]}
             />
             {children}

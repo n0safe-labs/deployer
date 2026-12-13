@@ -30,9 +30,10 @@ import {
 } from '@/domains/releases/hooks'
 import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
+import { param } from '@/lib/query/search-params'
 import { useNow } from '@/lib/use-now'
-import { useUrlState } from '@/lib/use-url-state'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { Groups, GroupsPath, ReleasesReleaseId } from '@/routes'
 
 const LIST = {
     q: param.string(),
@@ -168,7 +169,13 @@ export default function PreviewsPage() {
                 return (
                     <AppLink
                         href={
-                            path === undefined ? '/groups' : `/groups/${path}`
+                            path === undefined
+                                ? Groups()
+                                : GroupsPath({
+                                      path: path
+                                          .split('/')
+                                          .filter((part) => part !== ''),
+                                  })
                         }
                         className="hover:underline"
                     >
@@ -215,7 +222,7 @@ export default function PreviewsPage() {
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
-                    href={`/releases/${row.releaseId}`}
+                    href={ReleasesReleaseId({ releaseId: row.releaseId })}
                     className="hover:underline"
                 >
                     <DeploymentStatusMark status={row.releaseStatus} />
@@ -259,7 +266,7 @@ export default function PreviewsPage() {
     const rowActions = (row: ReleasePreview): ActionMenuItem[] => {
         const open = {
             label: 'Open deployment',
-            href: `/releases/${row.releaseId}`,
+            href: ReleasesReleaseId({ releaseId: row.releaseId }),
         }
         // A destroyed preview has no lifecycle left: extending or destroying it again
         // would report success for something that no longer exists.
@@ -390,7 +397,7 @@ export default function PreviewsPage() {
                             hint="A preview appears when a pull request opens on a service that has preview mode on. Open a project, then the Previews tab of a service, to turn it on."
                             action={
                                 <Button asChild variant="primary">
-                                    <AppLink href="/groups">
+                                    <AppLink href={Groups()}>
                                         Open groups
                                     </AppLink>
                                 </Button>

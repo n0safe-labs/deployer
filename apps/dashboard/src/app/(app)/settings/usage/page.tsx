@@ -58,8 +58,9 @@ import {
     rangeLabel,
 } from '@/domains/usage/labels'
 import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
+import { param } from '@/lib/query/search-params'
+import { useUrlState } from '@/lib/query/use-search-param'
+import { SettingsUsageBilling } from '@/routes'
 
 import { SourceGate } from '../_components/source-gate'
 
@@ -493,7 +494,7 @@ export default function UsagePage() {
                     price sheet; this screen does not price anything. Budgets,
                     price sheets, invoices and the billing account live under{' '}
                     <AppLink
-                        href="/settings/usage/billing"
+                        href={SettingsUsageBilling()}
                         className="text-primary underline-offset-2 hover:underline"
                     >
                         Billing

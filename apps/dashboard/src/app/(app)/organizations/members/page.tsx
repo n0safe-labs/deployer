@@ -23,6 +23,7 @@ import {
     useOrganizationMembers,
 } from '@/domains/organizations/hooks'
 import { AppLink } from '@/lib/app-link'
+import { Organizations } from '@/routes'
 
 import { InviteMemberSheet } from './../_components/invite-member-sheet'
 import {
@@ -63,7 +64,7 @@ export default function OrganizationMembersPage() {
                 hint="Every member belongs to an organization. Choose or create one first."
                 action={
                     <Button asChild variant="primary">
-                        <AppLink href="/organizations">
+                        <AppLink href={Organizations()}>
                             Choose an organization
                         </AppLink>
                     </Button>
@@ -249,7 +250,7 @@ export default function OrganizationMembersPage() {
                 onOpenChange={setLeaving}
                 onLeft={() => {
                     setLeaving(false)
-                    router.replace('/organizations')
+                    router.replace(Organizations())
                     router.refresh()
                 }}
             />
