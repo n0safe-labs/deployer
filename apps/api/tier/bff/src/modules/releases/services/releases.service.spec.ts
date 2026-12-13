@@ -11,6 +11,7 @@ import type {
     ReleaseQueueDeadLetters,
     ReleaseQueueSnapshot,
     ReleaseStarted,
+    ReleaseTimeline,
     ReleaseTriggerInput,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
@@ -1287,6 +1288,65 @@ describe('rollbackFromManifest', () => {
         expect(answer).toEqual({
             id: REPLAY_ID,
             message: 'Rollback queued',
+        })
+    })
+})
+
+/**
+ * E04 depth: the BFF renames `deploymentId`→`releaseId` on the runtime timeline
+ * and passes stages and counts through unchanged.
+ */
+describe('timeline (E04 depth)', () => {
+    it('maps deploymentId to releaseId and round-trips stages', async () => {
+        const stage = {
+            key: 'queued' as const,
+            label: 'Queued',
+            state: 'recorded' as const,
+            startedAt: '2026-12-01T10:00:00.000Z',
+            endedAt: '2026-12-01T10:00:10.000Z',
+            durationMs: 10_000,
+            evidence: ['createdAt'],
+            detail: null,
+        }
+        const timeline = vi.fn(() =>
+            Effect.succeed({
+                deploymentId: RELEASE_ID,
+                serviceId: SERVICE_ID,
+                environment: 'production',
+                environmentId: ENVIRONMENT_ID,
+                status: 'success' as const,
+                commit: 'abcdef1234567890',
+                createdAt: '2026-12-01T10:00:00.000Z',
+                completedAt: '2026-12-01T10:01:00.000Z',
+                wallClockMs: 60_000,
+                stages: [stage],
+                recordedStages: 1,
+                unrecordedStages: 1,
+                generatedAt: '2026-12-01T10:01:00.000Z',
+            })
+        )
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor: () => ({ timeline }),
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        ) as unknown as {
+            timeline: (id: string) => Effect.Effect<ReleaseTimeline, unknown>
+        }
+
+        const answer = await Effect.runPromise(service.timeline(RELEASE_ID))
+
+        expect(timeline).toHaveBeenCalledWith({ params: { id: RELEASE_ID } })
+        expect(answer.releaseId).toBe(RELEASE_ID)
+        expect(answer.stages).toEqual([stage])
+        expect(answer).toMatchObject({
+            serviceId: SERVICE_ID,
+            status: 'success',
+            commit: 'abcdef1234567890',
+            wallClockMs: 60_000,
+            recordedStages: 1,
+            unrecordedStages: 1,
         })
     })
 })

@@ -72,6 +72,8 @@ import {
     deploymentStreams,
     environmentPromotions,
 } from '@deployer/schema/global/runtime/deployment'
+import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
+import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
 import { deploymentManifests } from '@deployer/schema/global/runtime/deployment-manifest'
 import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
 import { dockerImageSboms } from '@deployer/schema/global/runtime/docker-security-scan'
@@ -127,6 +129,33 @@ type EnvironmentRow = typeof environments.$inferSelect
 type DeploymentLogRow = typeof deploymentLogs.$inferSelect
 type DeploymentRollbackRow = typeof deploymentRollbacks.$inferSelect
 type DeploymentStreamRow = typeof deploymentStreams.$inferSelect
+
+/** E04: one queue-claim attempt of a deployment, as the depth timeline reads it. */
+export type DeploymentQueueAttemptRow = {
+    createdAt: Date
+    startedAt: Date | null
+    completedAt: Date | null
+    status: string
+    leaseOwner: string | null
+}
+
+/** E04: one builder run of a deployment, as the depth timeline reads it. */
+export type DeploymentBuildAttemptRow = {
+    startedAt: Date | null
+    completedAt: Date | null
+    durationMs: number | null
+    state: string
+    sourceRef: string | null
+    builder: string
+}
+
+/** E04: the promotion ledger row that produced a deployment, when one exists. */
+export type DeploymentPromotionRow = {
+    startedAt: Date
+    completedAt: Date | null
+    status: string
+    sourceDeploymentId: string | null
+}
 
 type DeploymentStatus = DeploymentRow['status']
 type DeploymentPhase = DeploymentRow['phase']
@@ -1837,6 +1866,8 @@ export class DeploymentRepository {
         name: string
         type: EnvironmentRow['type']
         kind: EnvironmentRow['kind']
+        /** E04: `false` is the paused state the deployment guard refuses. */
+        isActive: boolean
         /** The env's own approval gate, read from its JSONB metadata. */
         requireApproval: boolean
         /** The env's deployment rules (traffic policy, profiles) — B05 reads `trafficPolicy`. */
@@ -1853,6 +1884,7 @@ export class DeploymentRepository {
                 name: environments.name,
                 type: environments.type,
                 kind: environments.kind,
+                isActive: environments.isActive,
                 metadata: environments.metadata,
                 rules: environments.rules,
             })
@@ -1884,6 +1916,7 @@ export class DeploymentRepository {
             name: row.name,
             type: row.type,
             kind: row.kind,
+            isActive: row.isActive,
             requireApproval: row.metadata?.requireApproval === true,
             rules: isRecord(row.rules) ? row.rules : null,
         }
@@ -3028,6 +3061,70 @@ export class DeploymentRepository {
         return rows.map(toLogDto)
     }
 
+    /**
+     * E04: every queue-claim attempt of one deployment, oldest claim first.
+     * Unclaimed attempts (null `startedAt`) sort last in Postgres' ASC order,
+     * so the timeline's first claim is simply the first non-null stamp.
+     */
+    async findDeploymentQueueAttempts(
+        deploymentId: string
+    ): Promise<DeploymentQueueAttemptRow[]> {
+        const db = this.databaseService.db
+        return db
+            .select({
+                createdAt: deploymentJobs.createdAt,
+                startedAt: deploymentJobs.startedAt,
+                completedAt: deploymentJobs.completedAt,
+                status: deploymentJobs.status,
+                leaseOwner: deploymentJobs.leaseOwner,
+            })
+            .from(deploymentJobs)
+            .where(eq(deploymentJobs.deploymentId, deploymentId))
+            .orderBy(
+                asc(deploymentJobs.startedAt),
+                asc(deploymentJobs.createdAt)
+            )
+    }
+
+    /** E04: the newest builder runs of one deployment (the timeline's build fallback). */
+    async findDeploymentBuildAttempts(
+        deploymentId: string
+    ): Promise<DeploymentBuildAttemptRow[]> {
+        const db = this.databaseService.db
+        return db
+            .select({
+                startedAt: buildAttempts.startedAt,
+                completedAt: buildAttempts.completedAt,
+                durationMs: buildAttempts.durationMs,
+                state: buildAttempts.state,
+                sourceRef: buildAttempts.sourceRef,
+                builder: buildAttempts.builder,
+            })
+            .from(buildAttempts)
+            .where(eq(buildAttempts.deploymentId, deploymentId))
+            .orderBy(desc(buildAttempts.createdAt))
+            .limit(10)
+    }
+
+    /** E04: the promotion that produced this deployment, when the target was reached by promotion. */
+    async findDeploymentPromotionForTarget(
+        deploymentId: string
+    ): Promise<DeploymentPromotionRow | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({
+                startedAt: environmentPromotions.startedAt,
+                completedAt: environmentPromotions.completedAt,
+                status: environmentPromotions.status,
+                sourceDeploymentId: environmentPromotions.sourceDeploymentId,
+            })
+            .from(environmentPromotions)
+            .where(eq(environmentPromotions.targetDeploymentId, deploymentId))
+            .orderBy(desc(environmentPromotions.createdAt))
+            .limit(1)
+        return row ?? null
+    }
+
     async countLogs(deploymentId: string, filters?: DeploymentLogFilters) {
         const db = this.databaseService.db
         const conditions: SQL[] = [
@@ -3479,6 +3576,41 @@ export class DeploymentRepository {
             .orderBy(desc(deployments.createdAt))
             .limit(1)
         return row ? toDto(row) : null
+    }
+
+    /**
+     * E03: whether the environment a scale targets is paused. Scoped to the
+     * service's project (the seed's project id) and addressed by the
+     * deployment's environment reference (name or slug — deployments are
+     * addressed by either). `null` means no such environment row in this
+     * project: the caller treats unknown as NOT paused and says so, rather
+     * than refusing a scale on a guess.
+     */
+    async findEnvironmentActiveState(
+        projectId: string,
+        environmentName: string
+    ): Promise<{ isActive: boolean; name: string } | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({
+                isActive: environments.isActive,
+                name: environments.name,
+            })
+            .from(environments)
+            .where(
+                and(
+                    eq(environments.projectId, projectId),
+                    or(
+                        eq(environments.name, environmentName),
+                        eq(environments.slug, environmentName)
+                    )
+                )
+            )
+            // Name/slug are unique per project (PROJ-050); the ordering only
+            // makes a legacy un-deduplicated table deterministic.
+            .orderBy(asc(environments.createdAt), asc(environments.id))
+            .limit(1)
+        return row ?? null
     }
 
     /** Services carrying a retention policy, for the retention sweep (FEAT-050). */
