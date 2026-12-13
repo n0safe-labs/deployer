@@ -11,7 +11,7 @@
         "test:watch": "bun --bun vitest",
         "dr:build": "bun --bun scripts/run-declarative-routing.ts build",
         "dr:build:watch": "bun --bun scripts/run-declarative-routing.ts build --watch",
-        "type-check": "bun --bun scripts/run-declarative-routing.ts build && bun check --no-script",
+        "type-check": "bun check --no-script",
         "lint": "bun lint --no-script --type-aware",
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
@@ -68,7 +68,6 @@
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",
-        "@n0safe-labs/cli-declarative-routing": "^0.1.22",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-vitest": "^1.0.0",

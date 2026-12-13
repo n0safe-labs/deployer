@@ -5,13 +5,28 @@ import { createRequire } from 'module'
 import { dirname, join } from 'path'
 import { spawnSync } from 'child_process'
 
-// The CLI is a dependency of this app: resolve it through node_modules (a workspace link in the monorepo, the
-// published package when this repository is checked out on its own).
-const LOCAL_CLI_PKG_DIR = dirname(
-    createRequire(join(process.cwd(), 'package.json')).resolve(
-        '@n0safe-labs/cli-declarative-routing/package.json'
-    )
-)
+// The CLI is resolved through node_modules when the org packages are vendored
+// (monorepo product sync links them there); standalone checkouts fall back to
+// the vendored copy at `<repo>/vendor/tooling/bin-declarative-routing`. The
+// generated `route.info.ts` files are committed, so `dr:build` is a manual
+// regeneration step, not part of `type-check` (the published tarball is not
+// fetchable by every CI token).
+function resolveCliPkgDir(): string {
+    try {
+        return dirname(
+            createRequire(join(process.cwd(), 'package.json')).resolve(
+                '@n0safe-labs/cli-declarative-routing/package.json'
+            )
+        )
+    } catch {
+        return join(
+            process.cwd(),
+            '../../vendor/tooling/bin-declarative-routing'
+        )
+    }
+}
+
+const LOCAL_CLI_PKG_DIR = resolveCliPkgDir()
 const LOCAL_CLI_DIST_ENTRY = join(LOCAL_CLI_PKG_DIR, 'dist/index.js')
 
 function run(): void {
