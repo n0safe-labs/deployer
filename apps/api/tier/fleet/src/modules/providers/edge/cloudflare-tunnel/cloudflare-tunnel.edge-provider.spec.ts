@@ -16,11 +16,11 @@ import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     CloudflareDomainService,
     type CloudflareDomainServiceShape,
-} from '../../dns/cloudflare/services/cloudflare-domain.service'
+} from '../../dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service'
 import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
-} from '../../dns/cloudflare/services/cloudflare-tunnel.service'
+} from '../../dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 
 import { CloudflaredSettings } from './cloudflare-tunnel.edge-ports'
 import {

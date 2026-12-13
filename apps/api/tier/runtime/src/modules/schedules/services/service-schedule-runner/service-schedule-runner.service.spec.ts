@@ -6,7 +6,7 @@ import { EffectHost } from '@deployer/nest-effect'
 import {
     ServiceScheduleRepository,
     type ServiceScheduleRun,
-} from '../repositories/service-schedule.repository'
+} from '../../repositories/service-schedule.repository'
 
 import { ServiceScheduleRunner } from './service-schedule-runner.service'
 

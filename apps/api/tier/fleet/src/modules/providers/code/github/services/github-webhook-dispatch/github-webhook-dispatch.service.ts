@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -13,24 +13,24 @@ import {
 } from '@/core/ports/preview-policy.port'
 import { buildPreviewRunPlan } from '@/modules/previews/preview-run-plan'
 
-import { PreviewLifecycleEventService } from '../events/preview-lifecycle-event.service'
+import { PreviewLifecycleEventService } from '../../events/preview-lifecycle-event.service'
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
-} from '../repositories/preview-environment.repository'
+} from '../../repositories/preview-environment.repository'
 
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from './deployment-trigger.gateway'
+} from '../deployment-trigger/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     type GithubDeploymentRuleServiceShape,
-} from './github-deployment-rule.service'
+} from '../github-deployment-rule/github-deployment-rule.service'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from './preview-provisioning.service'
+} from '../preview-provisioning/preview-provisioning.service'
 
 export type GithubPrAction = 'opened' | 'synchronize' | 'reopened' | 'closed'
 

@@ -5,25 +5,25 @@ import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/pre
 
 import { FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
-import { GitProviderSignatureService } from '@/modules/git-providers/services/git-provider-signature.service'
+import { GitProviderSignatureService } from '@/modules/git-providers/services/git-provider-signature/git-provider-signature.service'
 import type {
     GitProviderConnectionSecrets,
     GitProviderStatusState,
 } from '@/modules/git-providers/services/git-provider.types'
-import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger.gateway'
-import { PreviewProvisioningService } from '@/modules/providers/code/github/services/preview-provisioning.service'
+import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
+import { PreviewProvisioningService } from '@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service'
 
-import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
+import { PullRequestPreviewsStore } from '../../repositories/pull-request-previews.repository'
 
 import {
     connectionCoversRepository,
     PreviewLifecycleService,
     previewNameFor,
 } from './preview-lifecycle.service'
-import { PreviewStatusService } from './preview-status.service'
+import { PreviewStatusService } from '../preview-status/preview-status.service'
 
-import type { ParsedPullRequestEvent } from './preview-event.parser'
-import type { PreviewStatusTransitionInput } from './preview-status.service'
+import type { ParsedPullRequestEvent } from '../preview-event/preview-event.parser'
+import type { PreviewStatusTransitionInput } from '../preview-status/preview-status.service'
 
 function makeRow(
     overrides: Partial<PullRequestPreviewRow> = {}

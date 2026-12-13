@@ -6,13 +6,13 @@ import {
     type PlatformSecretRingValue,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore } from '../../../local/agent-store'
-import { NodeState } from '../../node/services/node-state.service'
+import { AgentStore } from '../../../../local/agent-store/agent-store'
+import { NodeState } from '../../../node/services/node-state/node-state.service'
 
-import { AgentLinkFactory } from './agent-link-factory.service'
-import { NodeAgents } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
-import { GossipSettings } from './roster-gossip.service'
+import { AgentLinkFactory } from '../agent-link-factory.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
+import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
 const PATH = ['roster', 'platformSecret']
 const PEER_CONCURRENCY = 8

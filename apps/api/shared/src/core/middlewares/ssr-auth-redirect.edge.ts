@@ -1,6 +1,6 @@
 import { logger } from '@n0safe-labs/logger'
 
-import { edgeAt, type HttpEdgeEntry } from '../../server/http-edge'
+import { edgeAt, type HttpEdgeEntry } from '../../server/http-edge/http-edge'
 import { normalizeHeaders } from '../modules/auth/services/auth-core.service'
 
 import type { RequestHandler } from 'express'

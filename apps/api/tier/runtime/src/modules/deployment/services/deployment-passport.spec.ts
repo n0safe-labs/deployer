@@ -7,8 +7,8 @@ import {
     type DeploymentManifestDeploymentRow,
     type DeploymentManifestRow,
     type DeploymentPassportDeployment,
-} from './deployment-manifest'
-import { hashEnvironmentVariables } from './deployment-request-resolution'
+} from './deployment-manifest/deployment-manifest'
+import { hashEnvironmentVariables } from './deployment-request-resolution/deployment-request-resolution'
 
 const NOW = new Date('2026-01-02T00:00:00.000Z')
 const IMAGE = 'ghcr.io/acme/app:v1'

@@ -202,7 +202,7 @@ check() {
   return type. When a method calls a private helper, write the body `Effect.gen({ self: this }, function* () { … })`
   — a bare `function*` has no `this`. Ports stay as **tags** where a Nest-owned class is behind them; the tags are
   yielded per operation, never assembled into a record.
-  `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts` (`IngressEdgeService`) and
+  `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.ts` (`IngressEdgeService`) and
   `apps/api/tier/health` are the references. Check a file with:
   `grep -rnE "^type Ports = \{|satisfies Ports|function implOver|const portsOf" <file>`.
 - **A `forRoot` that declares its module must declare its services — twice.** `declareModule(metadata, claims)` carries

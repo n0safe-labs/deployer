@@ -25,7 +25,7 @@ import {
     isRuntimeEventFieldFilter,
     toUnknownArray,
     toFilterNodeArray,
-} from '../runtime/runtime-event-filter'
+} from '../../runtime/runtime-event-filter'
 
 export type DockerKnownSource = Exclude<DockerRuntimeEvent['source'], 'unknown'>
 export type StreamQuery = {

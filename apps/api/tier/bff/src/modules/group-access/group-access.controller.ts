@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { groupAccessContract } from '@deployer/bff-contracts/modules/group-access'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
 const DELEGATED =

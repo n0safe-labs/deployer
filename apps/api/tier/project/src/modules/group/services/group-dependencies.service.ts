@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { DatabasePort } from '@project/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     GroupDependenciesRepository,
@@ -8,7 +8,7 @@ import {
     type GroupDependencyView,
 } from '../repositories/group-dependencies.repository'
 
-import { resolveEffectiveDependencies } from './group-dependency-resolution'
+import { resolveEffectiveDependencies } from './group-dependency-resolution/group-dependency-resolution'
 
 export type GroupDependenciesShape = {
     readonly list: (

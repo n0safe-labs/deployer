@@ -11,9 +11,9 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 
 import { Project, ServiceDomain } from '@project/core/access/project.resources'
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
-import { DomainServiceService } from '../services/domain-service.service'
+import { DomainServiceService } from '../services/domain-service/domain-service.service'
 
 /** Service-domain mapping procedures. Rules live in the service. */
 @Controller()

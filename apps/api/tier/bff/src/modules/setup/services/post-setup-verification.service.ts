@@ -8,7 +8,7 @@ import type {
 } from '@deployer/contracts-entities'
 
 import type { EnvService } from '@/config/env/env.module'
-import type { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
+import type { HostnameService } from '@/core/modules/platform-ingress/services/hostname/hostname.service'
 import type { PlatformConfigServiceShape } from '@/core/modules/platform-ingress/services/platform-config.service'
 import { platformTraefikContainerName } from '@/core/modules/platform-ingress/services/platform-names'
 

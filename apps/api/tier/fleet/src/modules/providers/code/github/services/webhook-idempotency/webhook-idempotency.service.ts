@@ -5,7 +5,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     GithubAppsStore,
     type GithubAppsStoreShape,
-} from '../repositories/github-apps.repository'
+} from '../../repositories/github-apps.repository'
 
 /**
  * Durable webhook idempotency.

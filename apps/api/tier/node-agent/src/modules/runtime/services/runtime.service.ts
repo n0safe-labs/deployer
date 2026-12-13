@@ -8,7 +8,7 @@ import {
     type runtimeWhoamiSchema,
 } from '@deployer/runtime-app-contracts'
 
-import { MeshDirectory } from '../../mesh/services/directory.service'
+import { MeshDirectory } from '../../mesh/services/directory/directory.service'
 
 import type { MeshNoReplica } from '../../mesh/mesh.errors'
 import type { MeshDirectoryRepository } from '../../mesh/repositories/directory.repository'

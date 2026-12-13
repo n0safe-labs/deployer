@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { StorageBucketClientsPort } from '../storage-buckets.ports'
+import { StorageBucketClientsPort } from '../storage-buckets.clients.port'
 
 import { StorageProductsService } from './storage-products.service'
 

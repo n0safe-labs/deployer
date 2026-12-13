@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { signWebhookPayload } from '@deployer/shared/core/modules/notifications/channels/adapters'
+import { signWebhookPayload } from '@deployer/shared/core/modules/notifications/channels/adapters/adapters'
 
 /**
  * The operator alert relay for scheduled secret rotation.

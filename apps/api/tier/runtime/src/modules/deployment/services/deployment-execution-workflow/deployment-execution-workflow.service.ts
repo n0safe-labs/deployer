@@ -19,7 +19,7 @@ import type {
     RouteSyncResult,
 } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
-import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
@@ -35,41 +35,41 @@ import type {
     ServiceHealthCheckConfig,
 } from '@/modules/runners/runtime-runner.interface'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeInvalid,
     RuntimeNotFound,
     RuntimeQuotaExceeded,
-} from '../../../core/runtime.errors'
-import { projectQuotaFromSettings } from '../../metering/quota.policy'
+} from '../../../../core/runtime.errors'
+import { projectQuotaFromSettings } from '../../../metering/quota.policy'
 import {
     evaluateStorageQuota,
     serviceStorageLimitBytes,
-} from '../../runners/storage/storage-quota.policy'
-import { redactSecrets } from '../builders/build-output.log'
+} from '../../../runners/storage/storage-quota.policy'
+import { redactSecrets } from '../../builders/build-output/build-output.log'
 import {
     TERMINAL_DEPLOYMENT_STATUSES,
     deploymentClaimedBy,
-} from '../repositories/deployment.repository'
+} from '../../repositories/deployment.repository'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
-} from '../storage/base/storage-provider.interface'
+} from '../../storage/base/storage-provider.interface'
 
-import { DeploymentCommand } from './deployment-command.service'
+import { DeploymentCommand } from '../deployment-command/deployment-command.service'
 import {
     evaluateSecurityScan,
     resolveSecurityScanPolicy,
     skippedSecurityScan,
-} from './deployment-security-scan.policy'
-import { mintWorkloadToken } from './workload-token'
+} from '../deployment-security-scan/deployment-security-scan.policy'
+import { mintWorkloadToken } from '../workload-token/workload-token'
 
 import type {
     DeploymentImageScanPortShape,
     DeploymentImageScanResult,
     DeploymentRepositoryPort,
-} from '../deployment.ports'
-import type { DeploymentEventService } from '../events/deployment-event.service'
+} from '../../ports/deployment.ports'
+import type { DeploymentEventService } from '../../events/deployment-event.service'
 
 type RuntimeConvergenceSource = 'runtimeRunnerOptions' | 'default'
 

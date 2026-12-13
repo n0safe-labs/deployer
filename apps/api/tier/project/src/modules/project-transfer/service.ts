@@ -14,20 +14,20 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { projectRules } from '../project/domain/project.entity'
+import { projectRules } from '../project/domain/project/project.entity'
 import {
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '../project/domain/project.errors'
+} from '../project/domain/project/project.errors'
 import { EnvironmentVariableStore } from '../project/repositories/environment-variable.repository'
 import { ProjectStore } from '../project/repositories/project.repository'
 import { ServiceStore } from '../service/repositories/service.repository'
 import {
     describeServiceConfigIssues,
     serviceConfigIssues,
-} from '../service/services/service-config-validation'
+} from '../service/services/service-config-validation/service-config-validation'
 
 import {
     buildProjectTransferDocument,

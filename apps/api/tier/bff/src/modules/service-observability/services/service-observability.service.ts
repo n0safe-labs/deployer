@@ -13,7 +13,7 @@ import {
     observabilityContract,
 } from '@deployer/runtime-contracts'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import {
     aggregateSamples,
     isDenial,
@@ -23,7 +23,7 @@ import {
     toSample,
     type ObservabilityContainerSource,
 } from '../service-observability.mappers'
-import { ServiceObservabilityClientsPort } from '../service-observability.ports'
+import { ServiceObservabilityClientsPort } from '../service-observability.clients.port'
 
 /** How long a metrics read waits for the live feed before answering with what it has. */
 const SAMPLE_WAIT = Duration.seconds(3)

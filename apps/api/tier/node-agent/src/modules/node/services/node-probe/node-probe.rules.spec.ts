@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ContainerLogSummary } from '../../../network/doors/docker-engine'
+import type { ContainerLogSummary } from '../../../../network/doors/docker-engine/docker-engine'
 
 import {
     buildHttpProbeCommand,

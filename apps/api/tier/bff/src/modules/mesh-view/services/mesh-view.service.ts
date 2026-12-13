@@ -16,9 +16,9 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/c
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import { MeshViewUnavailable } from '../mesh-view.errors'
-import { MeshViewClientsPort } from '../mesh-view.ports'
+import { MeshViewClientsPort } from '../mesh-view.clients.port'
 
 import { toMeshLocal, toMeshPeers, toMeshTopology } from './mesh-view.mappers'
 

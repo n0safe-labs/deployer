@@ -19,7 +19,7 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import { FleetNotFound } from '@/core/fleet.errors'
 
 import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
-import { PreviewLifecycleService } from '../services/preview-lifecycle.service'
+import { PreviewLifecycleService } from '../services/preview-lifecycle/preview-lifecycle.service'
 
 import type { PullRequestPreviewListRow } from '../repositories/pull-request-previews.repository'
 

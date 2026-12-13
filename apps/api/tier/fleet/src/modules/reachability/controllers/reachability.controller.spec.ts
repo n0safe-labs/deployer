@@ -12,11 +12,11 @@ import { callProcedure } from '@deployer/orpc-utils/testing'
 import {
     IngressEdgeService,
     type IngressEdgeServiceShape,
-} from '../services/ingress-edge.service'
+} from '../services/ingress-edge/ingress-edge.service'
 import {
     NodeReachabilityService,
     type NodeReachabilityServiceShape,
-} from '../services/node-reachability.service'
+} from '../services/node-reachability/node-reachability.service'
 
 import { ReachabilityController } from './reachability.controller'
 

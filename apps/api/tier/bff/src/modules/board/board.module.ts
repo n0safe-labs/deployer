@@ -3,10 +3,10 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { AttentionClientsPort } from '../attention/attention.ports'
-import { AttentionStateService } from '../attention/services/attention-state.service'
-import { AttentionService } from '../attention/services/attention.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { AttentionClientsPort } from '../attention/attention.clients.port'
+import { AttentionStateService } from '../attention/services/attention-state/attention-state.service'
+import { AttentionService } from '../attention/services/attention/attention.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { BoardController } from './controllers/board.controller'
 import { BoardService } from './services/board.service'

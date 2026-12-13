@@ -5,10 +5,10 @@ import type {
     ComposeReviewPlanInput,
 } from '@deployer/project-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 
 /**
  * The console's compose-review surface, delegated to the project service.

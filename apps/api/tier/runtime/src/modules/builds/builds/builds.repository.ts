@@ -27,7 +27,7 @@ import {
     BUILD_FAILURE_STAGES,
     type BuildAttemptState,
     type BuildFailureStage,
-} from './attempt-ledger'
+} from '../attempt-ledger/attempt-ledger'
 
 /**
  * C05 — read side of the build ledger.

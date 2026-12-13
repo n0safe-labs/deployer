@@ -10,14 +10,14 @@ import { stepUpContract, userContract } from '@deployer/identity-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     toAccountExport,
     toOwnedResources,
     toProfile,
     toStepUp,
 } from '../mappers'
-import { SettingsClientsPort } from '../settings.ports'
+import { SettingsClientsPort } from '../settings.clients.port'
 
 /**
  * The caller's own account: profile, step-up state, export and deletion.

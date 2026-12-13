@@ -1,24 +1,24 @@
 import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../domain/project/project.errors'
+import { ProjectStore } from '../../repositories/project.repository'
 import {
     VariableGroupStore,
     type VariableGroupAggregate,
-} from '../repositories/variable-group.repository'
+} from '../../repositories/variable-group.repository'
 
 import { VariableGroupServiceImpl } from './variable-group.service'
 
-import type { ProjectStoreShape } from '../repositories/project.repository'
-import type { VariableGroupStoreShape } from '../repositories/variable-group.repository'
+import type { ProjectStoreShape } from '../../repositories/project.repository'
+import type { VariableGroupStoreShape } from '../../repositories/variable-group.repository'
 
 const project = {
     id: 'proj-1',

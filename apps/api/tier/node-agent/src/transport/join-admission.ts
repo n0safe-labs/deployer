@@ -7,9 +7,9 @@ import {
     type JoinTokenFault,
 } from '@deployer/node-agent-contracts'
 
-import { JOIN_ADMISSION_PATH } from '../local/join-token'
+import { JOIN_ADMISSION_PATH } from '../local/join-token/join-token'
 import { MeshJoinRejected } from '../modules/mesh/mesh.errors'
-import { JoinTokens } from '../modules/mesh/services/join-tokens.service'
+import { JoinTokens } from '../modules/mesh/services/join-tokens/join-tokens.service'
 
 /** A body larger than this is not a token exchange: 16 KiB is generous for one token and one node id. */
 const MAX_BODY = '16kb'

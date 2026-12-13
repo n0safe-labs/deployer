@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { FleetController } from './controllers/fleet.controller'
-import { FleetClientsPort, ScanClientsPort } from './fleet.ports'
+import { FleetClientsPort, ScanClientsPort } from './fleet.clients.port'
 import { FleetService } from './services/fleet.service'
 
 /**

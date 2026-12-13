@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerContainerLinks } from './docker-container-links'
-import { DockerContainerLinksLookup } from './docker-container-links-lookup.repository'
+import { DockerContainerLinksLookup } from '../docker-container-links-lookup.repository'
 
 const at = '2026-10-01T00:00:00.000Z'
 const container = {

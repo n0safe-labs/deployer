@@ -10,9 +10,9 @@ import { Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import type { KubernetesClusterConfig } from './kubernetes-cluster-config'
+import type { KubernetesClusterConfig } from '../kubernetes-cluster-config'
 
 /** Bun's fetch accepts a `tls` init for a private cluster CA. */
 type KubernetesRequestInit = RequestInit & {

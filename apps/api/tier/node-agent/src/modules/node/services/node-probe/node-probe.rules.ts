@@ -1,4 +1,4 @@
-import type { ContainerLogSummary } from '../../../network/doors/docker-engine'
+import type { ContainerLogSummary } from '../../../../network/doors/docker-engine/docker-engine'
 
 /**
  * The pure rules behind an in-container probe.

@@ -17,11 +17,11 @@ import type {
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
-import { HA_PRIMARY_SERVICE_METADATA_KEY } from '../managed-database.rules'
+import { HA_PRIMARY_SERVICE_METADATA_KEY } from '../managed-database/managed-database.rules'
 
 import { toManagedDatabase } from './managed-database.repository'
 
-import type { HaReplicaSetSnapshot } from '../ha.rules'
+import type { HaReplicaSetSnapshot } from '../ha/ha.rules'
 
 type ReplicaSetRow = typeof databaseReplicaSets.$inferSelect
 type MemberRow = typeof databaseReplicaMembers.$inferSelect

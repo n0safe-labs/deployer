@@ -8,14 +8,14 @@ import {
 } from '@deployer/schema/global/runtime/project-registry-credential'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { RuntimeConflict } from '../../core/runtime.errors'
+import { RuntimeConflict } from '../../../core/runtime.errors'
 import {
     normalizeProjectRegistryHost,
     PROJECT_REGISTRY_WRITE_ROLES,
     ProjectRegistryCredentials,
     toProjectRegistryCredentialView,
 } from './project-registry-credentials'
-import { ProjectRegistryCredentialStore } from './repositories/project-registry-credential.store'
+import { ProjectRegistryCredentialStore } from '../repositories/project-registry-credential.store'
 
 configureSealing({
     seal: (plaintext: string) =>

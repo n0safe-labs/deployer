@@ -19,8 +19,8 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/c
 import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
 import { projectRegistryContract } from '@deployer/runtime-contracts/modules/registry/index'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { BuildsClientsPort } from '../builds.ports'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { BuildsClientsPort } from '../builds.clients.port'
 
 const ARTIFACT_SCAN_LIMIT = 100
 

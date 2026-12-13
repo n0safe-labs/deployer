@@ -17,7 +17,7 @@ import {
 import type { DockerImageSecurityScanStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/security/scanning/images/stream'
 
 import type { DockerRuntimeMeshRelayService } from '../../../common/mesh/docker-runtime-mesh-relay.service'
-import type { ResolvedImageSecurityScan } from '../../../repositories/images/security/docker-image-scanner.types'
+import type { ResolvedImageSecurityScan } from '../../../repositories/images/security/docker-image-scanner/docker-image-scanner.types'
 import type { DockerImageSecurityRepository } from '../../../repositories/images/security/docker-image-security.repository'
 
 const IMAGE_SCAN_STREAM_REPLAY_BUFFER_SIZE = 600

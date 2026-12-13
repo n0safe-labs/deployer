@@ -15,13 +15,13 @@ import z from 'zod/v4'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { attempt } from '@/core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
 
 import {
     DnsProvidersStore,
     type DnsProvidersStoreShape,
-} from '../../shared/repositories/dns-providers.repository'
+} from '../../../../../shared/dns/repositories/dns-providers.repository'
 
 import { signAwsRequest } from './route53-sigv4'
 import {
@@ -36,7 +36,7 @@ import type {
     DnsProviderAccountRef,
     DnsProviderRecord,
     DnsProviderZone,
-} from '../../shared/dns-provider.interface'
+} from '../../../../../shared/dns/dns-provider.interface'
 
 const PROVIDER_TYPE = 'route53'
 const API_VERSION = '2013-04-01'

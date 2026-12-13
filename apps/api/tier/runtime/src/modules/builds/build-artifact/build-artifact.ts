@@ -1,4 +1,4 @@
-import { RuntimeInvalid } from '../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 /**
  * C05 — the artifact's digest decision, as one pure rule.

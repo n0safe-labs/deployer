@@ -8,7 +8,7 @@ import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/re
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'

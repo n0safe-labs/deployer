@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import { DatabasePreDeploySnapshotService } from '../../database/services/database-pre-deploy-snapshot.service'
+import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
 
 import {
     DeploymentExecutionWorkflow,

@@ -16,64 +16,64 @@ import type { GitHubService } from '@deployer/shared/core/modules/git/github/ser
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 import type { BuildStage } from '@deployer/runtime-contracts/modules/builds'
 
-import { attempt } from '../../../core/effects'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     BuildServerSelector,
     type BuildServerDecision,
-} from '../../build-servers/build-server.selector'
-import { BuildServerConfigStore } from '../../build-servers/build-server.store'
+} from '../../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
 import {
     buildProvenanceRecordOf,
     buildSbomRecordOf,
     buildSignatureRecordOf,
-} from '../../builds/build-provenance'
-import { buildArtifactDigestDecision } from '../../builds/build-artifact'
-import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
-import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
-import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
-import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
-import { deploymentTimeout } from '../deployment-timeout.error'
+} from '../../../builds/build-provenance'
+import { buildArtifactDigestDecision } from '../../../builds/build-artifact/build-artifact'
+import { BitbucketCredentials } from '../../../providers/code/bitbucket/services/bitbucket-credentials.service'
+import { GiteaCredentials } from '../../../providers/code/gitea/services/gitea-credentials.service'
+import { GithubCredentials } from '../../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../../providers/code/gitlab/services/gitlab-credentials.service'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
+import { deploymentTimeout } from '../../deployment-timeout.error'
 
-import { BuildAttemptRecorder } from './build-attempt-recorder'
-import { BUILD_FAILURE_TAIL_LINES, classifyBuildFailure } from './build-failure'
-import { buildCacheRefs, createCommitImageTag } from './build-cache'
-import { scanBuildInputs } from './build-output.log'
-import { BuilderRegistry } from './builder-registry.service'
+import { BuildAttemptRecorder } from '../build-attempt-recorder'
+import { BUILD_FAILURE_TAIL_LINES, classifyBuildFailure } from '../build-failure/build-failure'
+import { buildCacheRefs, createCommitImageTag } from '../build-cache/build-cache'
+import { scanBuildInputs } from '../build-output/build-output.log'
+import { BuilderRegistry } from '../builder-registry/builder-registry.service'
 import {
     builderUnavailable,
     isBuilderUnavailable,
     type BuilderUnavailable,
-} from './builder-unavailable.error'
+} from '../builder-unavailable.error'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
     BuildCacheProbePort,
-} from './builders.ports'
+} from '../builders.ports'
 import {
     detectBuilder,
     type BuilderSelection,
-} from './detect/builder-detection'
-import { BUILD_TOOLCHAIN_MANUAL_PATH } from './image-supply-chain'
+} from '../detect/builder-detection'
+import { BUILD_TOOLCHAIN_MANUAL_PATH } from '../image-supply-chain/image-supply-chain'
 import {
     mergeRegistryCredentials,
     projectRegistryCredentialsForServiceFromModule,
-} from './project-registry-credentials.port'
-import { registryPushConfig } from './registry-config'
+} from '../project-registry-credentials/project-registry-credentials.port'
+import { registryPushConfig } from '../registry-config'
 import {
     applyServicePatches,
     type AppliedServicePatch,
-} from './service-patches'
-import { normalizeBuildPlatform } from './strategies/toolchain'
+} from '../service-patches/service-patches'
+import { normalizeBuildPlatform } from '../strategies/toolchain/toolchain'
 
-import type { BuildArtifactEvidence } from './base/builder-strategy.interface'
-import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
+import type { BuildArtifactEvidence } from '../base/builder-strategy.interface'
+import type { StaticSiteBuildInput } from '../base/builder-strategy.interface'
 
 import type {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 
 /** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =

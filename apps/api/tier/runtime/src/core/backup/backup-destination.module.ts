@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
-import { BackupDestination } from './backup-destination.service'
+import { BackupDestination } from './backup-destination/backup-destination.service'
 
 /**
  * The env-first S3-compatible destination, shared by the platform database

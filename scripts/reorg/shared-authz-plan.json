@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T22:01:32.645Z",
+  "workspace": "apps/api/shared",
+  "dirFilter": "apps/api/shared/src/core/authz",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 5,
+    "moves": 10
+  },
+  "directCounts": {
+    "apps/api/shared/src/core/authz": {
+      "before": 21,
+      "after": 11,
+      "moved": 10,
+      "pairs": 5
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/shared/src/core/authz/access-policy.spec.ts",
+      "to": "apps/api/shared/src/core/authz/access-policy/access-policy.spec.ts",
+      "prefix": "access-policy",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'access-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/access-policy.ts",
+      "to": "apps/api/shared/src/core/authz/access-policy/access-policy.ts",
+      "prefix": "access-policy",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'access-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/authz-filter.spec.ts",
+      "to": "apps/api/shared/src/core/authz/authz-filter/authz-filter.spec.ts",
+      "prefix": "authz-filter",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'authz-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/authz-filter.ts",
+      "to": "apps/api/shared/src/core/authz/authz-filter/authz-filter.ts",
+      "prefix": "authz-filter",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'authz-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/project-scope-capability.source.spec.ts",
+      "to": "apps/api/shared/src/core/authz/project-scope-capability/project-scope-capability.source.spec.ts",
+      "prefix": "project-scope-capability",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'project-scope-capability' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/project-scope-capability.source.ts",
+      "to": "apps/api/shared/src/core/authz/project-scope-capability/project-scope-capability.source.ts",
+      "prefix": "project-scope-capability",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'project-scope-capability' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/role-catalog.spec.ts",
+      "to": "apps/api/shared/src/core/authz/role-catalog/role-catalog.spec.ts",
+      "prefix": "role-catalog",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'role-catalog' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/role-catalog.ts",
+      "to": "apps/api/shared/src/core/authz/role-catalog/role-catalog.ts",
+      "prefix": "role-catalog",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'role-catalog' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/shadow-report.spec.ts",
+      "to": "apps/api/shared/src/core/authz/shadow-report/shadow-report.spec.ts",
+      "prefix": "shadow-report",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'shadow-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/shadow-report.ts",
+      "to": "apps/api/shared/src/core/authz/shadow-report/shadow-report.ts",
+      "prefix": "shadow-report",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'shadow-report' has >=1 complete pair"
+    }
+  ]
+}

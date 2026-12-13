@@ -21,7 +21,7 @@ import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik
 
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
-import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 import { DockerContainersModule } from '../docker/domains/containers/docker-containers.module'
 import {
@@ -34,10 +34,10 @@ import { KubernetesClustersController } from './controllers/kubernetes-clusters.
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
 import { NodeAgentLink } from './egress/node-agent-link'
 import { WorkloadEgress } from './egress/workload-egress.service'
-import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
 import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
 import { KubernetesClusterRegistry } from './kubernetes/registry/kubernetes-cluster-registry.service'
-import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
+import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RegistryCredentials } from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
 import { RuntimeRunnerRegistry } from './runtime-runner-registry.service'

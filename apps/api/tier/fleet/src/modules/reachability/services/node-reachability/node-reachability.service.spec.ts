@@ -10,12 +10,12 @@ import {
     EgressService,
 } from '@deployer/shared/core/modules/egress/egress.service'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'
 import { PublicEdgeService } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
 import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import {
     loopbackConsole,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { applySettingsToSavedService } from './settings-to-service-config'
 
-import type { SavedServiceConfig } from './deployment-request-resolution'
+import type { SavedServiceConfig } from '../deployment-request-resolution/deployment-request-resolution'
 
 const base = (
     overrides: Partial<SavedServiceConfig> = {}

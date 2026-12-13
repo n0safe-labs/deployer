@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { AgentStore } from '../../../local/agent-store'
-import { ROSTER_AUTHORITY_SETTING } from '../rules/roster-authority'
-import { meshFixture } from '../testing/mesh.fixtures'
+import { AgentStore } from '../../../../local/agent-store/agent-store'
+import { ROSTER_AUTHORITY_SETTING } from '../../rules/roster-authority/roster-authority'
+import { meshFixture } from '../../testing/mesh.fixtures'
 
 import { RosterQuorum } from './roster-quorum.service'
 

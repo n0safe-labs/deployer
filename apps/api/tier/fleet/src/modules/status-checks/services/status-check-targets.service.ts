@@ -6,7 +6,7 @@ import {
     DatabasePort,
     storage,
 } from '@deployer/shared/core/modules/database/storage'
-import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source.service'
+import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import {
     resolveStatusCheckTargets,

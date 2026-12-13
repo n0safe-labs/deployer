@@ -109,12 +109,12 @@ import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
 import {
     environmentPlacementAllows,
     placementNamesOf,
-} from '../services/environment-placement'
+} from '../services/environment-placement/environment-placement'
 
 import { sealDeploymentManifest } from './deployment-manifest.repository'
 
-import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
-import type { DynamicEnvironmentRow } from '../services/dynamic-environment'
+import type { DeploymentLogSink } from '../log-drains/log-drain/log-drain.sink'
+import type { DynamicEnvironmentRow } from '../services/dynamic-environment/dynamic-environment'
 
 // ─── Local types ─────────────────────────────────────────────────────────────
 

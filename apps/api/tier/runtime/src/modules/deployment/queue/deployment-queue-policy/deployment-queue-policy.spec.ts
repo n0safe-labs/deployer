@@ -4,8 +4,8 @@ import { BadRequestError, TimeoutError } from '@n0safe-labs/errors'
 
 import type { DeploymentRetryPolicy } from '@deployer/contracts-entities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { deploymentTimeout } from '../deployment-timeout.error'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { deploymentTimeout } from '../../deployment-timeout.error'
 
 import {
     classifyDeploymentFailure,

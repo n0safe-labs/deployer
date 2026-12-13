@@ -6,7 +6,7 @@ import { StorageBucketsController } from './controllers/storage-buckets.controll
 import { StorageProductsController } from './controllers/storage-products.controller'
 import { StorageBucketsService } from './services/storage-buckets.service'
 import { StorageProductsService } from './services/storage-products.service'
-import { StorageBucketClientsPort } from './storage-buckets.ports'
+import { StorageBucketClientsPort } from './storage-buckets.clients.port'
 
 /**
  * Managed object-storage buckets — `/storage/buckets`.

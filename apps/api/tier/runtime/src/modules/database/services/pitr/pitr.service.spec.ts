@@ -8,15 +8,15 @@ import type {
     DatabasePitrWalSegment,
 } from '@deployer/runtime-contracts'
 
-import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { PitrStore } from '../repositories/pitr.repository'
+import { RuntimeConflict, RuntimeInvalid } from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { PitrStore } from '../../repositories/pitr.repository'
 
-import { ManagedDatabaseService } from './managed-database.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 import { PitrService } from './pitr.service'
 
-import type { PitrConfigRecord } from '../pitr.rules'
-import type { PitrDatabaseRecord } from '../repositories/pitr.repository'
+import type { PitrConfigRecord } from '../../pitr/pitr.rules'
+import type { PitrDatabaseRecord } from '../../repositories/pitr.repository'
 
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 const DATABASE_ID = '99999999-9999-4999-8999-999999999999'

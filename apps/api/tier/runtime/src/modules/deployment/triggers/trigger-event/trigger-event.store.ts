@@ -10,7 +10,7 @@ import {
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 
 /**
  * The store's DB requirement union, exported so every service that records a

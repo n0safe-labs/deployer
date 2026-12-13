@@ -17,7 +17,7 @@ import type {
 } from './upgrade.repository'
 import type { OrchestratorService } from '../orchestrator/orchestrator.service'
 import type { PlatformServicesService } from '../orchestrator/platform-services.service'
-import type { ProvisioningService } from '../provisioning/provisioning.service'
+import type { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
 
 const TIER = ['bff', 'health', 'identity', 'project', 'fleet', 'runtime']
 

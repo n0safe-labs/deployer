@@ -4,7 +4,7 @@ import { services } from '@deployer/schema/global/project/deployment'
 
 import { toDto } from '../repositories/service.repository'
 
-import { recordSecretChanges, MASKED_ENV_VALUE } from './env-secrets'
+import { recordSecretChanges, MASKED_ENV_VALUE } from './env-secrets/env-secrets'
 import { serviceEventContracts } from './service-event.service'
 
 /**

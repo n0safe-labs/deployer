@@ -1,3 +1,5 @@
+import { hashText } from '@deployer/shared/core/utils/hash-text'
+
 /**
  * The compose review gate, evaluated at deployment EXECUTION time.
  *
@@ -85,18 +87,6 @@ export function serviceComposeConfig(input: {
         composeFile,
         profiles,
     }
-}
-
-const FNV_OFFSET = 0x811c9dc5
-const FNV_PRIME = 0x01000193
-
-export function hashText(text: string): string {
-    let hash = FNV_OFFSET
-    for (let index = 0; index < text.length; index += 1) {
-        hash ^= text.charCodeAt(index)
-        hash = Math.imul(hash, FNV_PRIME)
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
 export function serviceComposeConfigHash(input: {

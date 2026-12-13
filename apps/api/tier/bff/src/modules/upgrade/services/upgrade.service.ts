@@ -20,24 +20,24 @@ import {
     UpgradeBackupFailed,
     UpgradeBackupNotVerified,
     UpgradeConfirmationRequired,
-} from '../upgrade.errors'
+} from '../upgrade/upgrade.errors'
 import {
     toUpgradePlan,
     toUpgradeStatus,
     upgradeSteps,
-} from '../upgrade.mappers'
+} from '../upgrade/upgrade.mappers'
 import {
     UpgradeBackupClientsPort,
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
-} from '../upgrade.ports'
+} from '../upgrade/upgrade.ports'
 import {
     buildUpgradeUpdates,
     findUpgradeTargetRelease,
     type UpgradeSourceDocument,
     type UpgradeSourceFailure,
-} from '../upgrade.updates'
+} from '../upgrade/upgrade.updates'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 

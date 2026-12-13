@@ -5,18 +5,20 @@ import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/cons
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 
-import { DatabasePort } from '@identity/core/database/database.port'
-import type { DatabaseShape } from '@identity/core/database/database.port'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
-import { AuditRetentionRepository } from './audit-retention.repository'
-import { AuditRepository } from './audit.repository'
-import { AuditService } from './audit.service'
+import { AuditRetentionRepository } from './audit-retention/audit-retention.repository'
+import { AuditRepository } from './audit/audit.repository'
+import { AuditService } from './audit/audit.service'
 import { AuditController } from './controllers/audit.controller'
 import { DenialAuditInstaller } from './denial-audit.installer'
 import { registerPlatformAuditConsumer } from './platform-audit.consumer'
 
-import type { AuditServiceShape } from './audit.service'
+import type { AuditServiceShape } from './audit/audit.service'
 
 const platformAuditConsumer = Symbol('identity/PlatformAuditConsumer')
 

@@ -27,7 +27,7 @@ import {
     storage,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { MetricConditionInput } from '@deployer/shared/core/modules/notifications/alert-rules'
+import type { MetricConditionInput } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
 
 /** One stored condition row, exactly as the table returns it. */

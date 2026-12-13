@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { NotificationChannel } from '@deployer/identity-contracts'
 
-import { IntegrationsClientsPort } from '../integrations.ports'
+import { IntegrationsClientsPort } from '../integrations.clients.port'
 
 import { NotificationsService } from './notifications.service'
 

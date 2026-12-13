@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreShape } from '../../local/agent-store'
+import { AgentStore, type AgentStoreShape } from '../../../local/agent-store/agent-store'
 
-import { DoorConverger, type DoorConvergerShape } from './door-converger'
+import { DoorConverger, type DoorConvergerShape } from '../door-converger/door-converger'
 import { DoorAddresses, DoorsTick } from './doors-tick.service'
-import { DoorImage } from './doors.setting'
+import { DoorImage } from '../doors/doors.setting'
 
-import type { NodeDoorsSetting } from './doors.types'
+import type { NodeDoorsSetting } from '../doors/doors.types'
 
 const SETTING: NodeDoorsSetting = {
     image: 'nginx:1.27-alpine',

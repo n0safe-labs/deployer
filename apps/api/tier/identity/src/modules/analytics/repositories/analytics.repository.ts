@@ -26,7 +26,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { AnalyticsRepositoryFailure } from '../analytics.failures'
 

@@ -11,7 +11,7 @@ import { bootstrapApiServer } from '@deployer/shared/server'
 
 import { OrchestratorServiceModule } from './app.module'
 import { PhaseRunner } from './modules/orchestrator/phase-runner'
-import { ApiServiceProvisioner } from './modules/provisioning/api-service-provisioner.service'
+import { ApiServiceProvisioner } from './modules/provisioning/api-service-provisioner/api-service-provisioner.service'
 import { SetupSessionService } from './modules/setup-session/setup-session.service'
 
 import type { Server } from 'node:http'

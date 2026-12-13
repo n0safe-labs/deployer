@@ -2,13 +2,13 @@ import { randomBytes } from 'crypto'
 
 import { Context, Effect } from 'effect'
 
-import { ResourceNotFound } from '../domain/project.errors'
+import { ResourceNotFound } from '../../domain/project/project.errors'
 import {
     WebhookStore,
     type WebhookCreateInput,
-} from '../repositories/webhook.repository'
+} from '../../repositories/webhook.repository'
 
-import { assertProjectAccess } from './project-access'
+import { assertProjectAccess } from '../project-access'
 
 // ---------------------------------------------------------------------------
 // Types

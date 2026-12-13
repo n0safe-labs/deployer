@@ -6,14 +6,14 @@ import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { LogsClientsPort } from '../logs.ports'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { LogsClientsPort } from '../logs.clients.port'
 
 import { LogsService } from './logs.service'
 
-import type { ScreenReadServiceShape } from '../../shared/services/screen-read.service'
+import type { ScreenReadServiceShape } from '../../../shared/screen-read/services/screen-read.service'
 
 const VISIBLE = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'

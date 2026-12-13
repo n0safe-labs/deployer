@@ -33,8 +33,8 @@ import { UploadSourceProvider } from '@/modules/providers/code/upload/services/u
 import { SourceGitPort } from '@/modules/providers/providers.ports'
 import { ComposeRuntimeRunner } from '@/modules/runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
-import { KubernetesRuntimeRunner } from '@/modules/runners/kubernetes/kubernetes-runtime-runner.service'
-import { NomadRuntimeRunner } from '@/modules/runners/nomad/nomad-runtime-runner.service'
+import { KubernetesRuntimeRunner } from '@/modules/runners/kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from '@/modules/runners/nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RegistryCredentials } from '@/modules/runners/registry-credentials.service'
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
@@ -45,39 +45,39 @@ import { run as runEffect } from '@/modules/runners/testing'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
-import { InMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
-import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
-import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
-import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
+} from '../../../../core/runtime.errors'
+import { DeploymentQueueLifecycle } from '../../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import { InMemoryDeploymentQueueRepository } from '../../queue/repositories/in-memory-deployment-queue.repository'
+import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-deployment-run.repository'
+import { StoragePolicyResolverRegistry } from '../../storage/policy/storage-policy-resolver-registry.service'
+import { StorageProviderRegistry } from '../../storage/storage-provider-registry.service'
 
-import { APPROVAL_JOB_HOLD_AVAILABLE_AT } from './deployment-approval.policy'
+import { APPROVAL_JOB_HOLD_AVAILABLE_AT } from '../deployment-approval/deployment-approval.policy'
 import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
-} from './deployment-execution-workflow.service'
-import { buildDeploymentManifestRecord } from './deployment-manifest'
+} from '../deployment-execution-workflow/deployment-execution-workflow.service'
+import { buildDeploymentManifestRecord } from '../deployment-manifest/deployment-manifest'
 import {
     DeploymentManifestForeign,
     DeploymentManifestMissing,
     DeploymentManifestTampered,
-} from './deployment-manifest.errors'
-import { hashEnvironmentVariables } from './deployment-request-resolution'
+} from '../deployment-manifest/deployment-manifest.errors'
+import { hashEnvironmentVariables } from '../deployment-request-resolution/deployment-request-resolution'
 import {
     DeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
-import { PreviewTeardownService } from './preview-teardown.service'
+import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
 
-import type { DynamicEnvironmentRow } from './dynamic-environment'
-import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
+import type { DynamicEnvironmentRow } from '../dynamic-environment/dynamic-environment'
+import type { DeploymentRunRepositoryRequirements } from '../../repositories/deployment-run.repository'
 
 /**
  * The in-memory run ledger reuses the real shape, whose methods name the database tags they yield.

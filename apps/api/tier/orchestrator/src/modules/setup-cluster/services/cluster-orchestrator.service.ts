@@ -11,7 +11,7 @@ import {
     tap,
 } from 'rxjs'
 
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { SwarmBootstrapService } from './swarm-bootstrap.service'

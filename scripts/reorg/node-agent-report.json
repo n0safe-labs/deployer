@@ -1,0 +1,3993 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-13T15:41:34.091Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/node-agent-plan.json",
+  "workspace": "apps/api/tier/node-agent",
+  "rewriteScope": "workspace",
+  "movesPlanned": 106,
+  "movesApplied": [
+    "apps/api/tier/node-agent/src/local/agent-store.spec.ts -> apps/api/tier/node-agent/src/local/agent-store/agent-store.spec.ts",
+    "apps/api/tier/node-agent/src/local/agent-store.ts -> apps/api/tier/node-agent/src/local/agent-store/agent-store.ts",
+    "apps/api/tier/node-agent/src/local/join-token.spec.ts -> apps/api/tier/node-agent/src/local/join-token/join-token.spec.ts",
+    "apps/api/tier/node-agent/src/local/join-token.ts -> apps/api/tier/node-agent/src/local/join-token/join-token.ts",
+    "apps/api/tier/node-agent/src/local/swarm-credential.spec.ts -> apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.spec.ts",
+    "apps/api/tier/node-agent/src/local/swarm-credential.ts -> apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/audit-event/audit-event.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/audit-event/audit-event.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy/lease-policy.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy/lease-policy.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/lease-token/lease-token.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/lease-token/lease-token.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns/mesh-dns.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns/mesh-dns.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting/replicated-setting.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting/replicated-setting.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority/roster-authority.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority/roster-authority.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint/roster-checkpoint.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint/roster-checkpoint.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock/roster-clock.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock/roster-clock.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge/roster-setting-merge.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge.ts -> apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge/roster-setting-merge.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/agent-load.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/agent-load/agent-load.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/agent-load.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/agent-load/agent-load.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.spec.ts -> apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.ts -> apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.spec.ts -> apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.ts -> apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.spec.ts -> apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.spec.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.ts -> apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-probe.service.ts -> apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.service.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.spec.ts -> apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.ts -> apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-state.service.spec.ts -> apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-state.service.ts -> apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-status.service.spec.ts -> apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.spec.ts",
+    "apps/api/tier/node-agent/src/modules/node/services/node-status.service.ts -> apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.ts",
+    "apps/api/tier/node-agent/src/network/doors/docker-engine.spec.ts -> apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/docker-engine.ts -> apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.ts",
+    "apps/api/tier/node-agent/src/network/doors/door-config.spec.ts -> apps/api/tier/node-agent/src/network/doors/door-config/door-config.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/door-config.ts -> apps/api/tier/node-agent/src/network/doors/door-config/door-config.ts",
+    "apps/api/tier/node-agent/src/network/doors/door-converger.spec.ts -> apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/door-converger.ts -> apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.ts",
+    "apps/api/tier/node-agent/src/network/doors/doors-tick.service.spec.ts -> apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/doors-tick.service.ts -> apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.ts",
+    "apps/api/tier/node-agent/src/network/doors/doors.setting.spec.ts -> apps/api/tier/node-agent/src/network/doors/doors/doors.setting.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/doors.setting.ts -> apps/api/tier/node-agent/src/network/doors/doors/doors.setting.ts",
+    "apps/api/tier/node-agent/src/network/doors/doors.types.ts -> apps/api/tier/node-agent/src/network/doors/doors/doors.types.ts",
+    "apps/api/tier/node-agent/src/network/doors/log-frames.spec.ts -> apps/api/tier/node-agent/src/network/doors/log-frames/log-frames.spec.ts",
+    "apps/api/tier/node-agent/src/network/doors/log-frames.ts -> apps/api/tier/node-agent/src/network/doors/log-frames/log-frames.ts",
+    "apps/api/tier/node-agent/src/network/endpoint-discovery.spec.ts -> apps/api/tier/node-agent/src/network/endpoint-discovery/endpoint-discovery.spec.ts",
+    "apps/api/tier/node-agent/src/network/endpoint-discovery.ts -> apps/api/tier/node-agent/src/network/endpoint-discovery/endpoint-discovery.ts",
+    "apps/api/tier/node-agent/src/network/host-addresses.spec.ts -> apps/api/tier/node-agent/src/network/host-addresses/host-addresses.spec.ts",
+    "apps/api/tier/node-agent/src/network/host-addresses.ts -> apps/api/tier/node-agent/src/network/host-addresses/host-addresses.ts",
+    "apps/api/tier/node-agent/src/network/overlay.spec.ts -> apps/api/tier/node-agent/src/network/overlay/overlay.spec.ts",
+    "apps/api/tier/node-agent/src/network/overlay.ts -> apps/api/tier/node-agent/src/network/overlay/overlay.ts",
+    "apps/api/tier/node-agent/src/network/peer-door.spec.ts -> apps/api/tier/node-agent/src/network/peer-door/peer-door.spec.ts",
+    "apps/api/tier/node-agent/src/network/peer-door.ts -> apps/api/tier/node-agent/src/network/peer-door/peer-door.ts",
+    "apps/api/tier/node-agent/src/network/relay-forwarder.spec.ts -> apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.spec.ts",
+    "apps/api/tier/node-agent/src/network/relay-forwarder.ts -> apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.ts",
+    "apps/api/tier/node-agent/src/network/relay-plan.spec.ts -> apps/api/tier/node-agent/src/network/relay-plan/relay-plan.spec.ts",
+    "apps/api/tier/node-agent/src/network/relay-plan.ts -> apps/api/tier/node-agent/src/network/relay-plan/relay-plan.ts",
+    "apps/api/tier/node-agent/src/network/stun.spec.ts -> apps/api/tier/node-agent/src/network/stun/stun.spec.ts",
+    "apps/api/tier/node-agent/src/network/stun.ts -> apps/api/tier/node-agent/src/network/stun/stun.ts",
+    "apps/api/tier/node-agent/src/network/wireguard-tick.service.spec.ts -> apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.spec.ts",
+    "apps/api/tier/node-agent/src/network/wireguard-tick.service.ts -> apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.ts",
+    "apps/api/tier/node-agent/src/network/wireguard.errors.ts -> apps/api/tier/node-agent/src/network/wireguard/wireguard.errors.ts",
+    "apps/api/tier/node-agent/src/network/wireguard.service.spec.ts -> apps/api/tier/node-agent/src/network/wireguard/wireguard.service.spec.ts",
+    "apps/api/tier/node-agent/src/network/wireguard.service.ts -> apps/api/tier/node-agent/src/network/wireguard/wireguard.service.ts",
+    "apps/api/tier/node-agent/src/network/wireguard.ts -> apps/api/tier/node-agent/src/network/wireguard/wireguard.ts"
+  ],
+  "summary": {
+    "filesScanned": 214,
+    "specifiersScanned": 1362,
+    "filesRewritten": 115,
+    "totalRewrites": 450,
+    "byKind": {
+      "import-declaration": 446,
+      "vi-mock": 2,
+      "import-type": 1,
+      "dynamic-import": 1
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 0
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/node-agent/src/boot/boot-agent.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/boot-agent.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "@/modules/mesh/services/agent-load.service",
+          "to": "@/modules/mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "@/modules/mesh/services/node-agents.service",
+          "to": "@/modules/mesh/services/node-agents/node-agents.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/mesh-cluster.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/mesh-cluster.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@/modules/mesh/services/agent-load.service",
+          "to": "@/modules/mesh/services/agent-load/agent-load.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/mesh-local-only.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/mesh-local-only.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/local/agent-store",
+          "to": "@/local/agent-store/agent-store"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@/local/swarm-credential",
+          "to": "@/local/swarm-credential/swarm-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/multihop-relay.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/multihop-relay.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/modules/mesh/services/agent-load.service",
+          "to": "@/modules/mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "@/modules/mesh/services/node-agents.service",
+          "to": "@/modules/mesh/services/node-agents/node-agents.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/node-door.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/node-door.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@/local/agent-store",
+          "to": "@/local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/plug-and-play.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/plug-and-play.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "@/local/agent-store",
+          "to": "@/local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/boot/sealed-secrets.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/boot/sealed-secrets.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "@/local/agent-store",
+          "to": "@/local/agent-store/agent-store"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/network/overlay",
+          "to": "@/network/overlay/overlay"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/config/node-agent.env.ts",
+      "fromFile": "apps/api/tier/node-agent/src/config/node-agent.env.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../network/endpoint-discovery",
+          "to": "../network/endpoint-discovery/endpoint-discovery"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../network/overlay",
+          "to": "../network/overlay/overlay"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/local/agent-local.module.ts",
+      "fromFile": "apps/api/tier/node-agent/src/local/agent-local.module.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../modules/node/services/node-labels.service",
+          "to": "../modules/node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../modules/node/services/node-settings.service",
+          "to": "../modules/node/services/node-settings/node-settings.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../modules/node/services/node-state.service",
+          "to": "../modules/node/services/node-state/node-state.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "./agent-store",
+          "to": "./agent-store/agent-store"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./swarm-credential",
+          "to": "./swarm-credential/swarm-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/local/agent-store/agent-store.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/local/agent-store.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./sqlite",
+          "to": "../sqlite"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/local/agent-store/agent-store.ts",
+      "fromFile": "apps/api/tier/node-agent/src/local/agent-store.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./sqlite",
+          "to": "../sqlite"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/local/swarm-credential.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "./agent-store",
+          "to": "../agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.ts",
+      "fromFile": "apps/api/tier/node-agent/src/local/swarm-credential.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./agent-store",
+          "to": "../agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/main.ts",
+      "fromFile": "apps/api/tier/node-agent/src/main.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "./network/peer-door",
+          "to": "./network/peer-door/peer-door"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/audit-emission.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/audit-emission.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../local/agent-store",
+          "to": "../../local/agent-store/agent-store"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./rules/audit-event",
+          "to": "./rules/audit-event/audit-event"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./rules/roster-authority",
+          "to": "./rules/roster-authority/roster-authority"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/join-tokens.service",
+          "to": "./services/join-tokens/join-tokens.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/access.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/access.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../services/access-checks.service",
+          "to": "../services/access-checks/access-checks.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/directory.controller.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/directory.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../services/directory.service",
+          "to": "../services/directory/directory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/directory.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/directory.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../services/directory.service",
+          "to": "../services/directory/directory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/logs.controller.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/logs.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../services/node-logs.service",
+          "to": "../services/node-logs/node-logs.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/logs.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/logs.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../services/node-logs.service",
+          "to": "../services/node-logs/node-logs.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/relay.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/relay.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../services/relay.service",
+          "to": "../services/relay/relay.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster-block.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster-block.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../services/directory.service",
+          "to": "../services/directory/directory.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../services/node-agents.service",
+          "to": "../services/node-agents/node-agents.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../services/roster-gossip.service",
+          "to": "../services/roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster.controller.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster.controller.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../rules/roster-authority",
+          "to": "../rules/roster-authority/roster-authority"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/controllers/roster.controller.ts",
+      "rewrites": 16,
+      "byKind": {
+        "import-declaration": 16
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../../../local/join-token",
+          "to": "../../../local/join-token/join-token"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../network/overlay/overlay"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../rules/replicated-setting",
+          "to": "../rules/replicated-setting/replicated-setting"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../rules/roster-clock",
+          "to": "../rules/roster-clock/roster-clock"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../services/audit-trail.service",
+          "to": "../services/audit-trail/audit-trail.service"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../services/credential-rotation.service",
+          "to": "../services/credential-rotation/credential-rotation.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../services/fleet-secrets.service",
+          "to": "../services/fleet-secrets/fleet-secrets.service"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../services/join-tokens.service",
+          "to": "../services/join-tokens/join-tokens.service"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../services/node-agents.service",
+          "to": "../services/node-agents/node-agents.service"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "../services/platform-secret-ops.service",
+          "to": "../services/platform-secret-ops/platform-secret-ops.service"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "../services/roster-gossip.service",
+          "to": "../services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../services/roster-quorum.service",
+          "to": "../services/roster-quorum/roster-quorum.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/mesh.boot-overrides.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/mesh.boot-overrides.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "./services/agent-load.service",
+          "to": "./services/agent-load/agent-load.service"
+        },
+        {
+          "line": 2,
+          "kind": "import-declaration",
+          "from": "./services/node-agents.service",
+          "to": "./services/node-agents/node-agents.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/mesh.module.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/mesh.module.ts",
+      "rewrites": 26,
+      "byKind": {
+        "import-declaration": 26
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../local/swarm-credential",
+          "to": "../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../network/doors/docker-engine",
+          "to": "../../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../network/doors/door-converger",
+          "to": "../../network/doors/door-converger/door-converger"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../../network/doors/doors-tick.service",
+          "to": "../../network/doors/doors-tick/doors-tick.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../../network/doors/doors.setting",
+          "to": "../../network/doors/doors/doors.setting"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../../network/relay-forwarder",
+          "to": "../../network/relay-forwarder/relay-forwarder"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../../network/wireguard-tick.service",
+          "to": "../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../../network/wireguard.service",
+          "to": "../../network/wireguard/wireguard.service"
+        },
+        {
+          "line": 49,
+          "kind": "import-declaration",
+          "from": "../node/services/node-probe.service",
+          "to": "../node/services/node-probe/node-probe.service"
+        },
+        {
+          "line": 50,
+          "kind": "import-declaration",
+          "from": "../node/services/node-status.service",
+          "to": "../node/services/node-status/node-status.service"
+        },
+        {
+          "line": 61,
+          "kind": "import-declaration",
+          "from": "./services/access-checks.service",
+          "to": "./services/access-checks/access-checks.service"
+        },
+        {
+          "line": 62,
+          "kind": "import-declaration",
+          "from": "./services/audit-trail.service",
+          "to": "./services/audit-trail/audit-trail.service"
+        },
+        {
+          "line": 63,
+          "kind": "import-declaration",
+          "from": "./services/broker.service",
+          "to": "./services/broker/broker.service"
+        },
+        {
+          "line": 64,
+          "kind": "import-declaration",
+          "from": "./services/credential-rotation.service",
+          "to": "./services/credential-rotation/credential-rotation.service"
+        },
+        {
+          "line": 65,
+          "kind": "import-declaration",
+          "from": "./services/directory.service",
+          "to": "./services/directory/directory.service"
+        },
+        {
+          "line": 66,
+          "kind": "import-declaration",
+          "from": "./services/fleet-secrets.service",
+          "to": "./services/fleet-secrets/fleet-secrets.service"
+        },
+        {
+          "line": 67,
+          "kind": "import-declaration",
+          "from": "./services/join-tokens.service",
+          "to": "./services/join-tokens/join-tokens.service"
+        },
+        {
+          "line": 68,
+          "kind": "import-declaration",
+          "from": "./services/key-hints.service",
+          "to": "./services/key-hints/key-hints.service"
+        },
+        {
+          "line": 71,
+          "kind": "import-declaration",
+          "from": "./services/mesh-dns.service",
+          "to": "./services/mesh-dns/mesh-dns.service"
+        },
+        {
+          "line": 72,
+          "kind": "import-declaration",
+          "from": "./services/node-logs.service",
+          "to": "./services/node-logs/node-logs.service"
+        },
+        {
+          "line": 74,
+          "kind": "import-declaration",
+          "from": "./services/platform-secret-ops.service",
+          "to": "./services/platform-secret-ops/platform-secret-ops.service"
+        },
+        {
+          "line": 75,
+          "kind": "import-declaration",
+          "from": "./services/platform-secret-sync.service",
+          "to": "./services/platform-secret-sync/platform-secret-sync.service"
+        },
+        {
+          "line": 77,
+          "kind": "import-declaration",
+          "from": "./services/relay.service",
+          "to": "./services/relay/relay.service"
+        },
+        {
+          "line": 81,
+          "kind": "import-declaration",
+          "from": "./services/replica-links.service",
+          "to": "./services/replica-links/replica-links.service"
+        },
+        {
+          "line": 88,
+          "kind": "import-declaration",
+          "from": "./services/roster-gossip.service",
+          "to": "./services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 89,
+          "kind": "import-declaration",
+          "from": "./services/roster-quorum.service",
+          "to": "./services/roster-quorum/roster-quorum.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./replica-record",
+          "to": "../replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "./replica-record",
+          "to": "../replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint/roster-checkpoint.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./roster-clock",
+          "to": "../roster-clock/roster-clock"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge/roster-setting-merge.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./roster-clock",
+          "to": "../roster-clock/roster-clock"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../rules/lease-token",
+          "to": "../../rules/lease-token/lease-token"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../rules/lease-token",
+          "to": "../../rules/lease-token/lease-token"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load/agent-load.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../rules/lease-policy",
+          "to": "../../rules/lease-policy/lease-policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/audit-record.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/audit-record.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./audit-trail.service",
+          "to": "./audit-trail/audit-trail.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../rules/audit-event",
+          "to": "../../rules/audit-event/audit-event"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../rules/audit-event",
+          "to": "../../rules/audit-event/audit-event"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./setting-signer.service",
+          "to": "../setting-signer.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../rules/replica-record",
+          "to": "../../rules/replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./directory.service",
+          "to": "../directory/directory.service"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "./key-hints.service",
+          "to": "../key-hints/key-hints.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../repositories/directory.repository",
+          "to": "../../repositories/directory.repository"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../rules/replica-record",
+          "to": "../../rules/replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../repositories/directory.repository",
+          "to": "../../repositories/directory.repository"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../rules/resolve-replica",
+          "to": "../../rules/resolve-replica/resolve-replica"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../rules/replica-record",
+          "to": "../../rules/replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../node/secret-inventory",
+          "to": "../../../node/secret-inventory"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../local/join-token",
+          "to": "../../../../local/join-token/join-token"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.ts",
+      "rewrites": 17,
+      "byKind": {
+        "import-declaration": 17
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../../local/join-token",
+          "to": "../../../../local/join-token/join-token"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-tick.service",
+          "to": "../../../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../rules/admission",
+          "to": "../../rules/admission"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "./directory.service",
+          "to": "../directory/directory.service"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "./pending-seeds.service",
+          "to": "../pending-seeds.service"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "./roster-authority.service",
+          "to": "../roster-authority.service"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "../repositories/directory.repository",
+          "to": "../../repositories/directory.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/lease-signer.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/lease-signer.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../rules/lease-token",
+          "to": "../rules/lease-token/lease-token"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../rules/mesh-dns",
+          "to": "../../rules/mesh-dns/mesh-dns"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../rules/mesh-dns",
+          "to": "../../rules/mesh-dns/mesh-dns"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../rules/mesh-dns",
+          "to": "../../rules/mesh-dns/mesh-dns"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.spec.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/docker-engine",
+          "to": "../../../../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "./relay-settings.service",
+          "to": "../relay-settings.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/log-frames",
+          "to": "../../../../network/doors/log-frames/log-frames"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/docker-engine",
+          "to": "../../../../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./relay-settings.service",
+          "to": "../relay-settings.service"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/log-frames",
+          "to": "../../../../network/doors/log-frames/log-frames"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./fleet-secrets.service",
+          "to": "../fleet-secrets/fleet-secrets.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.ts",
+      "rewrites": 8,
+      "byKind": {
+        "import-declaration": 8
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../node/secret-rotation.errors",
+          "to": "../../../node/secret-rotation.errors"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./fleet-secrets.service",
+          "to": "../fleet-secrets/fleet-secrets.service"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.spec.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../rules/lease-token",
+          "to": "../../rules/lease-token/lease-token"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+      "rewrites": 17,
+      "byKind": {
+        "import-declaration": 17
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../../config/node-agent.env",
+          "to": "../../../../config/node-agent.env"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../../observability/trace",
+          "to": "../../../../observability/trace"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../mesh.errors",
+          "to": "../../mesh.errors"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../rules/lease-policy",
+          "to": "../../rules/lease-policy/lease-policy"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./agent-load.service",
+          "to": "../agent-load/agent-load.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "./broker.service",
+          "to": "../broker/broker.service"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "./directory.service",
+          "to": "../directory/directory.service"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "./lease-signer.service",
+          "to": "../lease-signer.service"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./relay-metrics.service",
+          "to": "../relay-metrics.service"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "./relay-settings.service",
+          "to": "../relay-settings.service"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "./replica-links.service",
+          "to": "../replica-links/replica-links.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "./key-hints.service",
+          "to": "../key-hints/key-hints.service"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../repositories/directory.repository",
+          "to": "../../repositories/directory.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../rules/replica-record",
+          "to": "../../rules/replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../rules/replica-record",
+          "to": "../../rules/replica-record"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-authority.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-authority.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../rules/roster-authority",
+          "to": "../rules/roster-authority/roster-authority"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-checkpoints.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-checkpoints.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../rules/roster-checkpoint",
+          "to": "../rules/roster-checkpoint/roster-checkpoint"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../rules/roster-clock",
+          "to": "../rules/roster-clock/roster-clock"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "./node-agents/node-agents.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.spec.ts",
+      "rewrites": 11,
+      "byKind": {
+        "import-declaration": 11
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../rules/roster-checkpoint",
+          "to": "../../rules/roster-checkpoint/roster-checkpoint"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../rules/roster-clock",
+          "to": "../../rules/roster-clock/roster-clock"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./directory.service",
+          "to": "../directory/directory.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "./pending-seeds.service",
+          "to": "../pending-seeds.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "./roster-checkpoints.service",
+          "to": "../roster-checkpoints.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./setting-signer.service",
+          "to": "../setting-signer.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+      "rewrites": 23,
+      "byKind": {
+        "import-declaration": 23
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../config/node-agent.env",
+          "to": "../../../../config/node-agent.env"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../../../observability/trace",
+          "to": "../../../../observability/trace"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../rules/admission",
+          "to": "../../rules/admission"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "../rules/replicated-setting",
+          "to": "../../rules/replicated-setting/replicated-setting"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "../rules/roster-authority",
+          "to": "../../rules/roster-authority/roster-authority"
+        },
+        {
+          "line": 48,
+          "kind": "import-declaration",
+          "from": "../rules/roster-checkpoint",
+          "to": "../../rules/roster-checkpoint/roster-checkpoint"
+        },
+        {
+          "line": 49,
+          "kind": "import-declaration",
+          "from": "../rules/roster-setting-merge",
+          "to": "../../rules/roster-setting-merge/roster-setting-merge"
+        },
+        {
+          "line": 53,
+          "kind": "import-declaration",
+          "from": "../rules/roster-settings",
+          "to": "../../rules/roster-settings"
+        },
+        {
+          "line": 58,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 59,
+          "kind": "import-declaration",
+          "from": "./audit-trail.service",
+          "to": "../audit-trail/audit-trail.service"
+        },
+        {
+          "line": 60,
+          "kind": "import-declaration",
+          "from": "./directory.service",
+          "to": "../directory/directory.service"
+        },
+        {
+          "line": 61,
+          "kind": "import-declaration",
+          "from": "./mesh-clock.service",
+          "to": "../mesh-clock.service"
+        },
+        {
+          "line": 66,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 67,
+          "kind": "import-declaration",
+          "from": "./node-identity.service",
+          "to": "../node-identity.service"
+        },
+        {
+          "line": 68,
+          "kind": "import-declaration",
+          "from": "./pending-seeds.service",
+          "to": "../pending-seeds.service"
+        },
+        {
+          "line": 69,
+          "kind": "import-declaration",
+          "from": "./roster-authority.service",
+          "to": "../roster-authority.service"
+        },
+        {
+          "line": 70,
+          "kind": "import-declaration",
+          "from": "./roster-checkpoints.service",
+          "to": "../roster-checkpoints.service"
+        },
+        {
+          "line": 71,
+          "kind": "import-declaration",
+          "from": "./setting-signer.service",
+          "to": "../setting-signer.service"
+        },
+        {
+          "line": 73,
+          "kind": "import-declaration",
+          "from": "../repositories/directory.repository",
+          "to": "../../repositories/directory.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../rules/roster-authority",
+          "to": "../../rules/roster-authority/roster-authority"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../testing/mesh.fixtures",
+          "to": "../../testing/mesh.fixtures"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./node-agents.service",
+          "to": "../node-agents/node-agents.service"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "./roster-authority.service",
+          "to": "../roster-authority.service"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./roster-gossip.service",
+          "to": "../roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./agent-link-factory.service",
+          "to": "../agent-link-factory.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/services/setting-signer.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/services/setting-signer.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../rules/replicated-setting",
+          "to": "../rules/replicated-setting/replicated-setting"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/mesh/testing/mesh.fixtures.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/mesh/testing/mesh.fixtures.ts",
+      "rewrites": 20,
+      "byKind": {
+        "import-declaration": 20
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-tick.service",
+          "to": "../../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard.service",
+          "to": "../../../network/wireguard/wireguard.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-labels.service",
+          "to": "../../node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../node/services/node-state.service",
+          "to": "../../node/services/node-state/node-state.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../services/access-checks.service",
+          "to": "../services/access-checks/access-checks.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../services/agent-load.service",
+          "to": "../services/agent-load/agent-load.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../services/audit-trail.service",
+          "to": "../services/audit-trail/audit-trail.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../services/broker.service",
+          "to": "../services/broker/broker.service"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../services/credential-rotation.service",
+          "to": "../services/credential-rotation/credential-rotation.service"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../services/directory.service",
+          "to": "../services/directory/directory.service"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../services/join-tokens.service",
+          "to": "../services/join-tokens/join-tokens.service"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../services/key-hints.service",
+          "to": "../services/key-hints/key-hints.service"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "../services/mesh-dns.service",
+          "to": "../services/mesh-dns/mesh-dns.service"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../services/node-agents.service",
+          "to": "../services/node-agents/node-agents.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "../services/relay.service",
+          "to": "../services/relay/relay.service"
+        },
+        {
+          "line": 51,
+          "kind": "import-declaration",
+          "from": "../services/replica-links.service",
+          "to": "../services/replica-links/replica-links.service"
+        },
+        {
+          "line": 58,
+          "kind": "import-declaration",
+          "from": "../services/roster-gossip.service",
+          "to": "../services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 59,
+          "kind": "import-declaration",
+          "from": "../services/roster-quorum.service",
+          "to": "../services/roster-quorum/roster-quorum.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/node-door.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/node-door.controller.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../network/wireguard-tick.service",
+          "to": "../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./services/node-labels.service",
+          "to": "./services/node-labels/node-labels.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/node-settings.service",
+          "to": "./services/node-settings/node-settings.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./services/node-state.service",
+          "to": "./services/node-state/node-state.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "./services/node-status.service",
+          "to": "./services/node-status/node-status.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/probe.controller.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/probe.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./services/node-probe.service",
+          "to": "./services/node-probe/node-probe.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/image-distribution.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/image-distribution.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-agents.service",
+          "to": "../../mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/roster-gossip.service",
+          "to": "../../mesh/services/roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/docker-engine",
+          "to": "../../../../network/doors/docker-engine/docker-engine"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/docker-engine",
+          "to": "../../../../network/doors/docker-engine/docker-engine"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-probe.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../../network/doors/docker-engine",
+          "to": "../../../../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/agent-link-factory.service",
+          "to": "../../../mesh/services/agent-link-factory.service"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-agents.service",
+          "to": "../../../mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-identity.service",
+          "to": "../../../mesh/services/node-identity.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/relay-settings.service",
+          "to": "../../../mesh/services/relay-settings.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-state.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-identity.service",
+          "to": "../../../mesh/services/node-identity.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-state.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-identity.service",
+          "to": "../../../mesh/services/node-identity.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../secret-inventory",
+          "to": "../../secret-inventory"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../secret-rotation.errors",
+          "to": "../../secret-rotation.errors"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-status.service.spec.ts",
+      "rewrites": 13,
+      "byKind": {
+        "import-declaration": 13
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../network/host-commands.port",
+          "to": "../../../../network/host-commands.port"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard",
+          "to": "../../../../network/wireguard/wireguard"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-paths.port",
+          "to": "../../../../network/wireguard-paths.port"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-tick.service",
+          "to": "../../../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard.service",
+          "to": "../../../../network/wireguard/wireguard.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/agent-load.service",
+          "to": "../../../mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-agents.service",
+          "to": "../../../mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-identity.service",
+          "to": "../../../mesh/services/node-identity.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/relay-metrics.service",
+          "to": "../../../mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/roster-gossip.service",
+          "to": "../../../mesh/services/roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/node-status.service.ts",
+      "rewrites": 13,
+      "byKind": {
+        "import-declaration": 13
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../local/swarm-credential",
+          "to": "../../../../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../../network/host-commands.port",
+          "to": "../../../../network/host-commands.port"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../../network/overlay/overlay"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../../network/relay-plan",
+          "to": "../../../../network/relay-plan/relay-plan"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-paths.port",
+          "to": "../../../../network/wireguard-paths.port"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard-tick.service",
+          "to": "../../../../network/wireguard-tick/wireguard-tick.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../../network/wireguard.service",
+          "to": "../../../../network/wireguard/wireguard.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/agent-load.service",
+          "to": "../../../mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-agents.service",
+          "to": "../../../mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-identity.service",
+          "to": "../../../mesh/services/node-identity.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/relay-metrics.service",
+          "to": "../../../mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/roster-gossip.service",
+          "to": "../../../mesh/services/roster-gossip/roster-gossip.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/node/services/sealed-secrets.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/node/services/sealed-secrets.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../../../network/overlay",
+          "to": "../../../network/overlay/overlay"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../mesh/rules/roster-clock",
+          "to": "../../mesh/rules/roster-clock/roster-clock"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/node-agents.service",
+          "to": "../../mesh/services/node-agents/node-agents.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/runtime/services/runtime.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/runtime/services/runtime.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/directory.service",
+          "to": "../../mesh/services/directory/directory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/modules/runtime/services/runtime.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/modules/runtime/services/runtime.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../mesh/services/directory.service",
+          "to": "../../mesh/services/directory/directory.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/dns/mesh-dns-listener.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/dns/mesh-dns-listener.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../modules/mesh/rules/mesh-dns",
+          "to": "../../modules/mesh/rules/mesh-dns/mesh-dns"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/docker-engine.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./log-frames",
+          "to": "../log-frames/log-frames"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/door-config/door-config.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/door-config.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/door-config/door-config.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/door-config.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/door-converger.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./docker-engine",
+          "to": "../docker-engine/docker-engine"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/door-converger.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./docker-engine",
+          "to": "../docker-engine/docker-engine"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./door-config",
+          "to": "../door-config/door-config"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/doors-tick.service.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./door-converger",
+          "to": "../door-converger/door-converger"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./doors.setting",
+          "to": "../doors/doors.setting"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/doors-tick.service.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../local/agent-store",
+          "to": "../../../local/agent-store/agent-store"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../overlay",
+          "to": "../../overlay/overlay"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./door-converger",
+          "to": "../door-converger/door-converger"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./doors.setting",
+          "to": "../doors/doors.setting"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./doors.types",
+          "to": "../doors/doors.types"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./docker-engine",
+          "to": "../docker-engine/docker-engine"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/doors/doors/doors.setting.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/doors/doors.setting.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../../config/node-agent.env",
+          "to": "../../../config/node-agent.env"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/egress/egress-executor.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/egress/egress-executor.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../doors/docker-engine",
+          "to": "../doors/docker-engine/docker-engine"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/egress/egress-executor.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/egress/egress-executor.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../doors/docker-engine",
+          "to": "../doors/docker-engine/docker-engine"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/endpoint-discovery/endpoint-discovery.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/endpoint-discovery.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./overlay",
+          "to": "../overlay/overlay"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./stun",
+          "to": "../stun/stun"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/peer-door/peer-door.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/peer-door.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../config/node-agent.env",
+          "to": "../../config/node-agent.env"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/relay-forwarder.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/relay-metrics.service",
+          "to": "../../modules/mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./relay-plan",
+          "to": "../relay-plan/relay-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/relay-forwarder.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/relay-metrics.service",
+          "to": "../../modules/mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./relay-plan",
+          "to": "../relay-plan/relay-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/wireguard-paths.port.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/wireguard-paths.port.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "./wireguard",
+          "to": "./wireguard/wireguard"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/wireguard-tick.service.spec.ts",
+      "rewrites": 14,
+      "byKind": {
+        "import-declaration": 11,
+        "vi-mock": 2,
+        "import-type": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../../local/agent-store/agent-store"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-agents.service",
+          "to": "../../modules/mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-identity.service",
+          "to": "../../modules/mesh/services/node-identity.service"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/relay-metrics.service",
+          "to": "../../modules/mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/roster-gossip.service",
+          "to": "../../modules/mesh/services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./host-commands.port",
+          "to": "../host-commands.port"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "./overlay",
+          "to": "../overlay/overlay"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "./relay-forwarder",
+          "to": "../relay-forwarder/relay-forwarder"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./relay-plan",
+          "to": "../relay-plan/relay-plan"
+        },
+        {
+          "line": 31,
+          "kind": "vi-mock",
+          "from": "./host-addresses",
+          "to": "../host-addresses/host-addresses"
+        },
+        {
+          "line": 46,
+          "kind": "vi-mock",
+          "from": "./endpoint-discovery",
+          "to": "../endpoint-discovery/endpoint-discovery"
+        },
+        {
+          "line": 47,
+          "kind": "import-type",
+          "from": "./endpoint-discovery",
+          "to": "../endpoint-discovery/endpoint-discovery"
+        },
+        {
+          "line": 51,
+          "kind": "import-declaration",
+          "from": "./wireguard-paths.port",
+          "to": "../wireguard-paths.port"
+        },
+        {
+          "line": 57,
+          "kind": "import-declaration",
+          "from": "./wireguard.service",
+          "to": "../wireguard/wireguard.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/wireguard-tick.service.ts",
+      "rewrites": 15,
+      "byKind": {
+        "import-declaration": 15
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../../local/agent-store/agent-store"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-agents.service",
+          "to": "../../modules/mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-identity.service",
+          "to": "../../modules/mesh/services/node-identity.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/relay-metrics.service",
+          "to": "../../modules/mesh/services/relay-metrics.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/roster-gossip.service",
+          "to": "../../modules/mesh/services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./endpoint-discovery",
+          "to": "../endpoint-discovery/endpoint-discovery"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./host-addresses",
+          "to": "../host-addresses/host-addresses"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "./overlay",
+          "to": "../overlay/overlay"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "./relay-forwarder",
+          "to": "../relay-forwarder/relay-forwarder"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "./relay-plan",
+          "to": "../relay-plan/relay-plan"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./wireguard",
+          "to": "../wireguard/wireguard"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "./wireguard.service",
+          "to": "../wireguard/wireguard.service"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "./host-commands.port",
+          "to": "../host-commands.port"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "./wireguard-paths.port",
+          "to": "../wireguard-paths.port"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "./wireguard.errors",
+          "to": "../wireguard/wireguard.errors"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/wireguard.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "./host-commands.port",
+          "to": "../host-commands.port"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./wireguard-paths.port",
+          "to": "../wireguard-paths.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/network/wireguard.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./host-commands.port",
+          "to": "../host-commands.port"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./wireguard-paths.port",
+          "to": "../wireguard-paths.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/observability/node-metrics.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/observability/node-metrics.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../local/agent-store/agent-store"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/agent-load.service",
+          "to": "../modules/mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-agents.service",
+          "to": "../modules/mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../network/doors/docker-engine",
+          "to": "../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../network/wireguard.service",
+          "to": "../network/wireguard/wireguard.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/observability/node-readiness.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/observability/node-readiness.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../local/agent-store/agent-store"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../network/doors/docker-engine",
+          "to": "../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../network/doors/doors.setting",
+          "to": "../network/doors/doors/doors.setting"
+        },
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../network/doors/doors.types",
+          "to": "../network/doors/doors/doors.types"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../network/wireguard.service",
+          "to": "../network/wireguard/wireguard.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/observability/node-readiness.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/observability/node-readiness.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../local/agent-store/agent-store"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../network/doors/docker-engine",
+          "to": "../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../network/wireguard.service",
+          "to": "../network/wireguard/wireguard.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/observability/observability.module.ts",
+      "fromFile": "apps/api/tier/node-agent/src/observability/observability.module.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../local/swarm-credential",
+          "to": "../local/swarm-credential/swarm-credential"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/agent-load.service",
+          "to": "../modules/mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/node-agents.service",
+          "to": "../modules/mesh/services/node-agents/node-agents.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../network/doors/docker-engine",
+          "to": "../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../network/wireguard.service",
+          "to": "../network/wireguard/wireguard.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/transport/join-admission.ts",
+      "fromFile": "apps/api/tier/node-agent/src/transport/join-admission.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../local/join-token",
+          "to": "../local/join-token/join-token"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/join-tokens.service",
+          "to": "../modules/mesh/services/join-tokens/join-tokens.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/transport/mesh-transport.service.ts",
+      "fromFile": "apps/api/tier/node-agent/src/transport/mesh-transport.service.ts",
+      "rewrites": 10,
+      "byKind": {
+        "import-declaration": 10
+      },
+      "edits": [
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "../local/agent-store",
+          "to": "../local/agent-store/agent-store"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/agent-load.service",
+          "to": "../modules/mesh/services/agent-load/agent-load.service"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/mesh-dns.service",
+          "to": "../modules/mesh/services/mesh-dns/mesh-dns.service"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/platform-secret-sync.service",
+          "to": "../modules/mesh/services/platform-secret-sync/platform-secret-sync.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/replica-links.service",
+          "to": "../modules/mesh/services/replica-links/replica-links.service"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/roster-gossip.service",
+          "to": "../modules/mesh/services/roster-gossip/roster-gossip.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "../modules/node/services/node-labels.service",
+          "to": "../modules/node/services/node-labels/node-labels.service"
+        },
+        {
+          "line": 52,
+          "kind": "import-declaration",
+          "from": "../network/doors/docker-engine",
+          "to": "../network/doors/docker-engine/docker-engine"
+        },
+        {
+          "line": 53,
+          "kind": "import-declaration",
+          "from": "../network/doors/doors-tick.service",
+          "to": "../network/doors/doors-tick/doors-tick.service"
+        },
+        {
+          "line": 54,
+          "kind": "import-declaration",
+          "from": "../network/wireguard-tick.service",
+          "to": "../network/wireguard-tick/wireguard-tick.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/node-agent/src/transport/runtime-transport.spec.ts",
+      "fromFile": "apps/api/tier/node-agent/src/transport/runtime-transport.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 1,
+        "dynamic-import": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../modules/mesh/services/directory.service",
+          "to": "../modules/mesh/services/directory/directory.service"
+        },
+        {
+          "line": 155,
+          "kind": "dynamic-import",
+          "from": "../modules/mesh/services/directory.service",
+          "to": "../modules/mesh/services/directory/directory.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": []
+}

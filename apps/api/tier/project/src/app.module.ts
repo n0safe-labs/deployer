@@ -21,7 +21,6 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-import { DatabasePortModule } from '@project/core/database/database.module'
 
 import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
@@ -111,7 +110,6 @@ export class ProjectServiceModule extends createModuleContext({
         DomainModule,
         ManifestDomainModule,
         DeclarativeDomainModule,
-        DatabasePortModule,
     ],
     providers: [
         // ── THE DNS SWEEP RUNS HERE, AND ONLY HERE ──────────────────────────

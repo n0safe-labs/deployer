@@ -25,16 +25,16 @@ import type {
     userActivitySchema,
 } from '@deployer/identity-contracts'
 
-import type { DatabasePort } from '@identity/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     analyticsRules,
     type AnalyticsDataSource,
-} from '../domain/analytics.entity'
+} from '../domain/analytics/analytics.entity'
 import {
     AnalyticsReportNotFound,
     AnalyticsReportNotReady,
-} from '../domain/analytics.errors'
+} from '../domain/analytics/analytics.errors'
 import {
     AnalyticsRepository,
     type AnalyticsRepositoryShape,
@@ -67,7 +67,7 @@ const SUCCESS_STATUS = 'success'
 
 import type { z } from 'zod/v4'
 
-export type { Actor } from '@identity/core/utils/actor.utils'
+export type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 /**
  * The element types of every series this service returns.

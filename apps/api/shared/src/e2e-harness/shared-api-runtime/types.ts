@@ -1,6 +1,6 @@
 import type { Auth } from '../../auth'
 import type { AppContract } from '../../core/orpc/app-contract'
-import type { HttpEdgeEntry } from '../../server/http-edge'
+import type { HttpEdgeEntry } from '../../server/http-edge/http-edge'
 import type { INestApplication, Type } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 import type { AnyContractRouter, ContractRouterClient } from '@orpc/contract'

@@ -25,12 +25,12 @@ import type { ProjectAccessRepository } from '@deployer/shared/core/modules/proj
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { RuntimeDatabasePort } from '../../../../../core/database/runtime-db'
+import { RuntimeDatabasePort } from '../../../../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../../../core/runtime.errors'
+} from '../../../../../../core/runtime.errors'
 
 /** Platform roles that already hold the docker surface; tenancy does not narrow them. */
 export const CONTAINER_TENANCY_BYPASS_ROLES: readonly string[] = [

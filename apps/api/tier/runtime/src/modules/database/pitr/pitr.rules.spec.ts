@@ -8,7 +8,7 @@ import type {
 import {
     buildManagedDatabaseSpec,
     DATABASE_DATA_PATHS,
-} from './managed-database.rules'
+} from '../managed-database/managed-database.rules'
 import {
     PITR_ARCHIVE_COMMAND,
     PITR_EXTRACT_SCRIPT,

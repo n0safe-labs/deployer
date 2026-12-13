@@ -18,14 +18,14 @@ import {
     type DockerRuntimeRunnerRequirements,
 } from './docker/docker-runtime-runner.service'
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
-import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
 import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
 import {
     KubernetesClusterRegistry,
     type KubernetesClusterRegistryRequirements,
 } from './kubernetes/registry/kubernetes-cluster-registry.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
-import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
+import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
 import {
     RegistryCredentials,

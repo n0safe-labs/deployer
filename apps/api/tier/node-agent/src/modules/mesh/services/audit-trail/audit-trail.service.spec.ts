@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { MeshRosterEvent } from '@deployer/node-agent-contracts'
 
-import { auditEventHash } from '../rules/audit-event'
-import { meshFixture } from '../testing/mesh.fixtures'
+import { auditEventHash } from '../../rules/audit-event/audit-event'
+import { meshFixture } from '../../testing/mesh.fixtures'
 
 import { AuditTrail, type AuditEntryInput } from './audit-trail.service'
 

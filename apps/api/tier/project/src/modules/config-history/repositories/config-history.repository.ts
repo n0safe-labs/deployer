@@ -5,7 +5,7 @@ import { configRevisions } from '@deployer/schema/global/project/config-revision
 import { projects, services } from '@deployer/schema/global/project/deployment'
 import { environments } from '@deployer/schema/global/project/environment'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { redactedPaths, restoreWithRedaction } from '../domain/config-snapshot'
 import {

@@ -1,0 +1,825 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T15:40:18.340Z",
+  "workspace": "apps/api/tier/node-agent",
+  "dirFilter": null,
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 21,
+    "dirsQualifying": 6,
+    "pairsInQualifyingDirs": 51,
+    "moves": 106
+  },
+  "directCounts": {
+    "apps/api/tier/node-agent/src/network": {
+      "before": 22,
+      "after": 2,
+      "moved": 20,
+      "pairs": 9
+    },
+    "apps/api/tier/node-agent/src/network/doors": {
+      "before": 13,
+      "after": 0,
+      "moved": 13,
+      "pairs": 6
+    },
+    "apps/api/tier/node-agent/src/local": {
+      "before": 8,
+      "after": 2,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/node-agent/src/modules/mesh/rules": {
+      "before": 24,
+      "after": 4,
+      "moved": 20,
+      "pairs": 10
+    },
+    "apps/api/tier/node-agent/src/modules/mesh/services": {
+      "before": 47,
+      "after": 11,
+      "moved": 36,
+      "pairs": 18
+    },
+    "apps/api/tier/node-agent/src/modules/node/services": {
+      "before": 14,
+      "after": 3,
+      "moved": 11,
+      "pairs": 5
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/tier/node-agent/src/local/agent-store.spec.ts",
+      "to": "apps/api/tier/node-agent/src/local/agent-store/agent-store.spec.ts",
+      "prefix": "agent-store",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'agent-store' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/local/agent-store.ts",
+      "to": "apps/api/tier/node-agent/src/local/agent-store/agent-store.ts",
+      "prefix": "agent-store",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'agent-store' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/local/join-token.spec.ts",
+      "to": "apps/api/tier/node-agent/src/local/join-token/join-token.spec.ts",
+      "prefix": "join-token",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'join-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/local/join-token.ts",
+      "to": "apps/api/tier/node-agent/src/local/join-token/join-token.ts",
+      "prefix": "join-token",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'join-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/local/swarm-credential.spec.ts",
+      "to": "apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.spec.ts",
+      "prefix": "swarm-credential",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'swarm-credential' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/local/swarm-credential.ts",
+      "to": "apps/api/tier/node-agent/src/local/swarm-credential/swarm-credential.ts",
+      "prefix": "swarm-credential",
+      "dir": "apps/api/tier/node-agent/src/local",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'swarm-credential' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event/audit-event.spec.ts",
+      "prefix": "audit-event",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'audit-event' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/audit-event/audit-event.ts",
+      "prefix": "audit-event",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'audit-event' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy/lease-policy.spec.ts",
+      "prefix": "lease-policy",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'lease-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-policy/lease-policy.ts",
+      "prefix": "lease-policy",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'lease-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token/lease-token.spec.ts",
+      "prefix": "lease-token",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'lease-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/lease-token/lease-token.ts",
+      "prefix": "lease-token",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'lease-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns/mesh-dns.spec.ts",
+      "prefix": "mesh-dns",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'mesh-dns' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/mesh-dns/mesh-dns.ts",
+      "prefix": "mesh-dns",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'mesh-dns' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting/replicated-setting.spec.ts",
+      "prefix": "replicated-setting",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'replicated-setting' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/replicated-setting/replicated-setting.ts",
+      "prefix": "replicated-setting",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'replicated-setting' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.spec.ts",
+      "prefix": "resolve-replica",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'resolve-replica' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/resolve-replica/resolve-replica.ts",
+      "prefix": "resolve-replica",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'resolve-replica' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority/roster-authority.spec.ts",
+      "prefix": "roster-authority",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-authority' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-authority/roster-authority.ts",
+      "prefix": "roster-authority",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-authority' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint/roster-checkpoint.spec.ts",
+      "prefix": "roster-checkpoint",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-checkpoint' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-checkpoint/roster-checkpoint.ts",
+      "prefix": "roster-checkpoint",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-checkpoint' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock/roster-clock.spec.ts",
+      "prefix": "roster-clock",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-clock' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-clock/roster-clock.ts",
+      "prefix": "roster-clock",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-clock' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge/roster-setting-merge.spec.ts",
+      "prefix": "roster-setting-merge",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-setting-merge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/rules/roster-setting-merge/roster-setting-merge.ts",
+      "prefix": "roster-setting-merge",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/rules",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'roster-setting-merge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.spec.ts",
+      "prefix": "access-checks",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'access-checks' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/access-checks/access-checks.service.ts",
+      "prefix": "access-checks",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'access-checks' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load/agent-load.service.spec.ts",
+      "prefix": "agent-load",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'agent-load' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/agent-load/agent-load.service.ts",
+      "prefix": "agent-load",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'agent-load' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.spec.ts",
+      "prefix": "audit-trail",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'audit-trail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/audit-trail/audit-trail.service.ts",
+      "prefix": "audit-trail",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'audit-trail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.spec.ts",
+      "prefix": "broker",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'broker' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/broker.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/broker/broker.service.ts",
+      "prefix": "broker",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'broker' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.spec.ts",
+      "prefix": "credential-rotation",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'credential-rotation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation/credential-rotation.service.ts",
+      "prefix": "credential-rotation",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'credential-rotation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.spec.ts",
+      "prefix": "directory",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'directory' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/directory.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/directory/directory.service.ts",
+      "prefix": "directory",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'directory' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.spec.ts",
+      "prefix": "fleet-secrets",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'fleet-secrets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/fleet-secrets/fleet-secrets.service.ts",
+      "prefix": "fleet-secrets",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'fleet-secrets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.spec.ts",
+      "prefix": "join-tokens",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'join-tokens' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/join-tokens/join-tokens.service.ts",
+      "prefix": "join-tokens",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'join-tokens' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.spec.ts",
+      "prefix": "key-hints",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'key-hints' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/key-hints/key-hints.service.ts",
+      "prefix": "key-hints",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'key-hints' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.spec.ts",
+      "prefix": "mesh-dns",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'mesh-dns' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/mesh-dns/mesh-dns.service.ts",
+      "prefix": "mesh-dns",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'mesh-dns' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.spec.ts",
+      "prefix": "node-agents",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'node-agents' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/node-agents/node-agents.service.ts",
+      "prefix": "node-agents",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'node-agents' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.spec.ts",
+      "prefix": "node-logs",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'node-logs' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs/node-logs.service.ts",
+      "prefix": "node-logs",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'node-logs' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.spec.ts",
+      "prefix": "platform-secret-ops",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'platform-secret-ops' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-ops/platform-secret-ops.service.ts",
+      "prefix": "platform-secret-ops",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'platform-secret-ops' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.spec.ts",
+      "prefix": "platform-secret-sync",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'platform-secret-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/platform-secret-sync/platform-secret-sync.service.ts",
+      "prefix": "platform-secret-sync",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'platform-secret-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.spec.ts",
+      "prefix": "relay",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'relay' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/relay/relay.service.ts",
+      "prefix": "relay",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'relay' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.spec.ts",
+      "prefix": "replica-links",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'replica-links' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/replica-links/replica-links.service.ts",
+      "prefix": "replica-links",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'replica-links' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.spec.ts",
+      "prefix": "roster-gossip",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'roster-gossip' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip/roster-gossip.service.ts",
+      "prefix": "roster-gossip",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'roster-gossip' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.spec.ts",
+      "prefix": "roster-quorum",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'roster-quorum' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum/roster-quorum.service.ts",
+      "prefix": "roster-quorum",
+      "dir": "apps/api/tier/node-agent/src/modules/mesh/services",
+      "reason": "pair-fold: dir has 18 pairs (>=3); group 'roster-quorum' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.spec.ts",
+      "prefix": "node-labels",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-labels' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-labels.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-labels/node-labels.service.ts",
+      "prefix": "node-labels",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-labels' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.spec.ts",
+      "prefix": "node-probe",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-probe' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-probe.rules.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.rules.ts",
+      "prefix": "node-probe",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-probe' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-probe.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-probe/node-probe.service.ts",
+      "prefix": "node-probe",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-probe' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.spec.ts",
+      "prefix": "node-settings",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-settings.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-settings/node-settings.service.ts",
+      "prefix": "node-settings",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-state.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.spec.ts",
+      "prefix": "node-state",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-state.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-state/node-state.service.ts",
+      "prefix": "node-state",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-status.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.spec.ts",
+      "prefix": "node-status",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/modules/node/services/node-status.service.ts",
+      "to": "apps/api/tier/node-agent/src/modules/node/services/node-status/node-status.service.ts",
+      "prefix": "node-status",
+      "dir": "apps/api/tier/node-agent/src/modules/node/services",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'node-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/docker-engine.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.spec.ts",
+      "prefix": "docker-engine",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-engine' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/docker-engine.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.ts",
+      "prefix": "docker-engine",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-engine' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/door-config.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/door-config/door-config.spec.ts",
+      "prefix": "door-config",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'door-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/door-config.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/door-config/door-config.ts",
+      "prefix": "door-config",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'door-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/door-converger.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.spec.ts",
+      "prefix": "door-converger",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'door-converger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/door-converger.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/door-converger/door-converger.ts",
+      "prefix": "door-converger",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'door-converger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors-tick.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.spec.ts",
+      "prefix": "doors-tick",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'doors-tick' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors-tick.service.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors-tick/doors-tick.service.ts",
+      "prefix": "doors-tick",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'doors-tick' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors.setting.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors/doors.setting.spec.ts",
+      "prefix": "doors",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'doors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors.setting.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors/doors.setting.ts",
+      "prefix": "doors",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'doors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors.types.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors/doors.types.ts",
+      "prefix": "doors",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'doors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/log-frames.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/log-frames/log-frames.spec.ts",
+      "prefix": "log-frames",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'log-frames' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/log-frames.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/log-frames/log-frames.ts",
+      "prefix": "log-frames",
+      "dir": "apps/api/tier/node-agent/src/network/doors",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'log-frames' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/endpoint-discovery.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/endpoint-discovery/endpoint-discovery.spec.ts",
+      "prefix": "endpoint-discovery",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'endpoint-discovery' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/endpoint-discovery.ts",
+      "to": "apps/api/tier/node-agent/src/network/endpoint-discovery/endpoint-discovery.ts",
+      "prefix": "endpoint-discovery",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'endpoint-discovery' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/host-addresses.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/host-addresses/host-addresses.spec.ts",
+      "prefix": "host-addresses",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'host-addresses' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/host-addresses.ts",
+      "to": "apps/api/tier/node-agent/src/network/host-addresses/host-addresses.ts",
+      "prefix": "host-addresses",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'host-addresses' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/overlay.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/overlay/overlay.spec.ts",
+      "prefix": "overlay",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'overlay' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/overlay.ts",
+      "to": "apps/api/tier/node-agent/src/network/overlay/overlay.ts",
+      "prefix": "overlay",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'overlay' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/peer-door.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/peer-door/peer-door.spec.ts",
+      "prefix": "peer-door",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'peer-door' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/peer-door.ts",
+      "to": "apps/api/tier/node-agent/src/network/peer-door/peer-door.ts",
+      "prefix": "peer-door",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'peer-door' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/relay-forwarder.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.spec.ts",
+      "prefix": "relay-forwarder",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'relay-forwarder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/relay-forwarder.ts",
+      "to": "apps/api/tier/node-agent/src/network/relay-forwarder/relay-forwarder.ts",
+      "prefix": "relay-forwarder",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'relay-forwarder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/relay-plan.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/relay-plan/relay-plan.spec.ts",
+      "prefix": "relay-plan",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'relay-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/relay-plan.ts",
+      "to": "apps/api/tier/node-agent/src/network/relay-plan/relay-plan.ts",
+      "prefix": "relay-plan",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'relay-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/stun.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/stun/stun.spec.ts",
+      "prefix": "stun",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'stun' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/stun.ts",
+      "to": "apps/api/tier/node-agent/src/network/stun/stun.ts",
+      "prefix": "stun",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'stun' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard-tick.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.spec.ts",
+      "prefix": "wireguard-tick",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard-tick' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard-tick.service.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard-tick/wireguard-tick.service.ts",
+      "prefix": "wireguard-tick",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard-tick' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard.errors.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard/wireguard.errors.ts",
+      "prefix": "wireguard",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard.service.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.spec.ts",
+      "prefix": "wireguard",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard.service.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.ts",
+      "prefix": "wireguard",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/wireguard.ts",
+      "to": "apps/api/tier/node-agent/src/network/wireguard/wireguard.ts",
+      "prefix": "wireguard",
+      "dir": "apps/api/tier/node-agent/src/network",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'wireguard' has >=1 complete pair"
+    }
+  ]
+}

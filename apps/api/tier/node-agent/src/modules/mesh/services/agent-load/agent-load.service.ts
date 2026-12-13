@@ -2,7 +2,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 
 import { Context } from 'effect'
 
-import type { LeaseInput } from '../rules/lease-policy'
+import type { LeaseInput } from '../../rules/lease-policy/lease-policy'
 
 export type AgentLoadSample = LeaseInput['agent']
 

@@ -3,7 +3,7 @@ import { type Context, Effect, Stream } from 'effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
 
-import { ServiceService, type ServiceServiceShape } from './service.service'
+import { ServiceService, type ServiceServiceShape } from './service/service.service'
 
 export const SERVICE_EVENT_REGISTRATION = Symbol('service:event-registration')
 

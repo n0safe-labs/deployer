@@ -16,7 +16,7 @@ import { createAuthenticatedSession } from '@deployer/shared/e2e-harness/authent
 import { getSharedApiRuntimeContext } from '@/e2e/runtime'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 /**

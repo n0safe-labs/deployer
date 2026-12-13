@@ -20,7 +20,7 @@ import {
     DatabasePort,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { NotificationDispatcherShape } from '@deployer/shared/core/modules/notifications/dispatcher'
+import type { NotificationDispatcherShape } from '@deployer/shared/core/modules/notifications/dispatcher/dispatcher'
 import {
     AlertRuleRepository,
     EVENT_REGISTRY,

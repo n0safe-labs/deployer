@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 
 import { credentialVerifier } from '@deployer/mesh-server'
 
-import { AgentStore, type AgentStoreError } from './agent-store'
+import { AgentStore, type AgentStoreError } from '../agent-store/agent-store'
 
 /** How long the secret a rotation replaces is still accepted: long enough for every peer to learn the new one. */
 export const ROTATION_GRACE_MS = 24 * 60 * 60 * 1_000

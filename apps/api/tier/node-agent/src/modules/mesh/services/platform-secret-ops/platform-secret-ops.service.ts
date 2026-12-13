@@ -2,15 +2,15 @@ import { Context, Effect } from 'effect'
 
 import type { MeshPlatformSecretRetirement } from '@deployer/node-agent-contracts'
 
-import { AgentStore } from '../../../local/agent-store'
-import { SecretRotationRefused } from '../../node/secret-rotation.errors'
-import { NodeState } from '../../node/services/node-state.service'
+import { AgentStore } from '../../../../local/agent-store/agent-store'
+import { SecretRotationRefused } from '../../../node/secret-rotation.errors'
+import { NodeState } from '../../../node/services/node-state/node-state.service'
 
-import { AgentLinkFactory } from './agent-link-factory.service'
-import { FleetSecrets } from './fleet-secrets.service'
-import { NodeAgents } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
-import { GossipSettings } from './roster-gossip.service'
+import { AgentLinkFactory } from '../agent-link-factory.service'
+import { FleetSecrets } from '../fleet-secrets/fleet-secrets.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
+import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
 const RETIRE_PATH = ['roster', 'retirePlatformSecret']
 

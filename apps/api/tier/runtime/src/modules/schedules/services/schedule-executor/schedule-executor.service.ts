@@ -7,12 +7,12 @@ import type { ScheduleStepResult } from '@deployer/schema/global/runtime/schedul
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
-} from '../../runners/registry-credentials.service'
+} from '../../../runners/registry-credentials.service'
 import {
     ServiceScheduleRepository,
     type ServiceScheduleRepositoryRequirements,
     type ServiceScheduleRepositoryShape,
-} from '../repositories/service-schedule.repository'
+} from '../../repositories/service-schedule.repository'
 
 import {
     buildScheduleSwarmServiceSpec,

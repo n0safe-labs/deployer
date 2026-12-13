@@ -3,8 +3,6 @@ import { Module } from '@nestjs/common'
 import { declareModule } from '@deployer/nest-effect'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 
-import { DatabasePortModule } from '@identity/core/database/database.module'
-
 import { RoleSeeder } from './role.seed'
 
 /**
@@ -15,7 +13,7 @@ import { RoleSeeder } from './role.seed'
  * no request context, so it stays on Nest's own `OnApplicationBootstrap`.
  */
 @Module({
-    imports: [DatabasePortModule, RoleCatalogueModule],
+    imports: [RoleCatalogueModule],
     providers: [RoleSeeder],
 })
 class RoleSeed {}

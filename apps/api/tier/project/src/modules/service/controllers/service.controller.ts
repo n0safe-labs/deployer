@@ -21,12 +21,12 @@ import { requireProjectReads } from '@project/core/access/require-reads'
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
-import { ServiceNetworkService } from '../services/service-network.service'
-import { ServiceSettingsService } from '../services/service-settings.service'
-import { ServiceService } from '../services/service.service'
+import { ServiceNetworkService } from '../services/service-network/service-network.service'
+import { ServiceSettingsService } from '../services/service-settings/service-settings.service'
+import { ServiceService } from '../services/service/service.service'
 
 /**
  * The service domain's oRPC surface.

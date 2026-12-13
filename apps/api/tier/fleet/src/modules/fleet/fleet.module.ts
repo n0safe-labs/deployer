@@ -9,7 +9,7 @@ import {
     FleetRepository,
     type FleetRepositoryShape,
 } from './repositories/fleet.repository'
-import { FleetService } from './services/fleet.service'
+import { FleetService } from './services/fleet/fleet.service'
 
 /**
  * Cluster fleet: servers, allocations and admission requests.

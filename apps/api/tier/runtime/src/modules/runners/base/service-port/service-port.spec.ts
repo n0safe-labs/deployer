@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveServicePort } from './service-port'
 
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type { RuntimeExecutionInput } from '../../runtime-runner.interface'
 
 function input(
     overrides: {

@@ -6,11 +6,11 @@ import { isPermission } from '@deployer/auth/authz'
 import {
     roleHasPermission,
     roleNamesWithPermission,
-} from '@deployer/shared/core/authz/role-catalog'
+} from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actionHash } from '@identity/core/utils/action-hash'
-import { AuditService } from '@identity/modules/audit/audit.service'
+import { AuditService } from '@identity/modules/audit/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import {

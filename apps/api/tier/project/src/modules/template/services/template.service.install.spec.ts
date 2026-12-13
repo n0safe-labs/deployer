@@ -11,19 +11,19 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import { ProjectService } from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
-import { ServiceService } from '@/modules/service/services/service.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'
 import { TemplateInstallCompensationFailed } from '../template.errors'
 
-import { TemplateServiceImpl } from './template.service'
+import { TemplateServiceImpl } from './template/template.service'
 
 const now = new Date('2026-12-08T00:00:00.000Z')
 const templateId = '11111111-1111-4111-8111-111111111111'

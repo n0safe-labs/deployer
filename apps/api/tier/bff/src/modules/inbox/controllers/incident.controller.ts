@@ -9,7 +9,7 @@ import {
     requirePlatformRole,
 } from '@/core/modules/auth/orpc/middlewares'
 
-import { IncidentService } from '../services/incident.service'
+import { IncidentService } from '../services/incident/incident.service'
 
 const INCIDENT_ROLES = ['superAdmin', 'admin', 'operator']
 

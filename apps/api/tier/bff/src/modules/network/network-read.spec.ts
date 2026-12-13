@@ -5,7 +5,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 
 import { cloudflareProviderContract } from '@deployer/fleet-contracts'
 
-import { NetworkClientsPort } from './network.ports'
+import { NetworkClientsPort } from './network.clients.port'
 import { NetworkReadService } from './services/network-read.service'
 
 function readService(cloudflare: object) {

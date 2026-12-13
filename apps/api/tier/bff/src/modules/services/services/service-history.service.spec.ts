@@ -7,11 +7,11 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 import {
     ScreenReadService,
     type ScreenReadServiceShape,
-} from '@/modules/shared/services/screen-read.service'
+} from '@/shared/screen-read/services/screen-read.service'
 
 import {
     ServiceManifestInvalidError,

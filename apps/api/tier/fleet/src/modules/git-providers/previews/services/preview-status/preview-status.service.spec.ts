@@ -6,13 +6,13 @@ import type { PreviewStatusCheckRow } from '@deployer/schema/global/platform/pre
 
 import { GitHub, type GitHubShape } from '@/core/ports/github.port'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
-import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client.registry'
+import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
 import {
     GitProviderApiError,
     type GitProviderConnectionSecrets,
 } from '@/modules/git-providers/services/git-provider.types'
 
-import { PreviewStatusChecksStore } from '../repositories/preview-status-checks.repository'
+import { PreviewStatusChecksStore } from '../../repositories/preview-status-checks.repository'
 
 import { PreviewStatusService } from './preview-status.service'
 

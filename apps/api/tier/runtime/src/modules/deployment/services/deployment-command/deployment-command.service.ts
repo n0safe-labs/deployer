@@ -5,8 +5,8 @@ import { DockerEngine, platformOverlayForPrefix } from '@deployer/docker'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
-} from '../../runners/registry-credentials.service'
-import { RunnerEnvPort } from '../../runners/runners.ports'
+} from '../../../runners/registry-credentials.service'
+import { RunnerEnvPort } from '../../../runners/runners.ports'
 
 /** DEPLOY-054: the release-phase commands run in a container, never in the API process. */
 export type DeploymentCommandPhase = 'pre_deploy' | 'post_deploy'

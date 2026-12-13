@@ -11,7 +11,7 @@ import type {
     MeshRosterEvent,
 } from '@deployer/node-agent-contracts'
 
-import { type SqliteHandle, openSqlite } from './sqlite'
+import { type SqliteHandle, openSqlite } from '../sqlite'
 
 /** The node's local store could not be read or written. */
 export class AgentStoreError extends domainError(

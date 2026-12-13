@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { OperationalReportRepository } from '../repositories/operational-report.repository'
-import { UsageClientsPort } from '../usage.ports'
+import { UsageClientsPort } from '../usage.clients.port'
 
 import { UsageService } from './usage.service'
 

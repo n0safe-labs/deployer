@@ -11,13 +11,13 @@ import type {
 } from '@deployer/schema/global/runtime/runbook'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { resolveSwarmServiceName } from '../../../deployment/services/deployment-scale.service'
+import { resolveSwarmServiceName } from '../../../../deployment/services/deployment-scale/deployment-scale.service'
 import {
     RunbookRepository,
     type RunbookDeploymentSummary,
     type RunbookRepositoryRequirements,
-} from '../repositories/runbook.repository'
-import { RunbookDeploymentPort } from '../runbook.ports'
+} from '../../repositories/runbook.repository'
+import { RunbookDeploymentPort } from '../../runbook.ports'
 import {
     aggregateRunStatus,
     boundedText,
@@ -31,7 +31,7 @@ import {
     redactText,
     SKIPPED_AFTER_FAILURE,
     type RunbookActionStatus,
-} from '../runbook.rules'
+} from '../../runbook.rules'
 
 /**
  * The runbook executor.

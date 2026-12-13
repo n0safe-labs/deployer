@@ -1,23 +1,23 @@
 import { Context, Effect } from 'effect'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
-import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../../network/overlay'
-import { NodeLabels } from '../../node/services/node-labels.service'
+import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../../../network/overlay/overlay'
+import { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
 import {
     MESH_DNS_SETTING_KEY,
     lookupMeshDns,
     parseMeshDnsSetting,
     planMeshDns,
-} from '../rules/mesh-dns'
+} from '../../rules/mesh-dns/mesh-dns'
 
-import { NodeAgents } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
 
 import type {
     MeshDnsLookup,
     MeshDnsPlan,
     MeshDnsSetting,
-} from '../rules/mesh-dns'
+} from '../../rules/mesh-dns/mesh-dns'
 
 export type MeshDnsShape = {
     /** The names this agent answers, from the roster and the last `dns.records` setting it received. */

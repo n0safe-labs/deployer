@@ -30,18 +30,18 @@ import type {
 import {
     RuntimeDb,
     RuntimeDatabasePort,
-} from '../../../../../core/database/runtime-db'
-import { DockerContainerLinks } from '../../../repositories/containers/links/docker-container-links'
-import { DockerContainerLinksLookup } from '../../../repositories/containers/links/docker-container-links-lookup.repository'
+} from '../../../../../../core/database/runtime-db'
+import { DockerContainerLinks } from '../../../../repositories/containers/links/docker-container-links/docker-container-links'
+import { DockerContainerLinksLookup } from '../../../../repositories/containers/links/docker-container-links-lookup.repository'
 import {
     DockerContainerAccess,
     type DockerContainerAccessShape,
-} from '../runtime/docker-container-access'
+} from '../../runtime/docker-container-access/docker-container-access'
 
 import {
     DockerContainerResolution,
     type DockerContainerResolutionPorts,
-} from './docker-container-resolution'
+} from '../docker-container-resolution/docker-container-resolution'
 
 /** The label the supervisors stamp on the containers they own. */
 const PLATFORM_ROLE_LABEL = 'deployer.platform.role'

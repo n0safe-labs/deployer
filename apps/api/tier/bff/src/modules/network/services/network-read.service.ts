@@ -25,7 +25,7 @@ import { dockerContract } from '@deployer/runtime-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import { readCertificateInventory } from '../network-certificates'
 import {
     classifyTunnelAccounts,
@@ -36,7 +36,7 @@ import {
     toNetworkTunnel,
     unreadOverview,
 } from '../network-mappers'
-import { NetworkClientsPort } from '../network.ports'
+import { NetworkClientsPort } from '../network.clients.port'
 import { degradeReachability, toNetworkReachability } from '../reachability'
 import { toNetworkSwarmData } from '../swarm'
 

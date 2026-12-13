@@ -30,7 +30,7 @@ import type {
 } from './on-call.repository'
 import type { StorageFailure } from '../../database/storage'
 import type { ChannelAdapterRegistryShape } from '../channels/registry'
-import type { NotificationDispatcherShape } from '../dispatcher'
+import type { NotificationDispatcherShape } from '../dispatcher/dispatcher'
 
 /** One pass every 30 s: a minute-level escalation does not need sub-second polling. */
 export const ESCALATION_POLL_INTERVAL_MS = 30_000

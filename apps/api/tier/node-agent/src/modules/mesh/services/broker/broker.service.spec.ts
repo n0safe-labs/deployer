@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { meshFixture, replicaRecord } from '../testing/mesh.fixtures'
+import { meshFixture, replicaRecord } from '../../testing/mesh.fixtures'
 
 import { type CallOutcome, MeshBroker } from './broker.service'
 
-import type { ReplicaRecord } from '../rules/replica-record'
+import type { ReplicaRecord } from '../../rules/replica-record'
 
 const project = (replicaId: string, nodeId: string) =>
     replicaRecord({ replicaId, nodeId })

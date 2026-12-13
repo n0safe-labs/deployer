@@ -9,7 +9,7 @@ import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.modu
 import { UsageController } from './controllers/usage.controller'
 import { OperationalReportRepository } from './repositories/operational-report.repository'
 import { UsageService } from './services/usage.service'
-import { UsageClientsPort } from './usage.ports'
+import { UsageClientsPort } from './usage.clients.port'
 
 /**
  * Usage — the dashboard's `/settings/usage` screen, plus the two BFF-owned reports.

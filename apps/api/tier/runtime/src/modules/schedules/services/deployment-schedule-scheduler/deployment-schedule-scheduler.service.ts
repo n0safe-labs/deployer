@@ -8,20 +8,20 @@ import {
     DeploymentScheduleRepository,
     type DeploymentScheduleRepositoryRequirements,
     type DueDeploymentSchedule,
-} from '../repositories/deployment-schedule.repository'
-import { ScheduleDeploymentDispatchPort } from '../schedule.ports'
-import { ScheduleDeploymentTriggerSource } from '../schedule-deployment-trigger.source'
+} from '../../repositories/deployment-schedule.repository'
+import { ScheduleDeploymentDispatchPort } from '../../schedule.ports'
+import { ScheduleDeploymentTriggerSource } from '../../schedule-deployment-trigger.source'
 
 import {
     deploymentScheduleOf,
     dueDeploymentSchedule,
     slotOf,
     type DeploymentSchedule,
-} from './deployment-schedule.plan'
+} from '../deployment-schedule/deployment-schedule.plan'
 import {
     ServiceScheduleWakeup,
     type ServiceScheduleWakeupShape,
-} from './service-schedule-wakeup.service'
+} from '../service-schedule-wakeup.service'
 
 type SchedulerRequirements =
     | DeploymentScheduleRepository

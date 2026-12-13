@@ -6,8 +6,8 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { InboxModule } from '../inbox/inbox.module'
 import { ReleasesModule } from '../releases/releases.module'
-import { ReleasesClientsPort } from '../releases/releases.ports'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ReleasesClientsPort } from '../releases/releases.clients.port'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { AiEnvPort } from './ai.ports'
 import { AiTransport } from './ai.transport'

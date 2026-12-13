@@ -36,22 +36,22 @@ import {
     resolveSeeds,
     resolveSocketOwnership,
 } from '../config/node-agent.env'
-import { AgentStore } from '../local/agent-store'
+import { AgentStore } from '../local/agent-store/agent-store'
 import { AgentLinkFactory } from '../modules/mesh/services/agent-link-factory.service'
-import { AgentLoad } from '../modules/mesh/services/agent-load.service'
-import { MeshDns } from '../modules/mesh/services/mesh-dns.service'
+import { AgentLoad } from '../modules/mesh/services/agent-load/agent-load.service'
+import { MeshDns } from '../modules/mesh/services/mesh-dns/mesh-dns.service'
 import { PendingSeeds } from '../modules/mesh/services/pending-seeds.service'
-import { PlatformSecretSync } from '../modules/mesh/services/platform-secret-sync.service'
-import { ReplicaLinks } from '../modules/mesh/services/replica-links.service'
-import { RosterGossip } from '../modules/mesh/services/roster-gossip.service'
-import { NodeLabels } from '../modules/node/services/node-labels.service'
+import { PlatformSecretSync } from '../modules/mesh/services/platform-secret-sync/platform-secret-sync.service'
+import { ReplicaLinks } from '../modules/mesh/services/replica-links/replica-links.service'
+import { RosterGossip } from '../modules/mesh/services/roster-gossip/roster-gossip.service'
+import { NodeLabels } from '../modules/node/services/node-labels/node-labels.service'
 import {
     type MeshDnsListener,
     startMeshDnsListener,
 } from '../network/dns/mesh-dns-listener'
-import { DockerEngine } from '../network/doors/docker-engine'
-import { DoorsTick } from '../network/doors/doors-tick.service'
-import { WireguardTick } from '../network/wireguard-tick.service'
+import { DockerEngine } from '../network/doors/docker-engine/docker-engine'
+import { DoorsTick } from '../network/doors/doors-tick/doors-tick.service'
+import { WireguardTick } from '../network/wireguard-tick/wireguard-tick.service'
 
 import { type GossipLoop, startGossipLoop } from './gossip-loop'
 import { mountJoinAdmission } from './join-admission'

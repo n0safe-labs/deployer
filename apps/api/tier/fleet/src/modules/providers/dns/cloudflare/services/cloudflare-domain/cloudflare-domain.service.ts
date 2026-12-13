@@ -27,14 +27,14 @@ import {
     type DnsProviderAccountRef,
     type DnsProviderRecord,
     type DnsProviderZone,
-} from '../../shared/dns-provider.interface'
+} from '../../../../../../shared/dns/dns-provider.interface'
 
-import { CloudflareAppService } from './cloudflare-app.service'
+import { CloudflareAppService } from '../cloudflare-app/cloudflare-app.service'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
     requireDnsApp,
-} from './cloudflare-dns-provider.service'
+} from '../cloudflare-dns-provider/cloudflare-dns-provider.service'
 
 /** Preserve a deliberate refusal; anything else is the provider failing, said as a 502. */
 const asUpstream = (error: unknown): FleetInvalid | FleetUpstreamFailed =>

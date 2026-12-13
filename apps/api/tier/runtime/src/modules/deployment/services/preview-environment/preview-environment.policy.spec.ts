@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 
-import { RuntimeForbidden } from '../../../core/runtime.errors'
+import { RuntimeForbidden } from '../../../../core/runtime.errors'
 
 import {
     assertPreviewForkAllowed,

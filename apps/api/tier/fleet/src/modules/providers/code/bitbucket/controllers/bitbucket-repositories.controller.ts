@@ -24,9 +24,9 @@ import {
     BitbucketAppsStore,
     normalizeBitbucketWorkspace,
 } from '../repositories/bitbucket-apps.repository'
-import { BitbucketApi } from '../services/bitbucket-api.service'
+import { BitbucketApi } from '../services/bitbucket-api/bitbucket-api.service'
 
-import type { BitbucketAccountCredentials } from '../services/bitbucket-api.client'
+import type { BitbucketAccountCredentials } from '../services/bitbucket-api/bitbucket-api.client'
 
 const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']
 

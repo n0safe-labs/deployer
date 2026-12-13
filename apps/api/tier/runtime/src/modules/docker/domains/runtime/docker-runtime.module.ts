@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { DockerCatalogModule } from '../../catalog/docker-catalog.module'
 import { DockerCommonModule } from '../../common/docker-common.module'
-import { SwarmActivityEnricherService } from '../../common/events/swarm-activity-enricher.service'
+import { SwarmActivityEnricherService } from '../../common/events/swarm-activity-enricher/swarm-activity-enricher.service'
 import { DockerRuntimeStreamOrchestratorService } from '../../common/runtime/docker-runtime-stream-orchestrator.service'
 import { DockerRepositoriesModule } from '../../repositories/docker-repositories.module'
 import { DockerContainersModule } from '../containers/docker-containers.module'

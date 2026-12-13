@@ -2,15 +2,15 @@ import { createHmac, randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import { RuntimeConflict } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     DeploymentPreviewService,
     type DeploymentPreviewRequirements,
-} from './deployment-preview.service'
+} from '../deployment-preview.service'
 
 /**
  * The public side of preview sleep: resolve a host to its deployment and issue

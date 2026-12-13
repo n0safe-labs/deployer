@@ -6,7 +6,7 @@ import type {
     ssoProviderUpdateBody,
 } from '@deployer/bff-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import type z from 'zod/v4'
 

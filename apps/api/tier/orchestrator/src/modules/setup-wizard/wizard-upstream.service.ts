@@ -3,7 +3,7 @@ import { Context } from 'effect'
 
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
-import { resolveApiBaseUrl } from './api-address'
+import { resolveApiBaseUrl } from './api-address/api-address'
 import { ApiNotConfigured, ApiUnreachable } from './wizard.errors'
 
 /**

@@ -7,11 +7,11 @@ import type {
     ServicePortRow,
 } from '@deployer/bff-contracts'
 
-import { RuntimeReadsPort } from '@/clients/service-clients.ports'
+import { RuntimeReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 
 /** Every container of one service, in one page. The runtime caps a page at 500. */
 const CONTAINER_WINDOW = 500

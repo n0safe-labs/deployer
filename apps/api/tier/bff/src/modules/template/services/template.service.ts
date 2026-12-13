@@ -28,8 +28,8 @@ import type {
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { TemplateClientsPort } from '../template.ports'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { TemplateClientsPort } from '../template.clients.port'
 
 /**
  * Templates — the screen reads and the writes that need the edge gate.

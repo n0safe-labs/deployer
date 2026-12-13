@@ -19,35 +19,35 @@ import {
     resolveWireguardPort,
 } from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
-import { SwarmCredential } from '../../local/swarm-credential'
+import { SwarmCredential } from '../../local/swarm-credential/swarm-credential'
 import {
     DockerEngine,
     DockerSocket,
     SocketDockerEngine,
-} from '../../network/doors/docker-engine'
-import { DoorConverger } from '../../network/doors/door-converger'
+} from '../../network/doors/docker-engine/docker-engine'
+import { DoorConverger } from '../../network/doors/door-converger/door-converger'
 import {
     DoorAddresses,
     DoorsTick,
-} from '../../network/doors/doors-tick.service'
-import { DoorImage } from '../../network/doors/doors.setting'
+} from '../../network/doors/doors-tick/doors-tick.service'
+import { DoorImage } from '../../network/doors/doors/doors.setting'
 import { EgressExecutor } from '../../network/egress/egress-executor.service'
 import { HostCommands } from '../../network/host-commands.port'
-import { RelayForwarder } from '../../network/relay-forwarder'
+import { RelayForwarder } from '../../network/relay-forwarder/relay-forwarder'
 import { WireguardPaths } from '../../network/wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
-} from '../../network/wireguard-tick.service'
-import { WireguardDriver } from '../../network/wireguard.service'
+} from '../../network/wireguard-tick/wireguard-tick.service'
+import { WireguardDriver } from '../../network/wireguard/wireguard.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
 import { NodeDoorController } from '../node/node-door.controller'
 import { ProbeController } from '../node/probe.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
 import { ImageDistribution } from '../node/services/image-distribution.service'
-import { NodeProbe } from '../node/services/node-probe.service'
-import { NodeStatus } from '../node/services/node-status.service'
+import { NodeProbe } from '../node/services/node-probe/node-probe.service'
+import { NodeStatus } from '../node/services/node-status/node-status.service'
 import { SealedSecrets } from '../node/services/sealed-secrets.service'
 
 import { AccessController } from './controllers/access.controller'
@@ -58,35 +58,35 @@ import { LogsController } from './controllers/logs.controller'
 import { RelayController } from './controllers/relay.controller'
 import { RosterController } from './controllers/roster.controller'
 import { MeshDirectoryRepository } from './repositories/directory.repository'
-import { AccessChecks } from './services/access-checks.service'
-import { AuditTrail } from './services/audit-trail.service'
-import { MeshBroker } from './services/broker.service'
-import { CredentialRotation } from './services/credential-rotation.service'
-import { MeshDirectory } from './services/directory.service'
-import { FleetSecrets } from './services/fleet-secrets.service'
-import { JoinTokens } from './services/join-tokens.service'
-import { KeyHints } from './services/key-hints.service'
+import { AccessChecks } from './services/access-checks/access-checks.service'
+import { AuditTrail } from './services/audit-trail/audit-trail.service'
+import { MeshBroker } from './services/broker/broker.service'
+import { CredentialRotation } from './services/credential-rotation/credential-rotation.service'
+import { MeshDirectory } from './services/directory/directory.service'
+import { FleetSecrets } from './services/fleet-secrets/fleet-secrets.service'
+import { JoinTokens } from './services/join-tokens/join-tokens.service'
+import { KeyHints } from './services/key-hints/key-hints.service'
 import { LeaseSigner, leaseSignerOver } from './services/lease-signer.service'
 import { MeshClock } from './services/mesh-clock.service'
-import { MeshDns } from './services/mesh-dns.service'
-import { NodeLogs } from './services/node-logs.service'
+import { MeshDns } from './services/mesh-dns/mesh-dns.service'
+import { NodeLogs } from './services/node-logs/node-logs.service'
 import { PendingSeeds } from './services/pending-seeds.service'
-import { PlatformSecretOps } from './services/platform-secret-ops.service'
-import { PlatformSecretSync } from './services/platform-secret-sync.service'
+import { PlatformSecretOps } from './services/platform-secret-ops/platform-secret-ops.service'
+import { PlatformSecretSync } from './services/platform-secret-sync/platform-secret-sync.service'
 import { RelaySettings } from './services/relay-settings.service'
-import { MeshRelay } from './services/relay.service'
+import { MeshRelay } from './services/relay/relay.service'
 import {
     ReplicaLinks,
     replicaLinksOver,
-} from './services/replica-links.service'
+} from './services/replica-links/replica-links.service'
 import { RosterAuthority } from './services/roster-authority.service'
 import { RosterCheckpoints } from './services/roster-checkpoints.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
-} from './services/roster-gossip.service'
-import { RosterQuorum } from './services/roster-quorum.service'
+} from './services/roster-gossip/roster-gossip.service'
+import { RosterQuorum } from './services/roster-quorum/roster-quorum.service'
 import { SettingSigner } from './services/setting-signer.service'
 
 /** How long a direct grant lives: long enough to open a link, short enough that a dead replica's grant dies with it. */

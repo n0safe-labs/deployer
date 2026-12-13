@@ -9,7 +9,7 @@ import {
     requirePlatformRole,
 } from '@/core/modules/auth/orpc/middlewares'
 
-import { BillingAccountService } from '../services/billing-account.service'
+import { BillingAccountService } from '../services/billing-account/billing-account.service'
 
 const BILLING_ROLES = ['superAdmin', 'admin', 'operator'] as const
 

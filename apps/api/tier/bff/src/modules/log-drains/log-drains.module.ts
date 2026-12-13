@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { LogDrainsController } from './controllers/log-drains.controller'
-import { LogDrainsClientsPort } from './log-drains.ports'
+import { LogDrainsClientsPort } from './log-drains.clients.port'
 import { LogDrainsService } from './services/log-drains.service'
 
 /**

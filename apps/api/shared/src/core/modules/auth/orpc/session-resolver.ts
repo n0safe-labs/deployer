@@ -11,7 +11,7 @@ import {
     type SessionCredentialFacts,
 } from '@deployer/auth/server'
 
-import { installedMfaPolicy } from '../../../authz/access-policy'
+import { installedMfaPolicy } from '../../../authz/access-policy/access-policy'
 
 import type { UserSession } from './auth-utils'
 import type { Auth } from '../../../../auth'

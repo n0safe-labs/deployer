@@ -5,7 +5,7 @@ import type {
     BuildLogLineStream,
 } from '@deployer/runtime-contracts/modules/builds'
 
-import { redactSecrets } from '../deployment/builders/build-output.log'
+import { redactSecrets } from '../../deployment/builders/build-output/build-output.log'
 
 /**
  * C05 — the per-attempt build log pipeline.

@@ -17,13 +17,13 @@ import {
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
-import { ContainerDockerodeNormalizer } from '../shared/container-dockerode-normalizer.service'
+import { ContainerDockerodeNormalizer } from '../../../shared/docker/container-dockerode-normalizer.service'
 
 import {
     DockerContainersRepository,
     type DockerContainersRepositoryShape,
-} from './containers/engine/docker-containers.repository'
-import { DockerContainerLinks } from './containers/links/docker-container-links'
+} from './containers/engine/docker-containers/docker-containers.repository'
+import { DockerContainerLinks } from './containers/links/docker-container-links/docker-container-links'
 import {
     DockerContainerLinksLookup,
     type DockerContainerLinksLookupShape,
@@ -33,7 +33,7 @@ import { DockerImageCatalogRepository } from './images/catalog/docker-image-cata
 import {
     DockerImagesRepository,
     type DockerImagesRepositoryShape,
-} from './images/engine/docker-images.repository'
+} from './images/engine/docker-images/docker-images.repository'
 import {
     DockerImageLifecycleRepository,
     type DockerImageLifecycleRepositoryShape,

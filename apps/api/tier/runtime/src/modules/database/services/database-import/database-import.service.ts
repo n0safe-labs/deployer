@@ -11,7 +11,7 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 import {
     buildDatabaseImportContainer,
     databaseImportFailure,
@@ -21,17 +21,17 @@ import {
     redactImportError,
     safeMysqlIdentifier,
     validateDatabaseImport,
-} from '../database-import.rules'
-import { managedDatabaseTargetServiceName } from '../managed-database.rules'
+} from '../../database-import/database-import.rules'
+import { managedDatabaseTargetServiceName } from '../../managed-database/managed-database.rules'
 import {
     DATABASE_IMPORT_INTERRUPTED,
     DatabaseImportStore,
     type DatabaseImportStoreShape,
-} from '../repositories/database-import.repository'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+} from '../../repositories/database-import.repository'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
-import { DatabaseImportJobs } from './database-import-jobs.service'
-import { ManagedDatabaseService } from './managed-database.service'
+import { DatabaseImportJobs } from '../database-import-jobs.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 export type DatabaseImportServiceShape = DatabaseImportServiceImpl
 

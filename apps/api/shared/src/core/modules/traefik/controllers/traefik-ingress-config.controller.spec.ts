@@ -8,7 +8,7 @@ import { deriveIngressProviderToken } from '../../platform-ingress/services/ingr
 import { TraefikIngressConfigController } from './traefik-ingress-config.controller'
 
 import type { PlatformSecretShape } from '../../auth/orpc/secrets'
-import type { TraefikIngressConfigServiceShape } from '../services/traefik-ingress-config.service'
+import type { TraefikIngressConfigServiceShape } from '../services/traefik-ingress-config/traefik-ingress-config.service'
 
 const config = { http: { routers: {}, services: {} } }
 

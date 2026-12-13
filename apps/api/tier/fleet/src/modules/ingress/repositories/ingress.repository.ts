@@ -24,7 +24,7 @@ import {
     type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
 } from '@deployer/schema/global/traefik/ingress'
-import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
+import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report'
 
 import { FleetDb } from '@/core/database/fleet-db'
 

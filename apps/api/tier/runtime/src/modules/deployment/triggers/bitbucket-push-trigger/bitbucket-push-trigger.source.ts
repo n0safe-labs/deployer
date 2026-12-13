@@ -4,21 +4,21 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '../../../core/effects'
-import { evaluateDeploymentTriggerPolicy } from '../services/deployment-trigger.policy'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 import {
     resolveTriggeredEnvironment,
     type TriggerSelector,
     type TriggeredEnvironment,
-} from '../services/environment-trigger.resolution'
+} from '../../services/environment-trigger/environment-trigger.resolution'
 
-import { TriggerServiceLinkPort } from './deployment-trigger.ports'
-import { evaluatePushPolicy, evaluateTagPolicy } from './release-policy.gate'
+import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
+import { evaluatePushPolicy, evaluateTagPolicy } from '../release-policy/release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,
     DeploymentTriggerSource,
-} from './base/deployment-trigger-source.interface'
+} from '../base/deployment-trigger-source.interface'
 
 /**
  * Bitbucket Cloud `repo:push` → deployment.

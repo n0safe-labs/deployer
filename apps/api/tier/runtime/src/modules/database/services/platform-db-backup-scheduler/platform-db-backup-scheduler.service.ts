@@ -2,11 +2,11 @@ import { Context, Duration, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 
-import { BackupDestination } from '../../../core/backup/backup-destination.service'
-import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
-import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
+import { BackupDestination } from '../../../../core/backup/backup-destination/backup-destination.service'
+import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
+import { PlatformDbBackupConfigPort } from '../../platform-db-backup/platform-db-backup.ports'
 
-import { PlatformDbBackupService } from './platform-db-backup.service'
+import { PlatformDbBackupService } from '../platform-db-backup/platform-db-backup.service'
 
 type PlatformDbBackupSchedulerShape = {
     /** One tick: create the scheduled backup and optionally drill it. */

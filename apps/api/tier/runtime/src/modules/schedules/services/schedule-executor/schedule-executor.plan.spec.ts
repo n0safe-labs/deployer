@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_SECURITY_SCAN_POLICY } from '../../deployment/services/deployment-security-scan.policy'
+import { DEFAULT_SECURITY_SCAN_POLICY } from '../../../deployment/services/deployment-security-scan/deployment-security-scan.policy'
 
 import { buildScheduleContainerPlan } from './schedule-executor.plan'
 
-import type { ResolvedDeploymentSettings } from '../../deployment/services/deployment-request-resolution'
+import type { ResolvedDeploymentSettings } from '../../../deployment/services/deployment-request-resolution/deployment-request-resolution'
 
 const settings = (
     overrides: Partial<ResolvedDeploymentSettings> = {}

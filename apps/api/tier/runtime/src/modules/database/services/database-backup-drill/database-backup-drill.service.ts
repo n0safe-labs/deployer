@@ -17,8 +17,8 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { backupChecksum, openBackup } from '../backup.rules'
+} from '../../../../core/runtime.errors'
+import { backupChecksum, openBackup } from '../../backup/backup.rules'
 import {
     managedDatabaseDrillDatabase,
     parseManagedDatabaseDrillProbe,
@@ -26,11 +26,11 @@ import {
     safeManagedDatabaseDrillError,
     supportsManagedDatabaseDrill,
     type ManagedDatabaseDrillEngine,
-} from '../managed-database-drill.rules'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+} from '../../managed-database-drill/managed-database-drill.rules'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
-import { databaseBackupRoot } from './database-backup.service'
-import { ManagedDatabaseService } from './managed-database.service'
+import { databaseBackupRoot } from '../database-backup.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl

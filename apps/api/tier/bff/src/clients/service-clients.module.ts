@@ -9,7 +9,7 @@ import {
     IdentityReadsPort,
     ProjectReadsPort,
     RuntimeReadsPort,
-} from './service-clients.ports'
+} from './service-clients.clients.port'
 import { ServiceClientRegistry } from './service-registry'
 
 /** A client is a plain class over the registry, so the module builds it; no decorator, no constructor metadata. */

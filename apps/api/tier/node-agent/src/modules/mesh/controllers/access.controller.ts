@@ -6,7 +6,7 @@ import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../../core/orpc/serve'
-import { AccessChecks } from '../services/access-checks.service'
+import { AccessChecks } from '../services/access-checks/access-checks.service'
 
 const access = nodeAgentContract.access
 

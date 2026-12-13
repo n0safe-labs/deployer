@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 
 import {
     mergeRegistryCredentials,

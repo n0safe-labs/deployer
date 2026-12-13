@@ -19,7 +19,7 @@ import {
     user,
 } from '@deployer/schema/global/identity/index'
 
-import type { DatabaseShape } from '@identity/core/database/database.port'
+import type { DatabaseShape } from '@deployer/shared/core/modules/database/storage'
 
 import { GrantUnavailable } from './authz.errors'
 

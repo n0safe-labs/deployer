@@ -11,7 +11,7 @@ import type {
 } from '@deployer/setup-contracts'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { projectRunState } from './setup-run-state'

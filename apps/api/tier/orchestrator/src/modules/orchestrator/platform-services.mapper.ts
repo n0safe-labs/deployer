@@ -10,7 +10,7 @@ import type {
     PlatformService,
 } from '@deployer/orchestrator-contracts'
 
-import { SERVICE_TIER } from '../provisioning/services-tier-provisioner.service'
+import { SERVICE_TIER } from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
 
 /**
  * Pure mapping for `GET /orchestrator/services`: what the orchestrator KNOWS about the platform's own services

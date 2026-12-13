@@ -28,7 +28,7 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceMissing,
-} from './domain/project.errors'
+} from './domain/project/project.errors'
 import { ProjectInfraFailure } from './project.failures'
 
 /** What a promise-shaped collaborator can refuse with, in domain terms. */

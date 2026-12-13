@@ -12,14 +12,14 @@ import {
     MANAGED_DATABASE_OVERLAY,
     databaseEnvironment,
     databaseHealthcheck,
-} from './managed-database.rules'
+} from '../managed-database/managed-database.rules'
 import {
     PITR_WAL_ARCHIVE_PATH,
     assertPitrArchiveVolume,
     parseLsn,
     pitrPostgresArgs,
     safePitrError,
-} from './pitr.rules'
+} from '../pitr/pitr.rules'
 
 /**
  * Streaming-replication rules for a platform-managed Postgres database

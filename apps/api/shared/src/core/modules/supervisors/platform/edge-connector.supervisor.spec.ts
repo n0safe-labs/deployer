@@ -20,7 +20,7 @@ import {
 import type { EnvService } from '../../../../config/env/env.module'
 import type { EdgeConnectorSpec } from '../../edge/edge-provider'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { NodeNetworkConfigRepositoryShape } from '../../reachability/repositories/node-network-config.repository'
 import type { PublicEdgeServiceShape } from '../../reachability/services/public-edge.service'
 

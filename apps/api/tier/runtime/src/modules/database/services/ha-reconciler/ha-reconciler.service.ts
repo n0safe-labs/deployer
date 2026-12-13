@@ -1,8 +1,8 @@
 import { Context, Effect, Result } from 'effect'
 
-import { HaStore } from '../repositories/ha.repository'
+import { HaStore } from '../../repositories/ha.repository'
 
-import { HaService } from './ha.service'
+import { HaService } from '../ha/ha.service'
 
 export type HaReconcilerShape = HaReconcilerImpl
 

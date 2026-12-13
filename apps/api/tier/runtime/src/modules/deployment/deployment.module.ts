@@ -46,8 +46,8 @@ import { GitService } from '@deployer/shared/core/modules/git/git/services/git.s
 // Importing the repository (not the notifications module) keeps the outbox consumer
 // and digest worker from being registered a second time in this process.
 import { NotificationControlRepository } from '@deployer/shared/core/modules/notifications/index'
-import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
-import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
@@ -55,7 +55,7 @@ import type { TraefikRepositoryShape } from '@deployer/shared/core/modules/traef
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
-} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { SwarmCluster } from '@deployer/swarm'
 
@@ -76,21 +76,21 @@ import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deploymen
 import {
     BUILDER_STRATEGIES,
     BuilderRegistry,
-} from './builders/builder-registry.service'
+} from './builders/builder-registry/builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
     BuildCacheProbePort,
 } from './builders/builders.ports'
-import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder.service'
-import { ImageSupplyChain } from './builders/image-supply-chain'
-import { RegistryPublisher } from './builders/registry-publisher'
+import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder/deployment-artifact-builder.service'
+import { ImageSupplyChain } from './builders/image-supply-chain/image-supply-chain'
+import { RegistryPublisher } from './builders/registry-publisher/registry-publisher'
 import { BuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-family-builder.strategy'
-import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
+import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
 import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
-import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
-import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
+import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder/static-site-builder.strategy'
+import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain/toolchain'
 import { DeploymentReleaseSetController } from './controllers/deployment-release-set.controller'
 import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
@@ -108,81 +108,81 @@ import {
     ProjectorOutboxPort,
     QueueDeploymentsPort,
     ServiceVolumeAccessPort,
-} from './deployment.ports'
+} from './ports/deployment.ports'
 import { DeploymentEventService } from './events/deployment-event.service'
 import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
 import {
     registerServiceDeletionConsumer,
     SERVICE_DELETION_CONSUMER_NAME,
 } from './events/service-deletion.consumer'
-import { LogDrainDispatcher } from './log-drains/log-drain.dispatcher'
-import { LogDrainRepository } from './log-drains/log-drain.repository'
-import { LogDrainService } from './log-drains/log-drain.service'
+import { LogDrainDispatcher } from './log-drains/log-drain/log-drain.dispatcher'
+import { LogDrainRepository } from './log-drains/log-drain/log-drain.repository'
+import { LogDrainService } from './log-drains/log-drain/log-drain.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
-import { DeploymentJobLedger } from './queue/deployment-job-ledger'
-import { resolveProjectConcurrencyLimit } from './queue/deployment-queue-concurrency'
+import { DeploymentJobLedger } from './queue/deployment-job-ledger/deployment-job-ledger'
+import { resolveProjectConcurrencyLimit } from './queue/deployment-queue-concurrency/deployment-queue-concurrency'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
-import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
-import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation.service'
-import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
+import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service'
+import { DeploymentQueueWorker } from './queue/deployment-queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
-import { DeploymentCommand } from './services/deployment-command.service'
-import { DeploymentExecutionWorkflow } from './services/deployment-execution-workflow.service'
-import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update.service'
+import { DeploymentCommand } from './services/deployment-command/deployment-command.service'
+import { DeploymentExecutionWorkflow } from './services/deployment-execution-workflow/deployment-execution-workflow.service'
+import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from './services/deployment-preview.service'
-import { DeploymentProbeService } from './services/deployment-probe.service'
-import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
-import { DeploymentReleaseSetService } from './services/deployment-release-set.service'
+import { DeploymentProbeService } from './services/deployment-probe/deployment-probe.service'
+import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status/deployment-redeploy-status.service'
+import { DeploymentReleaseSetService } from './services/deployment-release-set/deployment-release-set.service'
 import {
     DEPLOYMENT_RETENTION,
     DeploymentRetentionService,
     startDeploymentRetention,
-} from './services/deployment-retention.service'
-import { DeploymentScaleService } from './services/deployment-scale.service'
+} from './services/deployment-retention/deployment-retention.service'
+import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
-import { DeploymentService } from './services/deployment.service'
+import { DeploymentService } from './services/deployment/deployment.service'
 import {
     IMAGE_GARBAGE_COLLECTION,
     ImageGarbageCollectionService,
     startImageGarbageCollection,
-} from './services/image-garbage-collection.service'
+} from './services/image-garbage-collection/image-garbage-collection.service'
 import {
     ORPHAN_RECONCILIATION,
     OrphanReconciliationService,
     startOrphanReconciliation,
-} from './services/orphan-reconciliation.service'
-import { PreviewGatewayService } from './services/preview-gateway.service'
-import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
-import { PreviewTeardownService } from './services/preview-teardown.service'
-import { RegistryImageDigest } from './services/registry-image-digest.service'
+} from './services/orphan-reconciliation/orphan-reconciliation.service'
+import { PreviewGatewayService } from './services/preview-gateway/preview-gateway.service'
+import { PreviewIdleSweeper } from './services/preview-idle-sweeper/preview-idle-sweeper.service'
+import { PreviewTeardownService } from './services/preview-teardown/preview-teardown.service'
+import { RegistryImageDigest } from './services/registry-image-digest/registry-image-digest.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
-import { VolumeBackupConfig } from './services/volume-backup.config'
-import { VolumeBackupConfigPort } from './services/volume-backup.ports'
-import { VolumeBackupService } from './services/volume-backup.service'
+import { VolumeBackupConfig } from './services/volume-backup/volume-backup.config'
+import { VolumeBackupConfigPort } from './services/volume-backup/volume-backup.ports'
+import { VolumeBackupService } from './services/volume-backup/volume-backup.service'
 import { StorageBucketsModule } from './storage/buckets/storage-buckets.module'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
-import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger.source'
+import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger/bitbucket-push-trigger.source'
 import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
-import { DeployHookService } from './triggers/deploy-hook.service'
-import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
-import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
+import { DeployHookService } from './triggers/deploy-hook/deploy-hook.service'
+import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger/deployment-event-trigger.service'
+import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry/deployment-trigger-registry.service'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from './triggers/deployment-trigger.ports'
-import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
+import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger/gitea-push-trigger.source'
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
-import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
-import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
-import { ReleaseTriggerSource } from './triggers/release-trigger.source'
-import { DeploymentTriggerEventStore } from './triggers/trigger-event.store'
+import { GithubPushTriggerSource } from './triggers/github-push-trigger/github-push-trigger.source'
+import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger/gitlab-push-trigger.source'
+import { ReleaseTriggerSource } from './triggers/release-trigger/release-trigger.source'
+import { DeploymentTriggerEventStore } from './triggers/trigger-event/trigger-event.store'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 

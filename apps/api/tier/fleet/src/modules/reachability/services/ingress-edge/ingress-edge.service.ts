@@ -54,23 +54,23 @@ import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     PublicEdgeService,
     type PublicEdgeServiceShape,
 } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import type { DnsProviderRegistryServices } from '@/modules/providers/dns/shared/dns-provider-registry.service'
+import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
-import { attempt } from '../../../core/effects'
-import { FleetInvalid, FleetUpstreamFailed } from '../../../core/fleet.errors'
-import { NodeAgentUnsupported } from '../reachability.errors'
-import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { FleetInvalid, FleetUpstreamFailed } from '../../../../core/fleet.errors'
+import { NodeAgentUnsupported } from '../../reachability.errors'
+import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
 
-import { EdgeDnsService, type LaneDnsResult } from './edge-dns.service'
-import { isPubliclyResolvable, planLaneDnsRecords } from './lane-dns-plan'
-import { deriveMeshLink } from './mesh-link'
+import { EdgeDnsService, type LaneDnsResult } from '../edge-dns/edge-dns.service'
+import { isPubliclyResolvable, planLaneDnsRecords } from '../lane-dns-plan'
+import { deriveMeshLink } from '../mesh-link/mesh-link'
 
 /** Converge DNS on this cadence too: mesh addresses and public addresses change. */
 export const DNS_RECONCILE_INTERVAL_MS = 10 * 60_000

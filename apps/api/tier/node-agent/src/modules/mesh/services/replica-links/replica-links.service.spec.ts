@@ -4,7 +4,7 @@ import type { PooledConnection } from '@deployer/mesh-client'
 
 import { replicaLinksOver } from './replica-links.service'
 
-import type { ReplicaRecord } from '../rules/replica-record'
+import type { ReplicaRecord } from '../../rules/replica-record'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const replica = (overrides: Partial<ReplicaRecord> = {}): ReplicaRecord => ({

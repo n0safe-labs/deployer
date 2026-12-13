@@ -13,7 +13,7 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
@@ -22,12 +22,12 @@ import {
     type ServiceScheduleRunLog,
     type ServiceScheduleRunStatus,
     type ServiceScheduleRunTrigger,
-} from '../repositories/service-schedule.repository'
+} from '../../repositories/service-schedule.repository'
 
-import { ServiceScheduleRunner } from './service-schedule-runner.service'
-import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
+import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
+import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
-import type { ServiceScheduleRepositoryRequirements } from '../repositories/service-schedule.repository'
+import type { ServiceScheduleRepositoryRequirements } from '../../repositories/service-schedule.repository'
 
 /** The wire shape: dates as ISO strings, plus the occurrence the server computed. */
 export type ServiceScheduleView = {

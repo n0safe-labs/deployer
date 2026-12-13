@@ -6,8 +6,8 @@ import {
     type RegistryCredential,
 } from '@deployer/docker'
 
-import type { RuntimeDb } from '../../../core/database/runtime-db'
-import type { RuntimeDatabasePort } from '../../../core/database/runtime-db'
+import type { RuntimeDb } from '../../../../core/database/runtime-db'
+import type { RuntimeDatabasePort } from '../../../../core/database/runtime-db'
 
 /**
  * C05 — per-PROJECT registry credentials, as consumed by the builder.
@@ -46,11 +46,14 @@ type ProjectRegistryCredentialModule = {
     >
 }
 
-// From `modules/deployment/builders/` the registry bundle is two levels up:
-// `modules/registry/project-registry-credentials`. (One level up resolved to
-// the nonexistent `modules/deployment/registry/…`, and the catch below then
+// From `modules/deployment/builders/project-registry-credentials/` the
+// registry bundle is three levels up:
+// `modules/registry/project-registry-credentials/project-registry-credentials`.
+// (One level up from the old flat `builders/` location resolved to the
+// nonexistent `modules/deployment/registry/…`, and the catch below then
 // cached "no module" forever — platform credentials silently, every build.)
-const MODULE_SPECIFIER = '../../registry/project-registry-credentials'
+const MODULE_SPECIFIER =
+    '../../../registry/project-registry-credentials/project-registry-credentials'
 
 let cached: ProjectRegistryCredentialModule | null | undefined
 

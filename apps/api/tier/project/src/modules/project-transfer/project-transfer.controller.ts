@@ -5,7 +5,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { projectTransferContract } from '@deployer/project-contracts/modules/project-transfer/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { ProjectTransferService } from './service'
 

@@ -5,7 +5,7 @@ import type { MailSink } from '@deployer/auth/mail'
 import {
     resolveSmtpConfig,
     sendSmtpMail,
-} from '../../core/modules/notifications/channels/smtp'
+} from '../../core/modules/notifications/channels/smtp/smtp'
 
 const logger = new Logger('AuthMail')
 

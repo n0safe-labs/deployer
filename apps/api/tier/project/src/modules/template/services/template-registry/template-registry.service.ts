@@ -12,18 +12,18 @@ import type {
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { TemplateStore } from '../repositories/template.repository'
-import { TemplateRegistryUntrusted } from '../template.errors'
+import { TemplateStore } from '../../repositories/template.repository'
+import { TemplateRegistryUntrusted } from '../../template.errors'
 
-import { TEMPLATE_CATALOGUE_VERSIONS } from './template-catalogue'
-import { validateTemplate } from './template-rules'
-import { TEMPLATE_REGISTRY_TRUST_POLICY } from './template-version-manifests'
+import { TEMPLATE_CATALOGUE_VERSIONS } from '../template-catalogue/template-catalogue'
+import { validateTemplate } from '../template-rules/template-rules'
+import { TEMPLATE_REGISTRY_TRUST_POLICY } from '../template-version-manifests'
 
-import type { CatalogueVersionRow } from '../repositories/template.repository'
+import type { CatalogueVersionRow } from '../../repositories/template.repository'
 
 export type TemplateRegistryServiceShape = {
     readonly listManifests: () => Effect.Effect<

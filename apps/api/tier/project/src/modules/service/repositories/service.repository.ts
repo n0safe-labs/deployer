@@ -50,13 +50,13 @@ import {
     listBuilder,
 } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
-import { ProjectConflict } from '@/modules/project/domain/project.errors'
+import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
 import {
     attempt,
     translateUniqueViolation,
 } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import {
     maskEnvValues,
@@ -65,7 +65,7 @@ import {
     normalizeVariableScopes,
     recordSecretChanges,
     stripMaskedEnvValues,
-} from '@project/modules/service/services/env-secrets'
+} from '@project/modules/service/services/env-secrets/env-secrets'
 
 type ServiceRow = typeof services.$inferSelect
 

@@ -9,9 +9,9 @@ import { ServiceClients } from '@/clients/service-clients'
 import {
     IdentityReadsPort,
     ProjectReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
-import { AccessRolesService } from './access-roles.service'
+import { AccessRolesService } from './access-roles/access-roles.service'
 
 const template = {
     id: null,

@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { AnalyticsReportNotFound } from '../domain/analytics.errors'
+import { AnalyticsReportNotFound } from '../domain/analytics/analytics.errors'
 import { AnalyticsRepository } from '../repositories/analytics.repository'
 
 import { AnalyticsService } from './analytics.service'

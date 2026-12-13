@@ -45,12 +45,12 @@ import type {
     UpdateMiddlewareDefinitionInput,
     UpsertMiddlewareValueInput,
 } from '@deployer/fleet-contracts'
-import { toTrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report'
+import { toTrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report'
 import {
     assertTrafficPolicyClaimable,
     planWorkloadTrafficPolicy,
     type RuntimeKind,
-} from '@deployer/shared/core/modules/platform-ingress/services/workload-traffic-policy'
+} from '@deployer/shared/core/modules/platform-ingress/services/workload-traffic-policy/workload-traffic-policy'
 
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 

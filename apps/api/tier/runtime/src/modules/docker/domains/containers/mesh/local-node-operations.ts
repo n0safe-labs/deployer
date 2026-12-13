@@ -6,7 +6,7 @@ import type {
 } from '@deployer/contracts-entities'
 import type { DockerEngine } from '@deployer/docker'
 
-import { DockerContainerOps } from '../runtime/docker-container-ops'
+import { DockerContainerOps } from '../runtime/docker-container-ops/docker-container-ops'
 import { DockerTerminalSessions } from '../runtime/docker-terminal-sessions'
 
 import type {

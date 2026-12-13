@@ -44,36 +44,36 @@ import {
 import {
     checkServiceCreation,
     effectiveServiceLimit,
-} from '@/modules/project/domain/plan.policy'
+} from '@/modules/project/domain/plan/plan.policy'
 import {
     projectRules,
     type ProjectAccess,
-} from '@/modules/project/domain/project.entity'
+} from '@/modules/project/domain/project/project.entity'
 import {
     ResourceNotFound,
     ProjectConflict,
     ProjectEntitlementExceeded,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { configurationRule } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
+import { type Actor, isPlatformAdmin } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ServiceStore,
     type ServiceStoreShape,
-} from '../repositories/service.repository'
+} from '../../repositories/service.repository'
 
-import { PreviewTopologyService } from './preview-topology.service'
+import { PreviewTopologyService } from '../preview-topology/preview-topology.service'
 import {
     defaultProviderConfig,
     defaultRunnerConfig,
-} from './service-config-defaults'
-import { refusedServiceConfigFields } from './service-config-refusals'
+} from '../service-config-defaults'
+import { refusedServiceConfigFields } from '../service-config-refusals/service-config-refusals'
 import {
     describeServiceConfigIssues,
     builderConfigIssues,
@@ -84,21 +84,21 @@ import {
     providerExecutorIssues,
     serviceConfigIssues,
     topologyIssues,
-} from './service-config-validation'
-import { resolveDependencyGraph } from './service-dependency-graph'
+} from '../service-config-validation/service-config-validation'
+import { resolveDependencyGraph } from '../service-dependency-graph/service-dependency-graph'
 import {
     emptyEffectiveConfig,
     foldServiceChain,
     mergeServiceConfig,
-} from './service-effective-config'
+} from '../service-effective-config/service-effective-config'
 import {
     ServiceEventService,
     type ServiceEventServiceImpl,
-} from './service-event.service'
+} from '../service-event.service'
 import {
     orphanedRecordReason,
     releaseServiceDnsRecords,
-} from './service-network.service'
+} from '../service-network/service-network.service'
 
 type StreamEventWithMeta<T extends object> = T & {
     sequence: number

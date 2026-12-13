@@ -3,12 +3,12 @@ import { Context, Effect } from 'effect'
 import type { Board, Release } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
 
-import { AttentionService } from '../../attention/services/attention.service'
+import { AttentionService } from '../../attention/services/attention/attention.service'
 import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import { toNeedsYou } from '../board-items'
 
 /** Runs that have not finished: they belong under "Rolling out", not "Just left". */

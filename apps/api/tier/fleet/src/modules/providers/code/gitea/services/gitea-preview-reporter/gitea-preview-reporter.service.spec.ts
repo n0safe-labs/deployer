@@ -6,7 +6,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     GiteaAppsStore,
     type GiteaAppsStoreShape,
-} from '../repositories/gitea-apps.repository'
+} from '../../repositories/gitea-apps.repository'
 
 import {
     GITEA_NOTE_MARKER,

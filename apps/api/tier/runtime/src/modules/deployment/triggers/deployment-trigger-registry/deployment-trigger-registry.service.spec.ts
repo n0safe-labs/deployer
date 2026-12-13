@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { EnvironmentTrigger } from '@deployer/contracts-entities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import { ApiTriggerSource } from './api-trigger.source'
+import { ApiTriggerSource } from '../api-trigger.source'
 import { DeploymentTriggerRegistry } from './deployment-trigger-registry.service'
-import { TriggerServiceLinkPort } from './deployment-trigger.ports'
-import { GithubPullRequestTriggerSource } from './github-pull-request-trigger.source'
-import { GithubPushTriggerSource } from './github-push-trigger.source'
+import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
+import { GithubPullRequestTriggerSource } from '../github-pull-request-trigger.source'
+import { GithubPushTriggerSource } from '../github-push-trigger/github-push-trigger.source'
 
-import type { DeploymentTriggerSource } from './base/deployment-trigger-source.interface'
+import type { DeploymentTriggerSource } from '../base/deployment-trigger-source.interface'
 
 /**
  * These tests exist to prove the SEAM works, not the individual sources.

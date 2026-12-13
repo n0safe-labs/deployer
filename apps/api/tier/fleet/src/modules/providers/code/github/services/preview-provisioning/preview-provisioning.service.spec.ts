@@ -16,17 +16,17 @@ import {
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service'
 
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
-} from '../repositories/preview-environment.repository'
+} from '../../repositories/preview-environment.repository'
 
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from './deployment-trigger.gateway'
+} from '../deployment-trigger/deployment-trigger.gateway'
 import { PreviewProvisioningService } from './preview-provisioning.service'
 
 const input = {

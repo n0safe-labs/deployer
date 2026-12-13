@@ -11,7 +11,7 @@ import { RuntimeClient, RuntimeHttpError } from '@deployer/runtime-sdk'
 import type { UnixTransportShape } from '@deployer/effect-unix'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import type { MeshDirectoryShape } from '../modules/mesh/services/directory.service'
+import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
 
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
@@ -152,7 +152,7 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
     const { Test } = await import('@nestjs/testing')
     const { UnixTransport } = await import('@deployer/effect-unix')
     const { MeshDirectory } =
-        await import('../modules/mesh/services/directory.service')
+        await import('../modules/mesh/services/directory/directory.service')
     const { RuntimeTransportModule } =
         await import('./runtime-transport.module')
 

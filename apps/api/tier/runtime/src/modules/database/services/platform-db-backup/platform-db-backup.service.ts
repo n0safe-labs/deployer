@@ -25,21 +25,21 @@ import {
     platformDbBackupObjectKeys,
     platformDbBackupListPrefix,
     safeBackupRemoteError,
-} from '../../../core/backup/backup-destination.rules'
+} from '../../../../core/backup/backup-destination/backup-destination.rules'
 import {
     BackupDestination,
     type BackupDestinationKind,
     type BackupDestinationShape,
-} from '../../../core/backup/backup-destination.service'
-import { sha256HexOf } from '../../../core/backup/backup-encryption.rules'
-import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+} from '../../../../core/backup/backup-destination/backup-destination.service'
+import { sha256HexOf } from '../../../../core/backup/backup-encryption/backup-encryption.rules'
+import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
+} from '../../../../core/runtime.errors'
+import { PlatformDbBackupConfigPort } from '../../platform-db-backup/platform-db-backup.ports'
 import {
     assertSafePlatformDbBackupId,
     buildPlatformDbArchiveWriterContainer,
@@ -71,7 +71,7 @@ import {
     unencryptedPlatformDbBackup,
     type PlatformDbBackupMetadata,
     type PlatformDbConnection,
-} from '../platform-db-backup.rules'
+} from '../../platform-db-backup/platform-db-backup.rules'
 
 /** The platform roles allowed to see, create, restore or delete platform backups. */
 export const PLATFORM_DB_BACKUP_ROLES: readonly PlatformRole[] = [

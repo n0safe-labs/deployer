@@ -6,7 +6,7 @@ import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../../core/orpc/serve'
-import { MeshDirectory } from '../services/directory.service'
+import { MeshDirectory } from '../services/directory/directory.service'
 
 import type { ReplicaRecord } from '../rules/replica-record'
 

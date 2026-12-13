@@ -16,9 +16,9 @@ import type {
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import type { HandoverOrchestratorService } from '@/modules/setup-handover/services/handover-orchestrator.service'
-import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
-import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
+import type { HandoverOrchestratorService } from '@/modules/setup-handover/services/handover-orchestrator/handover-orchestrator.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
+import type { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
 
 import {
     SetupRunConflict,

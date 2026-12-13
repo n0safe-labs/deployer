@@ -9,8 +9,8 @@ import {
     requirePlatformRole,
 } from '@/core/modules/auth/orpc/middlewares'
 
-import { BackupScheduleService } from '../services/backup-schedule.service'
-import { BackupsService } from '../services/backups.service'
+import { BackupScheduleService } from '../services/backup-schedule/backup-schedule.service'
+import { BackupsService } from '../services/backups/backups.service'
 
 /** The existing platform-administration gate; `audit:read` alone is not enough. */
 const PLATFORM_BACKUP_ROLES = ['superAdmin', 'admin', 'operator'] as const

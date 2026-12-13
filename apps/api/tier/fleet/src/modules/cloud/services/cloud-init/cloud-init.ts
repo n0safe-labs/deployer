@@ -1,4 +1,4 @@
-import type { CloudProviderKind } from '../providers/cloud-provider.types'
+import type { CloudProviderKind } from '../../providers/cloud-provider.types'
 
 /**
  * Everything a cloud-init needs to join the fleet.

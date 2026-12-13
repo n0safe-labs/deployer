@@ -13,13 +13,13 @@ import {
     ServiceScheduleRepository,
     type ScheduleTickInput,
     type ServiceScheduleRepositoryRequirements,
-} from '../repositories/service-schedule.repository'
+} from '../../repositories/service-schedule.repository'
 
-import { ServiceScheduleRunner } from './service-schedule-runner.service'
+import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
 import {
     ServiceScheduleWakeup,
     type ServiceScheduleWakeupShape,
-} from './service-schedule-wakeup.service'
+} from '../service-schedule-wakeup.service'
 
 type SchedulerRequirements =
     | ServiceScheduleRepository

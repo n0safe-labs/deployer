@@ -5,7 +5,7 @@ import type { ServiceListInput } from '@deployer/project-contracts'
 
 import { latestPerService } from '../../projects/projects.mappers'
 import { ProjectsReadService } from '../../projects/services/projects-read.service'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 
 /** One page of releases wide enough to find each service's newest on the same page. */
 const RELEASE_WINDOW = 100

@@ -20,12 +20,12 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { backupChecksum, openBackup } from '../../../database/backup.rules'
-import { managedDatabaseTargetServiceName } from '../../../database/managed-database.rules'
+import { backupChecksum, openBackup } from '../../../database/backup/backup.rules'
+import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../../../database/repositories/managed-database.repository'
 import { databaseBackupRoot } from '../../../database/services/database-backup.service'
-import { ManagedDatabaseService } from '../../../database/services/managed-database.service'
-import { PitrService } from '../../../database/services/pitr.service'
+import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
+import { PitrService } from '../../../database/services/pitr/pitr.service'
 import {
     assertCloneSource,
     assertBranchEngine,

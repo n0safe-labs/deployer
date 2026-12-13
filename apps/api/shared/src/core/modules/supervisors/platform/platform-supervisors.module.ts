@@ -50,11 +50,11 @@ import {
     AppInstanceService,
     type AppInstanceServiceShape,
 } from '../../platform-ingress/services/app-instance.service'
-import { HostnameService } from '../../platform-ingress/services/hostname.service'
+import { HostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
+} from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     PlatformConfigService,
     type PlatformConfigServiceShape,
@@ -62,7 +62,7 @@ import {
 import {
     PlatformWebTargetService,
     type PlatformWebTargetServiceShape,
-} from '../../platform-ingress/services/platform-web-target.service'
+} from '../../platform-ingress/services/platform-web-target/platform-web-target.service'
 import { CoreReachabilityModule } from '../../reachability/core-reachability.module'
 import {
     NodeNetworkConfigRepository,

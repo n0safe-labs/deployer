@@ -1,0 +1,621 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T15:40:42.006Z",
+  "workspace": "apps/api/tier/project",
+  "dirFilter": null,
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 45,
+    "dirsQualifying": 7,
+    "pairsInQualifyingDirs": 36,
+    "moves": 76
+  },
+  "directCounts": {
+    "apps/api/tier/project/src/modules/group": {
+      "before": 10,
+      "after": 1,
+      "moved": 9,
+      "pairs": 4
+    },
+    "apps/api/tier/project/src/modules/group/services": {
+      "before": 8,
+      "after": 2,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/project/src/modules/template/services": {
+      "before": 13,
+      "after": 4,
+      "moved": 9,
+      "pairs": 4
+    },
+    "apps/api/tier/project/src/modules/project/domain": {
+      "before": 10,
+      "after": 1,
+      "moved": 9,
+      "pairs": 4
+    },
+    "apps/api/tier/project/src/modules/project/services": {
+      "before": 25,
+      "after": 7,
+      "moved": 18,
+      "pairs": 9
+    },
+    "apps/api/tier/project/src/modules/service/services": {
+      "before": 26,
+      "after": 7,
+      "moved": 19,
+      "pairs": 9
+    },
+    "apps/api/tier/project/src/modules/domain/services": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-project.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-project/domain-project.service.spec.ts",
+      "prefix": "domain-project",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-project.service.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-project/domain-project.service.ts",
+      "prefix": "domain-project",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-record-plan.spec.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-record-plan/domain-record-plan.spec.ts",
+      "prefix": "domain-record-plan",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-record-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-record-plan.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-record-plan/domain-record-plan.ts",
+      "prefix": "domain-record-plan",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-record-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-service.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-service/domain-service.service.spec.ts",
+      "prefix": "domain-service",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/domain/services/domain-service.service.ts",
+      "to": "apps/api/tier/project/src/modules/domain/services/domain-service/domain-service.service.ts",
+      "prefix": "domain-service",
+      "dir": "apps/api/tier/project/src/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/group-settings-validation.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/group-settings-validation/group-settings-validation.spec.ts",
+      "prefix": "group-settings-validation",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'group-settings-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/group-settings-validation.ts",
+      "to": "apps/api/tier/project/src/modules/group/group-settings-validation/group-settings-validation.ts",
+      "prefix": "group-settings-validation",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'group-settings-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/releases-settings.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/releases-settings/releases-settings.spec.ts",
+      "prefix": "releases-settings",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'releases-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/releases-settings.ts",
+      "to": "apps/api/tier/project/src/modules/group/releases-settings/releases-settings.ts",
+      "prefix": "releases-settings",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'releases-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/collaborator-grant-migration.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/collaborator-grant-migration/collaborator-grant-migration.spec.ts",
+      "prefix": "collaborator-grant-migration",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'collaborator-grant-migration' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/collaborator-grant-migration.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/collaborator-grant-migration/collaborator-grant-migration.ts",
+      "prefix": "collaborator-grant-migration",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'collaborator-grant-migration' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/group-dependency-resolution.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/group-dependency-resolution/group-dependency-resolution.spec.ts",
+      "prefix": "group-dependency-resolution",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'group-dependency-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/group-dependency-resolution.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/group-dependency-resolution/group-dependency-resolution.ts",
+      "prefix": "group-dependency-resolution",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'group-dependency-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/group-settings.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/group-settings/group-settings.service.spec.ts",
+      "prefix": "group-settings",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'group-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/services/group-settings.service.ts",
+      "to": "apps/api/tier/project/src/modules/group/services/group-settings/group-settings.service.ts",
+      "prefix": "group-settings",
+      "dir": "apps/api/tier/project/src/modules/group/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'group-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/setting-value.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/setting-value/setting-value.spec.ts",
+      "prefix": "setting-value",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'setting-value' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/setting-value.ts",
+      "to": "apps/api/tier/project/src/modules/group/setting-value/setting-value.ts",
+      "prefix": "setting-value",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'setting-value' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/settings-schema.data.spec.ts",
+      "to": "apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.spec.ts",
+      "prefix": "settings-schema",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'settings-schema' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/settings-schema.data.ts",
+      "to": "apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts",
+      "prefix": "settings-schema",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'settings-schema' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/group/settings-schema.service.ts",
+      "to": "apps/api/tier/project/src/modules/group/settings-schema/settings-schema.service.ts",
+      "prefix": "settings-schema",
+      "dir": "apps/api/tier/project/src/modules/group",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'settings-schema' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/dynamic-variable-template.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/dynamic-variable-template/dynamic-variable-template.spec.ts",
+      "prefix": "dynamic-variable-template",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'dynamic-variable-template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/dynamic-variable-template.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/dynamic-variable-template/dynamic-variable-template.ts",
+      "prefix": "dynamic-variable-template",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'dynamic-variable-template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/environment-variable-resolution.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/environment-variable-resolution/environment-variable-resolution.spec.ts",
+      "prefix": "environment-variable-resolution",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'environment-variable-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/environment-variable-resolution.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/environment-variable-resolution/environment-variable-resolution.ts",
+      "prefix": "environment-variable-resolution",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'environment-variable-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/plan.policy.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/plan/plan.policy.spec.ts",
+      "prefix": "plan",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/plan.policy.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/plan/plan.policy.ts",
+      "prefix": "plan",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/project.entity.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/project/project.entity.spec.ts",
+      "prefix": "project",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/project.entity.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/project/project.entity.ts",
+      "prefix": "project",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/domain/project.errors.ts",
+      "to": "apps/api/tier/project/src/modules/project/domain/project/project.errors.ts",
+      "prefix": "project",
+      "dir": "apps/api/tier/project/src/modules/project/domain",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/deployment-rule.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/deployment-rule/deployment-rule.service.spec.ts",
+      "prefix": "deployment-rule",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'deployment-rule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/deployment-rule.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/deployment-rule/deployment-rule.service.ts",
+      "prefix": "deployment-rule",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'deployment-rule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/env-resolver.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/env-resolver/env-resolver.spec.ts",
+      "prefix": "env-resolver",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'env-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/env-resolver.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/env-resolver/env-resolver.ts",
+      "prefix": "env-resolver",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'env-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-config-validation.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-config-validation/environment-config-validation.spec.ts",
+      "prefix": "environment-config-validation",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-config-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-config-validation.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-config-validation/environment-config-validation.ts",
+      "prefix": "environment-config-validation",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-config-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-link-policy.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-link-policy/environment-link-policy.spec.ts",
+      "prefix": "environment-link-policy",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-link-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-link-policy.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-link-policy/environment-link-policy.ts",
+      "prefix": "environment-link-policy",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-link-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-status.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-status/environment-status.service.spec.ts",
+      "prefix": "environment-status",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-status.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-status/environment-status.service.ts",
+      "prefix": "environment-status",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-variable.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-variable/environment-variable.service.spec.ts",
+      "prefix": "environment-variable",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-variable' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/environment-variable.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/environment-variable/environment-variable.service.ts",
+      "prefix": "environment-variable",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'environment-variable' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/project.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/project/project.service.spec.ts",
+      "prefix": "project",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/project.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/project/project.service.ts",
+      "prefix": "project",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'project' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/variable-group.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/variable-group/variable-group.service.spec.ts",
+      "prefix": "variable-group",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'variable-group' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/variable-group.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/variable-group/variable-group.service.ts",
+      "prefix": "variable-group",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'variable-group' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/webhook.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/webhook/webhook.service.spec.ts",
+      "prefix": "webhook",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'webhook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/project/services/webhook.service.ts",
+      "to": "apps/api/tier/project/src/modules/project/services/webhook/webhook.service.ts",
+      "prefix": "webhook",
+      "dir": "apps/api/tier/project/src/modules/project/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'webhook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/env-secrets.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/env-secrets/env-secrets.spec.ts",
+      "prefix": "env-secrets",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'env-secrets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/env-secrets.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/env-secrets/env-secrets.ts",
+      "prefix": "env-secrets",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'env-secrets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/preview-topology.resolver.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/preview-topology/preview-topology.resolver.spec.ts",
+      "prefix": "preview-topology",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'preview-topology' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/preview-topology.resolver.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/preview-topology/preview-topology.resolver.ts",
+      "prefix": "preview-topology",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'preview-topology' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/preview-topology.service.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/preview-topology/preview-topology.service.ts",
+      "prefix": "preview-topology",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'preview-topology' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-config-refusals.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-config-refusals/service-config-refusals.spec.ts",
+      "prefix": "service-config-refusals",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-config-refusals' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-config-refusals.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-config-refusals/service-config-refusals.ts",
+      "prefix": "service-config-refusals",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-config-refusals' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-config-validation.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-config-validation/service-config-validation.spec.ts",
+      "prefix": "service-config-validation",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-config-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-config-validation.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-config-validation/service-config-validation.ts",
+      "prefix": "service-config-validation",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-config-validation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-dependency-graph.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-dependency-graph/service-dependency-graph.spec.ts",
+      "prefix": "service-dependency-graph",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-dependency-graph' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-dependency-graph.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-dependency-graph/service-dependency-graph.ts",
+      "prefix": "service-dependency-graph",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-dependency-graph' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-effective-config.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-effective-config/service-effective-config.spec.ts",
+      "prefix": "service-effective-config",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-effective-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-effective-config.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-effective-config/service-effective-config.ts",
+      "prefix": "service-effective-config",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-effective-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-network.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-network/service-network.service.spec.ts",
+      "prefix": "service-network",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-network' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-network.service.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-network/service-network.service.ts",
+      "prefix": "service-network",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-network' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-settings.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-settings/service-settings.service.spec.ts",
+      "prefix": "service-settings",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service-settings.service.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service-settings/service-settings.service.ts",
+      "prefix": "service-settings",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service/service.service.spec.ts",
+      "prefix": "service",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/service/services/service.service.ts",
+      "to": "apps/api/tier/project/src/modules/service/services/service/service.service.ts",
+      "prefix": "service",
+      "dir": "apps/api/tier/project/src/modules/service/services",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-catalogue.seeder.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-catalogue/template-catalogue.seeder.ts",
+      "prefix": "template-catalogue",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-catalogue' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-catalogue.spec.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-catalogue/template-catalogue.spec.ts",
+      "prefix": "template-catalogue",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-catalogue' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-catalogue.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-catalogue/template-catalogue.ts",
+      "prefix": "template-catalogue",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-catalogue' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-registry.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-registry/template-registry.service.spec.ts",
+      "prefix": "template-registry",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-registry.service.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-registry/template-registry.service.ts",
+      "prefix": "template-registry",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-rules.spec.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-rules/template-rules.spec.ts",
+      "prefix": "template-rules",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template-rules.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template-rules/template-rules.ts",
+      "prefix": "template-rules",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template.service.spec.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template/template.service.spec.ts",
+      "prefix": "template",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/project/src/modules/template/services/template.service.ts",
+      "to": "apps/api/tier/project/src/modules/template/services/template/template.service.ts",
+      "prefix": "template",
+      "dir": "apps/api/tier/project/src/modules/template/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'template' has >=1 complete pair"
+    }
+  ]
+}

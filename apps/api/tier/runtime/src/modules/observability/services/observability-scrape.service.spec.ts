@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 
 import { ObservabilityScrapeService } from './observability-scrape.service'
 

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { canonicalJson } from '@deployer/capabilities'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,
@@ -26,10 +27,10 @@ import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 import {
     ProjectConflict,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect
@@ -54,24 +55,6 @@ function versionRef(key: string, version: string): string {
 function canonicalConfig(config: unknown): string {
     const parsed = templateConfigSchema.safeParse(config)
     return JSON.stringify(parsed.success ? parsed.data : config)
-}
-
-function canonicalJson(value: unknown): string {
-    return JSON.stringify(sortedJson(value ?? null))
-}
-
-/** JSONB does not preserve key order; compare metadata with sorted keys. */
-function sortedJson(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(sortedJson)
-    if (typeof value === 'object' && value !== null) {
-        const record = value as Record<string, unknown>
-        return Object.fromEntries(
-            Object.keys(record)
-                .sort()
-                .map((key) => [key, sortedJson(record[key])])
-        )
-    }
-    return value
 }
 
 /** The row values for a published catalogue version. */
@@ -476,8 +459,8 @@ export class TemplateStoreImpl {
                         canonicalConfig(existing.config) !==
                         canonicalConfig(row.template.config)
                     const metadataChanged =
-                        canonicalJson(existing.metadata) !==
-                        canonicalJson(row.metadata)
+                        canonicalJson(existing.metadata ?? null) !==
+                        canonicalJson(row.metadata ?? null)
                     if (!configChanged && !metadataChanged) {
                         skipped += 1
                         continue

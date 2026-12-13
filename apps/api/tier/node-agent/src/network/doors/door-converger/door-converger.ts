@@ -12,8 +12,8 @@ import {
     type ContainerSummary,
     DockerEngine,
     type DockerEngineShape,
-} from './docker-engine'
-import { type DoorPlan, doorContainerSpec, planDoors } from './door-config'
+} from '../docker-engine/docker-engine'
+import { type DoorPlan, doorContainerSpec, planDoors } from '../door-config/door-config'
 import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,
@@ -21,7 +21,7 @@ import {
     type DoorLane,
     type NodeDoorsSetting,
     doorContainerName,
-} from './doors.types'
+} from '../doors/doors.types'
 
 const message = (error: unknown): string =>
     error instanceof Error ? error.message : String(error)

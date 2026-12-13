@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { TraefikRepository } from '../../traefik/repositories/traefik.repository'
-import { TraefikSyncService } from '../../traefik/services/traefik-sync.service'
+import { TraefikSyncService } from '../../traefik/services/traefik-sync/traefik-sync.service'
 import { TraefikVariableResolverService } from '../../traefik/services/traefik-variable-resolver.service'
 import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 

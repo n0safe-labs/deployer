@@ -6,7 +6,7 @@ import type { GlobalDatabase } from '@deployer/shared/core/modules/database/serv
 import {
     buildDeploymentManifestRecord,
     type DeploymentManifestDeploymentRow,
-} from '../services/deployment-manifest'
+} from '../services/deployment-manifest/deployment-manifest'
 
 /**
  * C02: the sealed manifest write, always on the caller's transaction.

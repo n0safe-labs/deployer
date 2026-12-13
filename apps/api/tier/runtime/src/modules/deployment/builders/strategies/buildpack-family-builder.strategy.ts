@@ -11,7 +11,7 @@ import {
     runToolchain,
     toolchainCacheRefusal,
     type Toolchain,
-} from './toolchain'
+} from './toolchain/toolchain'
 
 import type {
     BuilderStrategy,

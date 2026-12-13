@@ -13,11 +13,11 @@ import type {
 import {
     RunbookRepository,
     type RunbookRepositoryShape,
-} from '../repositories/runbook.repository'
+} from '../../repositories/runbook.repository'
 import {
     RunbookDeploymentPort,
     type RunbookDeploymentShape,
-} from '../runbook.ports'
+} from '../../runbook.ports'
 
 import {
     RunbookExecutor,

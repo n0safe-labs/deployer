@@ -1,16 +1,16 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ProjectForbidden, ResourceNotFound } from '../domain/project.errors'
-import { ProjectStore } from '../repositories/project.repository'
-import { WebhookStore } from '../repositories/webhook.repository'
+import { ProjectForbidden, ResourceNotFound } from '../../domain/project/project.errors'
+import { ProjectStore } from '../../repositories/project.repository'
+import { WebhookStore } from '../../repositories/webhook.repository'
 
 import { WebhookServiceImpl } from './webhook.service'
 
-import type { ProjectStoreShape } from '../repositories/project.repository'
-import type { WebhookStoreShape } from '../repositories/webhook.repository'
+import type { ProjectStoreShape } from '../../repositories/project.repository'
+import type { WebhookStoreShape } from '../../repositories/webhook.repository'
 
 // ---------------------------------------------------------------------------
 // Fixtures

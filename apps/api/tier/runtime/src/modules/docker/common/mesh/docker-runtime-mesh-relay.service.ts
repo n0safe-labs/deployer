@@ -3,9 +3,9 @@ import { Effect, PubSub, Stream } from 'effect'
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerError } from '@deployer/docker'
 
-import { relayableRuntimeEvents } from '../events/relayable-runtime-events'
+import { relayableRuntimeEvents } from '../events/relayable-runtime-events/relayable-runtime-events'
 
-import type { DockerRuntimeEventsSourceService } from '../events/docker-runtime-events-source.service'
+import type { DockerRuntimeEventsSourceService } from '../events/docker-runtime-events-source/docker-runtime-events-source.service'
 
 /** What the relay needs of the mesh: the other nodes' event streams, and the id of this node once the agent has told it. */
 export type RuntimeEventsPeers = {

@@ -6,14 +6,14 @@ import { autoscalingPolicySchema } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../ports/deployment.ports'
 
 import {
     autoscalingEngineForRunner,
     decideAutoscaling,
     type AutoscalingMetrics,
-} from './autoscaling.policy'
-import { resolveSwarmServiceName } from './deployment-scale.service'
+} from './autoscaling/autoscaling.policy'
+import { resolveSwarmServiceName } from './deployment-scale/deployment-scale.service'
 
 /** How often the loop samples every autoscaled service. */
 function autoscalingIntervalMs(): number {

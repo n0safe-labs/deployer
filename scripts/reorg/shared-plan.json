@@ -1,0 +1,650 @@
+{
+  "version": 1,
+  "kind": "api-reorg-plan",
+  "generatedAt": "2026-12-13T22:01:41.087Z",
+  "workspace": "apps/api/shared",
+  "dirFilter": null,
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "moves": 80
+  },
+  "directCounts": [
+    {
+      "apps/api/shared/src/core/modules/notifications": {
+        "before": 30,
+        "after": 10,
+        "moved": 20,
+        "pairs": 10
+      },
+      "apps/api/shared/src/core/modules/notifications/channels": {
+        "before": 12,
+        "after": 2,
+        "moved": 10,
+        "pairs": 5
+      }
+    },
+    {
+      "apps/api/shared/src/core/modules/platform-ingress/services": {
+        "before": 23,
+        "after": 7,
+        "moved": 16,
+        "pairs": 8
+      }
+    },
+    {
+      "apps/api/shared/src/core/modules/traefik/services": {
+        "before": 22,
+        "after": 6,
+        "moved": 16,
+        "pairs": 8
+      }
+    },
+    {
+      "apps/api/shared/src/core/authz": {
+        "before": 21,
+        "after": 11,
+        "moved": 10,
+        "pairs": 5
+      }
+    },
+    {
+      "apps/api/shared/src/server": {
+        "before": 18,
+        "after": 10,
+        "moved": 8,
+        "pairs": 4
+      }
+    }
+  ],
+  "moves": [
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/alert-rules.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.spec.ts",
+      "prefix": "alert-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'alert-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/alert-rules.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts",
+      "prefix": "alert-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'alert-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels-service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels-service/channels-service.spec.ts",
+      "prefix": "channels-service",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'channels-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels-service.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels-service/channels-service.ts",
+      "prefix": "channels-service",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'channels-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/adapters.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/adapters/adapters.spec.ts",
+      "prefix": "adapters",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'adapters' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/adapters.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/adapters/adapters.ts",
+      "prefix": "adapters",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'adapters' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/email-adapter.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/email-adapter/email-adapter.spec.ts",
+      "prefix": "email-adapter",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'email-adapter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/email-adapter.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/email-adapter/email-adapter.ts",
+      "prefix": "email-adapter",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'email-adapter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/http.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/http/http.spec.ts",
+      "prefix": "http",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'http' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/http.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/http/http.ts",
+      "prefix": "http",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'http' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/providers.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/providers/providers.spec.ts",
+      "prefix": "providers",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'providers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/providers.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/providers/providers.ts",
+      "prefix": "providers",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'providers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/smtp.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/smtp/smtp.spec.ts",
+      "prefix": "smtp",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'smtp' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/channels/smtp.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/channels/smtp/smtp.ts",
+      "prefix": "smtp",
+      "dir": "apps/api/shared/src/core/modules/notifications/channels",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'smtp' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/digest.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/digest/digest.service.spec.ts",
+      "prefix": "digest",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'digest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/digest.service.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/digest/digest.service.ts",
+      "prefix": "digest",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'digest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/dispatcher.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/dispatcher/dispatcher.spec.ts",
+      "prefix": "dispatcher",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'dispatcher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/dispatcher.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/dispatcher/dispatcher.ts",
+      "prefix": "dispatcher",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'dispatcher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/event-message.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/event-message/event-message.spec.ts",
+      "prefix": "event-message",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'event-message' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/event-message.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/event-message/event-message.ts",
+      "prefix": "event-message",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'event-message' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/event-normalization.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/event-normalization/event-normalization.spec.ts",
+      "prefix": "event-normalization",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'event-normalization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/event-normalization.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/event-normalization/event-normalization.ts",
+      "prefix": "event-normalization",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'event-normalization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/maintenance-rules.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/maintenance-rules/maintenance-rules.spec.ts",
+      "prefix": "maintenance-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'maintenance-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/maintenance-rules.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/maintenance-rules/maintenance-rules.ts",
+      "prefix": "maintenance-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'maintenance-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/operator-webhook.notifier.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/operator-webhook/operator-webhook.notifier.spec.ts",
+      "prefix": "operator-webhook",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'operator-webhook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/operator-webhook.notifier.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/operator-webhook/operator-webhook.notifier.ts",
+      "prefix": "operator-webhook",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'operator-webhook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/preference-rules.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/preference-rules/preference-rules.spec.ts",
+      "prefix": "preference-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'preference-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/preference-rules.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/preference-rules/preference-rules.ts",
+      "prefix": "preference-rules",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'preference-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/ssrf.spec.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/ssrf/ssrf.spec.ts",
+      "prefix": "ssrf",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ssrf' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/notifications/ssrf.ts",
+      "to": "apps/api/shared/src/core/modules/notifications/ssrf/ssrf.ts",
+      "prefix": "ssrf",
+      "dir": "apps/api/shared/src/core/modules/notifications",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ssrf' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/hostname.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/hostname/hostname.service.spec.ts",
+      "prefix": "hostname",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'hostname' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/hostname.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/hostname/hostname.service.ts",
+      "prefix": "hostname",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'hostname' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service.spec.ts",
+      "prefix": "ingress-lanes",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'ingress-lanes' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service.ts",
+      "prefix": "ingress-lanes",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'ingress-lanes' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config/lane-traefik-config.spec.ts",
+      "prefix": "lane-traefik-config",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'lane-traefik-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config/lane-traefik-config.ts",
+      "prefix": "lane-traefik-config",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'lane-traefik-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service.spec.ts",
+      "prefix": "platform-routes-source",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-routes-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service.ts",
+      "prefix": "platform-routes-source",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-routes-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service.spec.ts",
+      "prefix": "platform-web-target",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-web-target' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service.ts",
+      "prefix": "platform-web-target",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-web-target' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts.spec.ts",
+      "prefix": "reserved-hosts",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'reserved-hosts' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts.ts",
+      "prefix": "reserved-hosts",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'reserved-hosts' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report.spec.ts",
+      "prefix": "traffic-policy-report",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traffic-policy-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report.ts",
+      "prefix": "traffic-policy-report",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traffic-policy-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy/workload-traffic-policy.spec.ts",
+      "prefix": "workload-traffic-policy",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'workload-traffic-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy/workload-traffic-policy.ts",
+      "prefix": "workload-traffic-policy",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'workload-traffic-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher/managed-ingress-config-publisher.service.spec.ts",
+      "prefix": "managed-ingress-config-publisher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'managed-ingress-config-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher/managed-ingress-config-publisher.service.ts",
+      "prefix": "managed-ingress-config-publisher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'managed-ingress-config-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/published-ingress.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/published-ingress/published-ingress.spec.ts",
+      "prefix": "published-ingress",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'published-ingress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/published-ingress.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/published-ingress/published-ingress.ts",
+      "prefix": "published-ingress",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'published-ingress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier.spec.ts",
+      "prefix": "swarm-route-verifier",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'swarm-route-verifier' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier.ts",
+      "prefix": "swarm-route-verifier",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'swarm-route-verifier' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service.spec.ts",
+      "prefix": "traefik-config-refresher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-config-refresher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service.ts",
+      "prefix": "traefik-config-refresher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-config-refresher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system/traefik-file-system.service.spec.ts",
+      "prefix": "traefik-file-system",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-file-system' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system/traefik-file-system.service.ts",
+      "prefix": "traefik-file-system",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-file-system' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config/traefik-ingress-config.service.spec.ts",
+      "prefix": "traefik-ingress-config",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-ingress-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config/traefik-ingress-config.service.ts",
+      "prefix": "traefik-ingress-config",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-ingress-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.spec.ts",
+      "prefix": "traefik-sync",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.ts",
+      "prefix": "traefik-sync",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-template.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-template/traefik-template.service.spec.ts",
+      "prefix": "traefik-template",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-template.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-template/traefik-template.service.ts",
+      "prefix": "traefik-template",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/access-policy.spec.ts",
+      "to": "apps/api/shared/src/core/authz/access-policy/access-policy.spec.ts",
+      "prefix": "access-policy",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'access-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/access-policy.ts",
+      "to": "apps/api/shared/src/core/authz/access-policy/access-policy.ts",
+      "prefix": "access-policy",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'access-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/authz-filter.spec.ts",
+      "to": "apps/api/shared/src/core/authz/authz-filter/authz-filter.spec.ts",
+      "prefix": "authz-filter",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'authz-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/authz-filter.ts",
+      "to": "apps/api/shared/src/core/authz/authz-filter/authz-filter.ts",
+      "prefix": "authz-filter",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'authz-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/project-scope-capability.source.spec.ts",
+      "to": "apps/api/shared/src/core/authz/project-scope-capability/project-scope-capability.source.spec.ts",
+      "prefix": "project-scope-capability",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'project-scope-capability' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/project-scope-capability.source.ts",
+      "to": "apps/api/shared/src/core/authz/project-scope-capability/project-scope-capability.source.ts",
+      "prefix": "project-scope-capability",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'project-scope-capability' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/role-catalog.spec.ts",
+      "to": "apps/api/shared/src/core/authz/role-catalog/role-catalog.spec.ts",
+      "prefix": "role-catalog",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'role-catalog' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/role-catalog.ts",
+      "to": "apps/api/shared/src/core/authz/role-catalog/role-catalog.ts",
+      "prefix": "role-catalog",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'role-catalog' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/shadow-report.spec.ts",
+      "to": "apps/api/shared/src/core/authz/shadow-report/shadow-report.spec.ts",
+      "prefix": "shadow-report",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'shadow-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/authz/shadow-report.ts",
+      "to": "apps/api/shared/src/core/authz/shadow-report/shadow-report.ts",
+      "prefix": "shadow-report",
+      "dir": "apps/api/shared/src/core/authz",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'shadow-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/access-audit.spec.ts",
+      "to": "apps/api/shared/src/server/access-audit/access-audit.spec.ts",
+      "prefix": "access-audit",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'access-audit' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/access-audit.ts",
+      "to": "apps/api/shared/src/server/access-audit/access-audit.ts",
+      "prefix": "access-audit",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'access-audit' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/http-edge.spec.ts",
+      "to": "apps/api/shared/src/server/http-edge/http-edge.spec.ts",
+      "prefix": "http-edge",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'http-edge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/http-edge.ts",
+      "to": "apps/api/shared/src/server/http-edge/http-edge.ts",
+      "prefix": "http-edge",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'http-edge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/orpc-host.spec.ts",
+      "to": "apps/api/shared/src/server/orpc-host/orpc-host.spec.ts",
+      "prefix": "orpc-host",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'orpc-host' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/orpc-host.ts",
+      "to": "apps/api/shared/src/server/orpc-host/orpc-host.ts",
+      "prefix": "orpc-host",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'orpc-host' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/service-client.spec.ts",
+      "to": "apps/api/shared/src/server/service-client/service-client.spec.ts",
+      "prefix": "service-client",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'service-client' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/server/service-client.ts",
+      "to": "apps/api/shared/src/server/service-client/service-client.ts",
+      "prefix": "service-client",
+      "dir": "apps/api/shared/src/server",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'service-client' has >=1 complete pair"
+    }
+  ]
+}

@@ -19,7 +19,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DnsProvider } from '@/core/access/fleet.resources'
-import { CloudflareAppService } from '@/modules/providers/dns/cloudflare/services/cloudflare-app.service'
+import { CloudflareAppService } from '@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service'
 
 /** A provider carries an API token: creating, patching or deleting one is an operational act. */
 const DNS_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']

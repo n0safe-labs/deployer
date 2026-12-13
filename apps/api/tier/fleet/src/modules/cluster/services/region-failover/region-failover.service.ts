@@ -11,7 +11,7 @@ import {
     type RegionPlacementPlan,
 } from '@deployer/swarm'
 
-import { RegionFailoverDecisionRepository } from '../repositories/region-failover-decision.repository'
+import { RegionFailoverDecisionRepository } from '../../repositories/region-failover-decision.repository'
 
 /** Where an operator finds the manual steps; planning never pretends to execute them. */
 export const REGION_FAILOVER_RUNBOOK = 'docs/feature-wave/B05-dr-runbook.md'

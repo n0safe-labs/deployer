@@ -12,7 +12,7 @@ import { RuntimeNotFound } from '../../../core/runtime.errors'
 import {
     ProjectRegistryCredentials,
     type ResolvedProjectRegistryCredential,
-} from '../project-registry-credentials'
+} from '../project-registry-credentials/project-registry-credentials'
 import {
     canonicalRepository,
     parseRepositoryIdentity,
@@ -23,7 +23,7 @@ import {
     tagOfImage,
     unavailableVulnerabilities,
     type ProjectRegistryTagDescriptor,
-} from '../project-registry-images.policy'
+} from '../project-registry-images/project-registry-images.policy'
 import { ProjectRegistryImageLedger } from '../repositories/project-registry-image-ledger.store'
 import { ProjectRegistryScanStore } from '../repositories/project-registry-scan.store'
 

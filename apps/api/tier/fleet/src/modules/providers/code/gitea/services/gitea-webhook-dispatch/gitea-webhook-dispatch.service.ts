@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -12,25 +12,25 @@ import {
     PreviewNaming,
 } from '@/core/ports/preview-policy.port'
 
-import { PreviewLifecycleEventService } from '../../github/events/preview-lifecycle-event.service'
+import { PreviewLifecycleEventService } from '../../../github/events/preview-lifecycle-event.service'
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
-} from '../../github/repositories/preview-environment.repository'
+} from '../../../github/repositories/preview-environment.repository'
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from '../../github/services/deployment-trigger.gateway'
+} from '../../../github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from '../../github/services/preview-provisioning.service'
+} from '../../../github/services/preview-provisioning/preview-provisioning.service'
 
 import {
     GiteaPreviewReporter,
     type GiteaPreviewOutcome,
     type GiteaPreviewReporterShape,
-} from './gitea-preview-reporter.service'
+} from '../gitea-preview-reporter/gitea-preview-reporter.service'
 
 /** The actions the preview lifecycle orchestrates. Others are acknowledged without side effects. */
 export type GiteaPrAction = 'open' | 'update' | 'reopen' | 'close' | 'merge'

@@ -3,16 +3,16 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 
-import { MeteringRepositoryPort } from './metering.ports'
+import { MeteringRepositoryPort } from '../metering.ports'
 import {
     MeteringCollector,
     meteringSleepDelayMs,
     volumeServiceId,
     volumeUsage,
     type MeteringCollectorShape,
-} from './services/metering-collector.service'
+} from './metering-collector.service'
 
-import type { MeteringRepositoryShape, MeteringSample } from './metering.types'
+import type { MeteringRepositoryShape, MeteringSample } from '../metering.types'
 
 const SERVICE = '22222222-2222-4222-8222-222222222222'
 const PROJECT = '11111111-1111-4111-8111-111111111111'

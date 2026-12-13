@@ -22,7 +22,7 @@ import {
     getSharedApiRuntimeContext,
     withDeploymentQueueWorkerDisabled,
 } from '@/e2e/runtime'
-import { DeploymentQueueLifecycle } from '@/modules/deployment/queue/deployment-queue-lifecycle.service'
+import { DeploymentQueueLifecycle } from '@/modules/deployment/queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 
 export type DeploymentQueueLifecyclePort = {
     enqueueQueueJob(

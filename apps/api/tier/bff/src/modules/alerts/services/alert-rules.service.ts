@@ -13,7 +13,7 @@ import type { AlertRuleStateRow } from '@deployer/shared/core/modules/notificati
 import {
     metricConditionProblems,
     type MetricCondition,
-} from '@deployer/shared/core/modules/notifications/alert-rules'
+} from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import {
     AlertRuleRepository,
     EVENT_REGISTRY,

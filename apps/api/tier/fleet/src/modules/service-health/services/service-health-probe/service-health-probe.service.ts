@@ -16,7 +16,7 @@ import {
     UnsafeNotificationTarget,
     type ResolvedTargetAddress,
     type TargetGuardOptions,
-} from '@deployer/shared/core/modules/notifications/ssrf'
+} from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import {
     isProbeableHost,
@@ -27,7 +27,7 @@ import {
     SERVICE_HEALTH_MAX_RETRIES,
     SERVICE_HEALTH_RESOLVE_TIMEOUT_MS,
     type ServiceHealthProbeMethod,
-} from '../service-health.model'
+} from '../../service-health.model'
 
 /**
  * The probe runner's one network boundary.

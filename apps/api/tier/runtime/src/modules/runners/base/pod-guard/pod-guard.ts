@@ -1,6 +1,6 @@
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type { RuntimeExecutionInput } from '../../runtime-runner.interface'
 
 /**
  * POD boundary: only the compose runner can start a primary container plus

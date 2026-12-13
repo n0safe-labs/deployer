@@ -34,7 +34,7 @@ import {
     normalizeBitbucketWorkspace,
     type BitbucketLastDelivery,
 } from '../repositories/bitbucket-apps.repository'
-import { BitbucketApi } from '../services/bitbucket-api.service'
+import { BitbucketApi } from '../services/bitbucket-api/bitbucket-api.service'
 
 /** An account stores a credential: changing one is platform-admin work, reading the catalog is operational. */
 const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']

@@ -14,7 +14,7 @@ import {
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
+import { PreviewTopologyService } from '@/modules/service/services/preview-topology/preview-topology.service'
 
 import {
     EnvVar,
@@ -26,15 +26,15 @@ import { requireProjectReads } from '@project/core/access/require-reads'
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
-import { DeploymentRuleService } from '../services/deployment-rule.service'
-import { EnvironmentStatusService } from '../services/environment-status.service'
-import { EnvironmentVariableService } from '../services/environment-variable.service'
+import { DeploymentRuleService } from '../services/deployment-rule/deployment-rule.service'
+import { EnvironmentStatusService } from '../services/environment-status/environment-status.service'
+import { EnvironmentVariableService } from '../services/environment-variable/environment-variable.service'
 import { ProjectNetworkService } from '../services/project-network.service'
-import { ProjectService } from '../services/project.service'
-import { VariableGroupService } from '../services/variable-group.service'
+import { ProjectService } from '../services/project/project.service'
+import { VariableGroupService } from '../services/variable-group/variable-group.service'
 
 /**
  * The project domain's oRPC surface.

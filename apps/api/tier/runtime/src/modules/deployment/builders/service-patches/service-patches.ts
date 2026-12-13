@@ -12,7 +12,7 @@ import {
     type ServicePatch,
 } from '@deployer/contracts-entities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
  * FEAT-046: apply a service's file overlays to the checked-out build context.

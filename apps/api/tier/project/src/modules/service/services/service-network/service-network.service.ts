@@ -14,7 +14,7 @@ import {
 } from '@deployer/project-contracts'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
-import { normalizeHost } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
+import { normalizeHost } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts'
 
 import {
     checkProvisionedRecord,
@@ -29,14 +29,14 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { attempt, refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
 
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
-import { ServiceStore } from '../repositories/service.repository'
+import { ServiceStore } from '../../repositories/service.repository'
 
 /** Validate a provider record type against the contract's full enum. */
 const recordTypeSchema = z.enum([

@@ -4,8 +4,8 @@ import path from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { isBuilderToolFailed } from '../builder-tool-failed.error'
-import { isBuilderUnavailable } from '../builder-unavailable.error'
+import { isBuilderToolFailed } from '../../builder-tool-failed.error'
+import { isBuilderUnavailable } from '../../builder-unavailable.error'
 
 import {
     TOOLCHAIN_LOG_TAIL_CHARS,

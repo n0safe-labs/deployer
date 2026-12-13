@@ -7,36 +7,36 @@
  */
 import { Context, Duration, Effect } from 'effect'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { resolveContainerImage } from '../base/container-image.guard'
-import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { resolveContainerImage } from '../../base/container-image.guard'
+import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
-} from '../base/service-healthcheck'
-import { resolveServicePort } from '../base/service-port'
+} from '../../base/service-healthcheck/service-healthcheck'
+import { resolveServicePort } from '../../base/service-port/service-port'
 import {
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
     sanitizeStartupCommand,
-} from '../docker/docker-runner.helpers'
-import { RunnerEnvPort } from '../runners.ports'
+} from '../../docker/docker-runner.helpers'
+import { RunnerEnvPort } from '../../runners.ports'
 
-import { NomadApiClient } from './nomad-api-client'
-import { resolveNomadClusterConfig } from './nomad-cluster-config'
+import { NomadApiClient } from '../nomad-api-client/nomad-api-client'
+import { resolveNomadClusterConfig } from '../nomad-cluster-config'
 import {
     buildNomadJob,
     nomadJobName,
     nomadRouteUrl,
     type NomadHealthCheck,
-} from './nomad-job'
+} from '../nomad-job/nomad-job'
 
 import type {
     DeploymentRuntimeRunner,
     RuntimeExecutionInput,
     RuntimeExecutionResult,
-} from '../runtime-runner.interface'
-import type { ServiceHealthCheckConfig } from '../runtime-runner.interface'
+} from '../../runtime-runner.interface'
+import type { ServiceHealthCheckConfig } from '../../runtime-runner.interface'
 
 const RUNNER_TYPE = 'nomad' as const
 

@@ -18,7 +18,7 @@ import type { DockerImageInspectStreamQueryInput } from '@deployer/runtime-contr
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
 
 import { DockerContainerMetricsStreamService } from '../../domains/containers/events/docker-container-metrics-stream.service'
-import { DockerContainerResolution } from '../../domains/containers/orchestration/docker-container-resolution'
+import { DockerContainerResolution } from '../../domains/containers/orchestration/docker-container-resolution/docker-container-resolution'
 import { DockerRepository } from '../../repositories/facade/docker.repository'
 
 import {
@@ -35,7 +35,7 @@ import {
     type RuntimeFastPathFilters,
 } from './runtime-event-filter'
 
-import type { DockerRuntimeEventsStreamShape } from '../events/docker-runtime-events-stream.service'
+import type { DockerRuntimeEventsStreamShape } from '../events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 
 export class DockerRuntimeStreamOrchestratorService {
     private static streamTraceSequence = 0

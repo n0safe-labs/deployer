@@ -20,7 +20,7 @@ import {
     type ContainerLinkedDeploymentRecord,
     type ContainerLinkedProjectRecord,
     type ContainerLinkedServiceRecord,
-} from './container-link-redaction'
+} from '../container-link-redaction/container-link-redaction'
 
 /** A linked deployment row also names the project it belongs to (through its service). */
 export type LinkedDeploymentRow = ContainerLinkedDeploymentRecord

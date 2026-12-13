@@ -16,8 +16,8 @@ import { Context, Effect, Option, Schedule } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { attempt } from '../../../core/effects'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     logRetentionCutoff,

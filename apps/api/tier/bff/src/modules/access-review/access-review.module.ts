@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'

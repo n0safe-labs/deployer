@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 import { meshNodeConfigureInput } from '@deployer/node-agent-contracts'
 
-import { AgentStore, agentStoreOver } from '../../../local/agent-store'
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { AgentStore, agentStoreOver } from '../../../../local/agent-store/agent-store'
+import { NodeIdentity } from '../../../mesh/services/node-identity.service'
 
 import { NodeState } from './node-state.service'
 

@@ -16,7 +16,7 @@ import {
     mapProcessState,
     parsePercent,
     parseTimestampedLogLine,
-} from './container-runtime-helpers'
+} from '../container-runtime-helpers/container-runtime-helpers'
 
 /** The prefix the engine puts on a followed stderr line (`DockerLogs.stream`). */
 export const STDERR_LOG_PREFIX = '[stderr] '

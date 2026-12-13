@@ -11,8 +11,8 @@ import {
 import {
     backupEncryptionSidecarSchema,
     unencryptedBackupEncryptionSidecar,
-} from '../../../core/backup/backup-encryption.rules'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+} from '../../../../core/backup/backup-encryption/backup-encryption.rules'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import type Docker from 'dockerode'
 

@@ -38,15 +38,15 @@ import {
 import {
     RuntimeDb,
     RuntimeDatabasePort,
-} from '../../../core/database/runtime-db'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { openBackup } from '../../database/backup.rules'
+} from '../../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { openBackup } from '../../../database/backup/backup.rules'
 import {
     databaseConnectionString,
     managedDatabaseServiceName,
-} from '../../database/managed-database.rules'
-import { ManagedDatabaseStore } from '../../database/repositories/managed-database.repository'
-import { ManagedDatabaseService } from '../../database/services/managed-database.service'
+} from '../../../database/managed-database/managed-database.rules'
+import { ManagedDatabaseStore } from '../../../database/repositories/managed-database.repository'
+import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
 
 import {
     isOwnedPreviewMode,

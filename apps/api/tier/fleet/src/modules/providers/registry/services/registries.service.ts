@@ -19,7 +19,7 @@ import type {
     UpdateRegistryInput,
 } from '@deployer/fleet-contracts'
 
-import { describeFailure } from '@/core/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 import {
     FleetConflict,
     FleetInvalid,

@@ -41,10 +41,10 @@ import {
     existsIn,
 } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectConflict } from '../domain/project.errors'
+import { ProjectConflict } from '../domain/project/project.errors'
 import { attempt, translateUniqueViolation } from '../project-effects'
 
 import {

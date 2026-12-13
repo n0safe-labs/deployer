@@ -14,7 +14,7 @@ import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/p
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
@@ -29,12 +29,12 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../domain/project/project.errors'
+import { ProjectStore } from '../../repositories/project.repository'
 
 import { ProjectServiceImpl } from './project.service'
 
-import type { ProjectStoreShape } from '../repositories/project.repository'
+import type { ProjectStoreShape } from '../../repositories/project.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { [K in keyof T]: Fn }

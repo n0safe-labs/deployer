@@ -53,19 +53,19 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import { ProjectService } from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
-import { ServiceService } from '@/modules/service/services/service.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import {
     TemplateStore,
     type TemplateStoreShape,
-} from '../repositories/template.repository'
+} from '../../repositories/template.repository'
 import {
     TemplateIncompatible,
     TemplateInstallCompensationFailed,
@@ -76,13 +76,13 @@ import {
     TemplateMigrationInvalid,
     TemplateMigrationKindMismatch,
     TemplateMigrationSourceMismatch,
-} from '../template.errors'
+} from '../../template.errors'
 
 import {
     TEMPLATE_CATALOGUE_BY_KEY,
     TEMPLATE_CATALOGUE_REVISION,
     TEMPLATE_CATALOGUE_VERSIONS,
-} from './template-catalogue'
+} from '../template-catalogue/template-catalogue'
 import {
     buildCompatibilityMatrix,
     latestTemplateVersions,
@@ -94,8 +94,8 @@ import {
     validateTemplateSemantic,
     validateTemplateSet,
     validateTemplateStructural,
-} from './template-rules'
-import { TEMPLATE_VERSION_MANIFESTS } from './template-version-manifests'
+} from '../template-rules/template-rules'
+import { TEMPLATE_VERSION_MANIFESTS } from '../template-version-manifests'
 
 import type { ContractRouterClient } from '@orpc/contract'
 

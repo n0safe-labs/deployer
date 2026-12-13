@@ -27,11 +27,11 @@ import {
     DOCKER_RUNTIME_ACTIVITY_RETENTION_SCHEDULER,
     startDockerRuntimeActivityRetentionScheduler,
 } from './events/docker-runtime-activity-retention.scheduler'
-import { DockerRuntimeEventsSourceService } from './events/docker-runtime-events-source.service'
+import { DockerRuntimeEventsSourceService } from './events/docker-runtime-events-source/docker-runtime-events-source.service'
 import {
     DockerRuntimeEventsStreamService,
     type DockerRuntimeEventsStreamShape,
-} from './events/docker-runtime-events-stream.service'
+} from './events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 import { DockerRuntimeMeshRelayService } from './mesh/docker-runtime-mesh-relay.service'
 import { DockerRuntimeStreamOrchestratorService } from './runtime/docker-runtime-stream-orchestrator.service'
 

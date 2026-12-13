@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 
-import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+import { RuntimeNotFound } from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
 import { ManagedDatabaseService } from './managed-database.service'
 

@@ -2,11 +2,11 @@ import { Context, Effect } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
-import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
+import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@identity/core/database/database.port'
-import { actorFromCurrent } from '@identity/core/utils/actor.utils'
-import { AuditService } from '@identity/modules/audit/audit.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
+import { AuditService } from '@identity/modules/audit/audit/audit.service'
 
 import {
     ScimTokenRepository,

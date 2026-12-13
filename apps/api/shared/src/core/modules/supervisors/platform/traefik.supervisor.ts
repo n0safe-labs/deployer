@@ -18,7 +18,7 @@ import {
 
 import { EnvService } from '../../../../config/env/env.module'
 import { ClusterSettings } from '../../mesh-node/cluster-settings'
-import { HostnameService } from '../../platform-ingress/services/hostname.service'
+import { HostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import { buildNodeDoors } from '../../platform-ingress/services/ingress-doors'
 import {
     deriveIngressProviderToken,
@@ -29,7 +29,7 @@ import {
 import {
     LANE_ENTRYPOINTS,
     TRAEFIK_ACME_RESOLVER,
-} from '../../platform-ingress/services/lane-traefik-config'
+} from '../../platform-ingress/services/lane-traefik-config/lane-traefik-config'
 import { PlatformConfigService } from '../../platform-ingress/services/platform-config.service'
 import {
     PLATFORM_WEB_INTERNAL_PORT,
@@ -45,9 +45,9 @@ import {
 import type { EdgeProviderRegistryShape } from '../../edge/edge-provider.registry'
 import type { ManagedServicesShape } from '../../managed-services'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
-import type { PlatformWebTargetServiceShape } from '../../platform-ingress/services/platform-web-target.service'
+import type { PlatformWebTargetServiceShape } from '../../platform-ingress/services/platform-web-target/platform-web-target.service'
 
 export { PLATFORM_INGRESS_SUPERVISOR_ID }
 

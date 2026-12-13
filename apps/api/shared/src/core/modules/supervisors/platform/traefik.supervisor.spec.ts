@@ -31,7 +31,7 @@ import {
     testEdgeRegistry,
 } from '../../edge/testing/edge-registry.fixture'
 import { ManagedServices } from '../../managed-services'
-import { EnvHostnameService } from '../../platform-ingress/services/hostname.service'
+import { EnvHostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import { deriveIngressProviderToken } from '../../platform-ingress/services/ingress-provider-token'
 import { harness, testBus } from '../supervisor-test-harness'
 
@@ -39,9 +39,9 @@ import { makeTraefikRegistration } from './traefik.supervisor'
 
 import type { EnvService } from '../../../../config/env/env.module'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
-import type { PlatformWebTargetServiceShape } from '../../platform-ingress/services/platform-web-target.service'
+import type { PlatformWebTargetServiceShape } from '../../platform-ingress/services/platform-web-target/platform-web-target.service'
 
 /**
  * The ingress is one GLOBAL swarm service with one entrypoint per lane. These tests

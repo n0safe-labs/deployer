@@ -28,7 +28,7 @@ import type {
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../../core/database/runtime-db'
+} from '../../../../../core/database/runtime-db'
 
 import { DockerCleanupDisk } from './docker-cleanup.disk'
 import {

@@ -10,8 +10,8 @@ import { DockerEngine, type DockerError } from '@deployer/docker'
 import {
     buildContainerInspectDetail,
     layerFallbackCandidates,
-} from './container-inspect-detail'
-import { extractRootFsLayers } from './container-inspect-reading'
+} from '../container-inspect-detail/container-inspect-detail'
+import { extractRootFsLayers } from '../container-inspect-reading/container-inspect-reading'
 
 /** The engine could not describe this container (it is gone, or the engine refused). */
 export class ContainerNotFound extends Data.TaggedError('ContainerNotFound')<{

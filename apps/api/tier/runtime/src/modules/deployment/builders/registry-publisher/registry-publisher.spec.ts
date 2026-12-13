@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerUnavailable } from '@deployer/docker'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import {
     RegistryPublisher,
     type ReleaseArtifactRecorder,
 } from './registry-publisher'
 
-import type { RegistryPushConfig } from './registry-config'
+import type { RegistryPushConfig } from '../registry-config'
 
 const config: RegistryPushConfig = {
     prefix: 'ghcr.io/acme',

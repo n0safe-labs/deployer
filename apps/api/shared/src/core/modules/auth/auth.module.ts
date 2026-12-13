@@ -12,7 +12,7 @@ import { apikey, passkey } from '@deployer/schema/global/identity/index'
 import { createBetterAuth } from '../../../config/auth/auth'
 import { loadSsoProviders } from '../../../config/auth/sso'
 import { EnvModule, EnvService } from '../../../config/env/env.module'
-import { accessPolicy } from '../../authz/access-policy'
+import { accessPolicy } from '../../authz/access-policy/access-policy'
 import { GLOBAL_DATABASE_CONNECTION } from '../database/database-connection'
 
 import {

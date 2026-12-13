@@ -17,7 +17,6 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-import { DatabasePortModule } from '@identity/core/database/database.module'
 import { reportDenial } from '@identity/core/orpc/denial'
 
 import { AnalyticsDomainModule } from './modules/analytics/analytics.module'
@@ -93,7 +92,6 @@ export class IdentityServiceModule extends createModuleContext({
 
         EffectRuntimeModule,
 
-        DatabasePortModule,
         UserDomainModule,
         PushDomainModule,
         AnalyticsDomainModule,

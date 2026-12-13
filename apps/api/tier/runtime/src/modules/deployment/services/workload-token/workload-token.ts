@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
  * The claims a workload token carries, in the exact JSON field order the

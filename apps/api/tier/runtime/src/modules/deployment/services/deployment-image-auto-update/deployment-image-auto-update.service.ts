@@ -13,16 +13,16 @@ import {
 import { imageDigestFromReference } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { RuntimeNotFound } from '../../../core/runtime.errors'
+import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import {
     DeploymentRepositoryPort,
     ImageAutoUpdateDeploymentsPort,
-} from '../deployment.ports'
+} from '../../ports/deployment.ports'
 
-import { RegistryImageDigest } from './registry-image-digest.service'
+import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
-import type { RegistryImageDigestRequirements } from './registry-image-digest.service'
-import type { ImageAutoUpdateCandidate } from '../repositories/deployment.repository'
+import type { RegistryImageDigestRequirements } from '../registry-image-digest/registry-image-digest.service'
+import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
 
 /**
  * FEAT-069: the per-service prebuilt-image auto-updater.

@@ -9,16 +9,16 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { refuse } from '../project-effects'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../domain/project/project.errors'
+import { refuse } from '../../project-effects'
+import { ProjectStore } from '../../repositories/project.repository'
 import {
     VariableGroupStore,
     type VariableGroupAggregate,
     type VariableGroupVariableWrite,
-} from '../repositories/variable-group.repository'
+} from '../../repositories/variable-group.repository'
 
-import { assertProjectAccess } from './project-access'
+import { assertProjectAccess } from '../project-access'
 
 function visibleTo(aggregate: VariableGroupAggregate, projectId: string) {
     // A NULL owner is a platform-global group: readable (and attachable) by

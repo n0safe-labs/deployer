@@ -7,7 +7,7 @@ import {
 } from '@deployer/platform-supervisors'
 
 import { EnvService } from '../../../../config/env/env.module'
-import { HostnameService } from '../../platform-ingress/services/hostname.service'
+import { HostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import {
     MANAGED_WEB_CONTAINER_BASE_NAME,
     platformTraefikContainerName,

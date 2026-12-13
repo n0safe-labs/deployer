@@ -7,15 +7,15 @@ import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     granularityFor,
     looksLikeId,
     summarizeBuckets,
     topFailureReasons,
-} from '../release-mappers'
+} from '../release-mappers/release-mappers'
 import { resolveEach } from '../release-names'
-import { ReleasesClientsPort } from '../releases.ports'
+import { ReleasesClientsPort } from '../releases.clients.port'
 
 /** The services a breakdown names at most; the long tail is the caller's to fold. */
 const BREAKDOWN_LIMIT = 10

@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ServiceHealthView } from '@deployer/bff-contracts'
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import { ServiceHealthHistoryRepository } from '../repositories/service-health-history.repository'
-import { ServiceHealthClientsPort } from '../service-health.ports'
+import { ServiceHealthClientsPort } from '../service-health.clients.port'
 
 import { ServiceHealthService } from './service-health.service'
 
-import type { ScreenReadServiceShape } from '../../shared/services/screen-read.service'
+import type { ScreenReadServiceShape } from '../../../shared/screen-read/services/screen-read.service'
 import type { ServiceHealthHistorySnapshot } from '../service-health-history.model'
 
 const SERVICE_ID = 'ea51d504-a0c0-46a7-a855-3a96ce52b854'

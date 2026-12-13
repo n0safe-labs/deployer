@@ -9,7 +9,7 @@ import type { ServiceListInput } from '@deployer/project-contracts'
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
 import {
     ProjectsReadService,
@@ -18,7 +18,7 @@ import {
 import {
     ScreenReadService,
     type ScreenReadServiceShape,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 
 import { ServiceListService } from './service-list.service'
 

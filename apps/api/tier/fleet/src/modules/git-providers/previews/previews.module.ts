@@ -39,7 +39,7 @@ import { PublicAccessPointService } from '@deployer/shared/core/modules/reachabi
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { GitHub, type GitHubShape } from '@/core/ports/github.port'
@@ -50,9 +50,9 @@ import { GitProviderConnectionsStore } from '@/modules/git-providers/repositorie
 import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,
-} from '@/modules/git-providers/services/git-provider-client.registry'
+} from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
 import { PreviewEnvironmentStore } from '@/modules/providers/code/github/repositories/preview-environment.repository'
-import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger.gateway'
+import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
 import { GitProviderWebhooksController } from './controllers/git-provider-webhooks.controller'
@@ -65,19 +65,19 @@ import {
     PullRequestPreviewsStore,
     type PullRequestPreviewsStoreShape,
 } from './repositories/pull-request-previews.repository'
-import { PreviewLifecycleService } from './services/preview-lifecycle.service'
+import { PreviewLifecycleService } from './services/preview-lifecycle/preview-lifecycle.service'
 import {
     registerPreviewStatusConsumer,
     PREVIEW_STATUS_CONSUMER_NAME,
-} from './services/preview-status.consumer'
+} from './services/preview-status/preview-status.consumer'
 import {
     PreviewStatusService,
     type PreviewStatusServiceShape,
-} from './services/preview-status.service'
+} from './services/preview-status/preview-status.service'
 import {
     PREVIEW_TTL_SWEEP_LIMIT,
     PreviewTtlService,
-} from './services/preview-ttl.service'
+} from './services/preview-ttl/preview-ttl.service'
 
 import type { Context } from 'effect'
 

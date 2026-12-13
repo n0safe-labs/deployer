@@ -45,14 +45,14 @@ import {
     type ProjectsWriteServiceShape,
 } from '../../projects/services/projects-write.service'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import {
     ServiceRuntimeEnvironmentNotComparableError,
     ServiceRuntimeNoSuccessfulReleaseError,
     ServiceRuntimeProductionSleepRefusedError,
     ServiceRuntimeSleepTargetRequiredError,
 } from '../service-runtime.errors'
-import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
+import { ServiceRuntimeClientsPort } from '../service-runtime.clients.port'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)

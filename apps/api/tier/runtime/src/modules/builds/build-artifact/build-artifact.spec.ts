@@ -10,7 +10,7 @@ import {
     provenanceDocumentSha256,
     provenanceManualCommand,
     sbomManualCommand,
-} from './build-provenance'
+} from '../build-provenance'
 import {
     buildArtifactDigestDecision,
     missingBuildDigestReason,

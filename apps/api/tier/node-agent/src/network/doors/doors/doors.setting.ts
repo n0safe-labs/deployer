@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 import z from 'zod/v4'
 
-import { resolveDoorImage } from '../../config/node-agent.env'
+import { resolveDoorImage } from '../../../config/node-agent.env'
 
 import type { NodeDoorsSetting } from './doors.types'
 

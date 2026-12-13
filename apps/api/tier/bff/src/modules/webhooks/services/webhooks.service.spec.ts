@@ -10,7 +10,7 @@ import type {
 } from '@deployer/bff-contracts/modules/webhooks'
 import { webhooksContract } from '@deployer/bff-contracts/modules/webhooks'
 
-import { WebhooksClientsPort } from '../webhooks.ports'
+import { WebhooksClientsPort } from '../webhooks.clients.port'
 
 import { WebhooksService } from './webhooks.service'
 

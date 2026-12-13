@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readCloudNodeConfig } from '../cloud-node.config'
+import { readCloudNodeConfig } from '../../cloud-node.config'
 
 import { buildCloudInit, CloudInitIncomplete } from './cloud-init'
 

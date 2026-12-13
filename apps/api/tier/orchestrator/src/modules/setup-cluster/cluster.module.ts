@@ -27,7 +27,7 @@ import {
 } from '@deployer/swarm'
 
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 

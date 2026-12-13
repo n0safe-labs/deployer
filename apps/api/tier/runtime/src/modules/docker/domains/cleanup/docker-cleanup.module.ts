@@ -7,16 +7,16 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 
 import { DockerRepositoriesModule } from '../../repositories/docker-repositories.module'
 
-import { DockerCleanupDisk } from './docker-cleanup.disk'
-import { DockerCleanupEngine } from './docker-cleanup.engine'
-import { DockerCleanupRunsStore } from './docker-cleanup.history'
-import { DockerCleanupPolicyStore } from './docker-cleanup.policy.store'
-import { DockerCleanupProtectedResources } from './docker-cleanup.protected-resources'
+import { DockerCleanupDisk } from './docker-cleanup/docker-cleanup.disk'
+import { DockerCleanupEngine } from './docker-cleanup/docker-cleanup.engine'
+import { DockerCleanupRunsStore } from './docker-cleanup/docker-cleanup.history'
+import { DockerCleanupPolicyStore } from './docker-cleanup/docker-cleanup.policy.store'
+import { DockerCleanupProtectedResources } from './docker-cleanup/docker-cleanup.protected-resources'
 import {
     DOCKER_CLEANUP_SCHEDULER,
     startDockerCleanupScheduler,
-} from './docker-cleanup.scheduler'
-import { DockerCleanup } from './docker-cleanup.service'
+} from './docker-cleanup/docker-cleanup.scheduler'
+import { DockerCleanup } from './docker-cleanup/docker-cleanup.service'
 
 /**
  * FEAT-051 — node-wide Docker cleanup.

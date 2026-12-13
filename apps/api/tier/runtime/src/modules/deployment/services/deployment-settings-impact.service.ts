@@ -3,12 +3,12 @@ import { Context, Effect } from 'effect'
 import type { PlatformRole } from '@deployer/auth'
 import type { ImpactItem } from '@deployer/capabilities'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../ports/deployment.ports'
 
-import { DeploymentService } from './deployment.service'
-import { planSettingsImpact } from './settings-impact'
+import { DeploymentService } from './deployment/deployment.service'
+import { planSettingsImpact } from './settings-impact/settings-impact'
 
 export type DeploymentSettingsImpactShape = {
     readonly plan: (input: {

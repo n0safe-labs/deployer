@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { GroupStore } from '../repositories/group.repository'
+import { GroupStore } from '../../repositories/group.repository'
 
 import { GroupSettingsService } from './group-settings.service'
 

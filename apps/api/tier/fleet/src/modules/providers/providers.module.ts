@@ -11,8 +11,8 @@
  *       custom/      services/custom-source-provider.service.ts
  *       upload/      services/upload-source-provider.service.ts + upload-bundle-registry.service.ts
  *     dns/           DNS providers (cloudflare, route53, ...)
- *       shared/      dns-provider.interface.ts + registry + controllers/dns-providers.controller.ts (generic CRUD)
  *       cloudflare/  controllers/cloudflare.controller.ts + services/*
+ *   shared/dns/      dns-provider.interface.ts + registry + controllers/dns-providers.controller.ts (generic CRUD, at src/shared/dns/)
  *     edge/          EDGE providers that need an account (the public lane's plugins)
  *       cloudflare-tunnel/  registers itself into the core EdgeProviderRegistry
  *                           (the account-free `direct` edge is built into core/modules/edge)
@@ -47,13 +47,13 @@ import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/g
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { EdgeProviders } from '@/core/ports/edge-providers.port'
@@ -77,10 +77,10 @@ import { GiteaAppsController } from './code/gitea/controllers/gitea-account.cont
 import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
 import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
 import { GiteaAppsStore } from './code/gitea/repositories/gitea-apps.repository'
-import { GiteaApi } from './code/gitea/services/gitea-api.service'
-import { GiteaPreviewReporter } from './code/gitea/services/gitea-preview-reporter.service'
+import { GiteaApi } from './code/gitea/services/gitea-api/gitea-api.service'
+import { GiteaPreviewReporter } from './code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service'
 import { GiteaSourceProviderService } from './code/gitea/services/gitea-source-provider.service'
-import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch.service'
+import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service'
 import { GitHubAppsController } from './code/github/controllers/github-account.controller'
 import { GithubDeploymentRulesController } from './code/github/controllers/github-deployment-rules.controller'
 import { GithubWebhooksController } from './code/github/controllers/github.webhooks.controller'
@@ -91,36 +91,36 @@ import {
 } from './code/github/events/preview-lifecycle-event.service'
 import { GithubAppsStore } from './code/github/repositories/github-apps.repository'
 import { PreviewEnvironmentStore } from './code/github/repositories/preview-environment.repository'
-import { DeploymentTriggerGateway } from './code/github/services/deployment-trigger.gateway'
-import { GithubDeploymentRuleService } from './code/github/services/github-deployment-rule.service'
+import { DeploymentTriggerGateway } from './code/github/services/deployment-trigger/deployment-trigger.gateway'
+import { GithubDeploymentRuleService } from './code/github/services/github-deployment-rule/github-deployment-rule.service'
 import { GithubPreviewReporter } from './code/github/services/github-preview-reporter.service'
 import { GithubSourceProviderService } from './code/github/services/github-source-provider.service'
-import { GithubWebhookDispatchService } from './code/github/services/github-webhook-dispatch.service'
-import { PreviewProvisioningService } from './code/github/services/preview-provisioning.service'
+import { GithubWebhookDispatchService } from './code/github/services/github-webhook-dispatch/github-webhook-dispatch.service'
+import { PreviewProvisioningService } from './code/github/services/preview-provisioning/preview-provisioning.service'
 import {
     PREVIEW_TTL_CLEANUP,
     PreviewTtlCleanupService,
     startPreviewTtlCleanup,
-} from './code/github/services/preview-ttl-cleanup.service'
-import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
+} from './code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service'
+import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency/webhook-idempotency.service'
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
 import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
-import { GitlabPreviewReporter } from './code/gitlab/services/gitlab-preview-reporter.service'
+import { GitlabPreviewReporter } from './code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service'
 import { GitlabSourceProviderService } from './code/gitlab/services/gitlab-source-provider.service'
-import { GitlabWebhookDispatchService } from './code/gitlab/services/gitlab-webhook-dispatch.service'
+import { GitlabWebhookDispatchService } from './code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service'
 import { CodeProviderRegistryService } from './code/shared/code-provider-registry.service'
 import { UploadBundleRegistryService } from './code/upload/services/upload-bundle-registry.service'
 import { UploadSourceProviderService } from './code/upload/services/upload-source-provider.service'
 import { CloudflareController } from './dns/cloudflare/controllers/cloudflare.controller'
-import { CloudflareAppService } from './dns/cloudflare/services/cloudflare-app.service'
-import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudflare-dns-provider.service'
-import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain.service'
-import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel.service'
+import { CloudflareAppService } from './dns/cloudflare/services/cloudflare-app/cloudflare-app.service'
+import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service'
+import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service'
+import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 import { Route53DnsProviderService } from './dns/route53/services/route53-dns-provider.service'
-import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
-import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
-import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
+import { DnsProvidersController } from '../../shared/dns/controllers/dns-providers.controller'
+import { DnsProviderRegistryService } from '../../shared/dns/dns-provider-registry.service'
+import { DnsProvidersStore } from '../../shared/dns/repositories/dns-providers.repository'
 import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
 import {
     CloudflareTunnelEdge,

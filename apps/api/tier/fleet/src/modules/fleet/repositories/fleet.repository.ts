@@ -11,7 +11,7 @@ import {
 } from '@deployer/schema/global/fleet/cluster'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 /**
  * FleetRepository — the data-access layer for the cluster fleet model

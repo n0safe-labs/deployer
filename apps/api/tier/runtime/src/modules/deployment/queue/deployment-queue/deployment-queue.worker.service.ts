@@ -45,65 +45,65 @@ import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { BuildServerSelector } from '../../build-servers/build-server.selector'
-import { BuildServerConfigStore } from '../../build-servers/build-server.store'
-import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
-import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
-import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
-import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
-import { createBuildOutputLogSink } from '../builders/build-output.log'
-import { BuilderRegistry } from '../builders/builder-registry.service'
+} from '../../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { BuildServerSelector } from '../../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
+import { BitbucketCredentials } from '../../../providers/code/bitbucket/services/bitbucket-credentials.service'
+import { GiteaCredentials } from '../../../providers/code/gitea/services/gitea-credentials.service'
+import { GithubCredentials } from '../../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../../providers/code/gitlab/services/gitlab-credentials.service'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
+import { createBuildOutputLogSink } from '../../builders/build-output/build-output.log'
+import { BuilderRegistry } from '../../builders/builder-registry/builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
     BuildCacheProbePort,
-} from '../builders/builders.ports'
+} from '../../builders/builders.ports'
 import {
     DeploymentArtifactBuilder,
     type DeploymentArtifactBuilderRequirements,
     type DeploymentArtifactBuilderShape,
-} from '../builders/deployment-artifact-builder.service'
+} from '../../builders/deployment-artifact-builder/deployment-artifact-builder.service'
 import {
     DeploymentRepositoryPort,
     type QueueDeploymentsPort,
-} from '../deployment.ports'
+} from '../../ports/deployment.ports'
 import {
     TERMINAL_DEPLOYMENT_STATUSES,
     type DeploymentRepository,
-} from '../repositories/deployment.repository'
+} from '../../repositories/deployment.repository'
 import {
     isEnvironmentReference,
     legacyEnvironmentValues,
-} from '../services/environment-references'
+} from '../../services/environment-references/environment-references'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
-} from '../storage/base/storage-provider.interface'
+} from '../../storage/base/storage-provider.interface'
 
 import {
     evaluateComposeReviewGate,
     type ComposeReviewGateRow,
-} from './compose-review.gate'
-import { DeploymentJobConflict } from './deployment-job-ledger'
+} from '../compose-review/compose-review.gate'
+import { DeploymentJobConflict } from '../deployment-job-ledger/deployment-job-ledger'
 import {
     resolveGlobalConcurrency,
     resolveProjectConcurrencyLimit,
-} from './deployment-queue-concurrency'
+} from '../deployment-queue-concurrency/deployment-queue-concurrency'
 import {
     classifyDeploymentFailure,
     deploymentRetryPolicyFor,
     retryDelayMs,
-} from './deployment-queue-policy'
-import { evaluateReleaseRollbackGate } from './release-rollback.gate'
-import { JobRunner } from './worker/job-runner'
+} from '../deployment-queue-policy/deployment-queue-policy'
+import { evaluateReleaseRollbackGate } from '../release-rollback/release-rollback.gate'
+import { JobRunner } from '../worker/job-runner'
 
-import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
-import type { BuilderSelection } from '../builders/detect/builder-detection'
-import type { AppliedServicePatch } from '../builders/service-patches'
-import type { DeploymentEventService } from '../events/deployment-event.service'
+import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import type { BuilderSelection } from '../../builders/detect/builder-detection'
+import type { AppliedServicePatch } from '../../builders/service-patches/service-patches'
+import type { DeploymentEventService } from '../../events/deployment-event.service'
 
 type ClaimedJob = {
     readonly id: string

@@ -9,7 +9,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Node } from '../../../core/access/fleet.resources'
-import { FleetService } from '../services/fleet.service'
+import { FleetService } from '../services/fleet/fleet.service'
 
 /**
  * Fleet Controller — implements the `nodes.*` ORPC contract.

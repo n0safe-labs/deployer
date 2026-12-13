@@ -24,15 +24,15 @@ import type { GroupTreeView } from '@deployer/project-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
-import { failedSources } from '../../inbox/inbox-items'
-import { IncidentService } from '../../inbox/services/incident.service'
+import { failedSources } from '../../inbox/inbox-items/inbox-items'
+import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     StatusPageIncidentNotFoundError,
     StatusPageNotFoundError,
@@ -65,7 +65,7 @@ import {
     tokenMatchesHash,
 } from '../status-page.tokens'
 
-import type { AttentionClientsPort } from '../../attention/attention.ports'
+import type { AttentionClientsPort } from '../../attention/attention.clients.port'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
 import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 

@@ -14,7 +14,7 @@ import { Context, Effect } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { attempt } from '@/core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     FleetConflict,
     FleetInvalid,
@@ -25,13 +25,13 @@ import {
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
-} from './cloudflare-app.service'
+} from '../cloudflare-app/cloudflare-app.service'
 import {
     buildRecordCreateParams,
     buildRecordUpdateParams,
     toDnsRecordShape,
     type SupportedRecordType,
-} from './cloudflare.helpers'
+} from '../cloudflare.helpers'
 
 import type {
     CreateDnsRecordInput,
@@ -39,7 +39,7 @@ import type {
     DnsProviderRecord,
     DnsProviderZone,
     UpdateDnsRecordInput,
-} from '../../shared/dns-provider.interface'
+} from '../../../../../../shared/dns/dns-provider.interface'
 
 const PROVIDER_TYPE = 'cloudflare'
 

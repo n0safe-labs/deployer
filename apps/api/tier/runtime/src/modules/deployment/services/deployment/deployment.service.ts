@@ -95,9 +95,9 @@ import {
     type NotificationControlRepositoryShape,
 } from '@deployer/shared/core/modules/notifications/index'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     DeploymentRefused,
     RuntimeConflict,
@@ -105,30 +105,30 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
     RuntimeQuotaExceeded,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 import {
     evaluateDeploymentQuota,
     projectQuotaFromSettings,
-} from '../../metering/quota.policy'
-import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
-import { deploymentTimeout } from '../deployment-timeout.error'
+} from '../../../metering/quota.policy'
+import { DEFAULT_UPLOADS_DIR } from '../../../providers/code/upload/services/upload-bundle-registry.service'
+import { deploymentTimeout } from '../../deployment-timeout.error'
 import {
     clampLogText,
     formatLogLine,
     MAX_LOG_DOWNLOAD_BYTES,
-} from '../log-limits'
+} from '../../log-limits'
 import {
     DEPLOYMENT_RETRY_POLICIES,
     deploymentRetryPolicyFor,
     deployTimeoutMsFromContext,
     resolveDeployTimeoutMs,
-} from '../queue/deployment-queue-policy'
-import { evaluateDeploymentAttemptPolicy } from '../triggers/release-policy.gate'
+} from '../../queue/deployment-queue-policy/deployment-queue-policy'
+import { evaluateDeploymentAttemptPolicy } from '../../triggers/release-policy/release-policy.gate'
 
 import {
     approvalLedgerState,
     recordApprovalVote,
-} from './deployment-approval.ledger'
+} from '../deployment-approval/deployment-approval.ledger'
 import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
     approvalDecisionProblem,
@@ -140,17 +140,17 @@ import {
     isApprovalExpired,
     isApprovalExpiringSoon,
     resolveDeploymentApprovalPolicy,
-} from './deployment-approval.policy'
+} from '../deployment-approval/deployment-approval.policy'
 import {
     planDeploymentCascade,
     type CascadeDependencyEdge,
-} from './deployment-cascade.policy'
-import { evaluateFreezePolicy } from './deployment-freeze.policy'
+} from '../deployment-cascade/deployment-cascade.policy'
+import { evaluateFreezePolicy } from '../deployment-freeze/deployment-freeze.policy'
 import {
     evaluateDeploymentReleaseGuard,
     releaseGuardMetadata,
     type DeploymentReleaseGuard,
-} from './deployment-release-guard.policy'
+} from '../deployment-release-guard/deployment-release-guard.policy'
 import {
     applyResolvedExecutionRules,
     buildReleaseManifest,
@@ -159,40 +159,40 @@ import {
     hashEnvironmentVariables,
     resolveBuildInputs,
     resolveDeploymentRequest,
-} from './deployment-request-resolution'
+} from '../deployment-request-resolution/deployment-request-resolution'
 import {
     buildDeploymentPassport,
     verifyDeploymentManifest,
     type DeploymentManifestVerification,
-} from './deployment-manifest'
+} from '../deployment-manifest/deployment-manifest'
 import {
     DeploymentManifestForeign,
     DeploymentManifestMissing,
     DeploymentManifestTampered,
-} from './deployment-manifest.errors'
+} from '../deployment-manifest/deployment-manifest.errors'
 import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
-} from './deployment-trigger.policy'
-import { dynamicEnvironmentValues } from './dynamic-environment'
+} from '../deployment-trigger/deployment-trigger.policy'
+import { dynamicEnvironmentValues } from '../dynamic-environment/dynamic-environment'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
     referencedQueueJobPayload,
-} from './environment-references'
+} from '../environment-references/environment-references'
 import {
     resolveBuiltinVariables,
     UnresolvedBuiltinVariable,
-} from './environment-url-references'
+} from '../environment-url-references/environment-url-references'
 import {
     assertPreviewForkAllowed,
     previewEnvironmentOverlay,
     resolvePreviewEnvironmentPolicy,
-} from './preview-environment.policy'
+} from '../preview-environment/preview-environment.policy'
 import {
     PreviewDatabaseService,
     type PreviewDatabaseResource,
-} from './preview-run.database'
+} from '../preview-run/preview-run.database'
 import {
     assertPreviewRunSafe,
     injectPreviewLinks,
@@ -202,25 +202,25 @@ import {
     previewResourceName,
     type PreviewRunDependency,
     type PreviewRunPlan,
-} from './preview-run.plan'
-import { PreviewTeardownService } from './preview-teardown.service'
-import { decidePromotion } from './promotion-decision'
-import { resolveSecretEnvironment } from './secret-environment'
+} from '../preview-run/preview-run.plan'
+import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
+import { decidePromotion } from '../promotion-decision/promotion-decision'
+import { resolveSecretEnvironment } from '../secret-environment/secret-environment'
 import {
     resolveDeploymentDryRun,
     type DeploymentDryRunLiveRelease,
-} from './settings-impact'
-import { applySettingsToSavedService } from './settings-to-service-config'
+} from '../settings-impact/settings-impact'
+import { applySettingsToSavedService } from '../settings-to-service-config/settings-to-service-config'
 
-import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
-import type { UploadBundleRegistryShape } from '../../providers/code/upload/services/upload-bundle-registry.service'
-import type { DeploymentRepositoryPort } from '../deployment.ports'
-import type { DeploymentExecutionWorkflowShape } from './deployment-execution-workflow.service'
-import type { DeploymentEventService } from '../events/deployment-event.service'
-import type { DeploymentQueueLifecycleShape } from '../queue/deployment-queue-lifecycle.service'
-import type { DeploymentRunRepositoryShape } from '../repositories/deployment-run.repository'
-import type { StoragePolicyResolverRegistryShape } from '../storage/policy/storage-policy-resolver-registry.service'
-import type { StorageProviderRegistryShape } from '../storage/storage-provider-registry.service'
+import type { CodeProviderRegistryShape } from '../../../providers/code/shared/code-provider-registry.service'
+import type { UploadBundleRegistryShape } from '../../../providers/code/upload/services/upload-bundle-registry.service'
+import type { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import type { DeploymentExecutionWorkflowShape } from '../deployment-execution-workflow/deployment-execution-workflow.service'
+import type { DeploymentEventService } from '../../events/deployment-event.service'
+import type { DeploymentQueueLifecycleShape } from '../../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import type { DeploymentRunRepositoryShape } from '../../repositories/deployment-run.repository'
+import type { StoragePolicyResolverRegistryShape } from '../../storage/policy/storage-policy-resolver-registry.service'
+import type { StorageProviderRegistryShape } from '../../storage/storage-provider-registry.service'
 
 const CANCELLABLE_STATUSES = [
     'pending',

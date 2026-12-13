@@ -22,11 +22,11 @@ const RUNTIME_ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** Every file the monolith's deployment module had, relative to `deployment/`. */
 const MONOLITH_FILES = [
     'builders/base/builder-strategy.interface.ts',
-    'builders/builder-registry.service.ts',
-    'builders/deployment-artifact-builder.service.spec.ts',
-    'builders/deployment-artifact-builder.service.ts',
+    'builders/builder-registry/builder-registry.service.ts',
+    'builders/deployment-artifact-builder/deployment-artifact-builder.service.spec.ts',
+    'builders/deployment-artifact-builder/deployment-artifact-builder.service.ts',
     'builders/strategies/buildpack-family-builder.strategy.ts',
-    'builders/strategies/docker-compose-builder.strategy.ts',
+    'builders/strategies/docker-compose-builder/docker-compose-builder.strategy.ts',
     'builders/strategies/dockerfile-builder.strategy.ts',
     'controllers/deployment.controller.spec.ts',
     'controllers/deployment.controller.ts',
@@ -48,18 +48,18 @@ const MONOLITH_FILES = [
     'preview/preview-env-overlay.service.ts',
     'queue/deployment-queue-event.contracts.ts',
     'queue/deployment-queue-event.service.ts',
-    'queue/deployment-queue-lifecycle.service.spec.ts',
-    'queue/deployment-queue-lifecycle.service.ts',
-    'queue/deployment-queue-reconciliation.service.spec.ts',
-    'queue/deployment-queue-reconciliation.service.ts',
-    'queue/deployment-queue.worker.service.spec.ts',
-    'queue/deployment-queue.worker.service.ts',
+    'queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.spec.ts',
+    'queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.ts',
+    'queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.spec.ts',
+    'queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.ts',
+    'queue/deployment-queue/deployment-queue.worker.service.spec.ts',
+    'queue/deployment-queue/deployment-queue.worker.service.ts',
     'repositories/deployment.repository.ts',
     'services/container-link.service.ts',
-    'services/deployment-execution-workflow.service.spec.ts',
-    'services/deployment-execution-workflow.service.ts',
-    'services/deployment.service.spec.ts',
-    'services/deployment.service.ts',
+    'services/deployment-execution-workflow/deployment-execution-workflow.service.spec.ts',
+    'services/deployment-execution-workflow/deployment-execution-workflow.service.ts',
+    'services/deployment/deployment.service.spec.ts',
+    'services/deployment/deployment.service.ts',
     'services/preview-cleanup-policy.service.spec.ts',
     'services/preview-naming.service.spec.ts',
     'storage/base/storage-policy-resolver.interface.ts',
@@ -82,9 +82,9 @@ const MONOLITH_FILES = [
     'storage/volume/volume-storage-provider.service.ts',
     'triggers/api-trigger.source.ts',
     'triggers/base/deployment-trigger-source.interface.ts',
-    'triggers/deployment-trigger-registry.service.spec.ts',
-    'triggers/deployment-trigger-registry.service.ts',
-    'triggers/github-push-trigger.source.ts',
+    'triggers/deployment-trigger-registry/deployment-trigger-registry.service.spec.ts',
+    'triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts',
+    'triggers/github-push-trigger/github-push-trigger.source.ts',
 ] as const
 
 /**
@@ -143,14 +143,14 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     it('keeps the behaviour this tier was missing: builder and trigger registries', () => {
         expect(
             existsSync(
-                resolve(RUNTIME_ROOT, 'builders/builder-registry.service.ts')
+                resolve(RUNTIME_ROOT, 'builders/builder-registry/builder-registry.service.ts')
             )
         ).toBe(true)
         expect(
             existsSync(
                 resolve(
                     RUNTIME_ROOT,
-                    'triggers/deployment-trigger-registry.service.ts'
+                    'triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts'
                 )
             )
         ).toBe(true)
@@ -158,9 +158,9 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
 
     it('keeps a real rollback executor and calls it before recording success (DEPLOY-074)', () => {
         const workflow = read(
-            'services/deployment-execution-workflow.service.ts'
+            'services/deployment-execution-workflow/deployment-execution-workflow.service.ts'
         )
-        const service = read('services/deployment.service.ts')
+        const service = read('services/deployment/deployment.service.ts')
 
         expect(workflow).toContain('executeRollbackDeployment')
         expect(workflow).toContain('sealed release manifest')
@@ -175,11 +175,11 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     })
 
     it('has no nginx fallback image left in the runtime paths it inherited', () => {
-        expect(read('services/deployment.service.ts')).not.toContain(
+        expect(read('services/deployment/deployment.service.ts')).not.toContain(
             'nginx:alpine'
         )
         expect(
-            read('services/deployment-execution-workflow.service.ts')
+            read('services/deployment-execution-workflow/deployment-execution-workflow.service.ts')
         ).not.toContain('nginx:alpine')
     })
 })

@@ -34,18 +34,19 @@ import {
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
-import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier'
+import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import {
     storageBindingEnvironment,
     storageBindingLabels,
-} from '../../deployment/storage/buckets/storage-binding-env'
+} from '../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { resolveContainerImage } from '../base/container-image.guard'
-import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
+import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
+import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -57,7 +58,7 @@ import {
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
-} from '../base/service-healthcheck'
+} from '../base/service-healthcheck/service-healthcheck'
 import {
     WorkloadEgress,
     type WorkloadEgressRequest,
@@ -962,6 +963,17 @@ export class SwarmRuntimeRunner extends Context.Service<
                     objectStoreBinding === null
                         ? {}
                         : storageBindingLabels(objectStoreBinding)
+
+                // Layer-2 guard: a user mount naming a host/engine path is
+                // rejected before the service spec's mounts array is built or
+                // the swarm service is created. Platform mounts (storage + the
+                // runtime volume) are built by this runner, not by the user.
+                const mountViolation = mountSourceViolation(
+                    deployment.mounts ?? []
+                )
+                if (mountViolation !== null) {
+                    return yield* Effect.fail(mountViolation)
+                }
 
                 const specInput: SwarmServiceSpecInput = {
                     name: serviceName,

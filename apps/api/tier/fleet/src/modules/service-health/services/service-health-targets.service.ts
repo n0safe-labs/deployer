@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source.service'
+import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import { StatusCheckTargets } from '@/modules/status-checks/services/status-check-targets.service'
 

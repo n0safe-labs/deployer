@@ -11,8 +11,8 @@ import {
 } from '@deployer/mesh-client'
 import { type nodeAgentContract } from '@deployer/node-agent-contracts'
 
-import { openAgentStore } from '@/local/agent-store'
-import { ROTATION_GRACE_MS } from '@/local/swarm-credential'
+import { openAgentStore } from '@/local/agent-store/agent-store'
+import { ROTATION_GRACE_MS } from '@/local/swarm-credential/swarm-credential'
 
 import { type BootedAgent, bootAgent, removeDataDir } from './boot-agent'
 

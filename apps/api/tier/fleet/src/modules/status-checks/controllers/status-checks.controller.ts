@@ -11,7 +11,7 @@ import {
 
 import { Edge } from '@/core/access/fleet.resources'
 
-import { StatusChecksService } from '../services/status-checks.service'
+import { StatusChecksService } from '../services/status-checks/status-checks.service'
 
 /** Probing published routes is an operational act; enabling the probe is an edge change. */
 const PROBE_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']

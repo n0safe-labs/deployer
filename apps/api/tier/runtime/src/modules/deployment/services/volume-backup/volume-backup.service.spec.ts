@@ -12,19 +12,19 @@ import {
 import {
     BackupDestination,
     BackupDestinationError,
-} from '../../../core/backup/backup-destination.service'
+} from '../../../../core/backup/backup-destination/backup-destination.service'
 import {
     encryptBackupArchive,
     resolveBackupEncryption,
-} from '../../../core/backup/backup-encryption.rules'
-import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+} from '../../../../core/backup/backup-encryption/backup-encryption.rules'
+import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { ServiceVolumeAccessPort } from '../deployment.ports'
+} from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { ServiceVolumeAccessPort } from '../../ports/deployment.ports'
 
 import { VolumeBackupConfigPort } from './volume-backup.ports'
 import { VolumeBackupService } from './volume-backup.service'

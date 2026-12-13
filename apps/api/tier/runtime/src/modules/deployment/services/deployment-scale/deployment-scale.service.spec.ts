@@ -9,14 +9,14 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
     RuntimeQuotaExceeded,
-} from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+} from '../../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     DeploymentScaleService,
     resolveSwarmServiceName,
 } from './deployment-scale.service'
-import { DeploymentService } from './deployment.service'
+import { DeploymentService } from '../deployment/deployment.service'
 
 const latest = {
     id: 'dep-1',

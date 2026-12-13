@@ -9,7 +9,7 @@ import { makeManagedWebRegistration } from './managed-web.supervisor'
 
 import type { EnvService } from '../../../../config/env/env.module'
 import type { AppInstanceServiceShape } from '../../platform-ingress/services/app-instance.service'
-import type { HostnameService } from '../../platform-ingress/services/hostname.service'
+import type { HostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
 
 /**

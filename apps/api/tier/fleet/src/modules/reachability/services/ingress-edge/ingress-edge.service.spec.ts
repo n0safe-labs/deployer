@@ -23,27 +23,27 @@ import {
     ClusterSettings,
     type ClusterSettingsShape,
 } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import type { NodeNetworkConfigRepositoryShape } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import { PublicEdgeService } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
-} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import { DnsProviderRegistryService } from '@/modules/providers/dns/shared/dns-provider-registry.service'
+import { DnsProviderRegistryService } from '@/shared/dns/dns-provider-registry.service'
 
-import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
+import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
 
-import { EdgeDnsService } from './edge-dns.service'
+import { EdgeDnsService } from '../edge-dns/edge-dns.service'
 import { IngressEdgeService } from './ingress-edge.service'
 
-import type { EdgeDnsServiceShape } from './edge-dns.service'
+import type { EdgeDnsServiceShape } from '../edge-dns/edge-dns.service'
 
 /** Run an Effect and reject with the ORIGINAL failure, so `toThrow(/text/)` reads the real message. */
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {

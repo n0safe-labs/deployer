@@ -1,6 +1,6 @@
 import type { DependencyTemplateConfig } from '@deployer/contracts-entities'
 
-import type { ServiceDag } from './service-dag.service'
+import type { ServiceDag } from '../service-dag/service-dag.service'
 
 export type FleetRollbackScope = 'local' | 'full'
 

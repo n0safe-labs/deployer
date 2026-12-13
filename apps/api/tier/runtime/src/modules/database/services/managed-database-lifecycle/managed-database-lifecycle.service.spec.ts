@@ -9,17 +9,17 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { DatabaseDependencyStore } from '../repositories/database-dependency.repository'
-import { DatabaseOperationStore } from '../repositories/database-operation.repository'
-import { HaStore } from '../repositories/ha.repository'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
-import { PitrStore } from '../repositories/pitr.repository'
+} from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { DatabaseDependencyStore } from '../../repositories/database-dependency.repository'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
+import { HaStore } from '../../repositories/ha.repository'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
+import { PitrStore } from '../../repositories/pitr.repository'
 
-import { DatabaseBackupService } from './database-backup.service'
+import { DatabaseBackupService } from '../database-backup.service'
 import { ManagedDatabaseLifecycleService } from './managed-database-lifecycle.service'
-import { ManagedDatabaseService } from './managed-database.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 const NOW = new Date('2026-12-13T12:00:00.000Z')
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'

@@ -14,14 +14,14 @@ import {
 } from '@deployer/capabilities'
 import type { SecretProvider } from '@deployer/capabilities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     externalSecretProviderFor,
     externalSecretReferenceText,
     parseExternalSecretReference,
     registeredExternalSecretProviders,
     type ExternalSecretProvider,
-} from '../../secrets-providers/external-secret-reference'
+} from '../../../secrets-providers/external-secret-reference'
 
 /**
  * Where `file` references are read from. A deployment can point it at a mounted secret store

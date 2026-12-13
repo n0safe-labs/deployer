@@ -13,7 +13,7 @@ import {
     storage,
 } from '@deployer/shared/core/modules/database/storage'
 
-import type { IncidentRowView } from '../incident-read-model'
+import type { IncidentRowView } from '../incident-read-model/incident-read-model'
 
 /**
  * The stores an incident is read from, and the two writes that make it durable.

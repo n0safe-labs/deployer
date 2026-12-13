@@ -24,7 +24,7 @@ import {
     type ManagedServicesShape,
 } from '../managed-services'
 import { CorePlatformIngressModule } from '../platform-ingress/platform-ingress.module'
-import { HostnameService } from '../platform-ingress/services/hostname.service'
+import { HostnameService } from '../platform-ingress/services/hostname/hostname.service'
 import { SupervisorsModule } from '../supervision/index'
 
 import { TraefikIngressConfigController } from './controllers/traefik-ingress-config.controller'
@@ -34,19 +34,19 @@ import { TraefikRepository } from './repositories/traefik.repository'
 import {
     ManagedIngressConfigPublisher,
     NoopIngressConfigPublisher,
-} from './services/managed-ingress-config-publisher.service'
+} from './services/managed-ingress-config-publisher/managed-ingress-config-publisher.service'
 import { PublishedIngressStore } from './services/published-ingress-store.service'
-import { TraefikConfigRefresher } from './services/traefik-config-refresher.service'
-import { TraefikFileSystemService } from './services/traefik-file-system.service'
-import { TraefikIngressConfigService } from './services/traefik-ingress-config.service'
+import { TraefikConfigRefresher } from './services/traefik-config-refresher/traefik-config-refresher.service'
+import { TraefikFileSystemService } from './services/traefik-file-system/traefik-file-system.service'
+import { TraefikIngressConfigService } from './services/traefik-ingress-config/traefik-ingress-config.service'
 import { TraefikMiddlewareLibraryService } from './services/traefik-middleware-library.service'
-import { TraefikSyncService } from './services/traefik-sync.service'
-import { TraefikTemplateService } from './services/traefik-template.service'
+import { TraefikSyncService } from './services/traefik-sync/traefik-sync.service'
+import { TraefikTemplateService } from './services/traefik-template/traefik-template.service'
 import { TraefikValidationService } from './services/traefik-validation.service'
 import { TraefikVariableResolverService } from './services/traefik-variable-resolver.service'
 import { TraefikService } from './services/traefik.service'
 
-import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config.service'
+import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config/traefik-ingress-config.service'
 
 /**
  * CORE MODULE: Traefik

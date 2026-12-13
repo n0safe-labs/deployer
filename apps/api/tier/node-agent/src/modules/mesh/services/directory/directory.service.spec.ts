@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { replicaRecord, meshFixture } from '../testing/mesh.fixtures'
+import { replicaRecord, meshFixture } from '../../testing/mesh.fixtures'
 
 import { MeshDirectory, type ReplicaRegistration } from './directory.service'
 

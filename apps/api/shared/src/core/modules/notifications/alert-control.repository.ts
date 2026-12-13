@@ -20,7 +20,7 @@ import {
     evaluateAlertRules,
     evaluateAlertSilences,
     selectAlertRule,
-} from './alert-rules'
+} from './alert-rules/alert-rules'
 
 import type {
     AlertRuleDefinition,
@@ -29,7 +29,7 @@ import type {
     AlertSilenceDefinition,
     AlertSilenceEvaluation,
     AlertSignal,
-} from './alert-rules'
+} from './alert-rules/alert-rules'
 import type { Context as EffectContext } from 'effect'
 
 type DatabaseShape = EffectContext.Service.Shape<typeof DatabasePort>

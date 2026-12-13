@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T22:01:32.605Z",
+  "workspace": "apps/api/shared",
+  "dirFilter": "apps/api/shared/src/core/modules/traefik/services",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 8,
+    "moves": 16
+  },
+  "directCounts": {
+    "apps/api/shared/src/core/modules/traefik/services": {
+      "before": 22,
+      "after": 6,
+      "moved": 16,
+      "pairs": 8
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher/managed-ingress-config-publisher.service.spec.ts",
+      "prefix": "managed-ingress-config-publisher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'managed-ingress-config-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/managed-ingress-config-publisher/managed-ingress-config-publisher.service.ts",
+      "prefix": "managed-ingress-config-publisher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'managed-ingress-config-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/published-ingress.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/published-ingress/published-ingress.spec.ts",
+      "prefix": "published-ingress",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'published-ingress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/published-ingress.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/published-ingress/published-ingress.ts",
+      "prefix": "published-ingress",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'published-ingress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier.spec.ts",
+      "prefix": "swarm-route-verifier",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'swarm-route-verifier' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier.ts",
+      "prefix": "swarm-route-verifier",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'swarm-route-verifier' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service.spec.ts",
+      "prefix": "traefik-config-refresher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-config-refresher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service.ts",
+      "prefix": "traefik-config-refresher",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-config-refresher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system/traefik-file-system.service.spec.ts",
+      "prefix": "traefik-file-system",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-file-system' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-file-system/traefik-file-system.service.ts",
+      "prefix": "traefik-file-system",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-file-system' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config/traefik-ingress-config.service.spec.ts",
+      "prefix": "traefik-ingress-config",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-ingress-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config/traefik-ingress-config.service.ts",
+      "prefix": "traefik-ingress-config",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-ingress-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.spec.ts",
+      "prefix": "traefik-sync",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.ts",
+      "prefix": "traefik-sync",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-sync' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-template.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-template/traefik-template.service.spec.ts",
+      "prefix": "traefik-template",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-template' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/traefik/services/traefik-template.service.ts",
+      "to": "apps/api/shared/src/core/modules/traefik/services/traefik-template/traefik-template.service.ts",
+      "prefix": "traefik-template",
+      "dir": "apps/api/shared/src/core/modules/traefik/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traefik-template' has >=1 complete pair"
+    }
+  ]
+}

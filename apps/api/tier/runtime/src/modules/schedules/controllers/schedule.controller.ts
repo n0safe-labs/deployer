@@ -22,7 +22,7 @@ import {
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { ServiceScheduleService } from '../services/service-schedule.service'
+import { ServiceScheduleService } from '../services/service-schedule/service-schedule.service'
 
 /**
  * Project membership is decided beside the data (`SEC-010`): this service cannot see the

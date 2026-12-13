@@ -5,7 +5,7 @@ import {
     type PreviewRunPlan,
 } from '@deployer/runtime-contracts'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
  * PROJ-164: the PREVIEW RUN PLAN, as resolved by the preview resolver (owned elsewhere).

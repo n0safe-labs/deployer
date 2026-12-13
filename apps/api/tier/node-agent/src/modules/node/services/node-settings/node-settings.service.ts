@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { MeshNodeSetting } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
 
 export type NodeSettingsShape = {
     /** Every setting this node acts on, in key order. */

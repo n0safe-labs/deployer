@@ -9,7 +9,7 @@ import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { FleetService, type FleetServiceShape } from '../services/fleet.service'
+import { FleetService, type FleetServiceShape } from '../services/fleet/fleet.service'
 
 import { FleetController } from './fleet.controller'
 

@@ -11,7 +11,7 @@ import type {
     DeploymentPassportStep,
 } from '@deployer/runtime-contracts/modules/deployment/passport'
 
-import { hashDeployableConfig } from './deployment-request-resolution'
+import { hashDeployableConfig } from '../deployment-request-resolution/deployment-request-resolution'
 
 /**
  * C02 — the pure half of the sealed release manifest (DEPLOY-003/005/006).

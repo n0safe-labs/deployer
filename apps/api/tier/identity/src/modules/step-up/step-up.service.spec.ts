@@ -6,7 +6,7 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { STEP_UP_WINDOW_SECONDS } from '@deployer/auth/authz'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     StepUpRepository,

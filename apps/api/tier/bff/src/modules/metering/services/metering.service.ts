@@ -20,7 +20,7 @@ import {
 } from '@deployer/runtime-contracts'
 
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { MeteringClientsPort } from '../metering.ports'
+import { MeteringClientsPort } from '../metering.clients.port'
 
 type ProjectRow = {
     id: string

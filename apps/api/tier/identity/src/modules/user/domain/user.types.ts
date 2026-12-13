@@ -161,4 +161,4 @@ export type SelfExportData = {
     readonly auditTruncated: boolean
 }
 
-export type { Actor } from '@identity/core/utils/actor.utils'
+export type { Actor } from '@deployer/shared/core/utils/actor.utils'

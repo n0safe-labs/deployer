@@ -1,6 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 

@@ -9,8 +9,8 @@ import { DockerEngine } from '@deployer/docker'
 import {
     CloudServersStore,
     type CloudServersStoreShape,
-} from '../../cloud/repositories/cloud-servers.repository'
-import { SwarmClusterPort } from '../cluster.ports'
+} from '../../../cloud/repositories/cloud-servers.repository'
+import { SwarmClusterPort } from '../../cluster.ports'
 
 import { RegionLabelService } from './region-label.service'
 

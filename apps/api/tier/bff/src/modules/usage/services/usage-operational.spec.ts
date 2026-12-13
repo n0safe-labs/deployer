@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { InboxIncident } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { AttentionClientsPort } from '../../attention/attention.ports'
+import { AttentionClientsPort } from '../../attention/attention.clients.port'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
-import { IncidentService } from '../../inbox/services/incident.service'
+import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { OperationalReportRepository } from '../repositories/operational-report.repository'
-import { UsageClientsPort } from '../usage.ports'
+import { UsageClientsPort } from '../usage.clients.port'
 
 import { UsageService } from './usage.service'
 

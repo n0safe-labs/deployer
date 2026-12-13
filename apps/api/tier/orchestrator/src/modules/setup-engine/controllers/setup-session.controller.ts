@@ -8,7 +8,7 @@ import { setupSessionContract } from '@deployer/setup-contracts'
 import { DatabaseProbeService } from '@deployer/shared/core/modules/database/services/database-probe.service'
 
 import { SetupPreflightService } from '@/modules/setup-cluster/services/setup-preflight.service'
-import { MeshOnboardingService } from '@/modules/setup-wizard/mesh-onboarding.service'
+import { MeshOnboardingService } from '@/modules/setup-wizard/mesh-onboarding/mesh-onboarding.service'
 
 import { SetupEventsService } from '../services/setup-events.service'
 import { SetupRunService } from '../services/setup-run.service'

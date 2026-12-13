@@ -9,7 +9,7 @@ import type { GlobalDatabase } from '@deployer/shared/core/modules/database/glob
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 
 import { releasePolicyMirror } from '../domain/release-policy-mirror'
 

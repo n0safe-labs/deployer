@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { FleetClientsPort, ScanClientsPort } from '../fleet.ports'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 
 import { FleetService } from './fleet.service'
 

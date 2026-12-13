@@ -14,7 +14,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     compareUpgradeVersions,
     type UpgradeTargetRelease,
-} from '../upgrade.updates'
+} from '../upgrade/upgrade.updates'
 
 /**
  * The upgrade preflight.

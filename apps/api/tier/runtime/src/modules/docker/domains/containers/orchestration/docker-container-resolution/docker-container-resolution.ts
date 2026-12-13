@@ -11,14 +11,14 @@ import type {
     DockerContainerListInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { attempt } from '../../../../../core/effects'
-import { DockerRepository } from '../../../repositories/facade/docker.repository'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { DockerRepository } from '../../../../repositories/facade/docker.repository'
 
 import {
     formatError,
     normalizeContainer,
     toError,
-} from './mesh-entity-normalization'
+} from '../mesh-entity-normalization/mesh-entity-normalization'
 import {
     applyContainerFilters,
     buildDaemonScopedContainerFingerprint,
@@ -32,19 +32,19 @@ import {
     paginateList,
     pickBestInspectDetail,
     sortContainers,
-} from './mesh-universe-merge'
+} from '../mesh-universe-merge/mesh-universe-merge'
 
 import type {
     DockerContainerResolutionOptions,
     DockerGroupedDaemonDiagnostics,
-} from './mesh-universe-types'
-import type { DockerNodeMesh } from '../mesh/docker-node-mesh'
+} from '../mesh-universe-types'
+import type { DockerNodeMesh } from '../../mesh/docker-node-mesh'
 import type {
     DockerContainerInspectRequestPayload,
     DockerContainerListRequestPayload,
     DockerContainerListResponsePayload,
     DockerContainerListResult,
-} from '../mesh/node-mesh-types'
+} from '../../mesh/node-mesh-types'
 
 const MESH_FANOUT_LIMIT = 500
 

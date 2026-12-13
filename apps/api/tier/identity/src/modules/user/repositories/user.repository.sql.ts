@@ -1,5 +1,5 @@
 import { user } from '@deployer/schema/global/identity/auth'
-import { roleExists } from '@deployer/shared/core/authz/role-catalog'
+import { roleExists } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
 import type { User, UserPatch } from '../domain/user.types'
 

@@ -11,8 +11,8 @@ import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { ReleasesClientsPort } from '../releases.ports'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { ReleasesClientsPort } from '../releases.clients.port'
 
 /** Projects whose previews one page reads; a workspace with more shows the first page and says so nowhere else. */
 const PROJECT_WINDOW = 100

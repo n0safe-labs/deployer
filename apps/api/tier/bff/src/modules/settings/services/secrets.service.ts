@@ -5,7 +5,7 @@ import { secretContract } from '@deployer/fleet-contracts'
 
 import { toSecrets, toStored } from '../mappers'
 import { attempt, newOutcomes } from '../read-outcome'
-import { SettingsClientsPort } from '../settings.ports'
+import { SettingsClientsPort } from '../settings.clients.port'
 
 /**
  * The platform's secrets as the operator sees them: which node holds which, by fingerprint.

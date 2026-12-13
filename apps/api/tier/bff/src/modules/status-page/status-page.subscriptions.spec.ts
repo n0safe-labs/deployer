@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
-import { AttentionClientsPort } from '../attention/attention.ports'
+import { AttentionClientsPort } from '../attention/attention.clients.port'
 import { IncidentRepository } from '../inbox/repositories/incident.repository'
-import { IncidentService } from '../inbox/services/incident.service'
+import { IncidentService } from '../inbox/services/incident/incident.service'
 
 import { StatusPageWebhookDelivery } from './services/status-page-webhook.service'
 import { StatusPageService } from './services/status-page.service'

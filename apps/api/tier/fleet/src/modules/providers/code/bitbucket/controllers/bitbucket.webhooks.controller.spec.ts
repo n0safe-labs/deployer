@@ -12,7 +12,7 @@ import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
     type TriggerRelayResult,
-} from '../../github/services/deployment-trigger.gateway'
+} from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     BitbucketAppsStore,
     type BitbucketAppsStoreShape,
@@ -20,11 +20,11 @@ import {
 import {
     BitbucketApi,
     type BitbucketApiShape,
-} from '../services/bitbucket-api.service'
+} from '../services/bitbucket-api/bitbucket-api.service'
 import {
     BitbucketWebhookDispatchService,
     type BitbucketWebhookDispatchServiceShape,
-} from '../services/bitbucket-webhook-dispatch.service'
+} from '../services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service'
 
 import { BitbucketWebhooksController } from './bitbucket.webhooks.controller'
 

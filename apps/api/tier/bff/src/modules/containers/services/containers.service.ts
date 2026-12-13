@@ -15,7 +15,7 @@ import {
     toMetricSample,
     toTerminalEvent,
 } from '../containers.mappers'
-import { ContainersClientsPort } from '../containers.ports'
+import { ContainersClientsPort } from '../containers.clients.port'
 
 function now(): string {
     return new Date().toISOString()

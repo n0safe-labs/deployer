@@ -6,8 +6,8 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
-import { PlatformAnalytics } from '../platform-metrics.access'
-import { PlatformMetricsService } from '../services/platform-metrics.service'
+import { PlatformAnalytics } from '../platform-metrics/platform-metrics.access'
+import { PlatformMetricsService } from '../services/platform-metrics/platform-metrics.service'
 
 /**
  * The console's operational summary.

@@ -16,7 +16,7 @@ import { Context, Effect } from 'effect'
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import { EgressService } from '../../egress/egress.service'
 import { ClusterSettings } from '../../mesh-node/cluster-settings'
-import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 
 import { ReachabilityService } from './reachability.service'
 

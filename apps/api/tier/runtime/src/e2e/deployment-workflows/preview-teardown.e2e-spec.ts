@@ -11,7 +11,7 @@ import {
     PreviewTeardownService,
     type PreviewTeardownResult,
     type PreviewTeardownShape,
-} from '@/modules/deployment/services/preview-teardown.service'
+} from '@/modules/deployment/services/preview-teardown/preview-teardown.service'
 
 import {
     removeServiceContainers,

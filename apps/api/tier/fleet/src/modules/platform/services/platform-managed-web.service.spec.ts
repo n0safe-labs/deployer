@@ -7,11 +7,11 @@ import { ServiceUnavailableError } from '@n0safe-labs/errors'
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-app.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service'
 import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 
 import { FleetInvalid } from '../../../core/fleet.errors'
 import {

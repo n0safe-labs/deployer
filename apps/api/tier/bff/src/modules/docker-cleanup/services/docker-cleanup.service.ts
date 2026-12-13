@@ -7,7 +7,7 @@ import {
 } from '@deployer/runtime-contracts'
 
 import { assertNodeScope } from '../../../core/node-scope'
-import { DockerCleanupClientsPort } from '../docker-cleanup.ports'
+import { DockerCleanupClientsPort } from '../docker-cleanup.clients.port'
 
 import type { ContractRouterClient } from '@orpc/contract'
 

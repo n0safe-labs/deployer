@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { DatabasesController } from './controllers/databases.controller'
-import { DatabasesClientsPort } from './databases.ports'
+import { DatabasesClientsPort } from './databases.clients.port'
 import { DatabasesService } from './services/databases.service'
 
 /**

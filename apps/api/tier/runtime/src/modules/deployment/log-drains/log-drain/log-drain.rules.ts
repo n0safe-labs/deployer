@@ -1,9 +1,9 @@
 import type { LogDrainFilter, LogDrainLevel } from '@deployer/runtime-contracts'
-import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf'
+import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 import {
     UnsafeNotificationTarget,
     assertSafeNotificationUrl,
-} from '@deployer/shared/core/modules/notifications/ssrf'
+} from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import type { LogDrainRecord } from './log-drain.types'
 

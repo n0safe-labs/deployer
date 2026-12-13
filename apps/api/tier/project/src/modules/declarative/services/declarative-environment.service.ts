@@ -14,7 +14,7 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { refuse } from '@/modules/project/project-effects'
 import {
     EnvironmentVariableStore,
@@ -25,9 +25,9 @@ import {
     ProjectStore,
     environmentSlug,
 } from '@/modules/project/repositories/project.repository'
-import { ProjectService } from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project/project.service'
 
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,

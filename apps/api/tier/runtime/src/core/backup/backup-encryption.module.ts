@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
-import { BackupEncryption } from './backup-encryption.service'
+import { BackupEncryption } from './backup-encryption/backup-encryption.service'
 
 /**
  * AES-256-GCM for both backup families.

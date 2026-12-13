@@ -7,12 +7,12 @@ import { isRecord } from '@n0safe-labs/type-guards'
 import { dockerContainerInspectDetailSchema } from '@deployer/contracts-entities'
 import type { ContainersShape } from '@deployer/docker'
 
-import { toStringArray } from '../../images/engine/docker-image-reference'
+import { toStringArray } from '../../../images/engine/docker-image-reference/docker-image-reference'
 
 import {
     detectWatchModeFromLabels,
     toHealthcheckSeconds,
-} from './container-inspect-reading'
+} from '../container-inspect-reading/container-inspect-reading'
 
 import type { Effect } from 'effect'
 

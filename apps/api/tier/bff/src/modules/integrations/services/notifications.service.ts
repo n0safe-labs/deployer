@@ -19,13 +19,13 @@ import {
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { EVENT_CATALOG, SWITCHABLE_TYPES, filterFor } from '../event-catalog'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { EVENT_CATALOG, SWITCHABLE_TYPES, filterFor } from '../event-catalog/event-catalog'
 import {
     IntegrationChannelMissingError,
     IntegrationNoEventsError,
 } from '../integrations.errors'
-import { IntegrationsClientsPort } from '../integrations.ports'
+import { IntegrationsClientsPort } from '../integrations.clients.port'
 import {
     attemptsState,
     failedSources,
@@ -33,7 +33,7 @@ import {
     toChannel,
     toDelivery,
     toPushDevice,
-} from '../mappers'
+} from '../mappers/mappers'
 
 /** How much of the ledger the channel list reads to find each channel's newest attempt. */
 const ATTEMPT_WINDOW = 100

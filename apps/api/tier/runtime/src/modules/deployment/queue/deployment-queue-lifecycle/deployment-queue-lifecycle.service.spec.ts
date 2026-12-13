@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeNotFound } from '../../../../core/runtime.errors'
 
-import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
-import { DeploymentJobConflict } from './deployment-job-ledger'
+import { PROJECT_CONCURRENCY_ENV } from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import { DeploymentJobConflict } from '../deployment-job-ledger/deployment-job-ledger'
 import {
     DeploymentQueueLifecycle,
     type DeploymentQueueLifecycleShape,
 } from './deployment-queue-lifecycle.service'
-import { InMemoryDeploymentJobLedger } from './repositories/in-memory-deployment-job-ledger'
-import { InMemoryDeploymentQueueRepository } from './repositories/in-memory-deployment-queue.repository'
+import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
+import { InMemoryDeploymentQueueRepository } from '../repositories/in-memory-deployment-queue.repository'
 
 /**
  * What the lifecycle service itself owns: the typed events, the RxJS

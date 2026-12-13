@@ -5,9 +5,9 @@
  */
 import { Effect } from 'effect'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import type { NomadClusterConfig } from './nomad-cluster-config'
+import type { NomadClusterConfig } from '../nomad-cluster-config'
 
 export type NomadFetch = (
     input: string,

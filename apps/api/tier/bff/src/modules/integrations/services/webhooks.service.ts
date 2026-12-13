@@ -7,9 +7,9 @@ import { pushContract } from '@deployer/identity-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { IntegrationsClientsPort } from '../integrations.ports'
-import { failedSources, inboundWebhookUrl } from '../mappers'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { IntegrationsClientsPort } from '../integrations.clients.port'
+import { failedSources, inboundWebhookUrl } from '../mappers/mappers'
 
 /**
  * Webhooks, both directions.

@@ -20,12 +20,12 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@project/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectDomainController } from './controllers/project-domain.controller'
 import { ServiceDomainController } from './controllers/service-domain.controller'
-import { DomainProjectService } from './services/domain-project.service'
-import { DomainServiceService } from './services/domain-service.service'
+import { DomainProjectService } from './services/domain-project/domain-project.service'
+import { DomainServiceService } from './services/domain-service/domain-service.service'
 
 /**
  * Domain assignment: which domains a project owns, and which of them a service

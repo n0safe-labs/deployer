@@ -11,19 +11,19 @@ import type {
 } from '@deployer/fleet-contracts'
 import type { CloudAccountRow } from '@deployer/schema/global/fleet/cloud'
 
-import { attempt, describeFailure } from '@/core/effects'
+import { attempt, describeFailure } from '@deployer/shared/core/utils/effects'
 import { FleetConflict, FleetNotFound } from '@/core/fleet.errors'
 
-import { CloudProviderApis } from '../providers/cloud-provider-apis.service'
+import { CloudProviderApis } from '../../providers/cloud-provider-apis.service'
 import {
     cloudProviderFailure,
     redactSecret,
-} from '../providers/cloud-provider.failure'
+} from '../../providers/cloud-provider.failure'
 import {
     CloudAccountsStore,
     type CloudAccountsStoreShape,
-} from '../repositories/cloud-accounts.repository'
-import { CloudServersStore } from '../repositories/cloud-servers.repository'
+} from '../../repositories/cloud-accounts.repository'
+import { CloudServersStore } from '../../repositories/cloud-servers.repository'
 
 /**
  * The account's credential-bearing fields. `toView` is the ONLY way a row leaves this service,

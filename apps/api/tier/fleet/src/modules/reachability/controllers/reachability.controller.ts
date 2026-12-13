@@ -19,8 +19,8 @@ import { CertificateInventoryService } from '@deployer/shared/core/modules/domai
 
 import { Edge, Mesh, Node } from '@/core/access/fleet.resources'
 
-import { IngressEdgeService } from '../services/ingress-edge.service'
-import { NodeReachabilityService } from '../services/node-reachability.service'
+import { IngressEdgeService } from '../services/ingress-edge/ingress-edge.service'
+import { NodeReachabilityService } from '../services/node-reachability/node-reachability.service'
 
 /** Changing how the stack is reached, or who is in the mesh, is a platform-admin act. */
 const EDGE_ADMIN_ROLES = ['superAdmin', 'admin']

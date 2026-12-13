@@ -1,13 +1,13 @@
 import { Context, Effect } from 'effect'
 
-import { MeshNoReplica } from '../mesh.errors'
-import { MeshDirectoryRepository } from '../repositories/directory.repository'
-import { resolveReplica } from '../rules/resolve-replica'
+import { MeshNoReplica } from '../../mesh.errors'
+import { MeshDirectoryRepository } from '../../repositories/directory.repository'
+import { resolveReplica } from '../../rules/resolve-replica/resolve-replica'
 
-import { MeshClock } from './mesh-clock.service'
-import { NodeIdentity } from './node-identity.service'
+import { MeshClock } from '../mesh-clock.service'
+import { NodeIdentity } from '../node-identity.service'
 
-import type { ReplicaRecord, Resolution } from '../rules/replica-record'
+import type { ReplicaRecord, Resolution } from '../../rules/replica-record'
 
 /** What a replica announces. The agent adds the node, the generation and the expiry. */
 export type ReplicaRegistration = {

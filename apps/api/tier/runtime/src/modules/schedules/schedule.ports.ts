@@ -2,7 +2,7 @@
 import { Context } from 'effect'
 
 import type { DeploymentRepository } from '../deployment/repositories/deployment.repository'
-import type { DeploymentServiceShape } from '../deployment/services/deployment.service'
+import type { DeploymentServiceShape } from '../deployment/services/deployment/deployment.service'
 import type { Effect } from 'effect'
 
 /**

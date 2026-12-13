@@ -15,7 +15,7 @@ import {
     collectContainerLinkIds,
     type ContainerLinkRows,
     type LinkInclusion,
-} from './container-link-assembly'
+} from './container-link-assembly/container-link-assembly'
 
 export type DockerContainerLinksLookupShape = {
     /** The deployment, service and project rows the containers link to, found in that order (each step adds the next ids). */

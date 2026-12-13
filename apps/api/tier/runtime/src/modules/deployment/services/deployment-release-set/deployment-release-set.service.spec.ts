@@ -6,14 +6,14 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
+} from '../../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-deployment-run.repository'
 
 import { DeploymentReleaseSetService } from './deployment-release-set.service'
 
-import type { DeploymentServiceShape } from './deployment.service'
-import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
+import type { DeploymentRunRepositoryRequirements } from '../../repositories/deployment-run.repository'
 
 const OWNER = 'user-1'
 const PROJECT = 'project-1'

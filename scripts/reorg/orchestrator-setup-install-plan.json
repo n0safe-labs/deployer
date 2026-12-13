@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T15:32:29.358Z",
+  "workspace": "apps/api/tier/orchestrator",
+  "dirFilter": "apps/api/tier/orchestrator/src/modules/setup-install",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 6,
+    "moves": 12
+  },
+  "directCounts": {
+    "apps/api/tier/orchestrator/src/modules/setup-install": {
+      "before": 13,
+      "after": 1,
+      "moved": 12,
+      "pairs": 6
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.config.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.config.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.config.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.config.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.output.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.output.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.output.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.output.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.payload.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.payload.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.payload.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.payload.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.timeline.spec.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.spec.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/orchestrator/src/modules/setup-install/install-job.timeline.ts",
+      "to": "apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.ts",
+      "prefix": "install-job",
+      "dir": "apps/api/tier/orchestrator/src/modules/setup-install",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'install-job' has >=1 complete pair"
+    }
+  ]
+}

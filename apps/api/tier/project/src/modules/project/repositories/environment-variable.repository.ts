@@ -20,7 +20,7 @@ import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tena
 
 import { ProjectDb } from '@project/core/database/project-db'
 
-import type { DynamicVariableReference } from '../domain/dynamic-variable-template'
+import type { DynamicVariableReference } from '../domain/dynamic-variable-template/dynamic-variable-template'
 
 export type EnvironmentVariableRecord = {
     id: string

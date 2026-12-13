@@ -20,7 +20,7 @@ import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/l
 
 import { OrchestratorService } from '../orchestrator/orchestrator.service'
 import { PlatformServicesService } from '../orchestrator/platform-services.service'
-import { ProvisioningService } from '../provisioning/provisioning.service'
+import { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
 
 import {
     UpgradeConflict,

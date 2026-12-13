@@ -12,11 +12,11 @@ import {
     DockerEngine,
     type ContainerLogSummary,
     type DockerEngineShape,
-} from '../../../network/doors/docker-engine'
-import { AgentLinkFactory } from '../../mesh/services/agent-link-factory.service'
-import { NodeAgents } from '../../mesh/services/node-agents.service'
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
-import { RelaySettings } from '../../mesh/services/relay-settings.service'
+} from '../../../../network/doors/docker-engine/docker-engine'
+import { AgentLinkFactory } from '../../../mesh/services/agent-link-factory.service'
+import { NodeAgents } from '../../../mesh/services/node-agents/node-agents.service'
+import { NodeIdentity } from '../../../mesh/services/node-identity.service'
+import { RelaySettings } from '../../../mesh/services/relay-settings.service'
 
 import {
     buildHttpProbeCommand,

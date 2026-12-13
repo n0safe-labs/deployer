@@ -11,18 +11,18 @@ import {
 import {
     DnsProviderRegistryService,
     type DnsProviderRegistryServiceShape,
-} from '@/modules/providers/dns/shared/dns-provider-registry.service'
+} from '@/shared/dns/dns-provider-registry.service'
 import {
     DEPLOYER_DNS_COMMENT,
     type DnsProviderRecord,
-} from '@/modules/providers/dns/shared/dns-provider.interface'
+} from '@/shared/dns/dns-provider.interface'
 
 import { EdgeDnsService } from './edge-dns.service'
 import {
     isPubliclyResolvable,
     planLaneDnsRecords,
     recordTypeForProvider,
-} from './lane-dns-plan'
+} from '../lane-dns-plan'
 
 const tunnelRecord = {
     name: '*.apps.example.com',

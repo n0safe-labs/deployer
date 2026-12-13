@@ -4,10 +4,10 @@ import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platfor
 
 import { StatusChecksController } from './controllers/status-checks.controller'
 import { StatusCheckRepository } from './repositories/status-check.repository'
-import { StatusCheckProbe } from './services/status-check-probe.service'
-import { StatusCheckScheduler } from './services/status-check-scheduler'
+import { StatusCheckProbe } from './services/status-check-probe/status-check-probe.service'
+import { StatusCheckScheduler } from './services/status-check-scheduler/status-check-scheduler'
 import { StatusCheckTargets } from './services/status-check-targets.service'
-import { StatusChecksService } from './services/status-checks.service'
+import { StatusChecksService } from './services/status-checks/status-checks.service'
 
 /**
  * Synthetic status checks.

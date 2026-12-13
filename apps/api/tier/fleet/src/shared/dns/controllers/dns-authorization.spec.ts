@@ -9,7 +9,7 @@ import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { CloudflareController } from '../../cloudflare/controllers/cloudflare.controller'
+import { CloudflareController } from '../../../modules/providers/dns/cloudflare/controllers/cloudflare.controller'
 
 import { DnsProvidersController } from './dns-providers.controller'
 

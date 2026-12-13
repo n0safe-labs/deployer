@@ -25,10 +25,10 @@ import {
     isFileManagedServiceMetadata,
     readManifestLockFromMetadata as readLockMetadata,
 } from '@/modules/project/domain/managed'
-import type { ProjectManifestLock } from '@/modules/project/services/project.service'
-import { MASKED_ENV_VALUE } from '@/modules/service/services/env-secrets'
-import type { TopologyServiceRecord } from '@/modules/service/services/preview-topology.resolver'
-import { resolvePreviewTopology } from '@/modules/service/services/preview-topology.resolver'
+import type { ProjectManifestLock } from '@/modules/project/services/project/project.service'
+import { MASKED_ENV_VALUE } from '@/modules/service/services/env-secrets/env-secrets'
+import type { TopologyServiceRecord } from '@/modules/service/services/preview-topology/preview-topology.resolver'
+import { resolvePreviewTopology } from '@/modules/service/services/preview-topology/preview-topology.resolver'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Canonical values and hashing

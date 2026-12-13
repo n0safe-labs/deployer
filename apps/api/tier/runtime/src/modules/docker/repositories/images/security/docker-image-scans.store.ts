@@ -16,11 +16,11 @@ import {
     RuntimeDb,
 } from '../../../../../core/database/runtime-db'
 
-import { deriveScanStatus } from './docker-image-scanner.types'
-import { tolerateMissingScanTable } from './tolerate-missing-scan-table'
+import { deriveScanStatus } from './docker-image-scanner/docker-image-scanner.types'
+import { tolerateMissingScanTable } from './tolerate-missing-scan-table/tolerate-missing-scan-table'
 
-import type { RawImageSecurityScan } from './docker-image-scanner.types'
-import type { PersistedScanRow } from './scan-storage'
+import type { RawImageSecurityScan } from './docker-image-scanner/docker-image-scanner.types'
+import type { PersistedScanRow } from './scan-storage/scan-storage'
 
 type DbRequirements = RuntimeDb | RuntimeDatabasePort
 

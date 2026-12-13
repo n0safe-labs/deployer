@@ -2,7 +2,7 @@ import type { SetupRunRow } from '@deployer/schema/local'
 import type { SetupRunStatus } from '@deployer/setup-contracts'
 import type { SetupRunPhase } from '@deployer/setup-contracts'
 
-import type { SetupPhaseSnapshot } from '@/modules/setup-health/setup-phase.types'
+import type { SetupPhaseSnapshot } from '@/modules/setup-health/setup-phase/setup-phase.types'
 
 export interface SetupRunProjection {
     readonly status: SetupRunStatus

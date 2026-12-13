@@ -4,15 +4,15 @@ import { Effect, Schedule } from 'effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
 import {
     SERVICE_HEALTH_STARTUP_DELAY_MS,
     SERVICE_HEALTH_SWEEP_INTERVAL_MS,
     SERVICE_HEALTH_SWEEP_LEASE,
-} from '../service-health.model'
+} from '../../service-health.model'
 
-import { ServiceHealthService } from './service-health.service'
+import { ServiceHealthService } from '../service-health/service-health.service'
 
 export { SERVICE_HEALTH_SWEEP_LEASE }
 

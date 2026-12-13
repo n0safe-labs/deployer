@@ -9,7 +9,7 @@ import type {
 } from '@deployer/schema/global/identity/access-review'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 import { PlatformAuditRepository } from '@/modules/platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '@/modules/platform-audit/services/platform-audit.service'
 

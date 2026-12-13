@@ -19,7 +19,7 @@ import {
 import { parseComposeServices } from '@deployer/shared/core/modules/git/github/services/compose-parser'
 
 import { Registry } from '@/core/access/fleet.resources'
-import { attempt, describeFailure, recover } from '@/core/effects'
+import { attempt, describeFailure, recover } from '@deployer/shared/core/utils/effects'
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import { GitHub } from '@/core/ports/github.port'
 import { PublicAccessPoint } from '@/core/ports/public-access-point.port'

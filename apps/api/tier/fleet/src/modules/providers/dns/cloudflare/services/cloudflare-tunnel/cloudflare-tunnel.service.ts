@@ -12,23 +12,23 @@ import { Context, Effect, Schedule } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { attempt } from '@/core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     FleetInvalid,
     FleetNotFound,
     FleetUpstreamFailed,
 } from '@/core/fleet.errors'
 
-import { DEPLOYER_DNS_COMMENT } from '../../shared/dns-provider.interface'
+import { DEPLOYER_DNS_COMMENT } from '../../../../../../shared/dns/dns-provider.interface'
 
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
-} from './cloudflare-app.service'
+} from '../cloudflare-app/cloudflare-app.service'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
-} from './cloudflare-dns-provider.service'
+} from '../cloudflare-dns-provider/cloudflare-dns-provider.service'
 import {
     toCloudflareErrorMessage,
     toTunnelConnectionShape,
@@ -36,7 +36,7 @@ import {
     type TunnelConnectionShape,
     type TunnelShape,
     connectionShapesOf,
-} from './cloudflare.helpers'
+} from '../cloudflare.helpers'
 
 import type { Cloudflare } from 'cloudflare'
 import type { ConfigurationUpdateParams } from 'cloudflare/resources/zero-trust/tunnels/cloudflared/configurations'

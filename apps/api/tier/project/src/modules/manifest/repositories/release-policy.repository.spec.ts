@@ -9,7 +9,7 @@ import { services } from '@deployer/schema/global/project/deployment'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { RELEASE_POLICY_SETTING_KEYS } from '../domain/release-policy-mirror'
 

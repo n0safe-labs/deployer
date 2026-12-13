@@ -13,14 +13,14 @@
 import { Context, Effect } from 'effect'
 
 import { TraefikRepository } from '../../traefik/repositories/traefik.repository'
-import { TraefikSyncService } from '../../traefik/services/traefik-sync.service'
+import { TraefikSyncService } from '../../traefik/services/traefik-sync/traefik-sync.service'
 import { TraefikVariableResolverService } from '../../traefik/services/traefik-variable-resolver.service'
 import { TraefikService } from '../../traefik/services/traefik.service'
 import { DomainRoutingFailure } from '../errors'
 import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
 import type { DatabasePort, StorageFailure } from '../../database/storage'
-import type { TraefikFileSystemService } from '../../traefik/services/traefik-file-system.service'
+import type { TraefikFileSystemService } from '../../traefik/services/traefik-file-system/traefik-file-system.service'
 
 export type ResolvedServiceUrl = {
     mappingId: string

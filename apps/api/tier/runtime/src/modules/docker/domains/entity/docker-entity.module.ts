@@ -15,12 +15,12 @@ import { DockerCommonModule } from '../../common/docker-common.module'
 import {
     DockerRuntimeEventsStreamService,
     type DockerRuntimeEventsStreamShape,
-} from '../../common/events/docker-runtime-events-stream.service'
+} from '../../common/events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 import { DockerContainersModule } from '../containers/docker-containers.module'
 import { DockerImagesModule } from '../images/docker-images.module'
 
-import { DockerEntityCachePort } from './orchestration/docker-entity-cache.port'
-import { DockerEntityCacheService } from './orchestration/docker-entity-cache.service'
+import { DockerEntityCachePort } from './orchestration/docker-entity-cache/docker-entity-cache.port'
+import { DockerEntityCacheService } from './orchestration/docker-entity-cache/docker-entity-cache.service'
 import { DockerEntityDomainService } from './orchestration/docker-entity-domain.service'
 import {
     DockerEntityOrchestratorService,

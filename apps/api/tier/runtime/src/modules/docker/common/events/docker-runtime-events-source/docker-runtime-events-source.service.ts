@@ -9,7 +9,7 @@ import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-cont
 import { AbstractDomainEventStreamService } from '@deployer/shared/core/modules/events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'
 
-import { isRuntimeEventFilterNode } from '../runtime/runtime-event-filter'
+import { isRuntimeEventFilterNode } from '../../runtime/runtime-event-filter'
 
 import {
     buildGetEventsOptions,
@@ -17,7 +17,7 @@ import {
     formatError,
     extractFastPathFilters,
     type StreamQuery,
-} from './docker-event-mapping'
+} from '../docker-event-mapping/docker-event-mapping'
 
 /**
  * One second, doubled per attempt, capped at ten: the bound the error retry always had,

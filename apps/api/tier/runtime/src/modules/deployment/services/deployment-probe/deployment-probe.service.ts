@@ -3,9 +3,9 @@ import { Context, Effect } from 'effect'
 import type { DeploymentHealthProbe } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 
-import { attempt } from '../../../core/effects'
-import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { DeploymentProbePort } from '../deployment.ports'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { RuntimeNotFound } from '../../../../core/runtime.errors'
+import { DeploymentProbePort } from '../../ports/deployment.ports'
 
 /** `36 §4.5`: a probe answers in five seconds or it did not answer. */
 const PROBE_TIMEOUT_MS = 5_000

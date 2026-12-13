@@ -13,12 +13,12 @@ import {
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { isoOrNull } from '../../projects/projects.mappers'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import {
     ServiceManifestInvalidError,
     ServiceManifestStaleError,

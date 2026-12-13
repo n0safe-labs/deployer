@@ -19,7 +19,7 @@ import {
     type ProjectTransferServiceRuntime,
 } from '@deployer/project-contracts/modules/project-transfer/index'
 
-import { ProjectInvalid } from '../project/domain/project.errors'
+import { ProjectInvalid } from '../project/domain/project/project.errors'
 
 /**
  * The portable document: reading a live snapshot into `deployer.project-export/v1`,

@@ -4,7 +4,7 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { TemplateController } from './controllers/template.controller'
 import { TemplateService } from './services/template.service'
-import { TemplateClientsPort } from './template.ports'
+import { TemplateClientsPort } from './template.clients.port'
 
 /**
  * Template — the catalogue and detail screens.

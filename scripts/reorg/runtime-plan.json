@@ -1,0 +1,2878 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T15:41:15.841Z",
+  "workspace": "apps/api/tier/runtime",
+  "dirFilter": null,
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 139,
+    "dirsQualifying": 26,
+    "pairsInQualifyingDirs": 174,
+    "moves": 379,
+    "manualMoves": 14
+  },
+  "directCounts": {
+    "apps/api/tier/runtime/src/core/backup": {
+      "before": 9,
+      "after": 2,
+      "moved": 7,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/database": {
+      "before": 27,
+      "after": 7,
+      "moved": 20,
+      "pairs": 9
+    },
+    "apps/api/tier/runtime/src/modules/database/services": {
+      "before": 23,
+      "after": 3,
+      "moved": 20,
+      "pairs": 10
+    },
+    "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration": {
+      "before": 11,
+      "after": 4,
+      "moved": 7,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/docker/domains/cleanup": {
+      "before": 12,
+      "after": 1,
+      "moved": 11,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime": {
+      "before": 20,
+      "after": 4,
+      "moved": 16,
+      "pairs": 8
+    },
+    "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration": {
+      "before": 11,
+      "after": 3,
+      "moved": 8,
+      "pairs": 4
+    },
+    "apps/api/tier/runtime/src/modules/docker/repositories/images/security": {
+      "before": 12,
+      "after": 2,
+      "moved": 10,
+      "pairs": 5
+    },
+    "apps/api/tier/runtime/src/modules/docker/repositories/images/engine": {
+      "before": 9,
+      "after": 1,
+      "moved": 8,
+      "pairs": 4
+    },
+    "apps/api/tier/runtime/src/modules/docker/repositories/containers/links": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine": {
+      "before": 6,
+      "after": 0,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/docker/common/events": {
+      "before": 14,
+      "after": 2,
+      "moved": 12,
+      "pairs": 6
+    },
+    "apps/api/tier/runtime/src/modules/schedules/services": {
+      "before": 19,
+      "after": 3,
+      "moved": 16,
+      "pairs": 8
+    },
+    "apps/api/tier/runtime/src/modules/builds": {
+      "before": 15,
+      "after": 2,
+      "moved": 13,
+      "pairs": 6
+    },
+    "apps/api/tier/runtime/src/modules/deployment/builders": {
+      "before": 24,
+      "after": 6,
+      "moved": 18,
+      "pairs": 9
+    },
+    "apps/api/tier/runtime/src/modules/deployment/builders/strategies": {
+      "before": 9,
+      "after": 3,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/deployment/log-drains": {
+      "before": 14,
+      "after": 0,
+      "moved": 14,
+      "pairs": 5
+    },
+    "apps/api/tier/runtime/src/modules/deployment/triggers": {
+      "before": 24,
+      "after": 4,
+      "moved": 20,
+      "pairs": 10
+    },
+    "apps/api/tier/runtime/src/modules/deployment/storage/buckets": {
+      "before": 20,
+      "after": 11,
+      "moved": 9,
+      "pairs": 5
+    },
+    "apps/api/tier/runtime/src/modules/deployment/queue": {
+      "before": 18,
+      "after": 2,
+      "moved": 16,
+      "pairs": 8
+    },
+    "apps/api/tier/runtime/src/modules/deployment/services": {
+      "before": 102,
+      "after": 10,
+      "moved": 92,
+      "pairs": 44
+    },
+    "apps/api/tier/runtime/src/modules/registry": {
+      "before": 9,
+      "after": 3,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/runners/nomad": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/runners/kubernetes": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/runners/base": {
+      "before": 11,
+      "after": 5,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/automation/runbooks/services": {
+      "before": 6,
+      "after": 0,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/tier/runtime/src/modules/deployment": {
+      "before": 18,
+      "after": 7,
+      "moved": 11,
+      "pairs": 1,
+      "manual": "deployment-ports"
+    },
+    "apps/api/tier/runtime/src/modules/docker/shared": {
+      "before": 1,
+      "after": 0,
+      "moved": 1,
+      "pairs": 0,
+      "manual": "docker-consolidation"
+    },
+    "apps/api/tier/runtime/src/modules/docker/repositories/shared": {
+      "before": 2,
+      "after": 0,
+      "moved": 2,
+      "pairs": 1,
+      "manual": "docker-consolidation"
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-destination.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.rules.spec.ts",
+      "prefix": "backup-destination",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-destination' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-destination.rules.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.rules.ts",
+      "prefix": "backup-destination",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-destination' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-destination.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.spec.ts",
+      "prefix": "backup-destination",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-destination' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
+      "prefix": "backup-destination",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-destination' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-encryption.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-encryption/backup-encryption.rules.spec.ts",
+      "prefix": "backup-encryption",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-encryption' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-encryption.rules.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-encryption/backup-encryption.rules.ts",
+      "prefix": "backup-encryption",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-encryption' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/core/backup/backup-encryption.service.ts",
+      "to": "apps/api/tier/runtime/src/core/backup/backup-encryption/backup-encryption.service.ts",
+      "prefix": "backup-encryption",
+      "dir": "apps/api/tier/runtime/src/core/backup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'backup-encryption' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-executor.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-executor/runbook-executor.service.spec.ts",
+      "prefix": "runbook-executor",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-executor.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-executor/runbook-executor.service.ts",
+      "prefix": "runbook-executor",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-scheduler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-scheduler/runbook-scheduler.service.spec.ts",
+      "prefix": "runbook-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-scheduler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook-scheduler/runbook-scheduler.service.ts",
+      "prefix": "runbook-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook/runbook.service.spec.ts",
+      "prefix": "runbook",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/automation/runbooks/services/runbook/runbook.service.ts",
+      "prefix": "runbook",
+      "dir": "apps/api/tier/runtime/src/modules/automation/runbooks/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runbook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/attempt-ledger.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/attempt-ledger/attempt-ledger.spec.ts",
+      "prefix": "attempt-ledger",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'attempt-ledger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/attempt-ledger.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/attempt-ledger/attempt-ledger.ts",
+      "prefix": "attempt-ledger",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'attempt-ledger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-artifact.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-artifact/build-artifact.spec.ts",
+      "prefix": "build-artifact",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-artifact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-artifact.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-artifact/build-artifact.ts",
+      "prefix": "build-artifact",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-artifact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-capabilities.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-capabilities/build-capabilities.service.spec.ts",
+      "prefix": "build-capabilities",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-capabilities' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-capabilities.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-capabilities/build-capabilities.service.ts",
+      "prefix": "build-capabilities",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-capabilities' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-log-hub.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-log-hub/build-log-hub.spec.ts",
+      "prefix": "build-log-hub",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-log-hub' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-log-hub.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-log-hub/build-log-hub.ts",
+      "prefix": "build-log-hub",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-log-hub' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-log-pipeline.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-log-pipeline/build-log-pipeline.spec.ts",
+      "prefix": "build-log-pipeline",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-log-pipeline' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/build-log-pipeline.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/build-log-pipeline/build-log-pipeline.ts",
+      "prefix": "build-log-pipeline",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'build-log-pipeline' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/builds.repository.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/builds/builds.repository.ts",
+      "prefix": "builds",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'builds' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/builds.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/builds/builds.service.spec.ts",
+      "prefix": "builds",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'builds' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/builds/builds.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/builds/builds/builds.service.ts",
+      "prefix": "builds",
+      "dir": "apps/api/tier/runtime/src/modules/builds",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'builds' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/backup.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/backup/backup.rules.spec.ts",
+      "prefix": "backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/backup.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/backup/backup.rules.ts",
+      "prefix": "backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-connection.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-connection/database-connection.rules.spec.ts",
+      "prefix": "database-connection",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-connection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-connection.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-connection/database-connection.rules.ts",
+      "prefix": "database-connection",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-connection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-import.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-import/database-import.rules.spec.ts",
+      "prefix": "database-import",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-import' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-import.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-import/database-import.rules.ts",
+      "prefix": "database-import",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-import' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-lifecycle.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-lifecycle/database-lifecycle.rules.spec.ts",
+      "prefix": "database-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/database-lifecycle.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/database-lifecycle/database-lifecycle.rules.ts",
+      "prefix": "database-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/ha.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/ha/ha.rules.spec.ts",
+      "prefix": "ha",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'ha' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/ha.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/ha/ha.rules.ts",
+      "prefix": "ha",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'ha' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/managed-database-drill.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/managed-database-drill/managed-database-drill.rules.spec.ts",
+      "prefix": "managed-database-drill",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'managed-database-drill' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/managed-database-drill.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/managed-database-drill/managed-database-drill.rules.ts",
+      "prefix": "managed-database-drill",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'managed-database-drill' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/managed-database.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/managed-database/managed-database.rules.spec.ts",
+      "prefix": "managed-database",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'managed-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/managed-database.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/managed-database/managed-database.rules.ts",
+      "prefix": "managed-database",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'managed-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/pitr.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/pitr/pitr.rules.spec.ts",
+      "prefix": "pitr",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'pitr' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/pitr.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/pitr/pitr.rules.ts",
+      "prefix": "pitr",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'pitr' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/platform-db-backup.config.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/platform-db-backup/platform-db-backup.config.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/platform-db-backup.ports.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/platform-db-backup/platform-db-backup.ports.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/platform-db-backup.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/platform-db-backup/platform-db-backup.rules.spec.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/platform-db-backup.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/platform-db-backup/platform-db-backup.rules.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/database-backup-drill.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/database-backup-drill/database-backup-drill.service.spec.ts",
+      "prefix": "database-backup-drill",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'database-backup-drill' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/database-backup-drill.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/database-backup-drill/database-backup-drill.service.ts",
+      "prefix": "database-backup-drill",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'database-backup-drill' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/database-import.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/database-import/database-import.service.spec.ts",
+      "prefix": "database-import",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'database-import' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/database-import.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/database-import/database-import.service.ts",
+      "prefix": "database-import",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'database-import' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/ha-reconciler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/ha-reconciler/ha-reconciler.service.spec.ts",
+      "prefix": "ha-reconciler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ha-reconciler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/ha-reconciler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/ha-reconciler/ha-reconciler.service.ts",
+      "prefix": "ha-reconciler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ha-reconciler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/ha.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/ha/ha.service.spec.ts",
+      "prefix": "ha",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ha' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/ha.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/ha/ha.service.ts",
+      "prefix": "ha",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'ha' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/managed-database-lifecycle.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/managed-database-lifecycle/managed-database-lifecycle.service.spec.ts",
+      "prefix": "managed-database-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'managed-database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/managed-database-lifecycle.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/managed-database-lifecycle/managed-database-lifecycle.service.ts",
+      "prefix": "managed-database-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'managed-database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/managed-database.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/managed-database/managed-database.service.spec.ts",
+      "prefix": "managed-database",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'managed-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/managed-database.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/managed-database/managed-database.service.ts",
+      "prefix": "managed-database",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'managed-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/pitr-scheduler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/pitr-scheduler/pitr-scheduler.service.spec.ts",
+      "prefix": "pitr-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'pitr-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/pitr-scheduler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/pitr-scheduler/pitr-scheduler.service.ts",
+      "prefix": "pitr-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'pitr-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/pitr.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/pitr/pitr.service.spec.ts",
+      "prefix": "pitr",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'pitr' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/pitr.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/pitr/pitr.service.ts",
+      "prefix": "pitr",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'pitr' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup-scheduler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup-scheduler/platform-db-backup-scheduler.service.spec.ts",
+      "prefix": "platform-db-backup-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'platform-db-backup-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup-scheduler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup-scheduler/platform-db-backup-scheduler.service.ts",
+      "prefix": "platform-db-backup-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'platform-db-backup-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.spec.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
+      "prefix": "platform-db-backup",
+      "dir": "apps/api/tier/runtime/src/modules/database/services",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'platform-db-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-cache.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-cache/build-cache.spec.ts",
+      "prefix": "build-cache",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-cache' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-cache.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-cache/build-cache.ts",
+      "prefix": "build-cache",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-cache' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-failure.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-failure/build-failure.spec.ts",
+      "prefix": "build-failure",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-failure' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-failure.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-failure/build-failure.ts",
+      "prefix": "build-failure",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-failure' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-output.log.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-output/build-output.log.spec.ts",
+      "prefix": "build-output",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-output' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/build-output.log.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/build-output/build-output.log.ts",
+      "prefix": "build-output",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'build-output' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.spec.ts",
+      "prefix": "builder-registry",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'builder-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.ts",
+      "prefix": "builder-registry",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'builder-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder/deployment-artifact-builder.service.spec.ts",
+      "prefix": "deployment-artifact-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'deployment-artifact-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder/deployment-artifact-builder.service.ts",
+      "prefix": "deployment-artifact-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'deployment-artifact-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/image-supply-chain.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/image-supply-chain/image-supply-chain.spec.ts",
+      "prefix": "image-supply-chain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'image-supply-chain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/image-supply-chain.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/image-supply-chain/image-supply-chain.ts",
+      "prefix": "image-supply-chain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'image-supply-chain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials.port.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials/project-registry-credentials.port.spec.ts",
+      "prefix": "project-registry-credentials",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'project-registry-credentials' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials/project-registry-credentials.port.ts",
+      "prefix": "project-registry-credentials",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'project-registry-credentials' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher/registry-publisher.spec.ts",
+      "prefix": "registry-publisher",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'registry-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher/registry-publisher.ts",
+      "prefix": "registry-publisher",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'registry-publisher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/service-patches.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/service-patches/service-patches.spec.ts",
+      "prefix": "service-patches",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-patches' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/service-patches.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/service-patches/service-patches.ts",
+      "prefix": "service-patches",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders",
+      "reason": "pair-fold: dir has 9 pairs (>=3); group 'service-patches' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/docker-compose-builder.strategy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/docker-compose-builder/docker-compose-builder.strategy.spec.ts",
+      "prefix": "docker-compose-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-compose-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/docker-compose-builder.strategy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/docker-compose-builder/docker-compose-builder.strategy.ts",
+      "prefix": "docker-compose-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-compose-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder.strategy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder/static-site-builder.strategy.spec.ts",
+      "prefix": "static-site-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'static-site-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder.strategy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder/static-site-builder.strategy.ts",
+      "prefix": "static-site-builder",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'static-site-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/toolchain.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/toolchain/toolchain.spec.ts",
+      "prefix": "toolchain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'toolchain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/toolchain.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/toolchain/toolchain.ts",
+      "prefix": "toolchain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/builders/strategies",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'toolchain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.batcher.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.batcher.spec.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.batcher.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.batcher.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.dispatcher.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.dispatcher.spec.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.dispatcher.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.dispatcher.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.payloads.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.payloads.spec.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.payloads.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.payloads.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.repository.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.repository.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.rules.spec.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.rules.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.sender.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.sender.spec.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.sender.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.sender.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.service.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.sink.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.sink.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain.types.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain/log-drain.types.ts",
+      "prefix": "log-drain",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/log-drains",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'log-drain' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/compose-review.gate.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/compose-review/compose-review.gate.spec.ts",
+      "prefix": "compose-review",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'compose-review' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/compose-review.gate.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/compose-review/compose-review.gate.ts",
+      "prefix": "compose-review",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'compose-review' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-job-ledger.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-job-ledger/deployment-job-ledger.spec.ts",
+      "prefix": "deployment-job-ledger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-job-ledger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-job-ledger.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-job-ledger/deployment-job-ledger.ts",
+      "prefix": "deployment-job-ledger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-job-ledger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency/deployment-queue-concurrency.spec.ts",
+      "prefix": "deployment-queue-concurrency",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-concurrency' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency/deployment-queue-concurrency.ts",
+      "prefix": "deployment-queue-concurrency",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-concurrency' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-lifecycle.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.spec.ts",
+      "prefix": "deployment-queue-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-lifecycle.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.ts",
+      "prefix": "deployment-queue-lifecycle",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy/deployment-queue-policy.spec.ts",
+      "prefix": "deployment-queue-policy",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy/deployment-queue-policy.ts",
+      "prefix": "deployment-queue-policy",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.spec.ts",
+      "prefix": "deployment-queue-reconciliation",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-reconciliation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.ts",
+      "prefix": "deployment-queue-reconciliation",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue-reconciliation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue.worker.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.spec.ts",
+      "prefix": "deployment-queue",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue.worker.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.ts",
+      "prefix": "deployment-queue",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-queue' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/release-rollback.gate.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/release-rollback/release-rollback.gate.spec.ts",
+      "prefix": "release-rollback",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'release-rollback' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue/release-rollback.gate.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/queue/release-rollback/release-rollback.gate.ts",
+      "prefix": "release-rollback",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/queue",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'release-rollback' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/auto-sleep-window.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/auto-sleep-window/auto-sleep-window.spec.ts",
+      "prefix": "auto-sleep-window",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'auto-sleep-window' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/auto-sleep-window.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/auto-sleep-window/auto-sleep-window.ts",
+      "prefix": "auto-sleep-window",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'auto-sleep-window' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/autoscaling.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/autoscaling/autoscaling.policy.spec.ts",
+      "prefix": "autoscaling",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'autoscaling' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/autoscaling.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/autoscaling/autoscaling.policy.ts",
+      "prefix": "autoscaling",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'autoscaling' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval.ledger.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval/deployment-approval.ledger.spec.ts",
+      "prefix": "deployment-approval",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-approval' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval.ledger.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval/deployment-approval.ledger.ts",
+      "prefix": "deployment-approval",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-approval' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval/deployment-approval.policy.spec.ts",
+      "prefix": "deployment-approval",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-approval' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-approval/deployment-approval.policy.ts",
+      "prefix": "deployment-approval",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-approval' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-cascade.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-cascade/deployment-cascade.policy.spec.ts",
+      "prefix": "deployment-cascade",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-cascade' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-cascade.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-cascade/deployment-cascade.policy.ts",
+      "prefix": "deployment-cascade",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-cascade' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-command.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-command/deployment-command.service.spec.ts",
+      "prefix": "deployment-command",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-command' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-command.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-command/deployment-command.service.ts",
+      "prefix": "deployment-command",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-command' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-execution-workflow.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-execution-workflow/deployment-execution-workflow.service.spec.ts",
+      "prefix": "deployment-execution-workflow",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-execution-workflow' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-execution-workflow.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-execution-workflow/deployment-execution-workflow.service.ts",
+      "prefix": "deployment-execution-workflow",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-execution-workflow' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-freeze.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-freeze/deployment-freeze.policy.spec.ts",
+      "prefix": "deployment-freeze",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-freeze' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-freeze.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-freeze/deployment-freeze.policy.ts",
+      "prefix": "deployment-freeze",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-freeze' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.spec.ts",
+      "prefix": "deployment-image-auto-update",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-image-auto-update' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
+      "prefix": "deployment-image-auto-update",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-image-auto-update' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest.errors.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest/deployment-manifest.errors.ts",
+      "prefix": "deployment-manifest",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-manifest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest/deployment-manifest.spec.ts",
+      "prefix": "deployment-manifest",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-manifest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-manifest/deployment-manifest.ts",
+      "prefix": "deployment-manifest",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-manifest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-probe.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-probe/deployment-probe.service.spec.ts",
+      "prefix": "deployment-probe",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-probe' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-probe.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-probe/deployment-probe.service.ts",
+      "prefix": "deployment-probe",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-probe' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-redeploy-status.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-redeploy-status/deployment-redeploy-status.service.spec.ts",
+      "prefix": "deployment-redeploy-status",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-redeploy-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-redeploy-status.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-redeploy-status/deployment-redeploy-status.service.ts",
+      "prefix": "deployment-redeploy-status",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-redeploy-status' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-guard.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-guard/deployment-release-guard.policy.spec.ts",
+      "prefix": "deployment-release-guard",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-release-guard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-guard.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-guard/deployment-release-guard.policy.ts",
+      "prefix": "deployment-release-guard",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-release-guard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set/deployment-release-set.service.spec.ts",
+      "prefix": "deployment-release-set",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-release-set' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set/deployment-release-set.service.ts",
+      "prefix": "deployment-release-set",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-release-set' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.spec.ts",
+      "prefix": "deployment-request-resolution",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-request-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.ts",
+      "prefix": "deployment-request-resolution",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-request-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention/deployment-retention.policy.spec.ts",
+      "prefix": "deployment-retention",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-retention' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention/deployment-retention.policy.ts",
+      "prefix": "deployment-retention",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-retention' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention/deployment-retention.service.spec.ts",
+      "prefix": "deployment-retention",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-retention' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-retention/deployment-retention.service.ts",
+      "prefix": "deployment-retention",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-retention' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-scale.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-scale/deployment-scale.service.spec.ts",
+      "prefix": "deployment-scale",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-scale' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-scale.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-scale/deployment-scale.service.ts",
+      "prefix": "deployment-scale",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-scale' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-security-scan.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-security-scan/deployment-security-scan.policy.spec.ts",
+      "prefix": "deployment-security-scan",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-security-scan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-security-scan.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-security-scan/deployment-security-scan.policy.ts",
+      "prefix": "deployment-security-scan",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-security-scan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-trigger.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-trigger/deployment-trigger.policy.spec.ts",
+      "prefix": "deployment-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment-trigger.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment-trigger/deployment-trigger.policy.ts",
+      "prefix": "deployment-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.spec.ts",
+      "prefix": "deployment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts",
+      "prefix": "deployment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'deployment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/dynamic-environment.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/dynamic-environment/dynamic-environment.spec.ts",
+      "prefix": "dynamic-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'dynamic-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/dynamic-environment.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/dynamic-environment/dynamic-environment.ts",
+      "prefix": "dynamic-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'dynamic-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-placement.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-placement/environment-placement.spec.ts",
+      "prefix": "environment-placement",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-placement' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-placement.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-placement/environment-placement.ts",
+      "prefix": "environment-placement",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-placement' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-references.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-references/environment-references.spec.ts",
+      "prefix": "environment-references",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-references' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-references.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-references/environment-references.ts",
+      "prefix": "environment-references",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-references' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-trigger.resolution.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-trigger/environment-trigger.resolution.spec.ts",
+      "prefix": "environment-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-trigger.resolution.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-trigger/environment-trigger.resolution.ts",
+      "prefix": "environment-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-url-references.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-url-references/environment-url-references.spec.ts",
+      "prefix": "environment-url-references",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-url-references' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/environment-url-references.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/environment-url-references/environment-url-references.ts",
+      "prefix": "environment-url-references",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'environment-url-references' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection/image-garbage-collection.policy.spec.ts",
+      "prefix": "image-garbage-collection",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'image-garbage-collection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection/image-garbage-collection.policy.ts",
+      "prefix": "image-garbage-collection",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'image-garbage-collection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection/image-garbage-collection.service.spec.ts",
+      "prefix": "image-garbage-collection",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'image-garbage-collection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/image-garbage-collection/image-garbage-collection.service.ts",
+      "prefix": "image-garbage-collection",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'image-garbage-collection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/orphan-reconciliation.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/orphan-reconciliation/orphan-reconciliation.service.spec.ts",
+      "prefix": "orphan-reconciliation",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'orphan-reconciliation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/orphan-reconciliation.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/orphan-reconciliation/orphan-reconciliation.service.ts",
+      "prefix": "orphan-reconciliation",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'orphan-reconciliation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/orphan-resource.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/orphan-resource/orphan-resource.policy.spec.ts",
+      "prefix": "orphan-resource",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'orphan-resource' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/orphan-resource.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/orphan-resource/orphan-resource.policy.ts",
+      "prefix": "orphan-resource",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'orphan-resource' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-environment.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-environment/preview-environment.policy.spec.ts",
+      "prefix": "preview-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-environment.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-environment/preview-environment.policy.ts",
+      "prefix": "preview-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-gateway.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-gateway/preview-gateway.service.spec.ts",
+      "prefix": "preview-gateway",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-gateway' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-gateway.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-gateway/preview-gateway.service.ts",
+      "prefix": "preview-gateway",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-gateway' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-idle-sweeper.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-idle-sweeper/preview-idle-sweeper.service.spec.ts",
+      "prefix": "preview-idle-sweeper",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-idle-sweeper' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-idle-sweeper.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-idle-sweeper/preview-idle-sweeper.service.ts",
+      "prefix": "preview-idle-sweeper",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-idle-sweeper' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-run.database.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-run/preview-run.database.ts",
+      "prefix": "preview-run",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-run' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-run.plan.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-run/preview-run.plan.spec.ts",
+      "prefix": "preview-run",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-run' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-run.plan.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-run/preview-run.plan.ts",
+      "prefix": "preview-run",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-run' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-teardown.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-teardown/preview-teardown.service.spec.ts",
+      "prefix": "preview-teardown",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-teardown' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/preview-teardown.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/preview-teardown/preview-teardown.service.ts",
+      "prefix": "preview-teardown",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'preview-teardown' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/promotion-decision.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/promotion-decision/promotion-decision.spec.ts",
+      "prefix": "promotion-decision",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'promotion-decision' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/promotion-decision.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/promotion-decision/promotion-decision.ts",
+      "prefix": "promotion-decision",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'promotion-decision' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest/registry-image-digest.service.spec.ts",
+      "prefix": "registry-image-digest",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'registry-image-digest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest/registry-image-digest.service.ts",
+      "prefix": "registry-image-digest",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'registry-image-digest' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/secret-environment.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/secret-environment/secret-environment.spec.ts",
+      "prefix": "secret-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'secret-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/secret-environment.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/secret-environment/secret-environment.ts",
+      "prefix": "secret-environment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'secret-environment' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/service-config-parity.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/service-config-parity/service-config-parity.spec.ts",
+      "prefix": "service-config-parity",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'service-config-parity' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/service-config-parity.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/service-config-parity/service-config-parity.ts",
+      "prefix": "service-config-parity",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'service-config-parity' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/settings-impact.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/settings-impact/settings-impact.spec.ts",
+      "prefix": "settings-impact",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'settings-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/settings-impact.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/settings-impact/settings-impact.ts",
+      "prefix": "settings-impact",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'settings-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config/settings-to-service-config.spec.ts",
+      "prefix": "settings-to-service-config",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'settings-to-service-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config/settings-to-service-config.ts",
+      "prefix": "settings-to-service-config",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'settings-to-service-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.config.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.config.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.ports.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.ports.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.rules.spec.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.rules.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.service.spec.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup/volume-backup.service.ts",
+      "prefix": "volume-backup",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'volume-backup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/workload-token.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/workload-token/workload-token.spec.ts",
+      "prefix": "workload-token",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'workload-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/services/workload-token.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/services/workload-token/workload-token.ts",
+      "prefix": "workload-token",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/services",
+      "reason": "pair-fold: dir has 44 pairs (>=3); group 'workload-token' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/bucket.rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/bucket/bucket.rules.spec.ts",
+      "prefix": "bucket",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'bucket' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/bucket.rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/bucket/bucket.rules.ts",
+      "prefix": "bucket",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'bucket' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin.client.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin/minio-admin.client.spec.ts",
+      "prefix": "minio-admin",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'minio-admin' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin.client.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin/minio-admin.client.ts",
+      "prefix": "minio-admin",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'minio-admin' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin.error.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/minio-admin/minio-admin.error.ts",
+      "prefix": "minio-admin",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'minio-admin' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/object-storage.config.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/object-storage/object-storage.config.spec.ts",
+      "prefix": "object-storage",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'object-storage' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/object-storage.config.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/object-storage/object-storage.config.ts",
+      "prefix": "object-storage",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'object-storage' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/storage-binding-env.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/storage-binding-env/storage-binding-env.spec.ts",
+      "prefix": "storage-binding-env",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'storage-binding-env' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/storage-binding-env.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/storage/buckets/storage-binding-env/storage-binding-env.ts",
+      "prefix": "storage-binding-env",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/storage/buckets",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'storage-binding-env' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/bitbucket-push-trigger.source.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/bitbucket-push-trigger/bitbucket-push-trigger.source.spec.ts",
+      "prefix": "bitbucket-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'bitbucket-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/bitbucket-push-trigger.source.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/bitbucket-push-trigger/bitbucket-push-trigger.source.ts",
+      "prefix": "bitbucket-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'bitbucket-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deploy-hook.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deploy-hook/deploy-hook.service.spec.ts",
+      "prefix": "deploy-hook",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deploy-hook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deploy-hook.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deploy-hook/deploy-hook.service.ts",
+      "prefix": "deploy-hook",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deploy-hook' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-event-trigger.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-event-trigger/deployment-event-trigger.service.spec.ts",
+      "prefix": "deployment-event-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deployment-event-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-event-trigger.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-event-trigger/deployment-event-trigger.service.ts",
+      "prefix": "deployment-event-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deployment-event-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry/deployment-trigger-registry.service.spec.ts",
+      "prefix": "deployment-trigger-registry",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deployment-trigger-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts",
+      "prefix": "deployment-trigger-registry",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'deployment-trigger-registry' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/gitea-push-trigger.source.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/gitea-push-trigger/gitea-push-trigger.source.spec.ts",
+      "prefix": "gitea-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'gitea-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/gitea-push-trigger.source.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/gitea-push-trigger/gitea-push-trigger.source.ts",
+      "prefix": "gitea-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'gitea-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/github-push-trigger.source.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/github-push-trigger/github-push-trigger.source.spec.ts",
+      "prefix": "github-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'github-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/github-push-trigger.source.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/github-push-trigger/github-push-trigger.source.ts",
+      "prefix": "github-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'github-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/gitlab-push-trigger.source.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/gitlab-push-trigger/gitlab-push-trigger.source.spec.ts",
+      "prefix": "gitlab-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'gitlab-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/gitlab-push-trigger.source.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/gitlab-push-trigger/gitlab-push-trigger.source.ts",
+      "prefix": "gitlab-push-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'gitlab-push-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/release-policy.gate.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/release-policy/release-policy.gate.spec.ts",
+      "prefix": "release-policy",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'release-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/release-policy.gate.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/release-policy/release-policy.gate.ts",
+      "prefix": "release-policy",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'release-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/release-trigger.source.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/release-trigger/release-trigger.source.spec.ts",
+      "prefix": "release-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'release-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/release-trigger.source.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/release-trigger/release-trigger.source.ts",
+      "prefix": "release-trigger",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'release-trigger' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/trigger-event.store.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/trigger-event/trigger-event.store.spec.ts",
+      "prefix": "trigger-event",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'trigger-event' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/triggers/trigger-event.store.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/triggers/trigger-event/trigger-event.store.ts",
+      "prefix": "trigger-event",
+      "dir": "apps/api/tier/runtime/src/modules/deployment/triggers",
+      "reason": "pair-fold: dir has 10 pairs (>=3); group 'trigger-event' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-event-mapping.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-event-mapping/docker-event-mapping.spec.ts",
+      "prefix": "docker-event-mapping",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-event-mapping' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-event-mapping.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-event-mapping/docker-event-mapping.ts",
+      "prefix": "docker-event-mapping",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-event-mapping' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-source.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-source/docker-runtime-events-source.service.spec.ts",
+      "prefix": "docker-runtime-events-source",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-runtime-events-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-source.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-source/docker-runtime-events-source.service.ts",
+      "prefix": "docker-runtime-events-source",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-runtime-events-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-stream.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-stream/docker-runtime-events-stream.service.spec.ts",
+      "prefix": "docker-runtime-events-stream",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-runtime-events-stream' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-stream.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/docker-runtime-events-stream/docker-runtime-events-stream.service.ts",
+      "prefix": "docker-runtime-events-stream",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'docker-runtime-events-stream' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/relayable-runtime-events.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/relayable-runtime-events/relayable-runtime-events.spec.ts",
+      "prefix": "relayable-runtime-events",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'relayable-runtime-events' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/relayable-runtime-events.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/relayable-runtime-events/relayable-runtime-events.ts",
+      "prefix": "relayable-runtime-events",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'relayable-runtime-events' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/runtime-activity-projection.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/runtime-activity-projection/runtime-activity-projection.spec.ts",
+      "prefix": "runtime-activity-projection",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'runtime-activity-projection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/runtime-activity-projection.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/runtime-activity-projection/runtime-activity-projection.ts",
+      "prefix": "runtime-activity-projection",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'runtime-activity-projection' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/swarm-activity-enricher.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/swarm-activity-enricher/swarm-activity-enricher.service.spec.ts",
+      "prefix": "swarm-activity-enricher",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'swarm-activity-enricher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/common/events/swarm-activity-enricher.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/common/events/swarm-activity-enricher/swarm-activity-enricher.service.ts",
+      "prefix": "swarm-activity-enricher",
+      "dir": "apps/api/tier/runtime/src/modules/docker/common/events",
+      "reason": "pair-fold: dir has 6 pairs (>=3); group 'swarm-activity-enricher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.disk.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.disk.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.engine.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.engine.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.history.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.history.spec.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.history.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.history.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.policy.spec.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.policy.store.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.policy.store.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.policy.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.protected-resources.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.protected-resources.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.scheduler.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.scheduler.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.service.spec.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/cleanup/docker-cleanup/docker-cleanup.service.ts",
+      "prefix": "docker-cleanup",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/cleanup",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-cleanup' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-container-resolution.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-container-resolution/docker-container-resolution.spec.ts",
+      "prefix": "docker-container-resolution",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-container-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-container-resolution.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-container-resolution/docker-container-resolution.ts",
+      "prefix": "docker-container-resolution",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-container-resolution' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-containers.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-containers/docker-containers.service.spec.ts",
+      "prefix": "docker-containers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-containers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-containers.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/docker-containers/docker-containers.service.ts",
+      "prefix": "docker-containers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-containers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-entity-normalization.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-entity-normalization/mesh-entity-normalization.spec.ts",
+      "prefix": "mesh-entity-normalization",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'mesh-entity-normalization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-entity-normalization.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-entity-normalization/mesh-entity-normalization.ts",
+      "prefix": "mesh-entity-normalization",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'mesh-entity-normalization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-universe-merge.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-universe-merge/mesh-universe-merge.spec.ts",
+      "prefix": "mesh-universe-merge",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'mesh-universe-merge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-universe-merge.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/mesh-universe-merge/mesh-universe-merge.ts",
+      "prefix": "mesh-universe-merge",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'mesh-universe-merge' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-ops-parsing.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-ops-parsing/container-ops-parsing.spec.ts",
+      "prefix": "container-ops-parsing",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-ops-parsing' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-ops-parsing.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-ops-parsing/container-ops-parsing.ts",
+      "prefix": "container-ops-parsing",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-ops-parsing' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-runtime-helpers.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-runtime-helpers/container-runtime-helpers.spec.ts",
+      "prefix": "container-runtime-helpers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-runtime-helpers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-runtime-helpers.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-runtime-helpers/container-runtime-helpers.ts",
+      "prefix": "container-runtime-helpers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-runtime-helpers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-streams.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-streams/container-streams.spec.ts",
+      "prefix": "container-streams",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-streams' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-streams.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-streams/container-streams.ts",
+      "prefix": "container-streams",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-streams' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-tenancy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-tenancy/container-tenancy.spec.ts",
+      "prefix": "container-tenancy",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-tenancy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-tenancy.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/container-tenancy/container-tenancy.ts",
+      "prefix": "container-tenancy",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'container-tenancy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-access.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-access/docker-container-access.spec.ts",
+      "prefix": "docker-container-access",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-container-access' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-access.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-access/docker-container-access.ts",
+      "prefix": "docker-container-access",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-container-access' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-ops.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-ops/docker-container-ops.spec.ts",
+      "prefix": "docker-container-ops",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-container-ops' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-ops.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-container-ops/docker-container-ops.ts",
+      "prefix": "docker-container-ops",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-container-ops' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-session-manager.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-session-manager/docker-terminal-session-manager.spec.ts",
+      "prefix": "docker-terminal-session-manager",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-terminal-session-manager' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-session-manager.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-session-manager/docker-terminal-session-manager.ts",
+      "prefix": "docker-terminal-session-manager",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'docker-terminal-session-manager' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback/mesh-fallback.spec.ts",
+      "prefix": "mesh-fallback",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'mesh-fallback' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback/mesh-fallback.ts",
+      "prefix": "mesh-fallback",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'mesh-fallback' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache/docker-entity-cache.port.ts",
+      "prefix": "docker-entity-cache",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-entity-cache' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache/docker-entity-cache.service.spec.ts",
+      "prefix": "docker-entity-cache",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-entity-cache' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-cache/docker-entity-cache.service.ts",
+      "prefix": "docker-entity-cache",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-entity-cache' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-chunks.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-chunks/entity-chunks.spec.ts",
+      "prefix": "entity-chunks",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'entity-chunks' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-chunks.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-chunks/entity-chunks.ts",
+      "prefix": "entity-chunks",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'entity-chunks' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-stream-rules.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-stream-rules/entity-stream-rules.spec.ts",
+      "prefix": "entity-stream-rules",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'entity-stream-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-stream-rules.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/entity-stream-rules/entity-stream-rules.ts",
+      "prefix": "entity-stream-rules",
+      "dir": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'entity-stream-rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-detail.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-detail/container-inspect-detail.spec.ts",
+      "prefix": "container-inspect-detail",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-inspect-detail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-detail.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-detail/container-inspect-detail.ts",
+      "prefix": "container-inspect-detail",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-inspect-detail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-reading.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-reading/container-inspect-reading.spec.ts",
+      "prefix": "container-inspect-reading",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-inspect-reading' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-reading.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/container-inspect-reading/container-inspect-reading.ts",
+      "prefix": "container-inspect-reading",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-inspect-reading' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/docker-containers.repository.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/docker-containers/docker-containers.repository.spec.ts",
+      "prefix": "docker-containers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-containers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/docker-containers.repository.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine/docker-containers/docker-containers.repository.ts",
+      "prefix": "docker-containers",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/engine",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-containers' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-assembly.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-assembly/container-link-assembly.spec.ts",
+      "prefix": "container-link-assembly",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-link-assembly' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-assembly.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-assembly/container-link-assembly.ts",
+      "prefix": "container-link-assembly",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-link-assembly' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-redaction.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-redaction/container-link-redaction.spec.ts",
+      "prefix": "container-link-redaction",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-link-redaction' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-redaction.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/container-link-redaction/container-link-redaction.ts",
+      "prefix": "container-link-redaction",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'container-link-redaction' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/docker-container-links.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/docker-container-links/docker-container-links.spec.ts",
+      "prefix": "docker-container-links",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-container-links' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/docker-container-links.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links/docker-container-links/docker-container-links.ts",
+      "prefix": "docker-container-links",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/containers/links",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'docker-container-links' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-image-reference.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-image-reference/docker-image-reference.spec.ts",
+      "prefix": "docker-image-reference",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-image-reference' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-image-reference.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-image-reference/docker-image-reference.ts",
+      "prefix": "docker-image-reference",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-image-reference' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-images.repository.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-images/docker-images.repository.spec.ts",
+      "prefix": "docker-images",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-images' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-images.repository.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-images/docker-images.repository.ts",
+      "prefix": "docker-images",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-images' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-registries.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-registries/docker-registries.spec.ts",
+      "prefix": "docker-registries",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-registries' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-registries.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/docker-registries/docker-registries.ts",
+      "prefix": "docker-registries",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'docker-registries' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/image-inspect-detail.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/image-inspect-detail/image-inspect-detail.spec.ts",
+      "prefix": "image-inspect-detail",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'image-inspect-detail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/image-inspect-detail.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine/image-inspect-detail/image-inspect-detail.ts",
+      "prefix": "image-inspect-detail",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/engine",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'image-inspect-detail' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner/docker-image-scanner.service.spec.ts",
+      "prefix": "docker-image-scanner",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'docker-image-scanner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner/docker-image-scanner.service.ts",
+      "prefix": "docker-image-scanner",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'docker-image-scanner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner.types.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner/docker-image-scanner.types.spec.ts",
+      "prefix": "docker-image-scanner",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'docker-image-scanner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner.types.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/docker-image-scanner/docker-image-scanner.types.ts",
+      "prefix": "docker-image-scanner",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'docker-image-scanner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scan-storage.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scan-storage/scan-storage.spec.ts",
+      "prefix": "scan-storage",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'scan-storage' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scan-storage.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scan-storage/scan-storage.ts",
+      "prefix": "scan-storage",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'scan-storage' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scanner-output.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scanner-output/scanner-output.spec.ts",
+      "prefix": "scanner-output",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'scanner-output' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scanner-output.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/scanner-output/scanner-output.ts",
+      "prefix": "scanner-output",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'scanner-output' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/tolerate-missing-scan-table.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/tolerate-missing-scan-table/tolerate-missing-scan-table.spec.ts",
+      "prefix": "tolerate-missing-scan-table",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'tolerate-missing-scan-table' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/tolerate-missing-scan-table.ts",
+      "to": "apps/api/tier/runtime/src/modules/docker/repositories/images/security/tolerate-missing-scan-table/tolerate-missing-scan-table.ts",
+      "prefix": "tolerate-missing-scan-table",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/images/security",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'tolerate-missing-scan-table' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/project-registry-credentials.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/project-registry-credentials/project-registry-credentials.spec.ts",
+      "prefix": "project-registry-credentials",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'project-registry-credentials' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/project-registry-credentials.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/project-registry-credentials/project-registry-credentials.ts",
+      "prefix": "project-registry-credentials",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'project-registry-credentials' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/project-registry-images.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/project-registry-images/project-registry-images.policy.spec.ts",
+      "prefix": "project-registry-images",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'project-registry-images' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/project-registry-images.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/project-registry-images/project-registry-images.policy.ts",
+      "prefix": "project-registry-images",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'project-registry-images' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/registry-gc.policy.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/registry-gc/registry-gc.policy.spec.ts",
+      "prefix": "registry-gc",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'registry-gc' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/registry/registry-gc.policy.ts",
+      "to": "apps/api/tier/runtime/src/modules/registry/registry-gc/registry-gc.policy.ts",
+      "prefix": "registry-gc",
+      "dir": "apps/api/tier/runtime/src/modules/registry",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'registry-gc' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/pod-guard.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/pod-guard/pod-guard.spec.ts",
+      "prefix": "pod-guard",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pod-guard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/pod-guard.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/pod-guard/pod-guard.ts",
+      "prefix": "pod-guard",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pod-guard' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/service-healthcheck.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/service-healthcheck/service-healthcheck.spec.ts",
+      "prefix": "service-healthcheck",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'service-healthcheck' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/service-healthcheck.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/service-healthcheck/service-healthcheck.ts",
+      "prefix": "service-healthcheck",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'service-healthcheck' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/service-port.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/service-port/service-port.spec.ts",
+      "prefix": "service-port",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'service-port' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/base/service-port.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/base/service-port/service-port.ts",
+      "prefix": "service-port",
+      "dir": "apps/api/tier/runtime/src/modules/runners/base",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'service-port' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-api-client.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-api-client/kubernetes-api-client.spec.ts",
+      "prefix": "kubernetes-api-client",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-api-client' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-api-client.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-api-client/kubernetes-api-client.ts",
+      "prefix": "kubernetes-api-client",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-api-client' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-manifests.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-manifests/kubernetes-manifests.spec.ts",
+      "prefix": "kubernetes-manifests",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-manifests' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-manifests.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-manifests/kubernetes-manifests.ts",
+      "prefix": "kubernetes-manifests",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-manifests' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-runtime-runner.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service.spec.ts",
+      "prefix": "kubernetes-runtime-runner",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-runtime-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-runtime-runner.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service.ts",
+      "prefix": "kubernetes-runtime-runner",
+      "dir": "apps/api/tier/runtime/src/modules/runners/kubernetes",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'kubernetes-runtime-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.spec.ts",
+      "prefix": "nomad-api-client",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-api-client' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.ts",
+      "prefix": "nomad-api-client",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-api-client' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-job.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-job/nomad-job.spec.ts",
+      "prefix": "nomad-job",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-job.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-job/nomad-job.ts",
+      "prefix": "nomad-job",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-job' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-runtime-runner.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-runtime-runner/nomad-runtime-runner.service.spec.ts",
+      "prefix": "nomad-runtime-runner",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-runtime-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-runtime-runner.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-runtime-runner/nomad-runtime-runner.service.ts",
+      "prefix": "nomad-runtime-runner",
+      "dir": "apps/api/tier/runtime/src/modules/runners/nomad",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'nomad-runtime-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule-scheduler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule-scheduler/deployment-schedule-scheduler.service.spec.ts",
+      "prefix": "deployment-schedule-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-schedule-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule-scheduler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule-scheduler/deployment-schedule-scheduler.service.ts",
+      "prefix": "deployment-schedule-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-schedule-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule.plan.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule/deployment-schedule.plan.spec.ts",
+      "prefix": "deployment-schedule",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-schedule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule.plan.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/deployment-schedule/deployment-schedule.plan.ts",
+      "prefix": "deployment-schedule",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'deployment-schedule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.plan.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.plan.spec.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.plan.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.plan.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.service.spec.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.service.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.swarm-spec.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.swarm-spec.spec.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor.swarm-spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/schedule-executor/schedule-executor.swarm-spec.ts",
+      "prefix": "schedule-executor",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'schedule-executor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-runner.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-runner/service-schedule-runner.service.spec.ts",
+      "prefix": "service-schedule-runner",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-runner.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-runner/service-schedule-runner.service.ts",
+      "prefix": "service-schedule-runner",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule-runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-scheduler.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-scheduler/service-schedule-scheduler.service.spec.ts",
+      "prefix": "service-schedule-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-scheduler.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule-scheduler/service-schedule-scheduler.service.ts",
+      "prefix": "service-schedule-scheduler",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule-scheduler' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule.service.spec.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule/service-schedule.service.spec.ts",
+      "prefix": "service-schedule",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule.service.ts",
+      "to": "apps/api/tier/runtime/src/modules/schedules/services/service-schedule/service-schedule.service.ts",
+      "prefix": "service-schedule",
+      "dir": "apps/api/tier/runtime/src/modules/schedules/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'service-schedule' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment-image-scan.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment-image-scan.port.ts",
+      "prefix": "deployment-image-scan",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment-logs.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment-logs.port.ts",
+      "prefix": "deployment-logs",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment-probe.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment-probe.port.ts",
+      "prefix": "deployment-probe",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment-repository.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment-repository.port.ts",
+      "prefix": "deployment-repository",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment-streams.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment-streams.port.ts",
+      "prefix": "deployment-streams",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/deployment.ports.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/deployment.ports.ts",
+      "prefix": "deployment",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/image-auto-update-deployments.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/image-auto-update-deployments.port.ts",
+      "prefix": "image-auto-update-deployments",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/orphaned-deployments.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/orphaned-deployments.port.ts",
+      "prefix": "orphaned-deployments",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/projector-outbox.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/projector-outbox.port.ts",
+      "prefix": "projector-outbox",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/queue-deployments.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/queue-deployments.port.ts",
+      "prefix": "queue-deployments",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/deployment/service-volume-access.port.ts",
+      "to": "apps/api/tier/runtime/src/modules/deployment/ports/service-volume-access.port.ts",
+      "prefix": "service-volume-access",
+      "dir": "apps/api/tier/runtime/src/modules/deployment",
+      "reason": "manual runtime scope extra: src/modules/deployment/*.port.ts + deployment.ports.ts -> src/modules/deployment/ports/ (preserve filenames)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/shared/container-dockerode-normalizer.service.ts",
+      "to": "apps/api/tier/runtime/src/shared/docker/container-dockerode-normalizer.service.ts",
+      "prefix": "container-dockerode-normalizer",
+      "dir": "apps/api/tier/runtime/src/modules/docker/shared",
+      "reason": "manual docker within-tier consolidation: src/modules/docker/shared/container-dockerode-normalizer.service.ts -> src/shared/docker/container-dockerode-normalizer.service.ts"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/shared/list-query.ts",
+      "to": "apps/api/tier/runtime/src/shared/docker/list-query.ts",
+      "prefix": "list-query",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/shared",
+      "reason": "manual docker within-tier consolidation: src/modules/docker/repositories/shared/list-query.ts(+spec) -> src/shared/docker/list-query.ts(+spec)"
+    },
+    {
+      "from": "apps/api/tier/runtime/src/modules/docker/repositories/shared/list-query.spec.ts",
+      "to": "apps/api/tier/runtime/src/shared/docker/list-query.spec.ts",
+      "prefix": "list-query",
+      "dir": "apps/api/tier/runtime/src/modules/docker/repositories/shared",
+      "reason": "manual docker within-tier consolidation: src/modules/docker/repositories/shared/list-query.ts(+spec) -> src/shared/docker/list-query.ts(+spec)"
+    }
+  ]
+}

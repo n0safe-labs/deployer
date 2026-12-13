@@ -12,7 +12,7 @@ import {
     NodeEventPort,
     NodeInventoryPort,
     SwarmClusterPort,
-} from '../cluster.ports'
+} from '../../cluster.ports'
 
 import {
     NodeEvacuationService,

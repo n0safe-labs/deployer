@@ -8,9 +8,9 @@ import type {
     DockerContainerTerminalStreamQueryInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { TerminalSessionManager } from './docker-terminal-session-manager'
+import { TerminalSessionManager } from './docker-terminal-session-manager/docker-terminal-session-manager'
 
-import type { TerminalSessionEvent } from './container-runtime-helpers'
+import type { TerminalSessionEvent } from './container-runtime-helpers/container-runtime-helpers'
 import type { Stream } from 'effect'
 
 export type DockerTerminalSessionsShape = {

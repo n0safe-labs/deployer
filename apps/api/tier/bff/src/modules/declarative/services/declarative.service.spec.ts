@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { declarativeContract as projectDeclarativeContract } from '@deployer/project-contracts/modules/declarative/index'
 import { deploymentContract } from '@deployer/runtime-contracts'
 
-import { DeclarativeClientsPort } from '../declarative.ports'
+import { DeclarativeClientsPort } from '../declarative.clients.port'
 
 import { DeclarativeService } from './declarative.service'
 

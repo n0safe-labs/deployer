@@ -17,9 +17,9 @@ import type {
     DatabaseHaStatusResponse,
 } from '@deployer/runtime-contracts'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
-import { RuntimeHaRefused } from '../ha-refused.error'
-import { RuntimeHaUnsupported } from '../ha-unsupported.error'
+import { RuntimeConflict, RuntimeNotFound } from '../../../../core/runtime.errors'
+import { RuntimeHaRefused } from '../../ha-refused.error'
+import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
 import {
     HA_FAILOVER_GRACE_MS,
     HA_IN_RECOVERY_SQL,
@@ -61,24 +61,24 @@ import {
     replayLagSeconds,
     safeHaError,
     selectHaPromotionCandidate,
-} from '../ha.rules'
+} from '../../ha/ha.rules'
 import {
     DATABASE_DATA_PATHS,
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
     managedDatabaseTargetServiceName,
-} from '../managed-database.rules'
-import { HaStore } from '../repositories/ha.repository'
-import { PitrStore } from '../repositories/pitr.repository'
+} from '../../managed-database/managed-database.rules'
+import { HaStore } from '../../repositories/ha.repository'
+import { PitrStore } from '../../repositories/pitr.repository'
 
-import type { HaPromotionObservation, HaStandbyObservation } from '../ha.rules'
+import type { HaPromotionObservation, HaStandbyObservation } from '../../ha/ha.rules'
 import type {
     HaDatabaseRecord,
     HaEventInput,
     HaMemberRecord,
     HaReplicaSetBundle,
     HaReplicaSetRecord,
-} from '../repositories/ha.repository'
+} from '../../repositories/ha.repository'
 
 export type HaServiceShape = HaServiceImpl
 

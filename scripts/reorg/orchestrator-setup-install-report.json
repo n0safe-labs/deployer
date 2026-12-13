@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-13T15:32:38.165Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/orchestrator-setup-install-plan.json",
+  "workspace": "apps/api/tier/orchestrator",
+  "rewriteScope": "workspace",
+  "movesPlanned": 12,
+  "movesApplied": [
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.config.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.config.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.config.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.config.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.output.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.output.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.output.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.output.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.payload.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.payload.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.payload.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.payload.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.timeline.spec.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/setup-install/install-job.timeline.ts -> apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.ts"
+  ],
+  "summary": {
+    "filesScanned": 105,
+    "specifiersScanned": 697,
+    "filesRewritten": 4,
+    "totalRewrites": 6,
+    "byKind": {
+      "import-declaration": 6
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 0
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/setup-handover/handover.module.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/setup-handover/handover.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "@/modules/setup-install/install-job.service",
+          "to": "@/modules/setup-install/install-job/install-job.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/setup-handover/services/handover-orchestrator.service.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/setup-handover/services/handover-orchestrator.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "@/modules/setup-install/install-job.payload",
+          "to": "@/modules/setup-install/install-job/install-job.payload"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "@/modules/setup-install/install-job.service",
+          "to": "@/modules/setup-install/install-job/install-job.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/setup-install/setup-install.module.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/setup-install/setup-install.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./install-job.service",
+          "to": "./install-job/install-job.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/setup-wizard/wizard.controller.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/setup-wizard/wizard.controller.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "@/modules/setup-install/install-job.config",
+          "to": "@/modules/setup-install/install-job/install-job.config"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "@/modules/setup-install/install-job.payload",
+          "to": "@/modules/setup-install/install-job/install-job.payload"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": []
+}

@@ -4,8 +4,8 @@ import {
     projectRules,
     type ProjectAccess,
     type ProjectRole,
-} from '../domain/project.entity'
-import { ResourceNotFound } from '../domain/project.errors'
+} from '../domain/project/project.entity'
+import { ResourceNotFound } from '../domain/project/project.errors'
 import { rule } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
 

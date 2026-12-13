@@ -9,10 +9,10 @@ import { effectContext } from '@deployer/nest-effect/testing'
 import type { MeshRosterView } from '@deployer/node-agent-contracts'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { AgentStore } from '../../../local/agent-store'
-import { MeshDirectory } from '../services/directory.service'
-import { NodeAgents } from '../services/node-agents.service'
-import { RosterGossip } from '../services/roster-gossip.service'
+import { AgentStore } from '../../../local/agent-store/agent-store'
+import { MeshDirectory } from '../services/directory/directory.service'
+import { NodeAgents } from '../services/node-agents/node-agents.service'
+import { RosterGossip } from '../services/roster-gossip/roster-gossip.service'
 import {
     meshFixture,
     replicaRecord,

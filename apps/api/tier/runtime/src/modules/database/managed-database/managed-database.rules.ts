@@ -4,13 +4,13 @@ import type {
     SwarmServiceSpecInput,
 } from '@deployer/contracts-entities'
 
-import { databaseResourceShape } from './database-lifecycle.rules'
+import { databaseResourceShape } from '../database-lifecycle/database-lifecycle.rules'
 import {
     PITR_WAL_ARCHIVE_PATH,
     assertPitrArchiveVolume,
     assertPitrEngine,
     pitrPostgresArgs,
-} from './pitr.rules'
+} from '../pitr/pitr.rules'
 
 /** Where each engine keeps its data inside the container. */
 export const DATABASE_DATA_PATHS = Object.freeze({

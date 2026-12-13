@@ -6,7 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
-} from './cloudflare-app.service'
+} from '../cloudflare-app/cloudflare-app.service'
 import { CloudflareDnsProviderService } from './cloudflare-dns-provider.service'
 
 type Page = {

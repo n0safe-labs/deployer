@@ -43,9 +43,9 @@ import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { compareReleases } from '../release-comparison'
-import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { compareReleases } from '../release-comparison/release-comparison'
+import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis/release-diagnosis'
 import {
     buildPhases,
     failedSources,
@@ -60,13 +60,13 @@ import {
     toQueueProjects,
     toReleaseRow,
     type ReleaseNames,
-} from '../release-mappers'
+} from '../release-mappers/release-mappers'
 import { resolveEach } from '../release-names'
 import {
     ReleaseNotFoundError,
     ReleaseServiceNotFoundError,
 } from '../releases.errors'
-import { ReleasesClientsPort } from '../releases.ports'
+import { ReleasesClientsPort } from '../releases.clients.port'
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
 

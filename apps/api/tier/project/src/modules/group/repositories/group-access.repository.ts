@@ -13,9 +13,9 @@ import {
     type GroupGrantRow,
 } from '@deployer/schema/global/project/group'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ProjectConflict } from '../../project/domain/project.errors'
+import { ProjectConflict } from '../../project/domain/project/project.errors'
 import {
     attempt,
     conflictFromUniqueViolation,

@@ -3,7 +3,7 @@ import z from 'zod/v4'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attemptSync } from '@/core/effects'
+import { attemptSync } from '@deployer/shared/core/utils/effects'
 import { FleetInvalid } from '@/core/fleet.errors'
 
 import { resolveRuntimeRunnerKind } from '../../../base/runtime-runner-options.schema'

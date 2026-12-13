@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { FetchLike } from '@deployer/orchestrator'
 
-import { TierProvisioningFailed } from '../provisioning/provisioning.errors'
+import { TierProvisioningFailed } from '../provisioning/provisioning/provisioning.errors'
 
 import { OrchestratorService } from './orchestrator.service'
 import { PhaseRunner } from './phase-runner'
 
-import type { ProvisioningService } from '../provisioning/provisioning.service'
+import type { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
 
 const run = Effect.runSync
 

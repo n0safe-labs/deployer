@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { optional, type Section } from '../shared/services/screen-read.service'
+import { optional, type Section } from '../../shared/screen-read/services/screen-read.service'
 
 /**
  * Read one record per id, tolerating individual failures.

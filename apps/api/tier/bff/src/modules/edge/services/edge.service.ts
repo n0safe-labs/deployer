@@ -11,7 +11,7 @@ import type {
 } from '@deployer/bff-contracts/modules/edge'
 import { edgeFunctionContract } from '@deployer/runtime-contracts/modules/edge'
 
-import { EdgeClientsPort } from '../edge.ports'
+import { EdgeClientsPort } from '../edge.clients.port'
 
 /**
  * `/edge`: the runtime's edge-function definitions, versions and deploy ledger.

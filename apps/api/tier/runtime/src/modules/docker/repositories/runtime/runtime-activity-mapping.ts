@@ -10,7 +10,7 @@ import {
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
 
-import { normalizeDockerEventAction } from '../../common/events/docker-event-mapping'
+import { normalizeDockerEventAction } from '../../common/events/docker-event-mapping/docker-event-mapping'
 
 /**
  * How a runtime event becomes an activity entry: its status, severity, message, progress and fingerprint. Pure.

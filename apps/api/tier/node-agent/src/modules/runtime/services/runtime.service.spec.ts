@@ -12,7 +12,7 @@ import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import {
     MeshDirectory,
     type MeshDirectoryShape,
-} from '../../mesh/services/directory.service'
+} from '../../mesh/services/directory/directory.service'
 import {
     MeshClock,
     type MeshClockShape,

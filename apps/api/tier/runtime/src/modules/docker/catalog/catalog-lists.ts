@@ -16,7 +16,7 @@ import {
     matchString,
     paginateList,
     sortItems,
-} from '../domains/containers/orchestration/mesh-universe-merge'
+} from '../domains/containers/orchestration/mesh-universe-merge/mesh-universe-merge'
 
 export function listNetworksOf(
     catalog: DockerRuntimeCatalog,

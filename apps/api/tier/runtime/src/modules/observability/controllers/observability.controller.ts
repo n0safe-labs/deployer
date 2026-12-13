@@ -11,9 +11,9 @@ import { logsExplorerContract } from '@deployer/runtime-contracts/modules/logs'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { ObservabilityScrapeService } from '../services/observability-scrape.service'
 import { RuntimeLogsReadService } from '../services/runtime-logs-read.service'
 

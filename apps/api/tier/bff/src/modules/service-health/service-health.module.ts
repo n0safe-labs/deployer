@@ -3,11 +3,11 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ServiceHealthController } from './controllers/service-health.controller'
 import { ServiceHealthHistoryRepository } from './repositories/service-health-history.repository'
-import { ServiceHealthClientsPort } from './service-health.ports'
+import { ServiceHealthClientsPort } from './service-health.clients.port'
 import { ServiceHealthService } from './services/service-health.service'
 
 /**

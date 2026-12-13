@@ -10,7 +10,7 @@ import type { DockerContainerLogEntry } from '@deployer/contracts-entities'
 import {
     createLogDeduper,
     DEFAULT_REFRESH_INTERVAL_MS,
-} from './container-streams'
+} from '../container-streams/container-streams'
 
 /** Ask one node, give up after a moment: the options every mesh fallback call uses. */
 export const MESH_FIRST_RESPONSE = {

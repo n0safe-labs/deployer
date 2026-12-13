@@ -33,7 +33,7 @@ import { CorePlatformIngressModule } from '../../platform-ingress/platform-ingre
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
+} from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { CoreReachabilityModule } from '../../reachability/core-reachability.module'
 import {
     NodeNetworkConfigRepository,

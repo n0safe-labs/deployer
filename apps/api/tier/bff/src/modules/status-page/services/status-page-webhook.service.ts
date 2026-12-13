@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 
 import { Effect } from 'effect'
 
-import { assertSafeNotificationUrl } from '@deployer/shared/core/modules/notifications/ssrf'
+import { assertSafeNotificationUrl } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import type {
     StatusPageWebhookDeliverer,

@@ -13,7 +13,7 @@ import type {
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
-import { selectLiveIngressDocuments } from '@deployer/shared/core/modules/traefik/services/published-ingress'
+import { selectLiveIngressDocuments } from '@deployer/shared/core/modules/traefik/services/published-ingress/published-ingress'
 
 import {
     RuntimeConflict,

@@ -10,7 +10,7 @@ import {
     AgentStore,
     agentStoreOver,
     openAgentStore,
-} from '../../../local/agent-store'
+} from '../../../../local/agent-store/agent-store'
 
 import { NODE_LABELS_SECRET, NodeLabels } from './node-labels.service'
 

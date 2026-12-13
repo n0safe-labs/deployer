@@ -13,8 +13,8 @@ import {
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
-} from './upgrade.ports'
-import { makeUpgradeReleaseSource } from './upgrade.source'
+} from './upgrade/upgrade.ports'
+import { makeUpgradeReleaseSource } from './upgrade/upgrade.source'
 
 /**
  * Platform upgrade — `/upgrade`.

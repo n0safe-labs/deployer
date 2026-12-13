@@ -15,11 +15,11 @@ import {
     DnsProviderRegistryService,
     type DnsProviderRegistryServices,
     type DnsProviderRegistryServiceShape,
-} from '@/modules/providers/dns/shared/dns-provider-registry.service'
-import type { DnsProviderAccountRef } from '@/modules/providers/dns/shared/dns-provider.interface'
-import { DEPLOYER_DNS_COMMENT } from '@/modules/providers/dns/shared/dns-provider.interface'
+} from '@/shared/dns/dns-provider-registry.service'
+import type { DnsProviderAccountRef } from '@/shared/dns/dns-provider.interface'
+import { DEPLOYER_DNS_COMMENT } from '@/shared/dns/dns-provider.interface'
 
-import { recordTypeForProvider, type LaneDnsRecordPlan } from './lane-dns-plan'
+import { recordTypeForProvider, type LaneDnsRecordPlan } from '../lane-dns-plan'
 
 export type LaneDnsResult = {
     lane: LaneDnsRecordPlan['lane']

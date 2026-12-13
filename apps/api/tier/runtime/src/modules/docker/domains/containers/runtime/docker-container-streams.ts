@@ -16,7 +16,7 @@ import {
     type ContainerAccessServices,
     type DockerContainerAccessShape,
     type TerminalStreamEvent,
-} from './docker-container-access'
+} from './docker-container-access/docker-container-access'
 
 /** The four container streams a handler returns. */
 export type DockerContainerStreamsShape = {

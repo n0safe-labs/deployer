@@ -2,7 +2,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { BitbucketIntegrationsClientsPort } from './bitbucket-integrations.ports'
+import { BitbucketIntegrationsClientsPort } from './bitbucket-integrations.clients.port'
 import { BitbucketIntegrationsController } from './controllers/bitbucket-integrations.controller'
 import { BitbucketIntegrationsService } from './services/bitbucket-integrations.service'
 

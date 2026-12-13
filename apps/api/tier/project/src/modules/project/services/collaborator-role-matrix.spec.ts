@@ -3,21 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
-import { ProjectForbidden, ResourceNotFound } from '../domain/project.errors'
+import { ProjectForbidden, ResourceNotFound } from '../domain/project/project.errors'
 import { ProjectStore } from '../repositories/project.repository'
 
 import {
     ProjectEventService,
     type ProjectEventServiceShape,
 } from './project-event.service'
-import { ProjectServiceImpl } from './project.service'
+import { ProjectServiceImpl } from './project/project.service'
 
 import type { ProjectStoreShape } from '../repositories/project.repository'
 

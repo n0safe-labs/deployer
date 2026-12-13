@@ -10,39 +10,39 @@ import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/sh
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { BuildServerSelector } from '../../build-servers/build-server.selector'
-import { BuildServerConfigStore } from '../../build-servers/build-server.store'
-import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
-import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
-import { provideTo, run } from '../../runners/testing'
+} from '../../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { BuildServerSelector } from '../../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
+import { GithubCredentials } from '../../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../../providers/code/gitlab/services/gitlab-credentials.service'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
+import { provideTo, run } from '../../../runners/testing'
 
 import {
     BuilderRegistry,
     type BuilderRegistryShape,
-} from './builder-registry.service'
-import { isBuilderUnavailable } from './builder-unavailable.error'
-import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
+} from '../builder-registry/builder-registry.service'
+import { isBuilderUnavailable } from '../builder-unavailable.error'
+import { BuilderGitPort, BuilderStateMachinePort } from '../builders.ports'
 import {
     DeploymentArtifactBuilder,
     buildRunsOnRemoteEngine,
     createImageTag,
     type BuildArtifactInput,
 } from './deployment-artifact-builder.service'
-import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
-import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
-import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
-import { StaticSiteBuilderStrategy } from './strategies/static-site-builder.strategy'
+import { BuildpackFamilyBuilderStrategy } from '../strategies/buildpack-family-builder.strategy'
+import { DockerComposeBuilderStrategy } from '../strategies/docker-compose-builder/docker-compose-builder.strategy'
+import { DockerfileBuilderStrategy } from '../strategies/dockerfile-builder.strategy'
+import { StaticSiteBuilderStrategy } from '../strategies/static-site-builder/static-site-builder.strategy'
 import {
     NIXPACKS,
     PACK,
     RAILPACK,
     type Toolchain,
-} from './strategies/toolchain'
+} from '../strategies/toolchain/toolchain'
 
-import type { BuilderSelection } from './detect/builder-detection'
+import type { BuilderSelection } from '../detect/builder-detection'
 
 /**
  * The builder registry the real module wires, assembled here with the same shape.

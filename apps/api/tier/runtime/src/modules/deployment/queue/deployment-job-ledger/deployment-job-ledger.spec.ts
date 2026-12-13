@@ -6,7 +6,7 @@ import {
     type DeploymentJobClaimInput,
     type DeploymentJobLedgerShape,
 } from './deployment-job-ledger'
-import { InMemoryDeploymentJobLedger } from './repositories/in-memory-deployment-job-ledger'
+import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
 
 describe('DeploymentJobLedger (in-memory)', () => {
     const deploymentId = '11111111-1111-4111-8111-111111111111'

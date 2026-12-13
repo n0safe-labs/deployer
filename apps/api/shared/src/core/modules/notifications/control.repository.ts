@@ -12,8 +12,8 @@ import {
 import { DatabasePort, storage, type StorageFailure } from '../database/storage'
 
 import { USER_EMAIL_CHANNEL_PREFIX } from './channel-config'
-import { evaluateMaintenance } from './maintenance-rules'
-import { planPreferenceDelivery } from './preference-rules'
+import { evaluateMaintenance } from './maintenance-rules/maintenance-rules'
+import { planPreferenceDelivery } from './preference-rules/preference-rules'
 
 import type {
     MaintenanceDeploymentAction,
@@ -22,13 +22,13 @@ import type {
     MaintenanceScheduleKind,
     MaintenanceScope,
     MaintenanceWindowDefinition,
-} from './maintenance-rules'
+} from './maintenance-rules/maintenance-rules'
 import type {
     DigestCadence,
     MinNotificationSeverity,
     NotificationPreferenceSettings,
     PreferenceDeliveryPlan,
-} from './preference-rules'
+} from './preference-rules/preference-rules'
 import type { NotificationChannelRow } from './repository'
 import type { NotificationMessage } from './types'
 

@@ -4,7 +4,7 @@ import type {
     DatabaseConnectionHelperCommand,
 } from '@deployer/runtime-contracts'
 
-import { databaseConnectionTemplate } from './managed-database.rules'
+import { databaseConnectionTemplate } from '../managed-database/managed-database.rules'
 
 const PLACEHOLDER_NOTE =
     'Replace <password> in the snippet with the value from the one-time connection reveal. The API never stores the password in this helper.'

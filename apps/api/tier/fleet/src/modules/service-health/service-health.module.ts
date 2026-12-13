@@ -8,10 +8,10 @@ import { StatusCheckTargets } from '@/modules/status-checks/services/status-chec
 import { ServiceHealthRepository } from './repositories/service-health.repository'
 import { ServiceHealthEventPort } from './service-health.ports'
 import { ServiceHealthNodeProbe } from './services/service-health-node-probe.service'
-import { ServiceHealthProbe } from './services/service-health-probe.service'
-import { ServiceHealthScheduler } from './services/service-health-scheduler'
+import { ServiceHealthProbe } from './services/service-health-probe/service-health-probe.service'
+import { ServiceHealthScheduler } from './services/service-health-scheduler/service-health-scheduler'
 import { ServiceHealthTargets } from './services/service-health-targets.service'
-import { ServiceHealthService } from './services/service-health.service'
+import { ServiceHealthService } from './services/service-health/service-health.service'
 
 /**
  * Service health probes.

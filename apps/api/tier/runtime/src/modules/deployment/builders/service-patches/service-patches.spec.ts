@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ServicePatch } from '@deployer/contracts-entities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import { applyServicePatches, summarizeServicePatch } from './service-patches'
 

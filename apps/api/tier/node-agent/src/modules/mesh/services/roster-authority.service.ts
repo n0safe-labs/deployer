@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore } from '../../../local/agent-store'
+import { AgentStore } from '../../../local/agent-store/agent-store'
 import {
     ROSTER_AUTHORITY_SETTING,
     type RosterAuthorityState,
@@ -11,7 +11,7 @@ import {
     mayWriteSetting,
     parseRosterAuthority,
     revocationQuorum,
-} from '../rules/roster-authority'
+} from '../rules/roster-authority/roster-authority'
 
 export type RosterAuthorityShape = {
     /** The policy on this node. A store that cannot be read is `invalid`, so a write is refused rather than guessed. */

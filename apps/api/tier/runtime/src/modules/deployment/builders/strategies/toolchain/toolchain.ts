@@ -7,16 +7,16 @@ import { Effect } from 'effect'
 import { fromAbortable } from '@n0safe-labs/effect-core'
 import { buildLogSecretGuard } from '@deployer/shared/core/modules/secrets/scan'
 
-import { redactSecrets } from '../build-output.log'
+import { redactSecrets } from '../../build-output/build-output.log'
 import {
     BuilderToolFailed,
     isBuilderToolFailed,
-} from '../builder-tool-failed.error'
+} from '../../builder-tool-failed.error'
 import {
     builderUnavailable,
     isBuilderUnavailable,
     type BuilderUnavailable,
-} from '../builder-unavailable.error'
+} from '../../builder-unavailable.error'
 
 /**
  * An external builder CLI (nixpacks, railpack, `pack`) that turns a source tree

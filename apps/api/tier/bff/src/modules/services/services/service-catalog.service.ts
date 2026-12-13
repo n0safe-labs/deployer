@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 import type { ServiceCatalog } from '@deployer/bff-contracts'
 import type { ServiceCatalogQuery } from '@deployer/project-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ServiceCatalogRepository } from '../repositories/service-catalog.repository'
 

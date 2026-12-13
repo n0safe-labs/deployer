@@ -1,14 +1,14 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeConflict } from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { HaStore } from '../repositories/ha.repository'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { HaStore } from '../../repositories/ha.repository'
 
 import { HaReconciler } from './ha-reconciler.service'
-import { HaService } from './ha.service'
+import { HaService } from '../ha/ha.service'
 
-import type { HaReplicaSetRecord } from '../repositories/ha.repository'
+import type { HaReplicaSetRecord } from '../../repositories/ha.repository'
 
 function set(databaseId: string): HaReplicaSetRecord {
     return {

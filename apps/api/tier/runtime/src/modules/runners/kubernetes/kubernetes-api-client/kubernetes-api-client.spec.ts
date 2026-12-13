@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { run } from '../testing'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { run } from '../../testing'
 
 import {
     KubernetesApiClient,
@@ -12,7 +12,7 @@ import {
 import {
     resolveKubernetesClusterConfig,
     type KubernetesEnvKey,
-} from './kubernetes-cluster-config'
+} from '../kubernetes-cluster-config'
 
 function envOf(values: Partial<Record<KubernetesEnvKey, string>>) {
     return {

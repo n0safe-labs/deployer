@@ -29,8 +29,8 @@ import {
 import {
     TraefikFileSystemService,
     type TraefikFileSystemShape,
-} from '../../core/modules/traefik/services/traefik-file-system.service'
-import { containerHttpEdge, mountHttpEdge } from '../../server/http-edge'
+} from '../../core/modules/traefik/services/traefik-file-system/traefik-file-system.service'
+import { containerHttpEdge, mountHttpEdge } from '../../server/http-edge/http-edge'
 
 import {
     DEFAULT_SHARED_RUNTIME_KEY,

@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 import { GitlabPushTriggerSource } from './gitlab-push-trigger.source'
 
 const PROJECT_URL = 'https://gitlab.example.com/acme/app'

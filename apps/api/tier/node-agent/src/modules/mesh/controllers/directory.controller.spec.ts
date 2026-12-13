@@ -7,7 +7,7 @@ import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { MeshDirectoryRepository } from '../repositories/directory.repository'
-import { MeshDirectory } from '../services/directory.service'
+import { MeshDirectory } from '../services/directory/directory.service'
 import { MeshClock } from '../services/mesh-clock.service'
 import { NodeIdentity } from '../services/node-identity.service'
 

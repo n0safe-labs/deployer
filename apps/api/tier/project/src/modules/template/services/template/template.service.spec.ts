@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { TemplateStore } from '../repositories/template.repository'
+import { TemplateStore } from '../../repositories/template.repository'
 import {
     TemplateMigrationConfirmationRequired,
     TemplateMigrationDirection,
@@ -14,11 +14,11 @@ import {
     TemplateMigrationIncompatible,
     TemplateMigrationKindMismatch,
     TemplateMigrationSourceMismatch,
-} from '../template.errors'
+} from '../../template.errors'
 
 import { TemplateServiceImpl } from './template.service'
 
-import type { TemplateStoreShape } from '../repositories/template.repository'
+import type { TemplateStoreShape } from '../../repositories/template.repository'
 
 const now = new Date('2026-12-08T00:00:00.000Z')
 const templateId = '11111111-1111-4111-8111-111111111111'

@@ -22,7 +22,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { PushController } from './controllers/push.controller'
 import { PushDomainModule } from './push.module'

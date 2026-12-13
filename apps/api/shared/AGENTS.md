@@ -152,7 +152,7 @@ node-local store.
 
 ## Operator notification relay
 
-`OperatorWebhookNotifier` (`core/modules/notifications/operator-webhook.notifier.ts`) is the
+`OperatorWebhookNotifier` (`core/modules/notifications/operator-webhook/operator-webhook.notifier.ts`) is the
 platform's own env-configured chat relay, separate from the project channel store: one
 `DEPLOYER_NOTIFY_WEBHOOK_URL` (absent = disabled) and an optional
 `DEPLOYER_NOTIFY_WEBHOOK_SECRET` that signs `<timestamp>.<json>` with HMAC-SHA256. Delivery is

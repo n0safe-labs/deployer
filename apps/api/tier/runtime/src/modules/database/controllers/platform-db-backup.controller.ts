@@ -12,7 +12,7 @@ import {
 import {
     PLATFORM_DB_BACKUP_ROLES,
     PlatformDbBackupService,
-} from '../services/platform-db-backup.service'
+} from '../services/platform-db-backup/platform-db-backup.service'
 
 const PLATFORM_SCOPE_REASON =
     'platform database backups are platform-administrator operations; the backup service re-checks the platform role before any dump, restore or delete'

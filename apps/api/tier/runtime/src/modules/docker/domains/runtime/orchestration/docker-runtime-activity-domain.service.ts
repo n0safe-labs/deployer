@@ -7,9 +7,9 @@ import {
 import type { DockerRuntimeActivityStreamInput } from '@deployer/runtime-contracts/modules/docker/runtime/activity-stream'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
 
-import { projectRuntimeEvent } from '../../../common/events/runtime-activity-projection'
+import { projectRuntimeEvent } from '../../../common/events/runtime-activity-projection/runtime-activity-projection'
 
-import type { SwarmActivityEnricherService } from '../../../common/events/swarm-activity-enricher.service'
+import type { SwarmActivityEnricherService } from '../../../common/events/swarm-activity-enricher/swarm-activity-enricher.service'
 import type { DockerRuntimeStreamOrchestratorService } from '../../../common/runtime/docker-runtime-stream-orchestrator.service'
 
 /** Built by a factory in `DockerRuntimeModule`. */

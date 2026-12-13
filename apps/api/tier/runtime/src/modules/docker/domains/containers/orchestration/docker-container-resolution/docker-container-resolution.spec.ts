@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DockerContainer } from '@deployer/contracts-entities'
 import type { DockerContainerListInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { createResolution } from './testing'
+import { createResolution } from '../testing'
 
 function createMeshListResult(
     responses: {

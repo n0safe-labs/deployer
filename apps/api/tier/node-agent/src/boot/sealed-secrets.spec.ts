@@ -7,11 +7,11 @@ import {
     sealedSecretSettingKey,
 } from '@deployer/shared/core/modules/secrets/sealed-box'
 
-import { openAgentStore } from '@/local/agent-store'
+import { openAgentStore } from '@/local/agent-store/agent-store'
 import {
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,
-} from '@/network/overlay'
+} from '@/network/overlay/overlay'
 
 import {
     adminClient,

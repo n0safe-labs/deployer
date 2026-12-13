@@ -2,9 +2,9 @@ import { Effect } from 'effect'
 
 import type { AccessSource } from '@deployer/bff-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
-import type { Section } from '../shared/services/screen-read.service'
+import type { Section } from '../../shared/screen-read/services/screen-read.service'
 
 /**
  * The whole role catalogue, as every Access screen reads it.

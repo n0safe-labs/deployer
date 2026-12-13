@@ -19,25 +19,25 @@ import type {
 } from '@deployer/runtime-contracts/modules/deployment/cascade'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 
 import {
     planDeploymentReleaseSet,
     type CascadeDependencyEdge,
     type DeploymentReleaseSetPlan,
-} from './deployment-cascade.policy'
+} from '../deployment-cascade/deployment-cascade.policy'
 
-import type { DeploymentServiceShape } from './deployment.service'
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type {
     DeploymentRun,
     DeploymentRunRepositoryShape,
-} from '../repositories/deployment-run.repository'
-import type { DeploymentRepository } from '../repositories/deployment.repository'
+} from '../../repositories/deployment-run.repository'
+import type { DeploymentRepository } from '../../repositories/deployment.repository'
 
 /** The idempotency record lives this long; a retry after that is a new release, not a replay. */
 const RELEASE_SET_IDEMPOTENCY_TTL_MS = 10 * 60 * 1_000

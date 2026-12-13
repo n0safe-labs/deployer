@@ -24,7 +24,7 @@ import {
     SLO_ONE_HOUR_SECONDS,
     SLO_SERVICE_LATENCY_THRESHOLD_MS,
     SLO_SIX_HOURS_SECONDS,
-} from '../platform-metrics.model'
+} from '../platform-metrics/platform-metrics.model'
 
 import type {
     RawDeploymentCounts,
@@ -35,7 +35,7 @@ import type {
     RawServiceSlo,
     RawSloWindow,
     RawSloWindows,
-} from '../platform-metrics.model'
+} from '../platform-metrics/platform-metrics.model'
 
 /**
  * The platform-wide counts the summary needs.

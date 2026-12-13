@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import { MESH_INTERFACE_NAME } from './wireguard'
+import { MESH_INTERFACE_NAME } from './wireguard/wireguard'
 
 /** Where the interface and its `syncconf` file live. Defaults to the agent's state dir; dev can override it. */
 export class WireguardPaths extends Context.Service<

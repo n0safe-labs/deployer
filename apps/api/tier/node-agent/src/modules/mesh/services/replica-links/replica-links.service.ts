@@ -8,7 +8,7 @@ import {
     pooledLink,
 } from '@deployer/mesh-client'
 
-import type { ReplicaRecord } from '../rules/replica-record'
+import type { ReplicaRecord } from '../../rules/replica-record'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 /** Why a replica is not dialled. Travels with the error so a broker, a metric or an operator can say which it was. */

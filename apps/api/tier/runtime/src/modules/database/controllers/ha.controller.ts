@@ -8,8 +8,8 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
-import { HaService } from '../services/ha.service'
-import { ManagedDatabaseService } from '../services/managed-database.service'
+import { HaService } from '../services/ha/ha.service'
+import { ManagedDatabaseService } from '../services/managed-database/managed-database.service'
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
 const MANAGE_ROLES = ['owner', 'maintainer'] as const

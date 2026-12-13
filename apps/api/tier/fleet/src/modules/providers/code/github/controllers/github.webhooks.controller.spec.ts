@@ -23,12 +23,12 @@ import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
     type TriggerRelayResult,
-} from '../services/deployment-trigger.gateway'
+} from '../services/deployment-trigger/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     type GithubDeploymentRuleServiceShape,
     type GithubRuleEvaluationResult,
-} from '../services/github-deployment-rule.service'
+} from '../services/github-deployment-rule/github-deployment-rule.service'
 import {
     GithubPreviewReporter,
     type GithubPreviewReporterShape,
@@ -36,11 +36,11 @@ import {
 import {
     GithubWebhookDispatchService,
     type GithubWebhookDispatchServiceShape,
-} from '../services/github-webhook-dispatch.service'
+} from '../services/github-webhook-dispatch/github-webhook-dispatch.service'
 import {
     WebhookIdempotencyService,
     type WebhookIdempotencyServiceShape,
-} from '../services/webhook-idempotency.service'
+} from '../services/webhook-idempotency/webhook-idempotency.service'
 
 import { GithubWebhooksController } from './github.webhooks.controller'
 

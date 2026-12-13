@@ -8,7 +8,7 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 
 import { ConfigRepoForbidden } from '../domain/config-repo.errors'
 import { ConfigRepoService } from '../services/config-repo.service'

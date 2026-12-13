@@ -7,7 +7,7 @@ import { approvalContract } from '@deployer/identity-contracts'
 
 import { signSystemActorClaim } from '../auth/system-actor/system-actor'
 
-import type { ServiceClientShape } from '../../../server/service-client'
+import type { ServiceClientShape } from '../../../server/service-client/service-client'
 import type { PlatformSecretShape } from '../auth/orpc/secrets'
 
 /** What a peer service may ask before a protected action. */

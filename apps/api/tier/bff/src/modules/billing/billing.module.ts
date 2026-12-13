@@ -3,7 +3,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { BillingClientsPort } from './billing.ports'
+import { BillingClientsPort } from './billing.clients.port'
 import { BillingAccountController } from './controllers/billing-account.controller'
 import { BillingWebhookController } from './controllers/billing-webhook.controller'
 import { CostAllocationController } from './controllers/cost-allocation.controller'
@@ -12,10 +12,10 @@ import { StripeProvider } from './providers/stripe.provider'
 import { BillingAccountRepository } from './repositories/billing-account.repository'
 import { CostAllocationRepository } from './repositories/cost-allocation.repository'
 import { InvoiceRepository } from './repositories/invoice.repository'
-import { BillingAccountService } from './services/billing-account.service'
-import { BillingWebhookService } from './services/billing-webhook.service'
-import { CostAllocationService } from './services/cost-allocation.service'
-import { InvoiceService } from './services/invoice.service'
+import { BillingAccountService } from './services/billing-account/billing-account.service'
+import { BillingWebhookService } from './services/billing-webhook/billing-webhook.service'
+import { CostAllocationService } from './services/cost-allocation/cost-allocation.service'
+import { InvoiceService } from './services/invoice/invoice.service'
 
 /**
  * Billing — the tenant's FinOps and monetization surface (`B08`).

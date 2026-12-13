@@ -15,9 +15,9 @@ import {
     BitbucketAppsStore,
     normalizeBitbucketWorkspace,
     type BitbucketAppsStoreShape,
-} from '../repositories/bitbucket-apps.repository'
+} from '../../repositories/bitbucket-apps.repository'
 
-import { bitbucketApiAuth } from './bitbucket-api.client'
+import { bitbucketApiAuth } from '../bitbucket-api/bitbucket-api.client'
 
 /** The comment marker: the one comment the bot edits in place. */
 export const BITBUCKET_COMMENT_MARKER = '<!-- deployer-preview -->'

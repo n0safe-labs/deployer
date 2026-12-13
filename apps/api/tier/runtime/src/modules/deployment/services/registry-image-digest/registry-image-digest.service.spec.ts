@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
 
 import { RegistryImageDigest } from './registry-image-digest.service'
 

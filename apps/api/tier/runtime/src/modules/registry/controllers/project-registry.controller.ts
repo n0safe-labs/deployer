@@ -18,7 +18,7 @@ import {
     PROJECT_REGISTRY_READ_ROLES,
     PROJECT_REGISTRY_WRITE_ROLES,
     ProjectRegistryCredentials,
-} from '../project-registry-credentials'
+} from '../project-registry-credentials/project-registry-credentials'
 import { ProjectRegistryImages } from '../services/project-registry-images.service'
 
 /** A registry tag delete/GC is a destructive platform act on top of the project role. */

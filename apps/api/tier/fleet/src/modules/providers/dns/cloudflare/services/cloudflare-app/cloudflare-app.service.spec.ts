@@ -16,7 +16,7 @@ import {
 import {
     DnsProvidersStore,
     type DnsProvidersStoreShape,
-} from '../../shared/repositories/dns-providers.repository'
+} from '../../../../../../shared/dns/repositories/dns-providers.repository'
 
 import { CloudflareAppService } from './cloudflare-app.service'
 

@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { GitHub } from '@/core/ports/github.port'
 
-import { BitbucketProviderClient } from './bitbucket-provider.client'
+import { BitbucketProviderClient } from '../bitbucket-provider.client'
 import {
     type GitProviderApiError,
     GitProviderApiError as ApiError,
@@ -13,10 +13,10 @@ import {
     type GitProviderStatusInput,
     type GitProviderStatusResult,
     type GitProviderWebhookRegistration,
-} from './git-provider.types'
-import { GiteaProviderClient } from './gitea-provider.client'
-import { GitHubProviderClient } from './github-provider.client'
-import { GitLabProviderClient } from './gitlab-provider.client'
+} from '../git-provider.types'
+import { GiteaProviderClient } from '../gitea-provider.client'
+import { GitHubProviderClient } from '../github-provider.client'
+import { GitLabProviderClient } from '../gitlab-provider.client'
 
 /**
  * The provider dispatcher. Every method answers for the connection's provider;

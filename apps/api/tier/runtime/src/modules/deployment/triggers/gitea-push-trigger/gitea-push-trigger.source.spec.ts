@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 import { GiteaPushTriggerSource } from './gitea-push-trigger.source'
 
 const REPOSITORY_URL = 'https://gitea.example.com/acme/app'

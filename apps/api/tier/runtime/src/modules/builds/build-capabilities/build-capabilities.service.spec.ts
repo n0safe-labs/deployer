@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
-import { BuildServerConfigStore } from '../build-servers/build-server.store'
+import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import {
     BuilderRegistry,
     type BuilderRegistryShape,
-} from '../deployment/builders/builder-registry.service'
-import { RegistryCredentials } from '../runners/registry-credentials.service'
+} from '../../deployment/builders/builder-registry/builder-registry.service'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 
 import { BuildCapabilitiesService } from './build-capabilities.service'
 

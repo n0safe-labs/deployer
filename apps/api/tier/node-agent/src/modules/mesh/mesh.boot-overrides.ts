@@ -1,5 +1,5 @@
-import type { AgentLoadShape } from './services/agent-load.service'
-import type { NodeAgentsShape } from './services/node-agents.service'
+import type { AgentLoadShape } from './services/agent-load/agent-load.service'
+import type { NodeAgentsShape } from './services/node-agents/node-agents.service'
 
 /**
  * Boot-time seams for specs that need a world no environment variable can describe.

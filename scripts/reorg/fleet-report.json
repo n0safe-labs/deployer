@@ -1,0 +1,3598 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-13T15:42:05.832Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/fleet-plan.json",
+  "workspace": "apps/api/tier/fleet",
+  "rewriteScope": "workspace",
+  "movesPlanned": 124,
+  "movesApplied": [
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts.service.spec.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts/cloud-accounts.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts.service.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts/cloud-accounts.service.ts",
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-init.spec.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-init/cloud-init.spec.ts",
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-init.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-init/cloud-init.ts",
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning.service.spec.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning/cloud-provisioning.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning.service.ts -> apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning/cloud-provisioning.service.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/cluster.service.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/cluster/cluster.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/cluster.service.ts -> apps/api/tier/fleet/src/modules/cluster/services/cluster/cluster.service.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.policy.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.policy.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.policy.ts -> apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.policy.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.service.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.service.ts -> apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.service.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-failover.service.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-failover/region-failover.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-failover.service.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-failover/region-failover.service.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-label.policy.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.policy.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-label.policy.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.policy.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-label.service.spec.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/cluster/services/region-label.service.ts -> apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/drift-reconciliation.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/drift-reconciliation/drift-reconciliation.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/drift-reconciliation.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/drift-reconciliation/drift-reconciliation.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment/fleet-failure-containment.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment/fleet-failure-containment.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback/fleet-rollback.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback/fleet-rollback.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner/fleet-rollout-planner.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner/fleet-rollout-planner.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet/fleet.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/fleet.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/fleet/fleet.service.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/node-metrics-history.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/node-metrics-history/node-metrics-history.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/node-metrics-history.ts -> apps/api/tier/fleet/src/modules/fleet/services/node-metrics-history/node-metrics-history.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/service-dag.service.spec.ts -> apps/api/tier/fleet/src/modules/fleet/services/service-dag/service-dag.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/fleet/services/service-dag.service.ts -> apps/api/tier/fleet/src/modules/fleet/services/service-dag/service-dag.service.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event.parser.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event/preview-event.parser.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event.parser.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event/preview-event.parser.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle.service.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle/preview-lifecycle.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle.service.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle/preview-lifecycle.service.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.consumer.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.consumer.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.consumer.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.consumer.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.service.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.service.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.service.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl.service.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl/preview-ttl.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl.service.ts -> apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl/preview-ttl.service.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client.registry.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client/git-provider-client.registry.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client.registry.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client/git-provider-client.registry.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections.service.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections/git-provider-connections.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections.service.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections/git-provider-connections.service.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature.service.spec.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature/git-provider-signature.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature.service.ts -> apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature/git-provider-signature.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.client.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.client.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.client.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.client.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api/bitbucket-api.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter/bitbucket-preview-reporter.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter/bitbucket-preview-reporter.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch.service.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-gates.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-gates/bitbucket-webhook-gates.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-gates.ts -> apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-gates/bitbucket-webhook-gates.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.client.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.client.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.client.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.client.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api/gitea-api.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch.service.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-gates.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-gates/gitea-webhook-gates.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-gates.ts -> apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-gates/gitea-webhook-gates.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-gate.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-gate/deployment-gate.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-gate.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-gate/deployment-gate.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-trigger.gateway.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-trigger.gateway.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/github-deployment-rule.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/github-deployment-rule/github-deployment-rule.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/github-deployment-rule.service.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/github-deployment-rule/github-deployment-rule.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch/github-webhook-dispatch.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch/github-webhook-dispatch.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency/webhook-idempotency.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.ts -> apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency/webhook-idempotency.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch.service.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-gates.spec.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-gates/gitlab-webhook-gates.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-gates.ts -> apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-gates/gitlab-webhook-gates.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain.service.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.spec.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.ts -> apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/edge-dns.service.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/edge-dns/edge-dns.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/edge-dns.service.ts -> apps/api/tier/fleet/src/modules/reachability/services/edge-dns/edge-dns.service.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler/ingress-dns-reconciler.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler.ts -> apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler/ingress-dns-reconciler.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts -> apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/mesh-health-plan.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/mesh-health-plan/mesh-health-plan.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/mesh-health-plan.ts -> apps/api/tier/fleet/src/modules/reachability/services/mesh-health-plan/mesh-health-plan.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/mesh-link.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/mesh-link/mesh-link.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/mesh-link.ts -> apps/api/tier/fleet/src/modules/reachability/services/mesh-link/mesh-link.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/node-reachability.service.spec.ts -> apps/api/tier/fleet/src/modules/reachability/services/node-reachability/node-reachability.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/reachability/services/node-reachability.service.ts -> apps/api/tier/fleet/src/modules/reachability/services/node-reachability/node-reachability.service.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health-probe.service.spec.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health-probe/service-health-probe.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health-probe.service.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health-probe/service-health-probe.service.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler.spec.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler/service-health-scheduler.spec.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler/service-health-scheduler.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health.service.spec.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health/service-health.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/service-health/services/service-health.service.ts -> apps/api/tier/fleet/src/modules/service-health/services/service-health/service-health.service.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe.service.spec.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe/status-check-probe.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe.service.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe/status-check-probe.service.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler.spec.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler/status-check-scheduler.spec.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler/status-check-scheduler.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-checks.service.spec.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-checks/status-checks.service.spec.ts",
+    "apps/api/tier/fleet/src/modules/status-checks/services/status-checks.service.ts -> apps/api/tier/fleet/src/modules/status-checks/services/status-checks/status-checks.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/dns-provider-registry.service.ts -> apps/api/tier/fleet/src/shared/dns/dns-provider-registry.service.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/dns-provider-registry.spec.ts -> apps/api/tier/fleet/src/shared/dns/dns-provider-registry.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/dns-provider.interface.ts -> apps/api/tier/fleet/src/shared/dns/dns-provider.interface.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/controllers/dns-providers.controller.ts -> apps/api/tier/fleet/src/shared/dns/controllers/dns-providers.controller.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/controllers/dns-authorization.spec.ts -> apps/api/tier/fleet/src/shared/dns/controllers/dns-authorization.spec.ts",
+    "apps/api/tier/fleet/src/modules/providers/dns/shared/repositories/dns-providers.repository.ts -> apps/api/tier/fleet/src/shared/dns/repositories/dns-providers.repository.ts"
+  ],
+  "summary": {
+    "filesScanned": 334,
+    "specifiersScanned": 2269,
+    "filesRewritten": 130,
+    "totalRewrites": 356,
+    "byKind": {
+      "import-declaration": 356
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 1
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/fleet/src/authz-declarations.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/authz-declarations.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "./modules/providers/dns/shared/controllers/dns-providers.controller",
+          "to": "./shared/dns/controllers/dns-providers.controller"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/authz/controller-matrix.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/authz/controller-matrix.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/controllers/dns-providers.controller",
+          "to": "@/shared/dns/controllers/dns-providers.controller"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/cloud.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/cloud.module.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "@/modules/cluster/services/region-label.service",
+          "to": "@/modules/cluster/services/region-label/region-label.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./services/cloud-accounts.service",
+          "to": "./services/cloud-accounts/cloud-accounts.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "./services/cloud-provisioning.service",
+          "to": "./services/cloud-provisioning/cloud-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/controllers/cloud.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/controllers/cloud.controller.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../services/cloud-accounts.service",
+          "to": "../services/cloud-accounts/cloud-accounts.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../services/cloud-provisioning.service",
+          "to": "../services/cloud-provisioning/cloud-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts/cloud-accounts.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts.service.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider-apis.service",
+          "to": "../../providers/cloud-provider-apis.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.error",
+          "to": "../../providers/cloud-provider.error"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-accounts.repository",
+          "to": "../../repositories/cloud-accounts.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-servers.repository",
+          "to": "../../repositories/cloud-servers.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts/cloud-accounts.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-accounts.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider-apis.service",
+          "to": "../../providers/cloud-provider-apis.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.failure",
+          "to": "../../providers/cloud-provider.failure"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-accounts.repository",
+          "to": "../../repositories/cloud-accounts.repository"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-servers.repository",
+          "to": "../../repositories/cloud-servers.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-init/cloud-init.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-init.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../cloud-node.config",
+          "to": "../../cloud-node.config"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-init/cloud-init.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-init.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.types",
+          "to": "../../providers/cloud-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning/cloud-provisioning.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning.service.spec.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/modules/cluster/services/region-label.service",
+          "to": "@/modules/cluster/services/region-label/region-label.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../cloud.ports",
+          "to": "../../cloud.ports"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider-apis.service",
+          "to": "../../providers/cloud-provider-apis.service"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.error",
+          "to": "../../providers/cloud-provider.error"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-accounts.repository",
+          "to": "../../repositories/cloud-accounts.repository"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-servers.repository",
+          "to": "../../repositories/cloud-servers.repository"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.types",
+          "to": "../../providers/cloud-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning/cloud-provisioning.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cloud/services/cloud-provisioning.service.ts",
+      "rewrites": 11,
+      "byKind": {
+        "import-declaration": 11
+      },
+      "edits": [
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "@/modules/cluster/services/region-label.service",
+          "to": "@/modules/cluster/services/region-label/region-label.service"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../cloud-node.config",
+          "to": "../../cloud-node.config"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../cloud.ports",
+          "to": "../../cloud.ports"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-ownership",
+          "to": "../../providers/cloud-ownership"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider-apis.service",
+          "to": "../../providers/cloud-provider-apis.service"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.error",
+          "to": "../../providers/cloud-provider.error"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.failure",
+          "to": "../../providers/cloud-provider.failure"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-accounts.repository",
+          "to": "../../repositories/cloud-accounts.repository"
+        },
+        {
+          "line": 50,
+          "kind": "import-declaration",
+          "from": "../repositories/cloud-servers.repository",
+          "to": "../../repositories/cloud-servers.repository"
+        },
+        {
+          "line": 52,
+          "kind": "import-declaration",
+          "from": "./cloud-init",
+          "to": "../cloud-init/cloud-init"
+        },
+        {
+          "line": 57,
+          "kind": "import-declaration",
+          "from": "../providers/cloud-provider.types",
+          "to": "../../providers/cloud-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/cluster.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/cluster.module.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "@/modules/reachability/services/ingress-edge.service",
+          "to": "@/modules/reachability/services/ingress-edge/ingress-edge.service"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "./services/cluster.service",
+          "to": "./services/cluster/cluster.service"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "./services/node-evacuation.service",
+          "to": "./services/node-evacuation/node-evacuation.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "./services/region-failover.service",
+          "to": "./services/region-failover/region-failover.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/controllers/cluster.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/controllers/cluster.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../services/cluster.service",
+          "to": "../services/cluster/cluster.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/controllers/cluster.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/controllers/cluster.controller.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../services/cluster.service",
+          "to": "../services/cluster/cluster.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../services/node-evacuation.service",
+          "to": "../services/node-evacuation/node-evacuation.service"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../services/region-failover.service",
+          "to": "../services/region-failover/region-failover.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/cluster/cluster.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/cluster.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/cluster/cluster.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/cluster.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 53,
+          "kind": "import-declaration",
+          "from": "../../../core/effects",
+          "to": "../../../../core/effects"
+        },
+        {
+          "line": 54,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        },
+        {
+          "line": 64,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation/node-evacuation.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/node-evacuation.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../../core/effects",
+          "to": "../../../../core/effects"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/region-failover/region-failover.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/region-failover.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../repositories/region-failover-decision.repository",
+          "to": "../../repositories/region-failover-decision.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/region-failover/region-failover.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/region-failover.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../repositories/region-failover-decision.repository",
+          "to": "../../repositories/region-failover-decision.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/region-label.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../cloud/repositories/cloud-servers.repository",
+          "to": "../../../cloud/repositories/cloud-servers.repository"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/cluster/services/region-label/region-label.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/cluster/services/region-label.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../core/effects",
+          "to": "../../../../core/effects"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../cloud/repositories/cloud-servers.repository",
+          "to": "../../../cloud/repositories/cloud-servers.repository"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../cluster.ports",
+          "to": "../../cluster.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/controllers/fleet.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/controllers/fleet.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../services/fleet.service",
+          "to": "../services/fleet/fleet.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/controllers/fleet.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/controllers/fleet.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../services/fleet.service",
+          "to": "../services/fleet/fleet.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/fleet.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/fleet.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./services/fleet.service",
+          "to": "./services/fleet/fleet.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment/fleet-failure-containment.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment/fleet-failure-containment.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-failure-containment.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback/fleet-rollback.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback/fleet-rollback.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollback.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner/fleet-rollout-planner.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner/fleet-rollout-planner.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet-rollout-planner.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./service-dag.service",
+          "to": "../service-dag/service-dag.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet/fleet.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../repositories/fleet.repository",
+          "to": "../../repositories/fleet.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/fleet/fleet.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/fleet.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./node-metrics-history",
+          "to": "../node-metrics-history/node-metrics-history"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../repositories/fleet.repository",
+          "to": "../../repositories/fleet.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/fleet/services/service-dag/service-dag.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/fleet/services/service-dag.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/controllers/git-provider-connections.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/controllers/git-provider-connections.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../services/git-provider-connections.service",
+          "to": "../services/git-provider-connections/git-provider-connections.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/git-providers.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/git-providers.module.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./services/git-provider-client.registry",
+          "to": "./services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./services/git-provider-connections.service",
+          "to": "./services/git-provider-connections/git-provider-connections.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/git-provider-signature.service",
+          "to": "./services/git-provider-signature/git-provider-signature.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/controllers/git-provider-webhooks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/controllers/git-provider-webhooks.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../services/preview-lifecycle.service",
+          "to": "../services/preview-lifecycle/preview-lifecycle.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/controllers/previews.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/controllers/previews.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../services/preview-lifecycle.service",
+          "to": "../services/preview-lifecycle/preview-lifecycle.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/previews.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/previews.module.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 53,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-client.registry",
+          "to": "@/modules/git-providers/services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 55,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/deployment-trigger.gateway",
+          "to": "@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 68,
+          "kind": "import-declaration",
+          "from": "./services/preview-lifecycle.service",
+          "to": "./services/preview-lifecycle/preview-lifecycle.service"
+        },
+        {
+          "line": 72,
+          "kind": "import-declaration",
+          "from": "./services/preview-status.consumer",
+          "to": "./services/preview-status/preview-status.consumer"
+        },
+        {
+          "line": 76,
+          "kind": "import-declaration",
+          "from": "./services/preview-status.service",
+          "to": "./services/preview-status/preview-status.service"
+        },
+        {
+          "line": 80,
+          "kind": "import-declaration",
+          "from": "./services/preview-ttl.service",
+          "to": "./services/preview-ttl/preview-ttl.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event/preview-event.parser.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-event.parser.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-signature.service",
+          "to": "@/modules/git-providers/services/git-provider-signature/git-provider-signature.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle/preview-lifecycle.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle.service.spec.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-signature.service",
+          "to": "@/modules/git-providers/services/git-provider-signature/git-provider-signature.service"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/deployment-trigger.gateway",
+          "to": "@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/preview-provisioning.service",
+          "to": "@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./preview-status.service",
+          "to": "../preview-status/preview-status.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "./preview-event.parser",
+          "to": "../preview-event/preview-event.parser"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "./preview-status.service",
+          "to": "../preview-status/preview-status.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle/preview-lifecycle.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-lifecycle.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-signature.service",
+          "to": "@/modules/git-providers/services/git-provider-signature/git-provider-signature.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/deployment-trigger.gateway",
+          "to": "@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 51,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/preview-provisioning.service",
+          "to": "@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 57,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        },
+        {
+          "line": 63,
+          "kind": "import-declaration",
+          "from": "./preview-event.parser",
+          "to": "../preview-event/preview-event.parser"
+        },
+        {
+          "line": 68,
+          "kind": "import-declaration",
+          "from": "./preview-status.service",
+          "to": "../preview-status/preview-status.service"
+        },
+        {
+          "line": 70,
+          "kind": "import-declaration",
+          "from": "./preview-event.parser",
+          "to": "../preview-event/preview-event.parser"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.consumer.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.consumer.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-client.registry",
+          "to": "@/modules/git-providers/services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-client.registry",
+          "to": "@/modules/git-providers/services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-status-checks.repository",
+          "to": "../../repositories/preview-status-checks.repository"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-status-checks.repository",
+          "to": "../../repositories/preview-status-checks.repository"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-client.registry",
+          "to": "@/modules/git-providers/services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-status-checks.repository",
+          "to": "../../repositories/preview-status-checks.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status/preview-status.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-status.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "@/modules/git-providers/services/git-provider-client.registry",
+          "to": "@/modules/git-providers/services/git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-status-checks.repository",
+          "to": "../../repositories/preview-status-checks.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl/preview-ttl.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./preview-lifecycle.service",
+          "to": "../preview-lifecycle/preview-lifecycle.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl/preview-ttl.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/previews/services/preview-ttl.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../repositories/pull-request-previews.repository",
+          "to": "../../repositories/pull-request-previews.repository"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./preview-lifecycle.service",
+          "to": "../preview-lifecycle/preview-lifecycle.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client/git-provider-client.registry.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client.registry.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./git-provider.types",
+          "to": "../git-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client/git-provider-client.registry.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client.registry.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./bitbucket-provider.client",
+          "to": "../bitbucket-provider.client"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./git-provider.types",
+          "to": "../git-provider.types"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./gitea-provider.client",
+          "to": "../gitea-provider.client"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./github-provider.client",
+          "to": "../github-provider.client"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./gitlab-provider.client",
+          "to": "../gitlab-provider.client"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections/git-provider-connections.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../repositories/git-provider-connections.repository",
+          "to": "../../repositories/git-provider-connections.repository"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "./git-provider-client.registry",
+          "to": "../git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "./git-provider.types",
+          "to": "../git-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections/git-provider-connections.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-connections.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../git-providers.errors",
+          "to": "../../git-providers.errors"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../repositories/git-provider-connections.repository",
+          "to": "../../repositories/git-provider-connections.repository"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "./git-provider-client.registry",
+          "to": "../git-provider-client/git-provider-client.registry"
+        },
+        {
+          "line": 49,
+          "kind": "import-declaration",
+          "from": "./git-provider.types",
+          "to": "../git-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature/git-provider-signature.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/git-providers/services/git-provider-signature.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./git-provider.types",
+          "to": "../git-provider.types"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-app.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-app.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/bitbucket.wiring.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/bitbucket.wiring.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/bitbucket-api.service",
+          "to": "./services/bitbucket-api/bitbucket-api.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./services/bitbucket-preview-reporter.service",
+          "to": "./services/bitbucket-preview-reporter/bitbucket-preview-reporter.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "./services/bitbucket-webhook-dispatch.service",
+          "to": "./services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-account.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-account.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.service",
+          "to": "../services/bitbucket-api/bitbucket-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-account.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-account.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.service",
+          "to": "../services/bitbucket-api/bitbucket-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-repositories.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket-repositories.controller.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.service",
+          "to": "../services/bitbucket-api/bitbucket-api.service"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.client",
+          "to": "../services/bitbucket-api/bitbucket-api.client"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.service",
+          "to": "../services/bitbucket-api/bitbucket-api.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-webhook-dispatch.service",
+          "to": "../services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-gate",
+          "to": "../../github/services/deployment-gate/deployment-gate"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-api.service",
+          "to": "../services/bitbucket-api/bitbucket-api.service"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-webhook-dispatch.service",
+          "to": "../services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "../services/bitbucket-webhook-gates",
+          "to": "../services/bitbucket-webhook-gates/bitbucket-webhook-gates"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter/bitbucket-preview-reporter.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../repositories/bitbucket-apps.repository",
+          "to": "../../repositories/bitbucket-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter/bitbucket-preview-reporter.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../repositories/bitbucket-apps.repository",
+          "to": "../../repositories/bitbucket-apps.repository"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "./bitbucket-api.client",
+          "to": "../bitbucket-api/bitbucket-api.client"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch.service.spec.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./bitbucket-preview-reporter.service",
+          "to": "../bitbucket-preview-reporter/bitbucket-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-webhook-dispatch.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./bitbucket-preview-reporter.service",
+          "to": "../bitbucket-preview-reporter/bitbucket-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-account.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-account.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../services/gitea-api.service",
+          "to": "../services/gitea-api/gitea-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-account.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-account.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../services/gitea-api.service",
+          "to": "../services/gitea-api/gitea-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-repositories.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-repositories.controller.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../services/gitea-api.service",
+          "to": "../services/gitea-api/gitea-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-repositories.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea-repositories.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../services/gitea-api.service",
+          "to": "../services/gitea-api/gitea-api.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea.webhooks.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea.webhooks.controller.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../services/gitea-webhook-dispatch.service",
+          "to": "../services/gitea-webhook-dispatch/gitea-webhook-dispatch.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea.webhooks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/controllers/gitea.webhooks.controller.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-gate",
+          "to": "../../github/services/deployment-gate/deployment-gate"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../services/gitea-webhook-dispatch.service",
+          "to": "../services/gitea-webhook-dispatch/gitea-webhook-dispatch.service"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "../services/gitea-webhook-gates",
+          "to": "../services/gitea-webhook-gates/gitea-webhook-gates"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../repositories/gitea-apps.repository",
+          "to": "../../repositories/gitea-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../repositories/gitea-apps.repository",
+          "to": "../../repositories/gitea-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch.service.spec.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./gitea-preview-reporter.service",
+          "to": "../gitea-preview-reporter/gitea-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-webhook-dispatch.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./gitea-preview-reporter.service",
+          "to": "../gitea-preview-reporter/gitea-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/github.webhooks.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/github.webhooks.controller.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../services/deployment-trigger.gateway",
+          "to": "../services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../services/github-deployment-rule.service",
+          "to": "../services/github-deployment-rule/github-deployment-rule.service"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "../services/github-webhook-dispatch.service",
+          "to": "../services/github-webhook-dispatch/github-webhook-dispatch.service"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "../services/webhook-idempotency.service",
+          "to": "../services/webhook-idempotency/webhook-idempotency.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/github.webhooks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/github.webhooks.controller.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "../services/deployment-gate",
+          "to": "../services/deployment-gate/deployment-gate"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../services/deployment-trigger.gateway",
+          "to": "../services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../services/github-deployment-rule.service",
+          "to": "../services/github-deployment-rule/github-deployment-rule.service"
+        },
+        {
+          "line": 48,
+          "kind": "import-declaration",
+          "from": "../services/github-webhook-dispatch.service",
+          "to": "../services/github-webhook-dispatch/github-webhook-dispatch.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/preview.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/controllers/preview.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../services/preview-provisioning.service",
+          "to": "../services/preview-provisioning/preview-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch/github-webhook-dispatch.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.spec.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../events/preview-lifecycle-event.service",
+          "to": "../../events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-environment.repository",
+          "to": "../../repositories/preview-environment.repository"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "./deployment-trigger.gateway",
+          "to": "../deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./github-deployment-rule.service",
+          "to": "../github-deployment-rule/github-deployment-rule.service"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "./preview-provisioning.service",
+          "to": "../preview-provisioning/preview-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch/github-webhook-dispatch.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../events/preview-lifecycle-event.service",
+          "to": "../../events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-environment.repository",
+          "to": "../../repositories/preview-environment.repository"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "./deployment-trigger.gateway",
+          "to": "../deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "./github-deployment-rule.service",
+          "to": "../github-deployment-rule/github-deployment-rule.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./preview-provisioning.service",
+          "to": "../preview-provisioning/preview-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-environment.repository",
+          "to": "../../repositories/preview-environment.repository"
+        },
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "./deployment-trigger.gateway",
+          "to": "../deployment-trigger/deployment-trigger.gateway"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider.interface",
+          "to": "@/shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 54,
+          "kind": "import-declaration",
+          "from": "../repositories/preview-environment.repository",
+          "to": "../../repositories/preview-environment.repository"
+        },
+        {
+          "line": 59,
+          "kind": "import-declaration",
+          "from": "./deployment-trigger.gateway",
+          "to": "../deployment-trigger/deployment-trigger.gateway"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./deployment-trigger.gateway",
+          "to": "../deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./preview-provisioning.service",
+          "to": "../preview-provisioning/preview-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "./preview-provisioning.service",
+          "to": "../preview-provisioning/preview-provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency/webhook-idempotency.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../repositories/github-apps.repository",
+          "to": "../../repositories/github-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency/webhook-idempotency.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../repositories/github-apps.repository",
+          "to": "../../repositories/github-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../services/gitlab-webhook-dispatch.service",
+          "to": "../services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-gate",
+          "to": "../../github/services/deployment-gate/deployment-gate"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "../services/gitlab-webhook-dispatch.service",
+          "to": "../services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../services/gitlab-webhook-gates",
+          "to": "../services/gitlab-webhook-gates/gitlab-webhook-gates"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../repositories/gitlab-apps.repository",
+          "to": "../../repositories/gitlab-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../repositories/gitlab-apps.repository",
+          "to": "../../repositories/gitlab-apps.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch.service.spec.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./gitlab-preview-reporter.service",
+          "to": "../gitlab-preview-reporter/gitlab-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-webhook-dispatch.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../github/events/preview-lifecycle-event.service",
+          "to": "../../../github/events/preview-lifecycle-event.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../github/repositories/preview-environment.repository",
+          "to": "../../../github/repositories/preview-environment.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../github/services/deployment-trigger.gateway",
+          "to": "../../../github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../github/services/preview-provisioning.service",
+          "to": "../../../github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "./gitlab-preview-reporter.service",
+          "to": "../gitlab-preview-reporter/gitlab-preview-reporter.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/controllers/cloudflare.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/controllers/cloudflare.controller.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../services/cloudflare-app.service",
+          "to": "../services/cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../services/cloudflare-dns-provider.service",
+          "to": "../services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../services/cloudflare-domain.service",
+          "to": "../services/cloudflare-domain/cloudflare-domain.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../services/cloudflare-tunnel.service",
+          "to": "../services/cloudflare-tunnel/cloudflare-tunnel.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../shared/repositories/dns-providers.repository",
+          "to": "../../../../../../shared/dns/repositories/dns-providers.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../../shared/repositories/dns-providers.repository",
+          "to": "../../../../../../shared/dns/repositories/dns-providers.repository"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "./cloudflare.helpers",
+          "to": "../cloudflare.helpers"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "./cloudflare.helpers",
+          "to": "../cloudflare.helpers"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../../shared/dns-provider.interface",
+          "to": "../../../../../../shared/dns/dns-provider.interface"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./cloudflare-dns-provider.service",
+          "to": "../cloudflare-dns-provider/cloudflare-dns-provider.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-domain.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../../shared/dns-provider.interface",
+          "to": "../../../../../../shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "./cloudflare-dns-provider.service",
+          "to": "../cloudflare-dns-provider/cloudflare-dns-provider.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./cloudflare-dns-provider.service",
+          "to": "../cloudflare-dns-provider/cloudflare-dns-provider.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../shared/dns-provider.interface",
+          "to": "../../../../../../shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./cloudflare-app.service",
+          "to": "../cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "./cloudflare-dns-provider.service",
+          "to": "../cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "./cloudflare.helpers",
+          "to": "../cloudflare.helpers"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/dns/route53/services/route53-dns-provider.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/route53/services/route53-dns-provider.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../shared/repositories/dns-providers.repository",
+          "to": "../../../../../shared/dns/repositories/dns-providers.repository"
+        },
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "../../shared/dns-provider.interface",
+          "to": "../../../../../shared/dns/dns-provider.interface"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/shared/dns/controllers/dns-authorization.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/shared/controllers/dns-authorization.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../cloudflare/controllers/cloudflare.controller",
+          "to": "../../../modules/providers/dns/cloudflare/controllers/cloudflare.controller"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/shared/dns/controllers/dns-providers.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/shared/controllers/dns-providers.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/cloudflare/services/cloudflare-app.service",
+          "to": "@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/shared/dns/dns-provider-registry.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/dns/shared/dns-provider-registry.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../cloudflare/services/cloudflare-dns-provider.service",
+          "to": "../../modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../route53/services/route53-dns-provider.service",
+          "to": "../../modules/providers/dns/route53/services/route53-dns-provider.service"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "../cloudflare/services/cloudflare-dns-provider.service",
+          "to": "../../modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../route53/services/route53-dns-provider.service",
+          "to": "../../modules/providers/dns/route53/services/route53-dns-provider.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../dns/cloudflare/services/cloudflare-domain.service",
+          "to": "../../dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../dns/cloudflare/services/cloudflare-tunnel.service",
+          "to": "../../dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../../dns/cloudflare/services/cloudflare-domain.service",
+          "to": "../../dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../../dns/cloudflare/services/cloudflare-tunnel.service",
+          "to": "../../dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/middleware/github-webhook-auth.middleware.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/middleware/github-webhook-auth.middleware.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/code/github/services/webhook-idempotency.service",
+          "to": "@/modules/providers/code/github/services/webhook-idempotency/webhook-idempotency.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/providers/providers.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/providers/providers.module.ts",
+      "rewrites": 18,
+      "byKind": {
+        "import-declaration": 18
+      },
+      "edits": [
+        {
+          "line": 80,
+          "kind": "import-declaration",
+          "from": "./code/gitea/services/gitea-api.service",
+          "to": "./code/gitea/services/gitea-api/gitea-api.service"
+        },
+        {
+          "line": 81,
+          "kind": "import-declaration",
+          "from": "./code/gitea/services/gitea-preview-reporter.service",
+          "to": "./code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service"
+        },
+        {
+          "line": 83,
+          "kind": "import-declaration",
+          "from": "./code/gitea/services/gitea-webhook-dispatch.service",
+          "to": "./code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service"
+        },
+        {
+          "line": 94,
+          "kind": "import-declaration",
+          "from": "./code/github/services/deployment-trigger.gateway",
+          "to": "./code/github/services/deployment-trigger/deployment-trigger.gateway"
+        },
+        {
+          "line": 95,
+          "kind": "import-declaration",
+          "from": "./code/github/services/github-deployment-rule.service",
+          "to": "./code/github/services/github-deployment-rule/github-deployment-rule.service"
+        },
+        {
+          "line": 98,
+          "kind": "import-declaration",
+          "from": "./code/github/services/github-webhook-dispatch.service",
+          "to": "./code/github/services/github-webhook-dispatch/github-webhook-dispatch.service"
+        },
+        {
+          "line": 99,
+          "kind": "import-declaration",
+          "from": "./code/github/services/preview-provisioning.service",
+          "to": "./code/github/services/preview-provisioning/preview-provisioning.service"
+        },
+        {
+          "line": 104,
+          "kind": "import-declaration",
+          "from": "./code/github/services/preview-ttl-cleanup.service",
+          "to": "./code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service"
+        },
+        {
+          "line": 105,
+          "kind": "import-declaration",
+          "from": "./code/github/services/webhook-idempotency.service",
+          "to": "./code/github/services/webhook-idempotency/webhook-idempotency.service"
+        },
+        {
+          "line": 109,
+          "kind": "import-declaration",
+          "from": "./code/gitlab/services/gitlab-preview-reporter.service",
+          "to": "./code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service"
+        },
+        {
+          "line": 111,
+          "kind": "import-declaration",
+          "from": "./code/gitlab/services/gitlab-webhook-dispatch.service",
+          "to": "./code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service"
+        },
+        {
+          "line": 116,
+          "kind": "import-declaration",
+          "from": "./dns/cloudflare/services/cloudflare-app.service",
+          "to": "./dns/cloudflare/services/cloudflare-app/cloudflare-app.service"
+        },
+        {
+          "line": 117,
+          "kind": "import-declaration",
+          "from": "./dns/cloudflare/services/cloudflare-dns-provider.service",
+          "to": "./dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service"
+        },
+        {
+          "line": 118,
+          "kind": "import-declaration",
+          "from": "./dns/cloudflare/services/cloudflare-domain.service",
+          "to": "./dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service"
+        },
+        {
+          "line": 119,
+          "kind": "import-declaration",
+          "from": "./dns/cloudflare/services/cloudflare-tunnel.service",
+          "to": "./dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service"
+        },
+        {
+          "line": 121,
+          "kind": "import-declaration",
+          "from": "./dns/shared/controllers/dns-providers.controller",
+          "to": "../../shared/dns/controllers/dns-providers.controller"
+        },
+        {
+          "line": 122,
+          "kind": "import-declaration",
+          "from": "./dns/shared/dns-provider-registry.service",
+          "to": "../../shared/dns/dns-provider-registry.service"
+        },
+        {
+          "line": 123,
+          "kind": "import-declaration",
+          "from": "./dns/shared/repositories/dns-providers.repository",
+          "to": "../../shared/dns/repositories/dns-providers.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/controllers/reachability.controller.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/controllers/reachability.controller.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../services/ingress-edge.service",
+          "to": "../services/ingress-edge/ingress-edge.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../services/node-reachability.service",
+          "to": "../services/node-reachability/node-reachability.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/controllers/reachability.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/controllers/reachability.controller.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../services/ingress-edge.service",
+          "to": "../services/ingress-edge/ingress-edge.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../services/node-reachability.service",
+          "to": "../services/node-reachability/node-reachability.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/reachability.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/reachability.module.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "./services/edge-dns.service",
+          "to": "./services/edge-dns/edge-dns.service"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "./services/ingress-dns-reconciler",
+          "to": "./services/ingress-dns-reconciler/ingress-dns-reconciler"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "./services/ingress-edge.service",
+          "to": "./services/ingress-edge/ingress-edge.service"
+        },
+        {
+          "line": 50,
+          "kind": "import-declaration",
+          "from": "./services/node-reachability.service",
+          "to": "./services/node-reachability/node-reachability.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/edge-dns/edge-dns.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/edge-dns.service.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider-registry.service",
+          "to": "@/shared/dns/dns-provider-registry.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider.interface",
+          "to": "@/shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 25,
+          "kind": "import-declaration",
+          "from": "./lane-dns-plan",
+          "to": "../lane-dns-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/edge-dns/edge-dns.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/edge-dns.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider-registry.service",
+          "to": "@/shared/dns/dns-provider-registry.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider.interface",
+          "to": "@/shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider.interface",
+          "to": "@/shared/dns/dns-provider.interface"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./lane-dns-plan",
+          "to": "../lane-dns-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler/ingress-dns-reconciler.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./ingress-edge.service",
+          "to": "../ingress-edge/ingress-edge.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler/ingress-dns-reconciler.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/ingress-dns-reconciler.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./ingress-edge.service",
+          "to": "../ingress-edge/ingress-edge.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.spec.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 39,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider-registry.service",
+          "to": "@/shared/dns/dns-provider-registry.service"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../reachability.ports",
+          "to": "../../reachability.ports"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "./edge-dns.service",
+          "to": "../edge-dns/edge-dns.service"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "./edge-dns.service",
+          "to": "../edge-dns/edge-dns.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts",
+      "rewrites": 8,
+      "byKind": {
+        "import-declaration": 8
+      },
+      "edits": [
+        {
+          "line": 64,
+          "kind": "import-declaration",
+          "from": "@/modules/providers/dns/shared/dns-provider-registry.service",
+          "to": "@/shared/dns/dns-provider-registry.service"
+        },
+        {
+          "line": 66,
+          "kind": "import-declaration",
+          "from": "../../../core/effects",
+          "to": "../../../../core/effects"
+        },
+        {
+          "line": 67,
+          "kind": "import-declaration",
+          "from": "../../../core/fleet.errors",
+          "to": "../../../../core/fleet.errors"
+        },
+        {
+          "line": 68,
+          "kind": "import-declaration",
+          "from": "../reachability.errors",
+          "to": "../../reachability.errors"
+        },
+        {
+          "line": 69,
+          "kind": "import-declaration",
+          "from": "../reachability.ports",
+          "to": "../../reachability.ports"
+        },
+        {
+          "line": 71,
+          "kind": "import-declaration",
+          "from": "./edge-dns.service",
+          "to": "../edge-dns/edge-dns.service"
+        },
+        {
+          "line": 72,
+          "kind": "import-declaration",
+          "from": "./lane-dns-plan",
+          "to": "../lane-dns-plan"
+        },
+        {
+          "line": 73,
+          "kind": "import-declaration",
+          "from": "./mesh-link",
+          "to": "../mesh-link/mesh-link"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/reachability/services/mesh-health-monitor.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/reachability/services/mesh-health-monitor.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./ingress-edge.service",
+          "to": "./ingress-edge/ingress-edge.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./mesh-health-plan",
+          "to": "./mesh-health-plan/mesh-health-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/service-health.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/service-health.module.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./services/service-health-probe.service",
+          "to": "./services/service-health-probe/service-health-probe.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./services/service-health-scheduler",
+          "to": "./services/service-health-scheduler/service-health-scheduler"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./services/service-health.service",
+          "to": "./services/service-health/service-health.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/services/service-health-probe/service-health-probe.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/services/service-health-probe.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../service-health.model",
+          "to": "../../service-health.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler/service-health-scheduler.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./service-health.service",
+          "to": "../service-health/service-health.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler/service-health-scheduler.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/services/service-health-scheduler.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../service-health.model",
+          "to": "../../service-health.model"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./service-health.service",
+          "to": "../service-health/service-health.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/services/service-health/service-health.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/services/service-health.service.spec.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../repositories/service-health.repository",
+          "to": "../../repositories/service-health.repository"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../service-health.model",
+          "to": "../../service-health.model"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../service-health.ports",
+          "to": "../../service-health.ports"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "./service-health-node-probe.service",
+          "to": "../service-health-node-probe.service"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "./service-health-probe.service",
+          "to": "../service-health-probe/service-health-probe.service"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "./service-health-targets.service",
+          "to": "../service-health-targets.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/service-health/services/service-health/service-health.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/service-health/services/service-health.service.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../repositories/service-health.repository",
+          "to": "../../repositories/service-health.repository"
+        },
+        {
+          "line": 36,
+          "kind": "import-declaration",
+          "from": "../service-health.model",
+          "to": "../../service-health.model"
+        },
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "../service-health.ports",
+          "to": "../../service-health.ports"
+        },
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "./service-health-node-probe.service",
+          "to": "../service-health-node-probe.service"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "./service-health-probe.service",
+          "to": "../service-health-probe/service-health-probe.service"
+        },
+        {
+          "line": 47,
+          "kind": "import-declaration",
+          "from": "./service-health-targets.service",
+          "to": "../service-health-targets.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/controllers/status-checks.controller.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/controllers/status-checks.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../services/status-checks.service",
+          "to": "../services/status-checks/status-checks.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe/status-check-probe.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-probe.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../status-check-targets.model",
+          "to": "../../status-check-targets.model"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../status-checks.model",
+          "to": "../../status-checks.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler/status-check-scheduler.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./status-checks.service",
+          "to": "../status-checks/status-checks.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler/status-check-scheduler.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/services/status-check-scheduler.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../status-checks.model",
+          "to": "../../status-checks.model"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./status-checks.service",
+          "to": "../status-checks/status-checks.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/services/status-checks/status-checks.service.spec.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/services/status-checks.service.spec.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../repositories/status-check.repository",
+          "to": "../../repositories/status-check.repository"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../status-checks.errors",
+          "to": "../../status-checks.errors"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../status-checks.model",
+          "to": "../../status-checks.model"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./status-check-probe.service",
+          "to": "../status-check-probe/status-check-probe.service"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "./status-check-targets.service",
+          "to": "../status-check-targets.service"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../status-checks.tables",
+          "to": "../../status-checks.tables"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/services/status-checks/status-checks.service.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/services/status-checks.service.ts",
+      "rewrites": 7,
+      "byKind": {
+        "import-declaration": 7
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../repositories/status-check.repository",
+          "to": "../../repositories/status-check.repository"
+        },
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../status-check-targets.model",
+          "to": "../../status-check-targets.model"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../status-checks.errors",
+          "to": "../../status-checks.errors"
+        },
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "../status-checks.model",
+          "to": "../../status-checks.model"
+        },
+        {
+          "line": 48,
+          "kind": "import-declaration",
+          "from": "./status-check-probe.service",
+          "to": "../status-check-probe/status-check-probe.service"
+        },
+        {
+          "line": 49,
+          "kind": "import-declaration",
+          "from": "./status-check-targets.service",
+          "to": "../status-check-targets.service"
+        },
+        {
+          "line": 54,
+          "kind": "import-declaration",
+          "from": "../status-checks.tables",
+          "to": "../../status-checks.tables"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/modules/status-checks/status-checks.module.ts",
+      "fromFile": "apps/api/tier/fleet/src/modules/status-checks/status-checks.module.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "./services/status-check-probe.service",
+          "to": "./services/status-check-probe/status-check-probe.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "./services/status-check-scheduler",
+          "to": "./services/status-check-scheduler/status-check-scheduler"
+        },
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "./services/status-checks.service",
+          "to": "./services/status-checks/status-checks.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": [
+    {
+      "file": "apps/api/tier/fleet/src/contract-surface.spec.ts",
+      "line": 79,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    }
+  ]
+}

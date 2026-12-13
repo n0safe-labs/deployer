@@ -10,17 +10,17 @@ import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.serv
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
 import { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import type { SwarmBootstrapService } from '@/modules/setup-cluster/services/swarm-bootstrap.service'
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
+import { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
 import { testEnvService } from '@/test-support/env'
 
-import { HandoverOrchestratorService } from './services/handover-orchestrator.service'
+import { HandoverOrchestratorService } from './services/handover-orchestrator/handover-orchestrator.service'
 
-import type { ApiReadinessWatcherService } from './services/api-readiness-watcher.service'
-import type { IngressHandoverService } from './services/ingress-handover.service'
+import type { ApiReadinessWatcherService } from './services/api-readiness-watcher/api-readiness-watcher.service'
+import type { IngressHandoverService } from './services/ingress-handover/ingress-handover.service'
 import type {
     ClusterBootstrapResult,
     ClusterEntryMode,

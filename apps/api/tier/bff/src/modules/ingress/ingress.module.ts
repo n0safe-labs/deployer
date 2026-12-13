@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { IngressController } from './controllers/ingress.controller'
-import { IngressClientsPort } from './ingress.ports'
+import { IngressClientsPort } from './ingress.clients.port'
 import { IngressService } from './services/ingress.service'
 
 /**

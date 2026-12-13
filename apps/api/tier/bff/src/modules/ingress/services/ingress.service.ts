@@ -21,7 +21,7 @@ import type {
 } from '@deployer/bff-contracts'
 import { ingressContract as fleetIngressContract } from '@deployer/fleet-contracts'
 
-import { IngressClientsPort } from '../ingress.ports'
+import { IngressClientsPort } from '../ingress.clients.port'
 
 type PreviewInput = {
     envKind: string

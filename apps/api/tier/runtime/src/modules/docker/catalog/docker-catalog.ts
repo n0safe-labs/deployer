@@ -4,8 +4,8 @@ import type { DockerRuntimeCatalog } from '@deployer/contracts-entities'
 import type { DockerNetworkListInput } from '@deployer/runtime-contracts/modules/docker/networks/list'
 import type { DockerVolumeListInput } from '@deployer/runtime-contracts/modules/docker/volumes/list'
 
-import { formatError } from '../domains/containers/orchestration/mesh-entity-normalization'
-import { mergeRuntimeCatalogResponses } from '../domains/containers/orchestration/mesh-universe-merge'
+import { formatError } from '../domains/containers/orchestration/mesh-entity-normalization/mesh-entity-normalization'
+import { mergeRuntimeCatalogResponses } from '../domains/containers/orchestration/mesh-universe-merge/mesh-universe-merge'
 
 import { listNetworksOf, listVolumesOf } from './catalog-lists'
 

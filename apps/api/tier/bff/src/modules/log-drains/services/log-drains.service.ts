@@ -11,7 +11,7 @@ import type {
 } from '@deployer/bff-contracts'
 import { logDrainContract } from '@deployer/runtime-contracts'
 
-import { LogDrainsClientsPort } from '../log-drains.ports'
+import { LogDrainsClientsPort } from '../log-drains.clients.port'
 
 /**
  * `/settings/log-drains`: the runtime's drain rows, queue stats and delivery history.

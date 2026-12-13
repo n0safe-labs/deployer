@@ -3,7 +3,7 @@ import type {
     ProjectTransferDocument,
 } from '@deployer/project-contracts/modules/project-transfer/index'
 
-import { ProjectConflict } from '../project/domain/project.errors'
+import { ProjectConflict } from '../project/domain/project/project.errors'
 
 import { sealProjectTransferDocument } from './document'
 

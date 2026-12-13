@@ -6,7 +6,7 @@ import { declarativeContract } from '@deployer/project-contracts/modules/declara
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Project } from '@project/core/access/project.resources'
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { DeclarativeEnvironmentService } from '../services/declarative-environment.service'
 import { DeclarativeMatrixService } from '../services/declarative-matrix.service'

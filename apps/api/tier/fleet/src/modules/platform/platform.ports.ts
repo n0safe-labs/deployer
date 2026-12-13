@@ -2,9 +2,9 @@ import { Context, type Effect } from 'effect'
 
 import type { ManagedWebSupervisorState } from '@deployer/orchestrator-contracts'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
-import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import type { PlatformConfigServiceShape } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
-import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 /**
  * What the managed-web service depends on, as Effect ports over Promise-based Nest providers

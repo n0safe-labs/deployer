@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
-import { RegistriesClientsPort } from '../registries.ports'
+import { RegistriesClientsPort } from '../registries.clients.port'
 
 import { RegistriesService } from './registries.service'
 

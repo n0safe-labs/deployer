@@ -10,7 +10,7 @@ import { verifySystemActorClaim } from '../auth/system-actor/system-actor'
 
 import { ApprovalGuard } from './approval.guard'
 
-import type { ServiceClientShape } from '../../../server/service-client'
+import type { ServiceClientShape } from '../../../server/service-client/service-client'
 
 /** A client that records the call and answers with whatever the case needs (resolve or throw). */
 function client(answer: () => unknown) {

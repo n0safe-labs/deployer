@@ -42,7 +42,7 @@ import {
     buildLaneTraefikConfig,
     LANE_ENTRYPOINTS,
     TRAEFIK_ACME_RESOLVER,
-} from '../platform-ingress/services/lane-traefik-config'
+} from '../platform-ingress/services/lane-traefik-config/lane-traefik-config'
 
 import { DirectEdgeProvider } from './providers/direct.edge-provider'
 

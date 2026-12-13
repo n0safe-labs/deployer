@@ -2,7 +2,7 @@ import { isIP } from 'node:net'
 
 import { SWARM_CIDR, inSwarmCidr } from '@deployer/mesh-client'
 
-import type { AgentDataplane } from '../config/node-agent.env'
+import type { AgentDataplane } from '../../config/node-agent.env'
 
 /**
  * Where the peer door may bind, and what that says about the transport (F-04).

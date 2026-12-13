@@ -3,7 +3,7 @@ import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import {
     deploymentFailureFingerprint,
     serviceDownFingerprint,
-} from './attention-fingerprints'
+} from './attention-fingerprints/attention-fingerprints'
 
 import type { AttentionSharedWrite } from './attention-item.model'
 

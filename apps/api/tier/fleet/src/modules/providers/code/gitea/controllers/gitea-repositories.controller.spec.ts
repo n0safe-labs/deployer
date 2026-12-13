@@ -13,7 +13,7 @@ import {
     GiteaAppsStore,
     type GiteaAppsStoreShape,
 } from '../repositories/gitea-apps.repository'
-import { GiteaApi, type GiteaApiShape } from '../services/gitea-api.service'
+import { GiteaApi, type GiteaApiShape } from '../services/gitea-api/gitea-api.service'
 
 import { GiteaRepositoriesController } from './gitea-repositories.controller'
 

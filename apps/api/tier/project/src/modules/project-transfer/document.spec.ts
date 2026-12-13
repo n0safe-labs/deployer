@@ -5,7 +5,7 @@ import {
     PROJECT_TRANSFER_SECRET_PLACEHOLDER,
 } from '@deployer/project-contracts/modules/project-transfer/index'
 
-import { ProjectInvalid } from '../project/domain/project.errors'
+import { ProjectInvalid } from '../project/domain/project/project.errors'
 
 import {
     buildProjectTransferDocument,

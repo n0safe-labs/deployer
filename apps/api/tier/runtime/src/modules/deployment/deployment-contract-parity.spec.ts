@@ -21,8 +21,8 @@ import { SwarmCluster } from '@deployer/swarm'
 import { RuntimeConflict } from '../../core/runtime.errors'
 import { ComposeRuntimeRunner } from '../runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '../runners/docker/docker-runtime-runner.service'
-import { KubernetesRuntimeRunner } from '../runners/kubernetes/kubernetes-runtime-runner.service'
-import { NomadRuntimeRunner } from '../runners/nomad/nomad-runtime-runner.service'
+import { KubernetesRuntimeRunner } from '../runners/kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from '../runners/nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from '../runners/swarm/swarm-runtime-runner.service'
 import { provideTo, run } from '../runners/testing'
@@ -334,7 +334,10 @@ describe('contract error reachability (DEPLOY-123)', () => {
         // `delete`, `cancel`, `retry` and `rollback` are the state-guarded mutations; each
         // must refuse a terminal/live state with 409 instead of a 400 or a silent delete.
         const service = readFileSync(
-            path.join(DEPLOYMENT_ROOT, 'services/deployment.service.ts'),
+            path.join(
+                DEPLOYMENT_ROOT,
+                'services/deployment/deployment.service.ts'
+            ),
             'utf8'
         )
 

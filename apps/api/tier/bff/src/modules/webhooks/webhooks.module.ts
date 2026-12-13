@@ -4,7 +4,7 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { WebhooksController } from './controllers/webhooks.controller'
 import { WebhooksService } from './services/webhooks.service'
-import { WebhooksClientsPort } from './webhooks.ports'
+import { WebhooksClientsPort } from './webhooks.clients.port'
 
 /**
  * Outbound webhooks — `/settings/webhooks`.

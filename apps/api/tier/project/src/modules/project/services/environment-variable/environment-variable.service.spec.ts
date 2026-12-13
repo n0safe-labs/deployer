@@ -3,20 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectConflict, ProjectInvalid } from '../domain/project.errors'
-import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
-import { ProjectStore } from '../repositories/project.repository'
-import { VariableGroupStore } from '../repositories/variable-group.repository'
+import { ProjectConflict, ProjectInvalid } from '../../domain/project/project.errors'
+import { EnvironmentVariableStore } from '../../repositories/environment-variable.repository'
+import { ProjectStore } from '../../repositories/project.repository'
+import { VariableGroupStore } from '../../repositories/variable-group.repository'
 
 import { EnvironmentVariableServiceImpl } from './environment-variable.service'
 
 import type {
     EnvironmentVariableRecord,
     EnvironmentVariableWrite,
-} from '../repositories/environment-variable.repository'
+} from '../../repositories/environment-variable.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { [K in keyof T]: Fn }

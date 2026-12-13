@@ -19,9 +19,9 @@ import type {
     DockerContainerTerminalStreamQueryInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { RuntimeNotFound } from '../../../../../core/runtime.errors'
+import { RuntimeNotFound } from '../../../../../../core/runtime.errors'
 
-import { execInContainer } from './container-exec'
+import { execInContainer } from '../container-exec'
 import {
     TERMINAL_SESSION_IDLE_TIMEOUT_MS,
     TERMINAL_SESSION_RETAIN_MS,
@@ -36,7 +36,7 @@ import {
     toTerminalChunk,
     type TerminalSession,
     type TerminalSessionEvent,
-} from './container-runtime-helpers'
+} from '../container-runtime-helpers/container-runtime-helpers'
 
 export class TerminalSessionManager {
     private readonly terminalSessions = new Map<string, TerminalSession>()

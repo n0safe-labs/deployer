@@ -9,7 +9,7 @@ import {
     type StepUpMethod,
 } from '@deployer/auth/authz'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { StepUpRepository } from './step-up.repository'
 

@@ -11,13 +11,13 @@ import type {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
-import { UpgradeConfirmationRequired } from '../upgrade.errors'
+import { UpgradeConfirmationRequired } from '../upgrade/upgrade.errors'
 import {
     UpgradeBackupClientsPort,
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
-} from '../upgrade.ports'
+} from '../upgrade/upgrade.ports'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 import { UpgradeService } from './upgrade.service'

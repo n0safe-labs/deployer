@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T22:01:32.568Z",
+  "workspace": "apps/api/shared",
+  "dirFilter": "apps/api/shared/src/core/modules/platform-ingress/services",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 8,
+    "moves": 16
+  },
+  "directCounts": {
+    "apps/api/shared/src/core/modules/platform-ingress/services": {
+      "before": 23,
+      "after": 7,
+      "moved": 16,
+      "pairs": 8
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/hostname.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/hostname/hostname.service.spec.ts",
+      "prefix": "hostname",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'hostname' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/hostname.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/hostname/hostname.service.ts",
+      "prefix": "hostname",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'hostname' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service.spec.ts",
+      "prefix": "ingress-lanes",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'ingress-lanes' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service.ts",
+      "prefix": "ingress-lanes",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'ingress-lanes' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config/lane-traefik-config.spec.ts",
+      "prefix": "lane-traefik-config",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'lane-traefik-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/lane-traefik-config/lane-traefik-config.ts",
+      "prefix": "lane-traefik-config",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'lane-traefik-config' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service.spec.ts",
+      "prefix": "platform-routes-source",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-routes-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service.ts",
+      "prefix": "platform-routes-source",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-routes-source' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service.spec.ts",
+      "prefix": "platform-web-target",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-web-target' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target.service.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service.ts",
+      "prefix": "platform-web-target",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'platform-web-target' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts.spec.ts",
+      "prefix": "reserved-hosts",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'reserved-hosts' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts.ts",
+      "prefix": "reserved-hosts",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'reserved-hosts' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report.spec.ts",
+      "prefix": "traffic-policy-report",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traffic-policy-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report.ts",
+      "prefix": "traffic-policy-report",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'traffic-policy-report' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy.spec.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy/workload-traffic-policy.spec.ts",
+      "prefix": "workload-traffic-policy",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'workload-traffic-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy.ts",
+      "to": "apps/api/shared/src/core/modules/platform-ingress/services/workload-traffic-policy/workload-traffic-policy.ts",
+      "prefix": "workload-traffic-policy",
+      "dir": "apps/api/shared/src/core/modules/platform-ingress/services",
+      "reason": "pair-fold: dir has 8 pairs (>=3); group 'workload-traffic-policy' has >=1 complete pair"
+    }
+  ]
+}

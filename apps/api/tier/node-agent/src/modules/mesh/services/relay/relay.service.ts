@@ -10,34 +10,34 @@ import {
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { relayDebug } from '../../../config/node-agent.env'
+import { relayDebug } from '../../../../config/node-agent.env'
 import {
     traceHeaders,
     withIncomingTrace,
     withSpan,
-} from '../../../observability/trace'
+} from '../../../../observability/trace'
 import {
     MeshNoReplica,
     MeshNoRoute,
     MeshRedirectExhausted,
     MeshRelayLoop,
-} from '../mesh.errors'
-import { leaseReason } from '../rules/lease-policy'
+} from '../../mesh.errors'
+import { leaseReason } from '../../rules/lease-policy/lease-policy'
 
-import { AgentLoad } from './agent-load.service'
-import { type CallOutcome, MeshBroker } from './broker.service'
-import { MeshDirectory } from './directory.service'
-import { LeaseSigner } from './lease-signer.service'
-import { NodeAgents, type KnownAgent } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
-import { RelayMetrics } from './relay-metrics.service'
-import { RelaySettings } from './relay-settings.service'
-import { ReplicaLinks } from './replica-links.service'
+import { AgentLoad } from '../agent-load/agent-load.service'
+import { type CallOutcome, MeshBroker } from '../broker/broker.service'
+import { MeshDirectory } from '../directory/directory.service'
+import { LeaseSigner } from '../lease-signer.service'
+import { NodeAgents, type KnownAgent } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
+import { RelayMetrics } from '../relay-metrics.service'
+import { RelaySettings } from '../relay-settings.service'
+import { ReplicaLinks } from '../replica-links/replica-links.service'
 
-import type { AgentLinkFactory } from './agent-link-factory.service'
-import type { KeyHints } from './key-hints.service'
-import type { MeshClock } from './mesh-clock.service'
-import type { MeshDirectoryRepository } from '../repositories/directory.repository'
+import type { AgentLinkFactory } from '../agent-link-factory.service'
+import type { KeyHints } from '../key-hints/key-hints.service'
+import type { MeshClock } from '../mesh-clock.service'
+import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 
 /** What a relayed call came to. A stream stays a stream: the agent forwards it element by element, never buffers it. */
 export type RelayOutcome =

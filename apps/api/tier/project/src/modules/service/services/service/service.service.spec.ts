@@ -17,30 +17,30 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 import type { ServiceEventServiceShape } from '@project/modules/service/services/service-event.service'
 
-import { ProjectStore } from '../../project/repositories/project.repository'
-import { ServiceStore } from '../repositories/service.repository'
+import { ProjectStore } from '../../../project/repositories/project.repository'
+import { ServiceStore } from '../../repositories/service.repository'
 
-import { PreviewTopologyService } from './preview-topology.service'
+import { PreviewTopologyService } from '../preview-topology/preview-topology.service'
 import {
     defaultProviderConfig,
     defaultRunnerConfig,
-} from './service-config-defaults'
-import { DEFAULT_HEALTH_CHECK } from './service-effective-config'
-import { ServiceEventService } from './service-event.service'
+} from '../service-config-defaults'
+import { DEFAULT_HEALTH_CHECK } from '../service-effective-config/service-effective-config'
+import { ServiceEventService } from '../service-event.service'
 import { ServiceServiceImpl } from './service.service'
 
-import type { PreviewTopologyServiceShape } from './preview-topology.service'
-import type { ProjectStoreShape } from '../../project/repositories/project.repository'
-import type { ServiceStoreShape } from '../repositories/service.repository'
+import type { PreviewTopologyServiceShape } from '../preview-topology/preview-topology.service'
+import type { ProjectStoreShape } from '../../../project/repositories/project.repository'
+import type { ServiceStoreShape } from '../../repositories/service.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { -readonly [K in keyof T]: Fn }

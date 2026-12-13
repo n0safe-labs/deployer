@@ -12,7 +12,7 @@ import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
     type TriggerRelayResult,
-} from '../../github/services/deployment-trigger.gateway'
+} from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     GiteaAppsStore,
     type GiteaAppsStoreShape,
@@ -20,7 +20,7 @@ import {
 import {
     GiteaWebhookDispatchService,
     type GiteaWebhookDispatchServiceShape,
-} from '../services/gitea-webhook-dispatch.service'
+} from '../services/gitea-webhook-dispatch/gitea-webhook-dispatch.service'
 
 import { GiteaWebhooksController } from './gitea.webhooks.controller'
 

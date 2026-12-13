@@ -15,8 +15,8 @@ import {
     MESH_WEBSOCKET_PATH,
 } from '@deployer/node-agent-contracts'
 
-import { declaredAddresses } from '../network/endpoint-discovery'
-import { DEFAULT_WIREGUARD_PORT } from '../network/overlay'
+import { declaredAddresses } from '../network/endpoint-discovery/endpoint-discovery'
+import { DEFAULT_WIREGUARD_PORT } from '../network/overlay/overlay'
 
 /**
  * The agent's environment, and it is DEV-ONLY.
@@ -52,11 +52,6 @@ export const nodeAgentEnvSchema = z.object({
      * volume is shared with the workloads that reach the runtime surface here.
      */
     NODE_AGENT_RUNTIME_SOCKET: z.string().min(1).optional(),
-    /**
-     * DEPLOYMENT: where the workload token registry (hashed workload tokens) lives. Required when the runtime door is
-     * enabled — enforced where the door is wired, not in this parse, so a node with the door off needs no registry.
-     */
-    NODE_AGENT_RUNTIME_TOKENS_FILE: z.string().min(1).optional(),
     /** DEV: pin this node's id instead of the one generated on first boot. */
     MESH_NODE_ID: z.string().min(1).optional(),
     /** DEV: pin the credential instead of the generated one, so two dev agents can talk without a join. */

@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpRequest, systemRequest } from '@n0safe-labs/effect-core'
 
-import { DatabasePort } from '@identity/core/database/database.port'
-import { AuditService } from '@identity/modules/audit/audit.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { AuditService } from '@identity/modules/audit/audit/audit.service'
 
 import {
     ScimTokenRepository,

@@ -25,7 +25,7 @@ import {
 } from '@deployer/deployer-config'
 import { deployerManifestSchema } from '@deployer/project-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 /** The package keeps readonly arrays; the contract output is mutable. */
 function screenPlan(

@@ -3,7 +3,7 @@
  *
  * Cloudflare-specific DNS provider endpoints: zones, DNS records, and
  * tunnels. Provider-agnostic CRUD lives in
- * `dns/shared/controllers/dns-providers.controller.ts`.
+ * `src/shared/dns/controllers/dns-providers.controller.ts`.
  */
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
@@ -17,13 +17,13 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DnsProvider } from '@/core/access/fleet.resources'
-import { attempt } from '@/core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 import { CloudflareTunnelEdge } from '../../../edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider'
-import { CloudflareAppService } from '../services/cloudflare-app.service'
-import { CloudflareDnsProviderService } from '../services/cloudflare-dns-provider.service'
-import { CloudflareDomainService } from '../services/cloudflare-domain.service'
-import { CloudflareTunnelService } from '../services/cloudflare-tunnel.service'
+import { CloudflareAppService } from '../services/cloudflare-app/cloudflare-app.service'
+import { CloudflareDnsProviderService } from '../services/cloudflare-dns-provider/cloudflare-dns-provider.service'
+import { CloudflareDomainService } from '../services/cloudflare-domain/cloudflare-domain.service'
+import { CloudflareTunnelService } from '../services/cloudflare-tunnel/cloudflare-tunnel.service'
 
 /**
  * Normalize a DNS record content value for comparison: trimmed, lowercased,

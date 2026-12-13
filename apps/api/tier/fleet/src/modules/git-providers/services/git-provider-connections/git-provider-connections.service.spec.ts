@@ -10,10 +10,10 @@ import type {
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 
-import { DatabasePort } from '@/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { GitHub } from '@/core/ports/github.port'
 import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
@@ -21,18 +21,18 @@ import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
 import {
     GitProviderConnectionsStore,
     type GitProviderConnectionsStoreShape,
-} from '../repositories/git-provider-connections.repository'
+} from '../../repositories/git-provider-connections.repository'
 
 import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,
-} from './git-provider-client.registry'
+} from '../git-provider-client/git-provider-client.registry'
 import { GitProviderConnectionsService } from './git-provider-connections.service'
 import {
     GitProviderApiError,
     type GitProviderConnectionSecrets,
     type GitProviderProbeResult,
-} from './git-provider.types'
+} from '../git-provider.types'
 
 const CAPABILITIES: GitProviderCapabilities = {
     repositoryRead: true,

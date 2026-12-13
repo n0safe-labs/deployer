@@ -3,7 +3,7 @@ import type {
     TemplateKind,
 } from '@deployer/contracts-entities'
 
-import { previewVersionMigration } from './template-rules'
+import { previewVersionMigration } from '../template-rules/template-rules'
 
 /**
  * The built-in catalogue (FEAT-002).

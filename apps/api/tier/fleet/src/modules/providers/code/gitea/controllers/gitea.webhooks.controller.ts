@@ -31,19 +31,19 @@ import {
     repositoryUrlFromPayload,
 } from '@/modules/providers/middleware/gitea-webhook-auth.middleware'
 
-import { skipMarker } from '../../github/services/deployment-gate'
-import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger.gateway'
+import { skipMarker } from '../../github/services/deployment-gate/deployment-gate'
+import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import { GiteaAppsStore } from '../repositories/gitea-apps.repository'
 import {
     GiteaWebhookDispatchService,
     type PreviewDispatchResult,
-} from '../services/gitea-webhook-dispatch.service'
+} from '../services/gitea-webhook-dispatch/gitea-webhook-dispatch.service'
 import {
     giteaPrLifecycleAction,
     giteaSkipLabel,
     isDraftPullRequest,
     isForkPullRequest,
-} from '../services/gitea-webhook-gates'
+} from '../services/gitea-webhook-gates/gitea-webhook-gates'
 
 type WebhookAck = {
     received: true

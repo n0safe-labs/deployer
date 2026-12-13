@@ -11,13 +11,13 @@ import { ConfigHistoryModule } from '@/modules/config-history/config-history.mod
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateController } from './controllers/template.controller'
 import { TemplateStore } from './repositories/template.repository'
-import { TemplateCatalogueSeeder } from './services/template-catalogue.seeder'
-import { TemplateRegistryService } from './services/template-registry.service'
-import { TemplateService } from './services/template.service'
+import { TemplateCatalogueSeeder } from './services/template-catalogue/template-catalogue.seeder'
+import { TemplateRegistryService } from './services/template-registry/template-registry.service'
+import { TemplateService } from './services/template/template.service'
 
 /**
  * Templates (FEAT-001) and the catalogue seeder (FEAT-002).

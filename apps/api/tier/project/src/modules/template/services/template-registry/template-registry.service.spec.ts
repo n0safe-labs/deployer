@@ -7,16 +7,16 @@ import type { TemplateRegistryManifest } from '@deployer/project-contracts/modul
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { TemplateStore } from '../repositories/template.repository'
-import { TemplateRegistryUntrusted } from '../template.errors'
+import { TemplateStore } from '../../repositories/template.repository'
+import { TemplateRegistryUntrusted } from '../../template.errors'
 
 import { TemplateRegistryService } from './template-registry.service'
 
-import type { TemplateStoreShape } from '../repositories/template.repository'
+import type { TemplateStoreShape } from '../../repositories/template.repository'
 
 /**
  * Registry import is metadata-only persistence: trust is a gate, an operator row

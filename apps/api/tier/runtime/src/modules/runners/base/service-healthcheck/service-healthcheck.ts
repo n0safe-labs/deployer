@@ -1,4 +1,4 @@
-import type { ServiceHealthCheckConfig } from '../runtime-runner.interface'
+import type { ServiceHealthCheckConfig } from '../../runtime-runner.interface'
 
 /**
  * DEPLOY-069/PROJ-047: the workload healthcheck a SAVED service health config

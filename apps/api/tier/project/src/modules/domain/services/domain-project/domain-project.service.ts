@@ -13,25 +13,25 @@ import {
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     isReservedHost,
     normalizeHost,
     reservedHosts,
-} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
+} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { ProjectConflict } from '@/modules/project/domain/project.errors'
+import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
 import { toFailure, refuse } from '@/modules/project/project-effects'
 import {
     orphanedRecordReason,
     releaseServiceDnsRecords,
-} from '@/modules/service/services/service-network.service'
+} from '@/modules/service/services/service-network/service-network.service'
 
 import {
     resyncProjectDomainRoutes,
     resyncServiceRoutes,
-} from './resync-domain-routes'
+} from '../resync-domain-routes'
 
 export type AddProjectDomainInput = {
     readonly projectId: string

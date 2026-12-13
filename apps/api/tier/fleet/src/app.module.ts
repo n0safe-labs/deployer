@@ -24,7 +24,6 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-import { DatabasePortModule } from './core/database/database.module'
 import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
@@ -98,9 +97,6 @@ export class FleetServiceModule extends createModuleContext({
         // The authz gate decides from the `roles` table; without this it falls back to the code table
         // and would refuse every custom role (`SEC-062`, `SEC-055`).
         RoleCatalogueModule,
-        // The `DatabasePort` Effect key, global: repositories yield it at call time, so every module's
-        // scoped request context must see it (a root `providers` entry is invisible to child modules).
-        DatabasePortModule,
         // The `EffectHost` every module forks background work on and the request context is read from.
         EffectHostModule,
         // ── WHY EVERY SERVICE IMPORTS THE AUTH MODULE ────────────────────────────

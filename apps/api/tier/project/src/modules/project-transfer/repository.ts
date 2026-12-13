@@ -41,7 +41,7 @@ import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tena
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { slugOf, uniqueSlug } from '../group/repositories/group.repository'
-import { ProjectConflict } from '../project/domain/project.errors'
+import { ProjectConflict } from '../project/domain/project/project.errors'
 import { toDto } from '../service/repositories/service.repository'
 
 import type {

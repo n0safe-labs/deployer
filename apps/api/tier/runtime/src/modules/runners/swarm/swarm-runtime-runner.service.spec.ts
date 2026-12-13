@@ -11,7 +11,7 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { WorkloadEgress } from '../egress/workload-egress.service'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
@@ -986,6 +986,59 @@ describe('SwarmRuntimeRunner', () => {
             expect.arrayContaining([
                 'NODE_ENV=production',
                 'DEPLOYER_RUNTIME_TOKEN=minted-token',
+            ])
+        )
+    })
+
+    it('rejects a user mount on the docker socket before creating the service', async () => {
+        await expect(
+            run(
+                service.executeRuntime({
+                    ...baseInput,
+                    deployment: {
+                        ...baseInput.deployment,
+                        mounts: [
+                            {
+                                type: 'bind',
+                                source: '/var/run/docker.sock',
+                                target: '/sock',
+                            },
+                        ],
+                    },
+                })
+            )
+        ).rejects.toThrow(/docker\.sock/)
+
+        expect(swarmServices.create).not.toHaveBeenCalled()
+    })
+
+    it('passes a legitimate named volume through to the service mounts', async () => {
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    mounts: [
+                        {
+                            type: 'volume',
+                            source: 'data',
+                            target: '/data',
+                        },
+                    ],
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: { ContainerSpec: { Mounts: unknown } }
+        }
+        expect(spec.TaskTemplate.ContainerSpec.Mounts).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    Type: 'volume',
+                    Source: 'data',
+                    Target: '/data',
+                }),
             ])
         )
     })

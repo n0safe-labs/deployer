@@ -1,11 +1,11 @@
 import { Controller, Get, HttpCode, Inject, Res } from '@nestjs/common'
 import { HealthCheckService } from '@nestjs/terminus'
 
-import { SetupPhase, type SetupPhaseShape } from './setup-phase.service'
+import { SetupPhase, type SetupPhaseShape } from './setup-phase/setup-phase.service'
 import {
     SetupReadinessIndicator,
     type SetupReadinessIndicatorShape,
-} from './setup-readiness.indicator'
+} from './setup-readiness/setup-readiness.indicator'
 
 import type { Response } from 'express'
 

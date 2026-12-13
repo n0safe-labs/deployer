@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { CdnClientsPort } from '../cdn.ports'
+import { CdnClientsPort } from '../cdn.clients.port'
 
 import { CdnService } from './cdn.service'
 

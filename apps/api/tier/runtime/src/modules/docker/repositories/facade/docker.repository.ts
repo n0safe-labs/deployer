@@ -34,12 +34,12 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
-import {} from '../containers/engine/container-inspect-reading'
+import {} from '../containers/engine/container-inspect-reading/container-inspect-reading'
 import {
     ContainerNotFound,
     DockerContainersRepository,
     type DockerContainersRepositoryShape,
-} from '../containers/engine/docker-containers.repository'
+} from '../containers/engine/docker-containers/docker-containers.repository'
 import {
     DockerContainerLinksLookup,
     type DockerContainerLinksLookupShape,
@@ -57,24 +57,24 @@ import {
     toStringArray,
     normalizeImageIdentifier,
     buildCanonicalImageIdentifier,
-} from '../images/engine/docker-image-reference'
+} from '../images/engine/docker-image-reference/docker-image-reference'
 import {
     DockerImagesRepository,
     ImageNotFound,
     type DockerImagesRepositoryShape,
-} from '../images/engine/docker-images.repository'
-import { deriveRegistries } from '../images/engine/docker-registries'
+} from '../images/engine/docker-images/docker-images.repository'
+import { deriveRegistries } from '../images/engine/docker-registries/docker-registries'
 import {
     buildImageInspectDetail,
     containersUsingImage,
     identifyInspectedImage,
     scanTargetsOf,
-} from '../images/engine/image-inspect-detail'
+} from '../images/engine/image-inspect-detail/image-inspect-detail'
 import {
     DockerImageLifecycleRepository,
     type DockerImageLifecycleRepositoryShape,
 } from '../images/lifecycle/docker-image-lifecycle.repository'
-import { DockerImageScannerService } from '../images/security/docker-image-scanner.service'
+import { DockerImageScannerService } from '../images/security/docker-image-scanner/docker-image-scanner.service'
 import {
     DockerImageScansStore,
     type DockerImageScansStoreShape,
@@ -85,8 +85,8 @@ import {
     isScanOlderThan,
     shouldScanGeneration,
     toPersistedScan,
-} from '../images/security/scan-storage'
-import { buildScanEvent } from '../images/security/scanner-output'
+} from '../images/security/scan-storage/scan-storage'
+import { buildScanEvent } from '../images/security/scanner-output/scanner-output'
 import {
     DockerNetworksRepository,
     type DockerNetworksRepositoryShape,
@@ -103,19 +103,19 @@ import {
     matchString,
     paginate,
     sortItems,
-} from '../shared/list-query'
+} from '../../../../shared/docker/list-query'
 import {
     DockerVolumesRepository,
     type DockerVolumesRepositoryShape,
 } from '../volumes/docker-volumes.repository'
 
-import type { ContainerDockerodeNormalizer } from '../../shared/container-dockerode-normalizer.service'
+import type { ContainerDockerodeNormalizer } from '../../../../shared/docker/container-dockerode-normalizer.service'
 import type {
     ResolvedImageSecurityScan,
     DockerImageLifecycleUpsertResult,
     RawImageSecurityScan,
     ScannerRunProgressOptions,
-} from '../images/security/docker-image-scanner.types'
+} from '../images/security/docker-image-scanner/docker-image-scanner.types'
 
 /** Built by a factory in `DockerRepositoriesModule`: the module resolves the collaborators, the class only holds them. */
 export class DockerRepository {

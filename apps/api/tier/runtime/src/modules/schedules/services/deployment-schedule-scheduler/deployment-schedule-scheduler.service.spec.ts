@@ -10,11 +10,11 @@ import {
     DeploymentScheduleRepository,
     type DeploymentScheduleOutcomeInput,
     type DueDeploymentSchedule,
-} from '../repositories/deployment-schedule.repository'
-import { ScheduleDeploymentDispatchPort } from '../schedule.ports'
+} from '../../repositories/deployment-schedule.repository'
+import { ScheduleDeploymentDispatchPort } from '../../schedule.ports'
 
 import { DeploymentScheduleScheduler } from './deployment-schedule-scheduler.service'
-import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
+import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 const START = Date.UTC(2026, 0, 5, 10, 0, 0)
 const LEASE = 'runtime/deployment-schedules'

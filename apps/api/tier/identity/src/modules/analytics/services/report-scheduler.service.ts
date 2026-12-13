@@ -3,10 +3,10 @@ import { Context, Effect } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ApiEnvironment } from '@deployer/shared/config/env/env.module'
 
-import type { DatabasePort } from '@identity/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { renderReportFile } from '../domain/analytics.report-render'
-import { reportIsDue, type ReportPeriod } from '../domain/analytics.schedule'
+import { renderReportFile } from '../domain/analytics/analytics.report-render'
+import { reportIsDue, type ReportPeriod } from '../domain/analytics/analytics.schedule'
 import {
     AnalyticsRepository,
     type AnalyticsRepositoryShape,

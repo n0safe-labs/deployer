@@ -9,7 +9,7 @@ import {
     StatusCheckScheduler,
     statusCheckSweep,
 } from './status-check-scheduler'
-import { StatusChecksService } from './status-checks.service'
+import { StatusChecksService } from '../status-checks/status-checks.service'
 
 /** A host that records the program instead of running it. */
 function fakeHost() {

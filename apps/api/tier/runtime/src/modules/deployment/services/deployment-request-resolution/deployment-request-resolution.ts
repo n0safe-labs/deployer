@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
+import { canonicalJson } from '@deployer/capabilities'
 import type {
     AutoscalingPolicy,
     AutoSleepSchedule,
@@ -35,15 +36,15 @@ import {
 } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     servicePatchesInvalidReason,
     summarizeServicePatches,
     type AppliedServicePatch,
-} from '../builders/service-patches'
+} from '../../builders/service-patches/service-patches'
 
-import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
-import { resolveSupplyChainPolicy } from './deployment-supply-chain.policy'
+import { resolveSecurityScanPolicy } from '../deployment-security-scan/deployment-security-scan.policy'
+import { resolveSupplyChainPolicy } from '../deployment-supply-chain.policy'
 
 /**
  * DEPLOY-002: the deployment request is resolved from the SAVED service, not from the
@@ -1769,19 +1770,6 @@ export type ReleaseManifest = {
      */
     supplyChain?: SupplyChainEvidence
     planHash: string
-}
-
-function canonicalJson(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `[${value.map(canonicalJson).join(',')}]`
-    }
-    if (isRecord(value)) {
-        return `{${Object.keys(value)
-            .sort()
-            .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-            .join(',')}}`
-    }
-    return JSON.stringify(value)
 }
 
 function sha256(value: string): string {

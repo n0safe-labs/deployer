@@ -8,24 +8,24 @@ import {
     type ContainerLogOptions,
     type ContainerLogSummary,
     type DockerEngineShape,
-} from '../../../network/doors/docker-engine'
-import { MeshNoNode } from '../mesh.errors'
+} from '../../../../network/doors/docker-engine/docker-engine'
+import { MeshNoNode } from '../../mesh.errors'
 
 import {
     AgentLinkFactory,
     agentLinkFactoryOver,
-} from './agent-link-factory.service'
-import { NodeAgents, type NodeAgentsShape } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
+} from '../agent-link-factory.service'
+import { NodeAgents, type NodeAgentsShape } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
 import {
     containerMatchesName,
     containerMatchesService,
     NodeLogs,
     selectContainer,
 } from './node-logs.service'
-import { RelaySettings } from './relay-settings.service'
+import { RelaySettings } from '../relay-settings.service'
 
-import type { LogFrame } from '../../../network/doors/log-frames'
+import type { LogFrame } from '../../../../network/doors/log-frames/log-frames'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const container = (

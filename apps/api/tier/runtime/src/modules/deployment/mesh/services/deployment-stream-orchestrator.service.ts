@@ -2,7 +2,7 @@ import { Context, Effect, Stream } from 'effect'
 
 import type { DeploymentProgressEvent } from '@deployer/runtime-contracts/modules/deployment/stream'
 
-import { DeploymentStreamsPort } from '../../deployment.ports'
+import { DeploymentStreamsPort } from '../../ports/deployment.ports'
 
 export type OpenDeploymentStreamInput = {
     deploymentId: string

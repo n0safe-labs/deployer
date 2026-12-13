@@ -14,7 +14,7 @@ import { PushService } from '@/modules/push/services/push.service'
 import { UserController } from '@/modules/user/controllers/user.controller'
 import { UserService } from '@/modules/user/services/user.service'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**
  * `effect/context` is WIRED, not merely declared.

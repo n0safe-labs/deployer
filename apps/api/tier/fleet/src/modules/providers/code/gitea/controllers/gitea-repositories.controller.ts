@@ -20,7 +20,7 @@ import { Registry } from '@/core/access/fleet.resources'
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
 import { GiteaAppsStore } from '../repositories/gitea-apps.repository'
-import { GiteaApi } from '../services/gitea-api.service'
+import { GiteaApi } from '../services/gitea-api/gitea-api.service'
 
 const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']
 

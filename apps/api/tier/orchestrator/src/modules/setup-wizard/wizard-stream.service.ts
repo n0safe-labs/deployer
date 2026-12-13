@@ -15,7 +15,7 @@ import {
 
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
-import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import type { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import {
     isOrchestrationStepId,
     type OrchestrationStepId,

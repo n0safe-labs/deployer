@@ -10,7 +10,7 @@ import type {
     DockerImageScannerResult,
 } from '@deployer/contracts-entities'
 
-import type { RawImageSecurityScan } from './docker-image-scanner.types'
+import type { RawImageSecurityScan } from '../docker-image-scanner/docker-image-scanner.types'
 
 export interface PersistedScanRow {
     vulnerabilities: unknown

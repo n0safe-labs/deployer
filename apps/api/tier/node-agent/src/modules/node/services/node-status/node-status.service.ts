@@ -8,24 +8,24 @@ import type {
     MeshNodeStatusPeer,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
-import { SwarmCredential } from '../../../local/swarm-credential'
-import { HostCommands } from '../../../network/host-commands.port'
+import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
+import { HostCommands } from '../../../../network/host-commands.port'
 import {
     OVERLAY_SALT_SECRET,
     OVERLAY_SELF_SECRET,
     admitOverlayAddress,
     parseOverlaySelf,
-} from '../../../network/overlay'
-import { chooseRelay } from '../../../network/relay-plan'
-import { WireguardPaths } from '../../../network/wireguard-paths.port'
-import { OverlaySettings } from '../../../network/wireguard-tick.service'
-import { WireguardDriver } from '../../../network/wireguard.service'
-import { AgentLoad } from '../../mesh/services/agent-load.service'
-import { NodeAgents } from '../../mesh/services/node-agents.service'
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
-import { RelayMetrics } from '../../mesh/services/relay-metrics.service'
-import { AdvertisedAddress } from '../../mesh/services/roster-gossip.service'
+} from '../../../../network/overlay/overlay'
+import { chooseRelay } from '../../../../network/relay-plan/relay-plan'
+import { WireguardPaths } from '../../../../network/wireguard-paths.port'
+import { OverlaySettings } from '../../../../network/wireguard-tick/wireguard-tick.service'
+import { WireguardDriver } from '../../../../network/wireguard/wireguard.service'
+import { AgentLoad } from '../../../mesh/services/agent-load/agent-load.service'
+import { NodeAgents } from '../../../mesh/services/node-agents/node-agents.service'
+import { NodeIdentity } from '../../../mesh/services/node-identity.service'
+import { RelayMetrics } from '../../../mesh/services/relay-metrics.service'
+import { AdvertisedAddress } from '../../../mesh/services/roster-gossip/roster-gossip.service'
 
 /**
  * How this node's traffic reaches one peer, as one state: the question the dashboard asks is not "is it relayed".

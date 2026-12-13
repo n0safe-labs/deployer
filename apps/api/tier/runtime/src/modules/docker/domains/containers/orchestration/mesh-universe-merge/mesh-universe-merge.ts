@@ -36,20 +36,20 @@ import {
     normalizeContainer,
     normalizeContainerGroupName,
     normalizeImage,
-} from './mesh-entity-normalization'
-import { HEALTH_PRIORITY, STATUS_PRIORITY } from './mesh-universe-types'
+} from '../mesh-entity-normalization/mesh-entity-normalization'
+import { HEALTH_PRIORITY, STATUS_PRIORITY } from '../mesh-universe-types'
 
 import type {
     DockerGroupedDaemonDiagnostics,
     DockerListResult,
     ParsedFilterEntry,
-} from './mesh-universe-types'
+} from '../mesh-universe-types'
 import type {
     DockerContainerInspectResponsePayload,
     DockerContainerListResponsePayload,
     DockerContainerListResult,
     DockerRuntimeCatalogResponsePayload,
-} from '../mesh/node-mesh-types'
+} from '../../mesh/node-mesh-types'
 
 export function computeSharedDaemonDiagnostics(
     responses: DockerContainerListResponsePayload[]

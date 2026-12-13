@@ -9,13 +9,13 @@ import { DockerEngine } from '@deployer/docker'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
-import { RuntimeConflict } from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { RuntimeHaRefused } from '../ha-refused.error'
-import { RuntimeHaUnsupported } from '../ha-unsupported.error'
-import { HaStore } from '../repositories/ha.repository'
-import { PitrStore } from '../repositories/pitr.repository'
+} from '../../../../core/database/runtime-db'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { RuntimeHaRefused } from '../../ha-refused.error'
+import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
+import { HaStore } from '../../repositories/ha.repository'
+import { PitrStore } from '../../repositories/pitr.repository'
 
 import { HaService } from './ha.service'
 
@@ -23,7 +23,7 @@ import type {
     HaDatabaseRecord,
     HaMemberRecord,
     HaReplicaSetRecord,
-} from '../repositories/ha.repository'
+} from '../../repositories/ha.repository'
 
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'

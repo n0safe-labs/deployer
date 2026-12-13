@@ -12,7 +12,7 @@
 import Docker from 'dockerode'
 import { Context, Data, Effect } from 'effect'
 
-import { framesOfPayload, logFrames, type LogFrame } from './log-frames'
+import { framesOfPayload, logFrames, type LogFrame } from '../log-frames/log-frames'
 
 /** The most output an exec probe may carry back; the probe never stores it. */
 const MAX_EXEC_BYTES = 16 * 1024

@@ -11,7 +11,7 @@ import {
 
 import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { SecurityPolicyForbidden } from './security-policy.errors'
 import { SecurityPolicyService } from './security-policy.service'

@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { NodeConfigSnapshotShape } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
 
-import { RuntimeInvalid } from '../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import {
     resolvePlatformDbConnection,

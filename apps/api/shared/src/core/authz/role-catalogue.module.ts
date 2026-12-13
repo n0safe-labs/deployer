@@ -13,9 +13,9 @@ import {
 
 import { BackgroundDatabasePort } from '../modules/database/storage'
 
-import { installAuthzSettings, installMfaPolicy } from './access-policy'
+import { installAuthzSettings, installMfaPolicy } from './access-policy/access-policy'
 import { PermissionStoreService } from './permission-store.service'
-import { installRoleSnapshot } from './role-catalog'
+import { installRoleSnapshot } from './role-catalog/role-catalog'
 
 /** How stale a permission snapshot may be before it is reloaded (`SEC-055`, ≤30 s). */
 const REFRESH_INTERVAL_MS = 30_000

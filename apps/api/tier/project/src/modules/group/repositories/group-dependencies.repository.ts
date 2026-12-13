@@ -11,12 +11,12 @@ import { groupDependencies } from '@deployer/schema/global/project/group-depende
 
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import type {
     GroupDependencyEdge,
     ServiceDependencyEdge,
-} from '../services/group-dependency-resolution'
+} from '../services/group-dependency-resolution/group-dependency-resolution'
 
 export type GroupDependencyView = {
     readonly id: string

@@ -1,16 +1,16 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     DeploymentRepositoryPort,
     ImageAutoUpdateDeploymentsPort,
-} from '../deployment.ports'
+} from '../../ports/deployment.ports'
 
 import { DeploymentImageAutoUpdate } from './deployment-image-auto-update.service'
-import { RegistryImageDigest } from './registry-image-digest.service'
+import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
-import type { ImageAutoUpdateCandidate } from '../repositories/deployment.repository'
+import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const OLD_DIGEST = `sha256:${'a'.repeat(64)}`

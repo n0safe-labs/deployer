@@ -28,7 +28,7 @@ import { Context, Effect, Schedule, Semaphore } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -40,23 +40,23 @@ import {
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service'
 import type {
     DnsProviderAccountRef,
     DnsProviderRecord,
-} from '@/modules/providers/dns/shared/dns-provider.interface'
+} from '@/shared/dns/dns-provider.interface'
 
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
     type PreviewProvisioningStatus,
     type ProjectPreviewRow,
-} from '../repositories/preview-environment.repository'
+} from '../../repositories/preview-environment.repository'
 
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from './deployment-trigger.gateway'
+} from '../deployment-trigger/deployment-trigger.gateway'
 
 export type PreviewProvisionInput = {
     serviceId: string

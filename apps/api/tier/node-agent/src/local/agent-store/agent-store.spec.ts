@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { openAgentStore } from './agent-store'
-import { openSqlite } from './sqlite'
+import { openSqlite } from '../sqlite'
 
 const dirs: string[] = []
 const freshDir = () => {

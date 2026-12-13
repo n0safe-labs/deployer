@@ -8,7 +8,7 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { DeploymentDomainModule } from '../deployment/deployment.module'
-import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 
 import { ObservabilityController } from './controllers/observability.controller'

@@ -13,14 +13,14 @@ import type { DockerodeServiceSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { attempt } from '../../../core/effects'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { attempt } from '@deployer/shared/core/utils/effects'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     selectOrphans,
     toManagedResource,
     type ManagedResource,
-} from './orphan-resource.policy'
+} from '../orphan-resource/orphan-resource.policy'
 
 import type Docker from 'dockerode'
 

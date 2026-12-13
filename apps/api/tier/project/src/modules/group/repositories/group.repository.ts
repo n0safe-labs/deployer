@@ -45,17 +45,17 @@ import type {
 } from '@deployer/schema/global/project/group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectInvalid as GroupInvalid,
     ResourceNotFound,
-} from '../../project/domain/project.errors'
+} from '../../project/domain/project/project.errors'
 import {
     isGroupSettableKey,
     validateGroupSettingRows,
-} from '../group-settings-validation'
-import { containsSettingValue } from '../setting-value'
+} from '../group-settings-validation/group-settings-validation'
+import { containsSettingValue } from '../setting-value/setting-value'
 
 const MAX_DEPTH = 8
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
