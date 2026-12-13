@@ -318,7 +318,11 @@ export type {
     ProjectVulnerabilitySummary,
 } from './images'
 
-import { projectRegistryCredentialContract } from './credentials'
+import {
+    projectRegistryCredentialListContract,
+    projectRegistryCredentialRemoveContract,
+    projectRegistryCredentialSaveContract,
+} from './credentials'
 import {
     projectRegistryDeleteTagContract,
     projectRegistryGcContract,
@@ -337,9 +341,9 @@ import {
  * caller's membership.
  */
 export const projectRegistryContract = oc.router({
-    credentials: projectRegistryCredentialContract.list,
-    saveCredential: projectRegistryCredentialContract.save,
-    removeCredential: projectRegistryCredentialContract.remove,
+    credentials: projectRegistryCredentialListContract,
+    saveCredential: projectRegistryCredentialSaveContract,
+    removeCredential: projectRegistryCredentialRemoveContract,
     images: projectRegistryImageListContract,
     image: projectRegistryImageInspectContract,
     deleteTag: projectRegistryDeleteTagContract,

@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { buildsContract } from '@deployer/bff-contracts/modules/builds'
+import { bffBuildsContract } from '@deployer/bff-contracts/modules/builds'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
@@ -45,9 +45,9 @@ function isPlatformOperator(context: AuthContext): boolean {
  */
 @Controller()
 export class BuildsController {
-    @Implement(buildsContract.attempts)
+    @Implement(bffBuildsContract.attempts)
     attempts() {
-        return procedure(buildsContract.attempts)
+        return procedure(bffBuildsContract.attempts)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -59,9 +59,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.attempt)
+    @Implement(bffBuildsContract.attempt)
     attempt() {
-        return procedure(buildsContract.attempt)
+        return procedure(bffBuildsContract.attempt)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -73,9 +73,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.logs)
+    @Implement(bffBuildsContract.logs)
     logs() {
-        return procedure(buildsContract.logs)
+        return procedure(bffBuildsContract.logs)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -88,9 +88,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.logStream)
+    @Implement(bffBuildsContract.logStream)
     logStream() {
-        return procedure(buildsContract.logStream)
+        return procedure(bffBuildsContract.logStream)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -103,9 +103,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.artifacts)
+    @Implement(bffBuildsContract.artifacts)
     artifacts() {
-        return procedure(buildsContract.artifacts)
+        return procedure(bffBuildsContract.artifacts)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -117,9 +117,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.artifact)
+    @Implement(bffBuildsContract.artifact)
     artifact() {
-        return procedure(buildsContract.artifact)
+        return procedure(bffBuildsContract.artifact)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input, context }) {
@@ -131,9 +131,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.capabilities)
+    @Implement(bffBuildsContract.capabilities)
     capabilities() {
-        return procedure(buildsContract.capabilities)
+        return procedure(bffBuildsContract.capabilities)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* () {
@@ -142,9 +142,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.registryCredentials)
+    @Implement(bffBuildsContract.registryCredentials)
     registryCredentials() {
-        return procedure(buildsContract.registryCredentials)
+        return procedure(bffBuildsContract.registryCredentials)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {
@@ -153,9 +153,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.saveRegistryCredential)
+    @Implement(bffBuildsContract.saveRegistryCredential)
     saveRegistryCredential() {
-        return procedure(buildsContract.saveRegistryCredential)
+        return procedure(bffBuildsContract.saveRegistryCredential)
             .use(requireAuth())
             .use(accessDelegated(WRITE_DELEGATED))
             .effect(function* ({ input }) {
@@ -164,9 +164,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.removeRegistryCredential)
+    @Implement(bffBuildsContract.removeRegistryCredential)
     removeRegistryCredential() {
-        return procedure(buildsContract.removeRegistryCredential)
+        return procedure(bffBuildsContract.removeRegistryCredential)
             .use(requireAuth())
             .use(accessDelegated(WRITE_DELEGATED))
             .effect(function* ({ input }) {
@@ -178,9 +178,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.registryImages)
+    @Implement(bffBuildsContract.registryImages)
     registryImages() {
-        return procedure(buildsContract.registryImages)
+        return procedure(bffBuildsContract.registryImages)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {
@@ -189,9 +189,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.registryImage)
+    @Implement(bffBuildsContract.registryImage)
     registryImage() {
-        return procedure(buildsContract.registryImage)
+        return procedure(bffBuildsContract.registryImage)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {
@@ -200,9 +200,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.deleteRegistryTag)
+    @Implement(bffBuildsContract.deleteRegistryTag)
     deleteRegistryTag() {
-        return procedure(buildsContract.deleteRegistryTag)
+        return procedure(bffBuildsContract.deleteRegistryTag)
             .use(requireAuth())
             .use(accessDelegated(DELETE_DELEGATED))
             .effect(function* ({ input }) {
@@ -211,9 +211,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.registryGc)
+    @Implement(bffBuildsContract.registryGc)
     registryGc() {
-        return procedure(buildsContract.registryGc)
+        return procedure(bffBuildsContract.registryGc)
             .use(requireAuth())
             .use(accessDelegated(DELETE_DELEGATED))
             .effect(function* ({ input }) {
@@ -222,9 +222,9 @@ export class BuildsController {
             })
     }
 
-    @Implement(buildsContract.vulnerabilities)
+    @Implement(bffBuildsContract.vulnerabilities)
     vulnerabilities() {
-        return procedure(buildsContract.vulnerabilities)
+        return procedure(bffBuildsContract.vulnerabilities)
             .use(requireAuth())
             .use(accessDelegated(READ_DELEGATED))
             .effect(function* ({ input }) {

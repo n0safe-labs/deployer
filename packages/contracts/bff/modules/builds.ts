@@ -604,7 +604,7 @@ export const buildAttemptListContract = attemptListOps
     .build()
 
 /** One attempt, including its failure stage/exit code/log tail. */
-export const buildAttemptContract = attemptOps
+export const bffBuildAttemptContract = attemptOps
     .read()
     .path('/builds/attempts/{id}')
     .input((b) => b.params(z.object({ id: z.uuid() })))
@@ -613,7 +613,7 @@ export const buildAttemptContract = attemptOps
     .build()
 
 /** The persisted log history of one attempt, paged by sequence. */
-export const buildLogsContract = buildLogsOps
+export const bffBuildLogsContract = buildLogsOps
     .read()
     .path('/builds/attempts/{id}/logs')
     .input((b) =>
@@ -629,7 +629,7 @@ export const buildLogsContract = buildLogsOps
  * Each event is one line carrying its `seq`; the client resumes with the same
  * value (`afterSeq` or `Last-Event-ID`). One connection per open viewer, no poll.
  */
-export const buildLogStreamContract = standard
+export const bffBuildLogStreamContract = standard
     .zod(buildLogLineSchema, 'buildLogStream')
     .list()
     .path('/builds/attempts/{id}/logs/stream')
@@ -643,7 +643,7 @@ export const buildLogStreamContract = standard
     .build()
 
 /** Artifacts (image + digest + SBOM + provenance) for a project, service or deployment. */
-export const buildArtifactListContract = artifactListOps
+export const bffBuildArtifactListContract = artifactListOps
     .list()
     .path('/builds/artifacts')
     .input((b) => b.query(buildArtifactListQuerySchema))
@@ -651,7 +651,7 @@ export const buildArtifactListContract = artifactListOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const buildArtifactContract = artifactOps
+export const bffBuildArtifactContract = artifactOps
     .read()
     .path('/builds/artifacts/{id}')
     .input((b) => b.params(z.object({ id: z.uuid() })))
@@ -660,7 +660,7 @@ export const buildArtifactContract = artifactOps
     .build()
 
 /** Builder/SBOM/provenance/registry availability on this node. */
-export const buildCapabilitiesContract = capabilitiesOps
+export const bffBuildCapabilitiesContract = capabilitiesOps
     .list()
     .path('/builds/capabilities')
     .input(z.object({}).optional())
@@ -746,14 +746,14 @@ export const buildVulnerabilitiesContract = vulnerabilitiesOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const buildsContract = oc.router({
+export const bffBuildsContract = oc.router({
     attempts: buildAttemptListContract,
-    attempt: buildAttemptContract,
-    logs: buildLogsContract,
-    logStream: buildLogStreamContract,
-    artifacts: buildArtifactListContract,
-    artifact: buildArtifactContract,
-    capabilities: buildCapabilitiesContract,
+    attempt: bffBuildAttemptContract,
+    logs: bffBuildLogsContract,
+    logStream: bffBuildLogStreamContract,
+    artifacts: bffBuildArtifactListContract,
+    artifact: bffBuildArtifactContract,
+    capabilities: bffBuildCapabilitiesContract,
     registryCredentials: buildRegistryCredentialListContract,
     saveRegistryCredential: buildRegistryCredentialSaveContract,
     removeRegistryCredential: buildRegistryCredentialRemoveContract,

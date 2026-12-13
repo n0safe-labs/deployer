@@ -82,8 +82,9 @@ export class GitLabProviderClient {
             const base = connection.baseUrl || DEFAULT_BASE_URL
             const token = yield* requireToken(connection)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v4/user`,
@@ -121,8 +122,9 @@ export class GitLabProviderClient {
             const token = yield* requireToken(connection)
             const pageNumber = Math.max(1, page)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v4/projects?membership=true&per_page=${String(PAGE_SIZE)}&page=${String(pageNumber)}&order_by=last_activity_at`,
@@ -153,8 +155,9 @@ export class GitLabProviderClient {
             const token = yield* requireToken(connection)
             const project = encodedProject(owner, repository)
             const info = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v4/projects/${project}`,
@@ -167,8 +170,9 @@ export class GitLabProviderClient {
                 'default_branch'
             )
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v4/projects/${project}/repository/branches?per_page=${String(PAGE_SIZE)}`,
@@ -212,8 +216,9 @@ export class GitLabProviderClient {
             const token = yield* requireToken(connection)
             const project = encodedProject(parsed.owner, parsed.repository)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',
@@ -258,8 +263,9 @@ export class GitLabProviderClient {
             const token = yield* requireToken(connection)
             const project = encodedProject(parsed.owner, parsed.repository)
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'DELETE',
@@ -304,8 +310,9 @@ export class GitLabProviderClient {
                         ? 'success'
                         : 'failed'
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',

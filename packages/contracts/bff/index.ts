@@ -8,13 +8,13 @@ import { backupsContract } from './modules/backups'
 import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
 import { buildServersContract } from './modules/build-servers'
-import { buildsContract } from './modules/builds'
+import { bffBuildsContract } from './modules/builds'
 import { cdnContract } from './modules/cdn'
 import { chatopsContract } from './modules/chatops'
 import { configContract } from './modules/config'
 import { containersContract } from './modules/containers'
 import { databasesContract } from './modules/databases'
-import { declarativeContract } from './modules/declarative'
+import { bffDeclarativeContract } from './modules/declarative'
 import { dockerCleanupBffContract } from './modules/docker-cleanup'
 import { edgeContract } from './modules/edge'
 import { emailContract } from './modules/email'
@@ -129,13 +129,13 @@ type BffContractShape = {
     provisioning: typeof provisioningContract
     registries: typeof registriesContract
     buildServers: typeof buildServersContract
-    builds: typeof buildsContract
+    builds: typeof bffBuildsContract
     previews: typeof previewsBffContract
     containers: typeof containersContract
     storageBuckets: typeof servicesStorageContract
     storage: typeof storageContract
     databases: typeof databasesContract
-    declarative: typeof declarativeContract
+    declarative: typeof bffDeclarativeContract
     dockerCleanup: typeof dockerCleanupBffContract
     serviceBuild: typeof serviceBuildContract
     serviceRuntime: typeof serviceRuntimeContract
@@ -194,13 +194,13 @@ export const bffContract: BffContractShape = oc.router({
     provisioning: provisioningContract,
     registries: registriesContract,
     buildServers: buildServersContract,
-    builds: buildsContract,
+    builds: bffBuildsContract,
     previews: previewsBffContract,
     containers: containersContract,
     storageBuckets: servicesStorageContract,
     storage: storageContract,
     databases: databasesContract,
-    declarative: declarativeContract,
+    declarative: bffDeclarativeContract,
     dockerCleanup: dockerCleanupBffContract,
     serviceBuild: serviceBuildContract,
     serviceRuntime: serviceRuntimeContract,

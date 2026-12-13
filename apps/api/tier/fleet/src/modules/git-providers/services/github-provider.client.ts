@@ -39,7 +39,7 @@ function portFailure(error: unknown): GitProviderApiError {
     if (error instanceof ApiError) return error
     const kind =
         typeof error === 'object' && error !== null && 'kind' in error
-            ? (error as { kind: unknown }).kind
+            ? error.kind
             : null
     const message = error instanceof Error ? error.message : 'GitHub API failed'
     if (kind === 'not_found') {
@@ -108,8 +108,9 @@ export class GitHubProviderClient {
                 const token = yield* this.requireToken(connection)
                 const pageNumber = Math.max(1, page)
                 const body = yield* Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         gitProviderRequest({
+                            signal,
                             fetchImpl: this.fetchImpl,
                             provider: PROVIDER,
                             url: `${base}/user/repos?per_page=${String(PAGE_SIZE)}&page=${String(pageNumber)}&sort=updated`,
@@ -132,15 +133,17 @@ export class GitHubProviderClient {
                     truncated: repositories.length >= PAGE_SIZE,
                 }
             }
-            const gitHub = (yield* GitHub) as GitHubTokenPort
+            const gitHub = yield* GitHub
             // An App is installed once PER ACCOUNT: a repository can live under
             // any of them, so list them all and de-duplicate by repository id.
             const installations = yield* gitHub
                 .listInstallations(connection.id)
                 .pipe(Effect.catch(() => Effect.succeed([])))
-            const installationIds =
+            const installationIds: readonly number[] =
                 installations.length > 0
-                    ? installations.map((entry) => entry.id)
+                    ? installations.map(
+                          (entry: { readonly id: number }) => entry.id
+                      )
                     : [yield* this.installationId(connection)]
             const seen = new Set<string>()
             const all: GitProviderRepository[] = []
@@ -176,8 +179,9 @@ export class GitHubProviderClient {
             const base = connection.baseUrl || DEFAULT_BASE_URL
             const token = yield* this.token(connection, owner)
             const repo = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`,
@@ -190,8 +194,9 @@ export class GitHubProviderClient {
                 'default_branch'
             )
             const branches = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches?per_page=${String(PAGE_SIZE)}`,
@@ -237,8 +242,9 @@ export class GitHubProviderClient {
             const base = connection.baseUrl || DEFAULT_BASE_URL
             const token = yield* this.token(connection, parsed.owner)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',
@@ -287,8 +293,9 @@ export class GitHubProviderClient {
             const base = connection.baseUrl || DEFAULT_BASE_URL
             const token = yield* this.token(connection, parsed.owner)
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'DELETE',
@@ -344,8 +351,9 @@ export class GitHubProviderClient {
                             ? 'error'
                             : 'pending'
                 yield* Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         gitProviderRequest({
+                            signal,
                             fetchImpl: this.fetchImpl,
                             provider: PROVIDER,
                             method: 'POST',
@@ -380,8 +388,9 @@ export class GitHubProviderClient {
                       : 'completed'
             if (input.externalCheckId !== undefined) {
                 const updated = yield* Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         gitProviderRequest({
+                            signal,
                             fetchImpl: this.fetchImpl,
                             provider: PROVIDER,
                             method: 'PATCH',
@@ -404,8 +413,9 @@ export class GitHubProviderClient {
                 }
             }
             const created = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',
@@ -543,8 +553,9 @@ export class GitHubProviderClient {
             if (connection.authKind === 'token') {
                 const token = yield* this.requireToken(connection)
                 const body = yield* Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         gitProviderRequest({
+                            signal,
                             fetchImpl: this.fetchImpl,
                             provider: PROVIDER,
                             url: `${base}/user`,

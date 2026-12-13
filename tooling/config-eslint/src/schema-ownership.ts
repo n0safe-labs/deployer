@@ -2,7 +2,7 @@
  * Read the ownership registry at lint time.
  *
  * ── WHY READ THE FILE INSTEAD OF CONFIGURING A LIST ─────────────────────────
- * `packages/nest/schema/src/ownership/table-ownership.ts` already declares which
+ * `packages/schema/src/ownership/table-ownership.ts` already declares which
  * service owns each table and which owners may read a shared one. Duplicating that
  * in the eslint config — or generating an allowlist from it — means a second place
  * to keep in sync, and a schema edit would need a regeneration step. Reading the
@@ -32,7 +32,7 @@ function findRegistry(): string {
     for (let i = 0; i < 6; i++) {
         const candidate = path.join(
             dir,
-            'packages/nest/schema/src/ownership/table-ownership.ts'
+            'packages/schema/src/ownership/table-ownership.ts'
         )
         try {
             readFileSync(candidate, 'utf8')
@@ -42,7 +42,7 @@ function findRegistry(): string {
         }
     }
     throw new Error(
-        '@deployer/config-eslint: could not find packages/nest/schema/src/ownership/table-ownership.ts ' +
+        '@deployer/config-eslint: could not find packages/schema/src/ownership/table-ownership.ts ' +
             `by walking up from ${process.cwd()}`
     )
 }

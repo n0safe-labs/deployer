@@ -91,7 +91,8 @@ export type InstallHttpObservation =
 /** Injectable for specs: no network and no Docker in a unit test. */
 export type InstallHttpGet = (
     url: string,
-    hostHeader: string | undefined
+    hostHeader: string | undefined,
+    signal?: AbortSignal
 ) => Promise<InstallHttpObservation>
 
 export type InstallerOptions = {
@@ -209,7 +210,8 @@ export function readSetupPhase(body: string): SetupPhase {
 
 function defaultHttpGet(
     url: string,
-    hostHeader: string | undefined
+    hostHeader: string | undefined,
+    signal?: AbortSignal
 ): Promise<InstallHttpObservation> {
     return new Promise((resolvePromise) => {
         let parsed: URL
@@ -246,6 +248,7 @@ function defaultHttpGet(
                             : { host: hostHeader }),
                     },
                     timeout: REQUEST_TIMEOUT_MS,
+                    ...(signal === undefined ? {} : { signal }),
                 },
                 (response) => {
                     let body = ''
@@ -948,7 +951,8 @@ class InstallerImpl implements InstallerShape {
             for (const candidate of candidates) {
                 const outcome = yield* Effect.result(
                     Effect.tryPromise({
-                        try: () => httpGet(candidate.url, candidate.hostHeader),
+                        try: (signal) =>
+                            httpGet(candidate.url, candidate.hostHeader, signal),
                         catch: (cause) =>
                             cause instanceof Error
                                 ? cause.message

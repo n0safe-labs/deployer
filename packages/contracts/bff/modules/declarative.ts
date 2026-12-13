@@ -109,7 +109,7 @@ const declarativePlanOps = standard.zod(
  * Diff in, diff out — no effects. The returned `planHash` is the hash `apply`
  * accepts, so the plan a person approved is the plan that runs.
  */
-export const declarativePlanContract = declarativePlanOps
+export const bffDeclarativePlanContract = declarativePlanOps
     .create()
     .path('/projects/{projectId}/declarative/plan')
     .input((b) =>
@@ -130,7 +130,7 @@ const declarativeApplyOps = standard.zod(
  * Idempotent and ordered. `expectedPlanHash` is required by the owner's body:
  * apply refuses a diff the caller never showed a person.
  */
-export const declarativeApplyContract = declarativeApplyOps
+export const bffDeclarativeApplyContract = declarativeApplyOps
     .create()
     .path('/projects/{projectId}/declarative/apply')
     .input((b) =>
@@ -146,7 +146,7 @@ const declarativeDriftOps = standard.zod(
 )
 
 /** GET /projects/{projectId}/declarative/drift — field names only, never values. */
-export const declarativeDriftContract = declarativeDriftOps
+export const bffDeclarativeDriftContract = declarativeDriftOps
     .read()
     .path('/projects/{projectId}/declarative/drift')
     .input((b) => b.params(declarativePlanParamsSchema))
@@ -160,7 +160,7 @@ const declarativeHistoryOps = standard.zod(
 )
 
 /** GET /projects/{projectId}/declarative/history — the durable plan/apply log. */
-export const declarativeHistoryContract = declarativeHistoryOps
+export const bffDeclarativeHistoryContract = declarativeHistoryOps
     .list()
     .path('/projects/{projectId}/declarative/history')
     .input((b) =>
@@ -177,7 +177,7 @@ const declarativeSecretOps = standard.zod(
     'declarativeSecret'
 )
 
-export const declarativeSecretListContract = declarativeSecretOps
+export const bffDeclarativeSecretListContract = declarativeSecretOps
     .list()
     .path('/projects/{projectId}/declarative/secrets')
     .input((b) => b.params(declarativePlanParamsSchema))
@@ -185,7 +185,7 @@ export const declarativeSecretListContract = declarativeSecretOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const declarativeSecretCreateContract = declarativeSecretOps
+export const bffDeclarativeSecretCreateContract = declarativeSecretOps
     .create()
     .path('/projects/{projectId}/declarative/secrets')
     .input((b) =>
@@ -202,7 +202,7 @@ const declarativeSecretRemoveParamsSchema = z.object({
     name: declarativeSecretNameSchema,
 })
 
-export const declarativeSecretRemoveContract = declarativeSecretOps
+export const bffDeclarativeSecretRemoveContract = declarativeSecretOps
     .delete()
     .path('/projects/{projectId}/declarative/secrets/{name}')
     .input((b) => b.params(declarativeSecretRemoveParamsSchema))
@@ -214,7 +214,7 @@ export const declarativeSecretRemoveContract = declarativeSecretOps
 
 const declarativeMatrixOps = standard.zod(matrixViewSchema, 'declarativeMatrix')
 
-export const declarativeMatrixReadContract = declarativeMatrixOps
+export const bffDeclarativeMatrixReadContract = declarativeMatrixOps
     .read()
     .path('/projects/{projectId}/declarative/matrix')
     .input((b) => b.params(declarativePlanParamsSchema))
@@ -222,7 +222,7 @@ export const declarativeMatrixReadContract = declarativeMatrixOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const declarativeMatrixPreviewContract = declarativeMatrixOps
+export const bffDeclarativeMatrixPreviewContract = declarativeMatrixOps
     .create()
     .path('/projects/{projectId}/declarative/matrix/preview')
     .input((b) =>
@@ -232,7 +232,7 @@ export const declarativeMatrixPreviewContract = declarativeMatrixOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const declarativeMatrixSaveContract = declarativeMatrixOps
+export const bffDeclarativeMatrixSaveContract = declarativeMatrixOps
     .update()
     .path('/projects/{projectId}/declarative/matrix')
     .input((b) =>
@@ -242,7 +242,7 @@ export const declarativeMatrixSaveContract = declarativeMatrixOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const declarativeMatrixCopyContract = declarativeMatrixOps
+export const bffDeclarativeMatrixCopyContract = declarativeMatrixOps
     .create()
     .path('/projects/{projectId}/declarative/matrix/copy')
     .input((b) =>
@@ -323,7 +323,7 @@ const declarativeEnvironmentCloneOps = standard.zod(
 )
 
 /** POST …/environments/{environmentId}/clone — `environmentId` is the SOURCE. */
-export const declarativeEnvironmentCloneContract = declarativeEnvironmentCloneOps
+export const bffDeclarativeEnvironmentCloneContract = declarativeEnvironmentCloneOps
     .create()
     .path(
         '/projects/{projectId}/declarative/environments/{environmentId}/clone'
@@ -348,7 +348,7 @@ const declarativeEnvironmentPauseOps = standard.zod(
  * Pause stops NEW deployments; running workloads keep serving and nothing is
  * deleted. The owner's body requires `confirm: true`.
  */
-export const declarativeEnvironmentPauseContract = declarativeEnvironmentPauseOps
+export const bffDeclarativeEnvironmentPauseContract = declarativeEnvironmentPauseOps
     .update()
     .path(
         '/projects/{projectId}/declarative/environments/{environmentId}/pause'
@@ -401,28 +401,28 @@ export const declarativeEnvironmentPromoteContract =
 
 // ── The router ──────────────────────────────────────────────────────────────
 
-export const declarativeContract = oc.router({
-    plan: declarativePlanContract,
-    apply: declarativeApplyContract,
-    drift: declarativeDriftContract,
-    history: declarativeHistoryContract,
+export const bffDeclarativeContract = oc.router({
+    plan: bffDeclarativePlanContract,
+    apply: bffDeclarativeApplyContract,
+    drift: bffDeclarativeDriftContract,
+    history: bffDeclarativeHistoryContract,
     secrets: oc.router({
-        list: declarativeSecretListContract,
-        create: declarativeSecretCreateContract,
-        remove: declarativeSecretRemoveContract,
+        list: bffDeclarativeSecretListContract,
+        create: bffDeclarativeSecretCreateContract,
+        remove: bffDeclarativeSecretRemoveContract,
     }),
     matrix: oc.router({
-        read: declarativeMatrixReadContract,
-        preview: declarativeMatrixPreviewContract,
-        save: declarativeMatrixSaveContract,
-        copy: declarativeMatrixCopyContract,
+        read: bffDeclarativeMatrixReadContract,
+        preview: bffDeclarativeMatrixPreviewContract,
+        save: bffDeclarativeMatrixSaveContract,
+        copy: bffDeclarativeMatrixCopyContract,
     }),
     environments: oc.router({
         list: declarativeEnvironmentsListContract,
-        clone: declarativeEnvironmentCloneContract,
-        pause: declarativeEnvironmentPauseContract,
+        clone: bffDeclarativeEnvironmentCloneContract,
+        pause: bffDeclarativeEnvironmentPauseContract,
         promote: declarativeEnvironmentPromoteContract,
     }),
 })
 
-export type DeclarativeContract = typeof declarativeContract
+export type DeclarativeContract = typeof bffDeclarativeContract

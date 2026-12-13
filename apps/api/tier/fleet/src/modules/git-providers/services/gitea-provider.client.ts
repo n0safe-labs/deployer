@@ -99,8 +99,9 @@ export class GiteaProviderClient {
             const base = yield* requireBase(connection)
             const token = yield* requireToken(connection)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v1/user`,
@@ -135,8 +136,9 @@ export class GiteaProviderClient {
             const token = yield* requireToken(connection)
             const pageNumber = Math.max(1, page)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v1/user/repos?page=${String(pageNumber)}&limit=${String(PAGE_SIZE)}`,
@@ -166,8 +168,9 @@ export class GiteaProviderClient {
             const base = yield* requireBase(connection)
             const token = yield* requireToken(connection)
             const info = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v1/repos/${repoPath(owner, repository)}`,
@@ -180,8 +183,9 @@ export class GiteaProviderClient {
                 'default_branch'
             )
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/api/v1/repos/${repoPath(owner, repository)}/branches?limit=${String(PAGE_SIZE)}`,
@@ -222,8 +226,9 @@ export class GiteaProviderClient {
             const base = yield* requireBase(connection)
             const token = yield* requireToken(connection)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',
@@ -271,8 +276,9 @@ export class GiteaProviderClient {
             const base = yield* requireBase(connection)
             const token = yield* requireToken(connection)
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'DELETE',
@@ -314,8 +320,9 @@ export class GiteaProviderClient {
                       ? 'running'
                       : input.state
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',

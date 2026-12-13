@@ -5,8 +5,8 @@ import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
+    projectRegistryContract,
     projectRegistryImagesContract,
-    projectRegistryCredentialContract,
 } from '@deployer/runtime-contracts'
 import {
     requireAuth,
@@ -83,9 +83,9 @@ function assertWriteAccess(projectId: string, context: AuthContext) {
  */
 @Controller()
 export class ProjectRegistryController {
-    @Implement(projectRegistryCredentialContract.list)
+    @Implement(projectRegistryContract.credentials)
     credentials() {
-        return procedure(projectRegistryCredentialContract.list)
+        return procedure(projectRegistryContract.credentials)
             .use(requireAuth())
             .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
@@ -98,9 +98,9 @@ export class ProjectRegistryController {
             })
     }
 
-    @Implement(projectRegistryCredentialContract.save)
+    @Implement(projectRegistryContract.saveCredential)
     saveCredential() {
-        return procedure(projectRegistryCredentialContract.save)
+        return procedure(projectRegistryContract.saveCredential)
             .use(requireAuth())
             .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
@@ -114,9 +114,9 @@ export class ProjectRegistryController {
             })
     }
 
-    @Implement(projectRegistryCredentialContract.remove)
+    @Implement(projectRegistryContract.removeCredential)
     removeCredential() {
-        return procedure(projectRegistryCredentialContract.remove)
+        return procedure(projectRegistryContract.removeCredential)
             .use(requireAuth())
             .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {

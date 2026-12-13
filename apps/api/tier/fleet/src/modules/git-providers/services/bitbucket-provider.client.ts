@@ -141,8 +141,9 @@ export class BitbucketProviderClient {
                     ? `${base}/workspaces/${encodeURIComponent(workspace)}`
                     : `${base}/user`
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url,
@@ -184,8 +185,9 @@ export class BitbucketProviderClient {
             const workspace = yield* workspaceOf(connection)
             const pageNumber = Math.max(1, page)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/repositories/${encodeURIComponent(workspace)}?pagelen=${String(PAGE_SIZE)}&page=${String(pageNumber)}&sort=-updated_on`,
@@ -220,8 +222,9 @@ export class BitbucketProviderClient {
             const workspace = yield* workspaceOf(connection)
             const relative = `${encodeURIComponent(workspace)}/${encodeURIComponent(repository)}`
             const info = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/repositories/${relative}`,
@@ -234,8 +237,9 @@ export class BitbucketProviderClient {
                 'name'
             )
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         url: `${base}/repositories/${relative}/refs/branches?pagelen=${String(PAGE_SIZE)}`,
@@ -280,8 +284,9 @@ export class BitbucketProviderClient {
             const auth = yield* authFor(connection)
             const workspace = yield* workspaceOf(connection)
             const body = yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',
@@ -333,8 +338,9 @@ export class BitbucketProviderClient {
             const auth = yield* authFor(connection)
             const workspace = yield* workspaceOf(connection)
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'DELETE',
@@ -377,8 +383,9 @@ export class BitbucketProviderClient {
                       ? 'FAILED'
                       : 'INPROGRESS'
             yield* Effect.tryPromise({
-                try: () =>
+                try: (signal) =>
                     gitProviderRequest({
+                        signal,
                         fetchImpl: this.fetchImpl,
                         provider: PROVIDER,
                         method: 'POST',

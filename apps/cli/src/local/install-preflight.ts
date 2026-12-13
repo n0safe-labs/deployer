@@ -305,11 +305,13 @@ export function configuredSetupHost(
 
 async function withTimeout<A>(
     promise: Promise<A>,
-    timeoutMs: number
+    timeoutMs: number,
+    signal?: AbortSignal
 ): Promise<A> {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let onAbort: (() => void) | undefined
     try {
-        return await Promise.race([
+        const racers: Promise<A>[] = [
             promise,
             new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(() => {
@@ -319,9 +321,27 @@ async function withTimeout<A>(
                 }, timeoutMs)
                 timer.unref()
             }),
-        ])
+        ]
+        if (signal !== undefined) {
+            racers.push(
+                new Promise<never>((_resolve, reject) => {
+                    onAbort = () => {
+                        reject(
+                            signal.reason instanceof Error
+                                ? signal.reason
+                                : new Error('aborted')
+                        )
+                    }
+                    if (signal.aborted) onAbort()
+                    else signal.addEventListener('abort', onAbort, { once: true })
+                })
+            )
+        }
+        return await Promise.race(racers)
     } finally {
         if (timer !== undefined) clearTimeout(timer)
+        if (signal !== undefined && onAbort !== undefined)
+            signal.removeEventListener('abort', onAbort)
     }
 }
 
@@ -586,10 +606,11 @@ class InstallPreflightImpl implements InstallPreflightShape {
             const lookupHost = this.options.dnsLookup ?? defaultDnsLookup
             const lookup = yield* Effect.result(
                 Effect.tryPromise({
-                    try: () =>
+                    try: (signal) =>
                         withTimeout(
                             lookupHost(configured.host),
-                            DNS_TIMEOUT_MS
+                            DNS_TIMEOUT_MS,
+                            signal
                         ),
                     catch: (cause) => cause,
                 })

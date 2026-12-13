@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { declarativeContract } from '@deployer/bff-contracts/modules/declarative'
+import { bffDeclarativeContract } from '@deployer/bff-contracts/modules/declarative'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
@@ -27,9 +27,9 @@ const DELEGATED =
  */
 @Controller()
 export class DeclarativeController {
-    @Implement(declarativeContract.plan)
+    @Implement(bffDeclarativeContract.plan)
     plan() {
-        return procedure(declarativeContract.plan)
+        return procedure(bffDeclarativeContract.plan)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -38,9 +38,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.apply)
+    @Implement(bffDeclarativeContract.apply)
     apply() {
-        return procedure(declarativeContract.apply)
+        return procedure(bffDeclarativeContract.apply)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -49,9 +49,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.drift)
+    @Implement(bffDeclarativeContract.drift)
     drift() {
-        return procedure(declarativeContract.drift)
+        return procedure(bffDeclarativeContract.drift)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -60,9 +60,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.history)
+    @Implement(bffDeclarativeContract.history)
     history() {
-        return procedure(declarativeContract.history)
+        return procedure(bffDeclarativeContract.history)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -71,9 +71,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.secrets.list)
+    @Implement(bffDeclarativeContract.secrets.list)
     secretsList() {
-        return procedure(declarativeContract.secrets.list)
+        return procedure(bffDeclarativeContract.secrets.list)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -82,9 +82,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.secrets.create)
+    @Implement(bffDeclarativeContract.secrets.create)
     secretsCreate() {
-        return procedure(declarativeContract.secrets.create)
+        return procedure(bffDeclarativeContract.secrets.create)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -93,9 +93,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.secrets.remove)
+    @Implement(bffDeclarativeContract.secrets.remove)
     secretsRemove() {
-        return procedure(declarativeContract.secrets.remove)
+        return procedure(bffDeclarativeContract.secrets.remove)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -104,9 +104,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.matrix.read)
+    @Implement(bffDeclarativeContract.matrix.read)
     matrixRead() {
-        return procedure(declarativeContract.matrix.read)
+        return procedure(bffDeclarativeContract.matrix.read)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -115,9 +115,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.matrix.preview)
+    @Implement(bffDeclarativeContract.matrix.preview)
     matrixPreview() {
-        return procedure(declarativeContract.matrix.preview)
+        return procedure(bffDeclarativeContract.matrix.preview)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -126,9 +126,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.matrix.save)
+    @Implement(bffDeclarativeContract.matrix.save)
     matrixSave() {
-        return procedure(declarativeContract.matrix.save)
+        return procedure(bffDeclarativeContract.matrix.save)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -137,9 +137,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.matrix.copy)
+    @Implement(bffDeclarativeContract.matrix.copy)
     matrixCopy() {
-        return procedure(declarativeContract.matrix.copy)
+        return procedure(bffDeclarativeContract.matrix.copy)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -148,9 +148,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.environments.list)
+    @Implement(bffDeclarativeContract.environments.list)
     environmentsList() {
-        return procedure(declarativeContract.environments.list)
+        return procedure(bffDeclarativeContract.environments.list)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -159,9 +159,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.environments.clone)
+    @Implement(bffDeclarativeContract.environments.clone)
     environmentsClone() {
-        return procedure(declarativeContract.environments.clone)
+        return procedure(bffDeclarativeContract.environments.clone)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -170,9 +170,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.environments.pause)
+    @Implement(bffDeclarativeContract.environments.pause)
     environmentsPause() {
-        return procedure(declarativeContract.environments.pause)
+        return procedure(bffDeclarativeContract.environments.pause)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
@@ -181,9 +181,9 @@ export class DeclarativeController {
             })
     }
 
-    @Implement(declarativeContract.environments.promote)
+    @Implement(bffDeclarativeContract.environments.promote)
     environmentsPromote() {
-        return procedure(declarativeContract.environments.promote)
+        return procedure(bffDeclarativeContract.environments.promote)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {

@@ -10,6 +10,8 @@ import { COMMON_ERROR_STATUS_MAP, ORPCError } from '@orpc/server'
 import { BodyLimitPlugin } from '@orpc/server/node'
 import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { UnixAuthError } from './auth/auth.errors'
 import {
     UnixAuthProvider,
@@ -272,10 +274,14 @@ export class UnixTransportImpl implements UnixTransportShape {
                     this.options.directoryMode
                 )
                 yield* this.ports.probe.clearStale(this.socketPath)
-                yield* Effect.tryPromise({
-                    try: () => listen(this.server, this.socketPath),
-                    catch: (error) => toUnixTransportError(error),
-                })
+                yield* fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        await listen(this.server, this.socketPath)
+                        signal.throwIfAborted()
+                    },
+                    (error) => toUnixTransportError(error)
+                )
                 yield* Effect.sync(() => {
                     this.bound = true
                 })
@@ -421,10 +427,14 @@ export class UnixTransportImpl implements UnixTransportShape {
                 yield* Effect.sync(() => {
                     this.server.closeAllConnections()
                 })
-                yield* Effect.tryPromise({
-                    try: () => closedPromise,
-                    catch: (error) => error,
-                })
+                yield* fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        await closedPromise
+                        signal.throwIfAborted()
+                    },
+                    (error) => error
+                )
                 yield* this.discardSocketFiles()
                 yield* Effect.sync(() => {
                     this.currentState = 'closed'
@@ -596,19 +606,27 @@ export class UnixTransportImpl implements UnixTransportShape {
             const context = contextExit.value
 
             const handlerExit = yield* Effect.exit(
-                Effect.tryPromise({
-                    try: () =>
-                        this.handler.handle(request, response, {
-                            prefix,
-                            context: {
-                                ...context,
-                                workload,
-                                request: { headers: request.headers },
-                                requestId,
-                            },
-                        }),
-                    catch: (error) => error,
-                })
+                fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        const handled = await this.handler.handle(
+                            request,
+                            response,
+                            {
+                                prefix,
+                                context: {
+                                    ...context,
+                                    workload,
+                                    request: { headers: request.headers },
+                                    requestId,
+                                },
+                            }
+                        )
+                        signal.throwIfAborted()
+                        return handled
+                    },
+                    (error) => error
+                )
             )
             if (Exit.isFailure(handlerExit)) {
                 yield* this.sendError(
@@ -706,10 +724,14 @@ export class UnixTransportImpl implements UnixTransportShape {
                 })
             })
             this.server.closeAllConnections()
-            yield* Effect.tryPromise({
-                try: () => closed,
-                catch: (error) => error,
-            }).pipe(Effect.catch(() => Effect.void))
+            yield* fromAbortable(
+                async (signal) => {
+                    signal.throwIfAborted()
+                    await closed
+                    signal.throwIfAborted()
+                },
+                (error) => error
+            ).pipe(Effect.catch(() => Effect.void))
         })
     }
 

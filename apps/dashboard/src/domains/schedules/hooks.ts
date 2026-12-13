@@ -83,10 +83,8 @@ export function useServiceScheduleRun(
         }),
         enabled:
             serviceId !== '' && scheduleId !== undefined && runId !== undefined,
-        refetchInterval: (query) => {
-            const status = query.state.data?.run.status
-            return status === 'queued' || status === 'running' ? 3_000 : false
-        },
+        // No polling: a running run refreshes on focus/invalidation like every
+        // other read; realtime run state belongs in an oRPC stream.
     })
 }
 

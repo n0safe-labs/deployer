@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type {
     UpgradeImage,
     UpgradePreflight,
@@ -74,8 +76,9 @@ export type AppliedMigrationJournal =
 export function readAppliedMigrations(database: {
     readonly db: GlobalDatabase
 }): Effect.Effect<AppliedMigrationJournal> {
-    return Effect.tryPromise({
-        try: async () => {
+    return fromAbortable(
+        async (signal) => {
+            signal.throwIfAborted()
             const result = await database.db.execute(sql`
                 SELECT
                     count(*)::int AS applied,
@@ -93,15 +96,15 @@ export function readAppliedMigrations(database: {
                 row?.latest === null || row?.latest === undefined
                     ? null
                     : Number(row.latest)
+            signal.throwIfAborted()
             return {
                 applied: Number.isFinite(applied) ? applied : 0,
                 latestMillis:
                     latest !== null && Number.isFinite(latest) ? latest : null,
             }
         },
-        catch: (cause) =>
-            cause instanceof Error ? cause.message : String(cause),
-    }).pipe(
+        (cause) => (cause instanceof Error ? cause.message : String(cause))
+    ).pipe(
         Effect.match({
             onFailure: (reason) => ({ ok: false as const, reason }),
             onSuccess: (journal) => ({ ok: true as const, ...journal }),

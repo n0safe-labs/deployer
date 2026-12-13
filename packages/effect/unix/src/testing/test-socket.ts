@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 
 import { Clock, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { UnixAuthError } from '../auth/auth.errors'
 import { LiveUnixContextBuilder } from '../context/live-unix-context-builder'
 import { LiveSocketFiles } from '../lifecycle/live-socket-files'
@@ -166,17 +168,23 @@ export class TestUnixTransport {
                 // an error message.
                 auth: {
                     verify: (input: UnixAuthInput) =>
-                        Effect.tryPromise({
-                            try: () => options.auth.verify(input),
-                            catch: (error) =>
+                        fromAbortable(
+                            async (signal) => {
+                                signal.throwIfAborted()
+                                const principal =
+                                    await options.auth.verify(input)
+                                signal.throwIfAborted()
+                                return principal
+                            },
+                            (error) =>
                                 error instanceof UnixAuthError
                                     ? error
                                     : new UnixAuthError({
                                           status: 500,
                                           code: 'INTERNAL_SERVER_ERROR',
                                           message: 'Internal server error',
-                                      }),
-                        }),
+                                      })
+                        ),
                 },
                 contextBuilder:
                     context === undefined

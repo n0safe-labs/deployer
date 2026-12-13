@@ -181,6 +181,8 @@ export type GitProviderHttpRequest = {
     headers?: Record<string, string>
     body?: unknown
     timeoutMs?: number
+    /** The fiber's signal (C6): interruption aborts the request instead of outliving it. */
+    signal?: AbortSignal
 }
 
 /** Path only: a query string may carry user input, and a token never belongs in either. */
@@ -239,9 +241,17 @@ export async function gitProviderRequest(
                 request.body === undefined
                     ? undefined
                     : JSON.stringify(request.body),
-            signal: AbortSignal.timeout(
-                request.timeoutMs ?? GIT_PROVIDER_TIMEOUT_MS
-            ),
+            signal:
+                request.signal === undefined
+                    ? AbortSignal.timeout(
+                          request.timeoutMs ?? GIT_PROVIDER_TIMEOUT_MS
+                      )
+                    : AbortSignal.any([
+                          request.signal,
+                          AbortSignal.timeout(
+                              request.timeoutMs ?? GIT_PROVIDER_TIMEOUT_MS
+                          ),
+                      ]),
         })
     } catch (cause) {
         throw new GitProviderApiError(

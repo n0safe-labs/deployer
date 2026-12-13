@@ -235,7 +235,7 @@ function readDeclarativeDocument(
 ): Effect.Effect<unknown, CommandError> {
     return Effect.gen(function* () {
         const text = yield* Effect.tryPromise({
-            try: () => readFile(file, 'utf8'),
+            try: (signal) => readFile(file, { encoding: 'utf8', signal }),
             catch: (error: unknown) =>
                 new CliError({
                     code: 'CONFIG_FILE',

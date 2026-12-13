@@ -312,26 +312,36 @@ export function useBuildLogFeed(
             })()
         }
 
-        const watchdog = setInterval(
-            () => {
-                if (disposed || controller === null) return
-                if (terminalRef.current) return
-                if (Date.now() - lastValueAt > LOG_QUIET_MS) {
-                    scheduleRetry(
-                        'The log stream went quiet and the connection was reset.',
-                        true
-                    )
-                }
-            },
-            Math.max(1_000, Math.floor(LOG_QUIET_MS / 10))
-        )
+        // Local connection watchdog (not a poll): re-armed setTimeout chain
+        // checks the last-value timestamp; the retry path owns reconnects.
+        let watchdog: ReturnType<typeof setTimeout> | undefined
+        const armWatchdog = (): void => {
+            watchdog = setTimeout(
+                () => {
+                    if (
+                        !disposed &&
+                        controller !== null &&
+                        !terminalRef.current &&
+                        Date.now() - lastValueAt > LOG_QUIET_MS
+                    ) {
+                        scheduleRetry(
+                            'The log stream went quiet and the connection was reset.',
+                            true
+                        )
+                    }
+                    if (!disposed) armWatchdog()
+                },
+                Math.max(1_000, Math.floor(LOG_QUIET_MS / 10))
+            )
+        }
+        armWatchdog()
 
         connect()
 
         return () => {
             disposed = true
             if (timer !== null) clearTimeout(timer)
-            clearInterval(watchdog)
+            if (watchdog !== undefined) clearTimeout(watchdog)
             cleanup()
         }
     }, [attemptId, streamEnabled, reconnectNonce])
