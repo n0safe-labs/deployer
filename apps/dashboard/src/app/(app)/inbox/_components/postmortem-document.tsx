@@ -43,7 +43,7 @@ const LONG_MAX = 20_000
 const MEDIUM_MAX = 10_000
 const LIST_ITEM_MAX = 500
 
-type EditorValues = {
+interface EditorValues {
     title: string
     summary: string
     rootCause: string
@@ -306,7 +306,7 @@ export function PostmortemDocument({
                 submitLabel="Save document"
                 pending={update.pending}
                 error={update.error ? errorMessage(update.error) : undefined}
-                onSubmit={form.submit((values) => {
+                onSubmit={form.submit((values: EditorValues) => {
                     update.mutate(
                         {
                             incidentId,
