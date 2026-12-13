@@ -6,7 +6,7 @@ import {
     useQueryClient,
 } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 
 import { aiEndpoints } from './endpoints'

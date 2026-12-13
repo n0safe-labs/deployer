@@ -11,7 +11,7 @@ import type {
     WebhookUpdateBody,
 } from '@deployer/bff-contracts/modules/webhooks'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -110,8 +110,8 @@ export function useSaveWebhook(
         // invalidations.ts); the create op's wrapper carries that scope, so
         // the redundant manual invalidateQueries this hook used to repeat is
         // gone and only the caller's callback remains.
-        onSuccess: enhanced.create.withInvalidationOnSuccess?.((saved) => {
-            onSaved?.(saved as WebhookSecretReveal | Webhook)
+        onSuccess: enhanced.create.withInvalidationOnSuccess((saved) => {
+            onSaved?.(saved)
         }),
     })
 }
@@ -128,7 +128,7 @@ export function useDeleteWebhook(onDeleted?: () => void) {
         success: 'Webhook deleted',
         mutationFn: (id: string) =>
             webhooksEndpoints.delete.call({ params: { id } }),
-        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
             onDeleted?.()
         }),
     })
@@ -148,7 +148,9 @@ export function useTestWebhook() {
     )
     return useMutationToast({
         ...webhooksEndpoints.test.mutationOptions(),
-        onSuccess: enhanced.test.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.test.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Send test event',
         success: (result) =>
             `The endpoint accepted the test event${
@@ -191,11 +193,9 @@ export function useRotateWebhookSecret(
                         : { secret: input.secret }),
                 },
             }),
-        onSuccess: enhanced.rotateSecret.withInvalidationOnSuccess?.(
-            (result) => {
-                onRotated?.(result as WebhookSecretReveal)
-            }
-        ),
+        onSuccess: enhanced.rotateSecret.withInvalidationOnSuccess((result) => {
+            onRotated?.(result)
+        }),
     })
 }
 
@@ -223,11 +223,9 @@ export function useRedeliverWebhook(
             delivery.lastError ?? 'The redelivery was dead-lettered.',
         mutationFn: (id: string) =>
             webhooksEndpoints.redeliver.call({ params: { id } }),
-        onSuccess: enhanced.redeliver.withInvalidationOnSuccess?.(
-            (delivery) => {
-                onRedelivered?.(delivery as WebhookDelivery)
-            }
-        ),
+        onSuccess: enhanced.redeliver.withInvalidationOnSuccess((delivery) => {
+            onRedelivered?.(delivery)
+        }),
     })
 }
 
@@ -262,6 +260,8 @@ export function useToggleWebhook() {
                         : { active: input.active }),
                 },
             }),
-        onSuccess: enhanced.update.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

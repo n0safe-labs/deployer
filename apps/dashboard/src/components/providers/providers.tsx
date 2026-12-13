@@ -13,7 +13,7 @@ import { Toaster } from 'sonner'
 
 import { OutageTracker, gatewayStatusOf } from '@/lib/api/api-outage'
 import { isUnauthorized } from '@/lib/errors/http-errors'
-import { createQueryClient } from '@/lib/query/query-client'
+import { createQueryClient } from '@/lib/query/query-client/query-client'
 import { NuqsProvider } from '@/lib/url-state/NuqsProvider'
 
 import { PwaRuntime } from '../pwa/pwa-runtime'

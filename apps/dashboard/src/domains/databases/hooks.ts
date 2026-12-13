@@ -16,7 +16,7 @@ import type {
     ManagedDatabaseEngine,
 } from '@deployer/contracts-entities'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
@@ -186,13 +186,14 @@ export function useCreateManagedDatabase(
                 })) as unknown as ManagedDatabase | { body: ManagedDatabase }
                 return 'body' in response ? response.body : response
             },
-            onSuccess: enhanced.create.withInvalidationOnSuccess?.(
+            onSuccess: enhanced.create.withInvalidationOnSuccess(
+                // eslint-disable-next-line react-hooks/refs -- onSuccess runs outside render; ref cleared after mutation settles
                 (database) => {
                     prepared.current.clear()
                     // The invalidation wrapper types its callback data as
                     // `unknown` (see domains/access/hooks.ts for the same
                     // cast); this mutation's output is `ManagedDatabase`.
-                    onCreated?.(database as ManagedDatabase)
+                    onCreated?.(database)
                 }
             ),
             onError: () => {
@@ -221,7 +222,9 @@ export function useStartDatabase() {
         success: 'Database started',
         mutationFn: (databaseId: string) =>
             databasesEndpoints.start.call({ params: { id: databaseId } }),
-        onSuccess: enhanced.start.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.start.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -237,7 +240,9 @@ export function useStopDatabase() {
         success: 'Database stopped',
         mutationFn: (databaseId: string) =>
             databasesEndpoints.stop.call({ params: { id: databaseId } }),
-        onSuccess: enhanced.stop.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.stop.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -253,7 +258,9 @@ export function useRestartDatabase() {
         success: 'Database restarted',
         mutationFn: (databaseId: string) =>
             databasesEndpoints.restart.call({ params: { id: databaseId } }),
-        onSuccess: enhanced.restart.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.restart.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -279,7 +286,7 @@ export function useDeleteDatabase(onDeleted?: () => void) {
                     keepVolume: input.keepVolume,
                 },
             }),
-        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
             onDeleted?.()
         }),
     })
@@ -341,7 +348,9 @@ export function useResizeDatabase(databaseId: string) {
                 params: { id: databaseId },
                 body: input,
             }),
-        onSuccess: enhanced.resize.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.resize.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -365,7 +374,9 @@ export function useUpgradeDatabaseEngine(databaseId: string) {
                 params: { id: databaseId },
                 body: { image },
             }),
-        onSuccess: enhanced.upgradeEngine.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.upgradeEngine.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -385,9 +396,9 @@ export function useRotateDatabaseCredentials(databaseId: string) {
             databasesEndpoints.rotateCredentials.call({
                 params: { id: databaseId },
             }),
-        onSuccess: enhanced.rotateCredentials.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.rotateCredentials.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -406,7 +417,9 @@ export function useRestoreDatabaseBackup(databaseId: string) {
                 params: { id: databaseId },
                 body: { executionId, confirm: true },
             }),
-        onSuccess: enhanced.restore.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.restore.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation: a refused/failed restore
             // is still a ledger row worth showing.
@@ -435,7 +448,9 @@ export function useDatabaseDeletePlan(databaseId: string) {
             databasesEndpoints.deletePlan.call({
                 params: { id: databaseId },
             }),
-        onSuccess: enhanced.deletePlan.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.deletePlan.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -530,7 +545,9 @@ export function useImportDatabaseDump(databaseId: string) {
             }
             return execution
         },
-        onSuccess: enhanced.importDump.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.importDump.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
@@ -660,8 +677,10 @@ export function useCreateDatabaseBackupSchedule() {
         success: 'Backup schedule added',
         mutationFn: (input: DatabaseBackupScheduleCreateInput) =>
             databasesEndpoints.backupScheduleCreate.call(input),
-        onSuccess: enhanced.backupScheduleCreate.withInvalidationOnSuccess?.(
-            () => {}
+        onSuccess: enhanced.backupScheduleCreate.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
         ),
     })
 }
@@ -680,8 +699,10 @@ export function useDeleteDatabaseBackupSchedule() {
             databasesEndpoints.backupScheduleDelete.call({
                 params: { id: scheduleId },
             }),
-        onSuccess: enhanced.backupScheduleDelete.withInvalidationOnSuccess?.(
-            () => {}
+        onSuccess: enhanced.backupScheduleDelete.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
         ),
     })
 }
@@ -709,7 +730,9 @@ export function useDrillDatabaseBackup() {
                         ? {}
                         : { executionId: input.executionId },
             }),
-        onSuccess: enhanced.backupDrill.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.backupDrill.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation: a failed drill is still a
             // row with the failure recorded.
@@ -753,7 +776,9 @@ export function useRunDatabaseBackup() {
             }
             return execution
         },
-        onSuccess: enhanced.backupRun.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.backupRun.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation: the failed execution is
             // still a row worth showing.
@@ -804,7 +829,9 @@ export function useEnableDatabasePitr() {
                 params: { id: input.databaseId },
                 body: input.body ?? {},
             }),
-        onSuccess: enhanced.pitrEnable.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.pitrEnable.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -822,7 +849,9 @@ export function useDisableDatabasePitr() {
             databasesEndpoints.pitrDisable.call({
                 params: { id: databaseId },
             }),
-        onSuccess: enhanced.pitrDisable.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.pitrDisable.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -851,9 +880,9 @@ export function useTakeDatabaseBaseBackup() {
             }
             return base
         },
-        onSuccess: enhanced.pitrBaseBackup.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.pitrBaseBackup.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
@@ -890,7 +919,9 @@ export function useExecuteDatabaseRestore(databaseId: string) {
                 params: { id: databaseId },
                 body: { targetTime: input.targetTime, confirm: input.confirm },
             }),
-        onSuccess: enhanced.pitrRestore.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.pitrRestore.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -930,7 +961,9 @@ export function useEnableDatabaseHa(databaseId: string) {
             }
             return status
         },
-        onSuccess: enhanced.haEnable.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.haEnable.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
@@ -959,7 +992,9 @@ export function useDisableDatabaseHa(databaseId: string) {
             }
             return status
         },
-        onSuccess: enhanced.haDisable.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.haDisable.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
@@ -984,6 +1019,8 @@ export function useFailoverDatabase(databaseId: string) {
                 params: { id: databaseId },
                 body: { confirm: true },
             }),
-        onSuccess: enhanced.haFailover.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.haFailover.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

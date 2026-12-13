@@ -10,7 +10,7 @@ import type {
     AccessSimulation,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -543,7 +543,7 @@ export function useInvite(
         success: 'Invitation created',
         onSuccess: enhanced.createInvitation.withInvalidationOnSuccess(
             (issued) => {
-                onIssued(issued as Parameters<typeof onIssued>[0])
+                onIssued(issued)
             }
         ),
     })
@@ -580,10 +580,7 @@ export function useMintKey(
         label: 'Create API key',
         success: 'API key created',
         onSuccess: enhanced.createApiKey.withInvalidationOnSuccess((minted) => {
-            const result = minted as {
-                key: string
-                apiKey: AccessApiKey
-            }
+            const result = minted
             onMinted(result.key, result.apiKey)
         }),
     })
@@ -638,10 +635,7 @@ export function useRotateKey(
         success:
             'API key rotated; the old key keeps working until the overlap ends',
         onSuccess: enhanced.rotateApiKey.withInvalidationOnSuccess((minted) => {
-            const result = minted as {
-                key: string
-                apiKey: AccessApiKey
-            }
+            const result = minted
             onMinted(result.key, result.apiKey)
         }),
     })

@@ -13,7 +13,7 @@ import type {
     ReleaseLogs,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { liveOrpc } from '@/lib/query/live-orpc'
 import { orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'

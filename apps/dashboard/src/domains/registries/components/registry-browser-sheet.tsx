@@ -31,7 +31,7 @@ import {
     type RegistryBrowserTarget,
     shortDigest,
     tagManifestNote,
-} from '../browse-model'
+} from '../models/browse-model'
 
 /**
  * FEAT-042 — browse one registry without pulling or mutating anything.

@@ -10,7 +10,7 @@ import type {
 } from '@deployer/bff-contracts/modules/edge'
 
 import { useTree } from '@/domains/tree/core/store'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -80,10 +80,10 @@ export function useSaveEdgeFunction(
             })
         },
         onSuccess: editing
-            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+            ? enhanced.update.withInvalidationOnSuccess(() => {
                   onSaved?.()
               })
-            : enhanced.create.withInvalidationOnSuccess?.(() => {
+            : enhanced.create.withInvalidationOnSuccess(() => {
                   onSaved?.()
               }),
     })
@@ -101,7 +101,7 @@ export function useDeleteEdgeFunction(onDeleted?: () => void) {
         success: 'Edge function deleted',
         mutationFn: (id: string) =>
             edgeEndpoints.delete.call({ params: { id } }),
-        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
             onDeleted?.()
         }),
     })
@@ -129,7 +129,7 @@ export function useDeployEdgeFunction(onSettled?: () => void) {
         failure: (result) => deployResultText(result),
         mutationFn: (input) =>
             edgeEndpoints.deploy.call({ params: { id: input.id } }),
-        onSuccess: enhanced.deploy.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.deploy.withInvalidationOnSuccess(() => {
             onSettled?.()
         }),
         onError: () => {
@@ -159,7 +159,7 @@ export function useRollbackEdgeFunction(onSettled?: () => void) {
                 params: { id: input.id },
                 body: { version: input.version },
             }),
-        onSuccess: enhanced.rollback.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.rollback.withInvalidationOnSuccess(() => {
             onSettled?.()
         }),
         onError: () => {

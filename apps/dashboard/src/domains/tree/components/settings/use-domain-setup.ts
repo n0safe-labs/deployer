@@ -7,7 +7,7 @@ import {
     useAttachServiceDomain,
     useDetachServiceDomain,
 } from '@/domains/services/hooks'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -50,9 +50,9 @@ export function useAddProjectDomain(projectId: string) {
                 params: { projectId },
                 body,
             }),
-        onSuccess: enhanced.projectsAddDomain.withInvalidationOnSuccess(
-            () => {}
-        ),
+        onSuccess: enhanced.projectsAddDomain.withInvalidationOnSuccess(() => {
+            /* noop: invalidation is the handler */
+        }),
     })
 }
 
@@ -67,7 +67,9 @@ export function useVerifyProjectDomain(projectId: string) {
                 params: { projectId, domainId },
             }),
         onSuccess: enhanced.projectsVerifyDomain.withInvalidationOnSuccess(
-            () => {}
+            () => {
+                /* noop: invalidation is the handler */
+            }
         ),
     })
 }
@@ -83,7 +85,9 @@ export function useRemoveProjectDomain(projectId: string) {
                 params: { projectId, domainId },
             }),
         onSuccess: enhanced.projectsRemoveDomain.withInvalidationOnSuccess(
-            () => {}
+            () => {
+                /* noop: invalidation is the handler */
+            }
         ),
     })
 }

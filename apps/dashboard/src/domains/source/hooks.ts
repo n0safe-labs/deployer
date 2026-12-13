@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 
 import type { ReleasePolicyWriteInput } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -117,7 +117,7 @@ export function useSaveServiceReleasePolicy(
                 params: { projectId, serviceId },
                 body,
             }),
-        onSuccess: enhanced.policyWrite.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.policyWrite.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })

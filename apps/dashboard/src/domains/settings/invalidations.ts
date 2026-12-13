@@ -1,7 +1,7 @@
 'use client'
 
 import { SESSION_QUERY_KEY } from '@/lib/auth'
-import { defineInvalidations } from '@/lib/query/invalidation'
+import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 import { queryKeys } from '@/lib/query/query-keys'
 

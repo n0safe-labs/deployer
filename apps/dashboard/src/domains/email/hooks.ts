@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 
 import { emailEndpoints } from './endpoints'
@@ -21,7 +21,7 @@ export function useUpdateEmailSettings() {
         emailInvalidations,
         qc
     )
-    return useMutation(enhanced.update.mutationOptions?.({}))
+    return useMutation(enhanced.update.mutationOptions({}))
 }
 
 export function useTestEmail() {
@@ -31,5 +31,5 @@ export function useTestEmail() {
         emailInvalidations,
         qc
     )
-    return useMutation(enhanced.test.mutationOptions?.({}))
+    return useMutation(enhanced.test.mutationOptions({}))
 }

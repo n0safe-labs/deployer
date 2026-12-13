@@ -112,9 +112,8 @@ describe('stackMiddlewares', () => {
     })
 
     it('a throwing layer becomes a 500 Internal Server Error response', async () => {
-        const boom: MiddlewareFactory = () => async () => {
-            throw new Error('kaboom (cookie: secret-should-not-leak)')
-        }
+        const boom: MiddlewareFactory = () => () =>
+            Promise.reject(new Error('kaboom (cookie: secret-should-not-leak)'))
         const handler = stackMiddlewares([boom])
         const res = await handler(req('http://localhost/settings'))
 
@@ -124,9 +123,8 @@ describe('stackMiddlewares', () => {
 
     it('a throw in an inner layer does not escape the outer handler', async () => {
         const trace: string[] = []
-        const boom: MiddlewareFactory = () => async () => {
-            throw new Error('inner kaboom')
-        }
+        const boom: MiddlewareFactory = () => () =>
+            Promise.reject(new Error('inner kaboom'))
         const handler = stackMiddlewares([tracer('outer', trace), boom])
         const res = await handler(req('http://localhost/settings'))
         expect(res.status).toBe(500)
@@ -136,9 +134,8 @@ describe('stackMiddlewares', () => {
         const cookieSecret = 'cookie-secret-should-not-leak'
         const authSecret = 'auth-secret-should-not-leak'
         const querySecret = 'query-secret-should-not-leak'
-        const boom: MiddlewareFactory = () => async () => {
-            throw new Error('boom-layer')
-        }
+        const boom: MiddlewareFactory = () => () =>
+            Promise.reject(new Error('boom-layer'))
         const handler = stackMiddlewares([boom])
         const request = new NextRequest(
             `http://localhost/settings?token=${querySecret}`,

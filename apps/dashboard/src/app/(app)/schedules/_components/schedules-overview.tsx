@@ -82,9 +82,9 @@ export function SchedulesOverview() {
                 <Field label="Service">
                     <Select
                         value={serviceId}
-                        onValueChange={(next) =>
+                        onValueChange={(next) => {
                             set({ service: next, schedule: '' })
-                        }
+                        }}
                         options={serviceOptions}
                         placeholder="Choose a service"
                     />
@@ -134,9 +134,9 @@ export function SchedulesOverview() {
                                     >
                                         <button
                                             type="button"
-                                            onClick={() =>
+                                            onClick={() => {
                                                 set({ schedule: row.id })
-                                            }
+                                            }}
                                             aria-pressed={
                                                 selected?.id === row.id
                                             }
@@ -186,9 +186,9 @@ export function SchedulesOverview() {
                                                     size="sm"
                                                     variant="secondary"
                                                     loading={resume.isPending}
-                                                    onClick={() =>
+                                                    onClick={() => {
                                                         resume.mutate(row.id)
-                                                    }
+                                                    }}
                                                 >
                                                     Resume
                                                 </Button>
@@ -197,11 +197,11 @@ export function SchedulesOverview() {
                                                     size="sm"
                                                     variant="secondary"
                                                     loading={pause.isPending}
-                                                    onClick={() =>
+                                                    onClick={() => {
                                                         pause.mutate({
                                                             scheduleId: row.id,
                                                         })
-                                                    }
+                                                    }}
                                                 >
                                                     Pause
                                                 </Button>
@@ -215,9 +215,9 @@ export function SchedulesOverview() {
                                                         : undefined
                                                 }
                                                 loading={runNow.isPending}
-                                                onClick={() =>
+                                                onClick={() => {
                                                     runNow.mutate(row.id)
-                                                }
+                                                }}
                                             >
                                                 Run now
                                             </Button>

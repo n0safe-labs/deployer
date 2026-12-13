@@ -54,7 +54,7 @@ function normalize(mod: StackModule): {
  * Compose modules outermost-first into a single proxy handler.
  */
 export function stackMiddlewares(modules: StackModule[]): NextHandler {
-    let handler: NextHandler = async () => NextResponse.next()
+    let handler: NextHandler = () => Promise.resolve(NextResponse.next())
 
     for (let i = modules.length - 1; i >= 0; i -= 1) {
         const entry = modules[i]

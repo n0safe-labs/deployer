@@ -17,7 +17,7 @@
 
 import { QueryClient, type QueryCache } from '@tanstack/react-query'
 
-import { isUnauthorized } from '../errors/http-errors'
+import { isUnauthorized } from '../../errors/http-errors'
 
 export { isUnauthorized }
 

@@ -126,7 +126,7 @@ describe('buildHeaderResponse', () => {
 })
 
 describe('withHeaders handler', () => {
-    const next: NextHandler = async () => NextResponse.next()
+    const next: NextHandler = () => Promise.resolve(NextResponse.next())
 
     it('stamps page requests through the factory', async () => {
         const res = await withHeaders(next)(
@@ -137,7 +137,7 @@ describe('withHeaders handler', () => {
 
     it('leaves api responses untouched through the factory', async () => {
         const inner = NextResponse.next()
-        const handler = withHeaders(async () => inner)
+        const handler = withHeaders(() => Promise.resolve(inner))
         const res = await handler(req('http://localhost/api/stream'))
         expect(res).toBe(inner)
         expect(res.headers.get('x-pathname')).toBeNull()

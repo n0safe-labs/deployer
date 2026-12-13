@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { ServiceSettingsImpactView } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -66,11 +66,7 @@ export function usePatchServiceSettings(
                 serviceSettingsEndpoints.settings.queryOptions({
                     input: settingsInput(serviceId, environmentKind),
                 }).queryKey,
-                view as Awaited<
-                    ReturnType<
-                        typeof serviceSettingsEndpoints.patchSettings.call
-                    >
-                >
+                view
             )
         }),
     })

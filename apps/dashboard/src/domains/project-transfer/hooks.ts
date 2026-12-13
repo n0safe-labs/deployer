@@ -12,7 +12,7 @@ import type {
     ProjectTransferReport,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { projectTransferEndpoints } from './endpoints'

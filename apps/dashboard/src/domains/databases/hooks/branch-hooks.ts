@@ -9,7 +9,7 @@ import type {
     DatabaseBranchMode,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
@@ -105,7 +105,9 @@ export function useCreateDatabaseBranch(databaseId: string) {
             })
             return assertBranchReady(branch)
         },
-        onSuccess: enhanced.branchCreate.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.branchCreate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation: a restore that ran and
             // failed is still a row worth showing.
@@ -130,7 +132,9 @@ export function useDeleteDatabaseBranch() {
             databasesEndpoints.branchDelete.call({
                 params: { branchId },
             }),
-        onSuccess: enhanced.branchDelete.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.branchDelete.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -163,7 +167,9 @@ export function useCloneDatabaseBranch() {
             })
             return assertBranchReady(branch)
         },
-        onSuccess: enhanced.branchClone.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.branchClone.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         onError: () => {
             // Preserved error-path invalidation.
             void queryClient.invalidateQueries({
@@ -192,7 +198,9 @@ export function useExpireDatabaseBranches(databaseId: string) {
             databasesEndpoints.branchExpire.call({
                 params: { id: databaseId },
             }),
-        onSuccess: enhanced.branchExpire.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.branchExpire.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

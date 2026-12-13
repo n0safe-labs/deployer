@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -140,7 +140,7 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                 variables.id === undefined
                     ? enhanced.createVariable
                     : enhanced.updateVariable
-            branch.withInvalidationOnSuccess()?.(data, variables, context)
+            branch.withInvalidationOnSuccess()(data, variables, context)
         },
     })
 }

@@ -4,7 +4,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { UsageRange } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -38,9 +38,9 @@ export function useGenerateReport() {
             range: UsageRange
             format: 'csv' | 'json'
         }) => usageEndpoints.reportGenerate.call(input),
-        onSuccess: enhanced.reportGenerate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.reportGenerate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -56,7 +56,9 @@ export function useDeleteReport() {
         success: 'Report deleted',
         mutationFn: (reportId: string) =>
             usageEndpoints.reportDelete.call({ reportId }),
-        onSuccess: enhanced.reportDelete.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.reportDelete.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -97,9 +99,9 @@ export function useCreateSchedule() {
             recipient: string
             format: 'csv' | 'pdf'
         }) => usageEndpoints.scheduleCreate.call(input),
-        onSuccess: enhanced.scheduleCreate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.scheduleCreate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -118,9 +120,9 @@ export function useUpdateSchedule() {
             enabled: boolean
             cadence?: 'weekly' | 'monthly'
         }) => usageEndpoints.scheduleUpdate.call(input),
-        onSuccess: enhanced.scheduleUpdate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.scheduleUpdate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -135,8 +137,8 @@ export function useDeleteSchedule() {
         label: 'Remove schedule',
         success: 'Schedule removed',
         mutationFn: (id: string) => usageEndpoints.scheduleDelete.call({ id }),
-        onSuccess: enhanced.scheduleDelete.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.scheduleDelete.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

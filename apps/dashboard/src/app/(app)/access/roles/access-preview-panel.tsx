@@ -345,9 +345,7 @@ export function AccessPreviewPanel({
                                   ? 'Reading the effective grants…'
                                   : explainSummary(data)}
                         </p>
-                        {data !== undefined &&
-                        data.permission !== null &&
-                        data.allowed !== null ? (
+                        {data?.permission != null && data.allowed != null ? (
                             <Badge>{data.permission}</Badge>
                         ) : null}
                     </div>

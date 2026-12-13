@@ -1,6 +1,6 @@
 import type { FleetActivityItem } from '@deployer/bff-contracts'
 
-import { mergeStreamItems } from '@/lib/query/stream-feed'
+import { mergeStreamItems } from '@/lib/query/stream-feed/stream-feed'
 
 /** The live activity window the page keeps; engine events are what a person scans, not history. */
 export const ACTIVITY_WINDOW = 500

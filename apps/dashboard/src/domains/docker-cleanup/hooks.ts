@@ -7,7 +7,7 @@ import { formatBytes, formatNumber } from '@deployer/ui/dashboard'
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
@@ -64,7 +64,9 @@ export function useUpdateDockerCleanupPolicy() {
                 ...policy,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        onSuccess: enhanced.updatePolicy.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.updatePolicy.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -94,6 +96,8 @@ export function useRunDockerCleanup() {
                 ...input,
                 nodeId: requireConsoleNodeId(consoleNode.resolution),
             }),
-        onSuccess: enhanced.run.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.run.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

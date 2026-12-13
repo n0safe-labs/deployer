@@ -12,7 +12,7 @@ import type {
     NodeAgentLookupResult,
 } from '@deployer/contracts-entities'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { liveOrpc } from '@/lib/query/live-orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'

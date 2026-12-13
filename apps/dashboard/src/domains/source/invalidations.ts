@@ -1,4 +1,4 @@
-import { defineInvalidations } from '@/lib/query/invalidation'
+import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 
 import { sourceEndpoints } from './endpoints'

@@ -7,7 +7,7 @@ import {
     type ReleasePolicy,
 } from '@/domains/source/models/rules'
 import { sourceEndpoints } from '@/domains/source/endpoints'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { volumesForCreate } from '../../create/create-volumes'
@@ -96,9 +96,9 @@ export function useCreateServiceWithVolumes(
         label: 'Add service',
         success: (created) => `Service ${created.name} added`,
         mutationFn: (request) => createService(groupId, request),
-        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess(
             (created) => {
-                options.onSuccess?.(created as CreatedService)
+                options.onSuccess?.(created)
             }
         ),
     })
@@ -129,9 +129,9 @@ export function useCreateComposeServicesWithVolumes(
                 created.push(await createService(groupId, request))
             return created
         },
-        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess(
             (created) => {
-                options.onSuccess?.(created as CreatedService[])
+                options.onSuccess?.(created)
             }
         ),
     })
