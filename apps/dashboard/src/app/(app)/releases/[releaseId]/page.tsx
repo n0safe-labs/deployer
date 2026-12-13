@@ -97,8 +97,10 @@ import { AccessInvitations, Releases, ReleasesReleaseId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
 import { DeploymentActionBar } from './_components/deployment-action-bar'
+import { NodeStepsPanel } from './_components/node-steps-panel'
 import { PassportSheet } from './_components/passport-sheet'
 import { ReplicasPanel } from './_components/replicas-panel'
+import { RedeploySourceSheet } from './_components/redeploy-source-sheet'
 import { ScaleControl } from './_components/scale-control'
 
 /** The role read failed, so a project decision must wait rather than guess the answer. */
@@ -226,6 +228,7 @@ function ReleaseView({
     const [rollbackReason, setRollbackReason] = useState('')
     const [replayOpen, setReplayOpen] = useState(false)
     const [replayReason, setReplayReason] = useState('')
+    const [redeployOpen, setRedeployOpen] = useState(false)
     const [passportOpen, setPassportOpen] = useState(false)
     const [targetId, setTargetId] = useState('')
     const [approveOpen, setApproveOpen] = useState(false)
@@ -357,6 +360,48 @@ function ReleaseView({
         viewerId !== null &&
         approval.votes.some((vote) => vote.userId === viewerId)
 
+    // The recorded commit, linked when the provider allows a commit page.
+    // The author is named only when the BFF actually knows one: the runtime
+    // stores the sha, never the person, so an unknown author stays unknown
+    // with the BFF's own reason beside it.
+    const commitMeta = release.commitMeta
+    const commitValue =
+        commitMeta === null ? (
+            release.commit === null ? null : (
+                <MonoId value={release.commit} short={7} />
+            )
+        ) : (
+            <span className="space-y-0.5">
+                {commitMeta.url === null ? (
+                    <MonoId value={commitMeta.sha} short={7} />
+                ) : (
+                    <a
+                        href={commitMeta.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline underline-offset-2"
+                    >
+                        <MonoId value={commitMeta.sha} short={7} />
+                    </a>
+                )}
+                <span
+                    className="text-muted-foreground block text-sm"
+                    title={
+                        commitMeta.authorKnown ? undefined : commitMeta.reason
+                    }
+                >
+                    {commitMeta.authorKnown && commitMeta.authorName !== null
+                        ? commitMeta.authorName
+                        : 'Author not recorded'}
+                </span>
+                {commitMeta.authorKnown ? null : (
+                    <span className="text-muted-foreground block text-sm">
+                        {commitMeta.reason}
+                    </span>
+                )}
+            </span>
+        )
+
     const facts: KeyValueItem[] = [
         {
             label: 'Service',
@@ -378,10 +423,7 @@ function ReleaseView({
         { label: 'Branch', value: release.branch },
         {
             label: 'Commit',
-            value:
-                release.commit === null ? null : (
-                    <MonoId value={release.commit} short={7} />
-                ),
+            value: commitValue,
         },
         {
             label: 'Pull request',
@@ -518,6 +560,16 @@ function ReleaseView({
                                 }}
                             >
                                 Replay this build
+                            </Button>
+                        ) : null}
+                        {!release.inFlight && authority.canDeploy ? (
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setRedeployOpen(true)
+                                }}
+                            >
+                                Redeploy from source
                             </Button>
                         ) : null}
                         {release.status === 'success' &&
@@ -983,6 +1035,8 @@ function ReleaseView({
                         </ol>
                     </Panel>
 
+                    <NodeStepsPanel release={release} />
+
                     <Panel
                         title="Health"
                         padded
@@ -1410,6 +1464,12 @@ function ReleaseView({
                     />
                 </Field>
             </FormSheet>
+
+            <RedeploySourceSheet
+                release={release}
+                open={redeployOpen}
+                onOpenChange={setRedeployOpen}
+            />
 
             <PassportSheet
                 release={release}

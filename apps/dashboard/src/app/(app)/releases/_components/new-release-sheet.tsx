@@ -199,12 +199,16 @@ export function NewReleaseSheet({
     const pending = chosenProject !== '' && (context.pending || envs.isPending)
 
     const services = chosenProject === '' ? [] : context.services
-    const environments = (envs.data?.environments ?? []).filter(
+    // Every environment stays listed, paused ones included and disabled: a
+    // paused environment is a fact to show, not a row to hide.
+    const environments = envs.data?.environments ?? []
+    const activeEnvironments = environments.filter(
         (environment) => environment.active
     )
-    // One active environment is the only possible answer, so it is already chosen.
+    // One active environment is the only possible answer, so it is already
+    // chosen — a paused one is never auto-selected.
     const onlyEnvironmentId =
-        environments.length === 1 ? (environments[0]?.id ?? '') : ''
+        activeEnvironments.length === 1 ? (activeEnvironments[0]?.id ?? '') : ''
     useEffect(() => {
         if (onlyEnvironmentId !== '' && form.values.environmentId === '') {
             form.set('environmentId', onlyEnvironmentId)
@@ -365,7 +369,11 @@ export function NewReleaseSheet({
                             !pending &&
                             environments.length === 0
                                 ? "This group has no active environment. Declare one in the group's environments."
-                                : undefined
+                                : chosenProject !== '' &&
+                                    !pending &&
+                                    activeEnvironments.length === 0
+                                  ? "All of this group's environments are paused. Resume one before a release can start."
+                                  : undefined
                         }
                         required
                     >
@@ -380,7 +388,10 @@ export function NewReleaseSheet({
                             }
                             options={environments.map((environment) => ({
                                 value: environment.id,
-                                label: environment.name,
+                                label: environment.active
+                                    ? environment.name
+                                    : `${environment.name} — Paused`,
+                                disabled: !environment.active,
                                 ...(environment.requireApproval
                                     ? {
                                           description:
