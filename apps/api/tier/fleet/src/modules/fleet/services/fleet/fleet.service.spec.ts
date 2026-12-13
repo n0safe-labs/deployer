@@ -9,7 +9,7 @@ import {
     FleetRepository,
     FleetDatabasePort,
     type FleetRepositoryShape,
-} from '../repositories/fleet.repository'
+} from '../../repositories/fleet.repository'
 
 import { FleetService } from './fleet.service'
 

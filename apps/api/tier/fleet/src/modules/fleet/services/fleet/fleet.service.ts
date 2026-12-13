@@ -6,11 +6,11 @@ import {
     clusterAdmissionRequests,
 } from '@deployer/schema/global/fleet/cluster'
 
-import { FleetInvalid, FleetNotFound } from '../../../core/fleet.errors'
+import { FleetInvalid, FleetNotFound } from '../../../../core/fleet.errors'
 
-import { bucketNodeSamples } from './node-metrics-history'
+import { bucketNodeSamples } from '../node-metrics-history/node-metrics-history'
 
-import type { FleetRepositoryShape } from '../repositories/fleet.repository'
+import type { FleetRepositoryShape } from '../../repositories/fleet.repository'
 
 type ServerRow = typeof clusterNodes.$inferSelect
 type AllocationRow = typeof clusterServerAllocations.$inferSelect

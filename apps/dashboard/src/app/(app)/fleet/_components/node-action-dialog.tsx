@@ -4,11 +4,20 @@ import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
 import { ConfirmDialog } from '@deployer/ui/dashboard'
 
 import { useChangeNode } from '@/domains/fleet/hooks'
-import { NODE_ACTION_COPY, nodeActionConsequence } from '@/domains/fleet/labels'
+import {
+    NODE_ACTION_COPY,
+    nodeActionConsequence,
+} from '@/domains/fleet/models/labels'
+
+import { NodeLifecycleDialog } from './node-lifecycle-dialog'
 
 /**
  * One confirmation for the six node lifecycle actions. Mounted only while an action is pending
  * (and keyed by it), so its mutation carries that action's own verb into the toast.
+ *
+ * Drain, pause and activate are preview-first (D01): they open the lifecycle
+ * dialog, which shows the fleet service's consequence preview before its
+ * confirm button arms. Promote, demote and remove keep the direct confirm.
  */
 export function NodeActionDialog({
     node,
@@ -25,6 +34,15 @@ export function NodeActionDialog({
     const copy = NODE_ACTION_COPY[action]
     const change = useChangeNode(action)
     const swarmNodeId = node.swarmNodeId
+    if (action === 'drain' || action === 'pause' || action === 'activate') {
+        return (
+            <NodeLifecycleDialog
+                node={node}
+                action={action}
+                onClose={onClose}
+            />
+        )
+    }
     return (
         <ConfirmDialog
             open

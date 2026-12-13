@@ -4,6 +4,30 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    fleetApplyNodeLifecycleContract,
+    fleetPreviewNodeLifecycleContract,
+} from './lifecycle'
+
+export {
+    fleetApplyNodeLifecycleContract,
+    fleetNodeLifecycleActionSchema,
+    fleetNodeLifecycleAffectedServiceSchema,
+    fleetNodeLifecycleApplyResultSchema,
+    fleetNodeLifecyclePreviewSchema,
+    fleetNodeLifecycleReplacementCapacitySchema,
+    fleetNodeLifecycleStateSchema,
+    fleetPreviewNodeLifecycleContract,
+} from './lifecycle'
+export type {
+    FleetNodeLifecycleAction,
+    FleetNodeLifecycleAffectedService,
+    FleetNodeLifecycleApplyResult,
+    FleetNodeLifecyclePreview,
+    FleetNodeLifecycleReplacementCapacity,
+    FleetNodeLifecycleState,
+} from './lifecycle'
+
 /**
  * Nodes contract — the fleet view of the mesh. Every operation is
  * node-scoped: servers = cluster nodes, allocations = per-node resource
@@ -340,6 +364,8 @@ export const nodesContract = oc
         listMyAdmissionRequests: fleetListMyAdmissionRequestsContract,
         listAdmissionRequests: fleetListAdmissionRequestsContract,
         resolveAdmissionRequest: fleetResolveAdmissionRequestContract,
+        previewNodeLifecycle: fleetPreviewNodeLifecycleContract,
+        applyNodeLifecycle: fleetApplyNodeLifecycleContract,
     })
 
 export type NodesContract = typeof nodesContract

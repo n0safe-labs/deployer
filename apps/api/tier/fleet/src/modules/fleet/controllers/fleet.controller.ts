@@ -9,7 +9,8 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Node } from '../../../core/access/fleet.resources'
-import { FleetService } from '../services/fleet.service'
+import { FleetService } from '../services/fleet/fleet.service'
+import { NodeLifecycleService } from '../services/node-lifecycle/node-lifecycle.service'
 
 /**
  * Fleet Controller — implements the `nodes.*` ORPC contract.
@@ -164,6 +165,41 @@ export class FleetController {
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.listAdmissionRequests(input.query ?? {})
+            })
+    }
+
+    /**
+     * Preview first: the consequences and the single-use confirm token. The
+     * token is persisted (hashed) with the snapshot, so apply can prove the
+     * operator confirmed THIS preview; nothing about the node changes here.
+     */
+    @Implement(nodesContract.previewNodeLifecycle)
+    previewNodeLifecycle() {
+        return procedure(nodesContract.previewNodeLifecycle)
+            .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
+            .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const lifecycle = yield* NodeLifecycleService
+                const result = yield* lifecycle.previewNodeLifecycle(input)
+                return { status: 201 as const, headers: {}, body: result }
+            })
+    }
+
+    /** Apply a previewed action with its confirm token; the actor is recorded. */
+    @Implement(nodesContract.applyNodeLifecycle)
+    applyNodeLifecycle() {
+        return procedure(nodesContract.applyNodeLifecycle)
+            .use(requireAuth())
+            .use(accessRequired(Node.can('operate')))
+            .use(requirePlatformRole(FLEET_OPERATOR_ROLES))
+            .effect(function* ({ input, context }) {
+                const lifecycle = yield* NodeLifecycleService
+                const result = yield* lifecycle.applyNodeLifecycle(
+                    context.auth.user.id,
+                    input
+                )
+                return { status: 201 as const, headers: {}, body: result }
             })
     }
 

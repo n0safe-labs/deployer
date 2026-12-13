@@ -9,7 +9,14 @@ import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { FleetService, type FleetServiceShape } from '../services/fleet.service'
+import {
+    FleetService,
+    type FleetServiceShape,
+} from '../services/fleet/fleet.service'
+import {
+    NodeLifecycleService,
+    type NodeLifecycleServiceShape,
+} from '../services/node-lifecycle/node-lifecycle.service'
 
 import { FleetController } from './fleet.controller'
 
@@ -85,6 +92,41 @@ const fleet = {
     resolveAdmissionRequest: vi.fn(() => Effect.succeed(request)),
 } as unknown as FleetServiceShape
 
+const lifecycle: NodeLifecycleServiceShape = {
+    previewNodeLifecycle: vi.fn(() =>
+        Effect.succeed({
+            nodeId: 'node-1',
+            swarmNodeId: 'swarm-1',
+            action: 'drain' as const,
+            currentState: 'active' as const,
+            currentStateSource: 'engine' as const,
+            allowed: true,
+            refusalReason: null,
+            summary: 'Draining Node One.',
+            willEvict: true,
+            affectedServices: [],
+            affectedServicesUnavailableReason: null,
+            strandedServices: [],
+            replacementCapacity: [],
+            fleetNodeCount: 2,
+            confirmToken: 'tok-1',
+            confirmTokenExpiresAt: '2026-12-13T10:10:00.000Z',
+            evaluatedAt: '2026-12-13T10:00:00.000Z',
+        })
+    ),
+    applyNodeLifecycle: vi.fn(() =>
+        Effect.succeed({
+            nodeId: 'node-1',
+            swarmNodeId: 'swarm-1',
+            action: 'drain' as const,
+            state: 'draining' as const,
+            previousState: 'active' as const,
+            appliedAt: '2026-12-13T10:01:00.000Z',
+            actorUserId: 'u1',
+        })
+    ),
+}
+
 const policy = {
     store: {
         capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
@@ -95,6 +137,7 @@ const policy = {
 const context = (role: string) => ({
     ...effectContext(
         Context.make(FleetService, fleet).pipe(
+            Context.add(NodeLifecycleService, lifecycle),
             Context.add(CurrentActor, Actor.user('u1', role, 's1')),
             Context.add(AccessPolicy, policy)
         )
@@ -156,6 +199,16 @@ describe('FleetController authorization', () => {
                 requestId: request.id,
                 decision: 'approved',
             },
+        ],
+        [
+            'previewNodeLifecycle',
+            () => controller.previewNodeLifecycle(),
+            { nodeId: 'node-1', action: 'drain' },
+        ],
+        [
+            'applyNodeLifecycle',
+            () => controller.applyNodeLifecycle(),
+            { nodeId: 'node-1', action: 'drain', confirmToken: 'tok-1' },
         ],
     ]
 

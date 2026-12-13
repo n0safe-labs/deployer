@@ -40,11 +40,11 @@ import {
     presenceMark,
     schedulingMark,
     toPercent,
-} from '@/domains/fleet/labels'
+} from '@/domains/fleet/models/labels'
 import { NodeResourcesPanel } from '@/domains/insights/components/node-panels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Fleet } from '@/routes'
 
 import { NodeActionDialog } from '../../_components/node-action-dialog'
@@ -318,6 +318,10 @@ export default function FleetNodePage() {
                                 label: 'Address',
                                 value: node.serverUrl,
                                 mono: true,
+                            },
+                            {
+                                label: 'Scheduling lifecycle',
+                                value: scheduling.word,
                             },
                             {
                                 label: 'Platform role',
