@@ -109,6 +109,7 @@ export const de: Record<MessageKey, string> = {
     'deep.allGroups': 'Alle Gruppen und Dienste',
     'deep.managedDatabases': 'Verwaltete Datenbanken',
     'deep.previews': 'Vorschau-Deployments',
+    'deep.pullRequestPreviews': 'Pull-Request-Vorschauen',
     'deep.insights': 'Deployment-Einblicke',
     'deep.containers': 'Container',
     'deep.images': 'Images',

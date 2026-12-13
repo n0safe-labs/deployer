@@ -109,6 +109,7 @@ export const en = {
     'deep.allGroups': 'All groups and services',
     'deep.managedDatabases': 'Managed databases',
     'deep.previews': 'Preview deployments',
+    'deep.pullRequestPreviews': 'Pull request previews',
     'deep.insights': 'Deployment insights',
     'deep.containers': 'Containers',
     'deep.images': 'Images',

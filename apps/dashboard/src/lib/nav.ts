@@ -36,6 +36,8 @@ import {
     Workflow,
 } from 'lucide-react'
 
+import type { Route as NextRoute } from 'next'
+
 import type { MessageKey } from '@/i18n/messages/en'
 
 import {
@@ -111,7 +113,7 @@ import { isActivePath } from './active-path'
 import type { LucideIcon } from 'lucide-react'
 
 export interface NavItem {
-    href: string
+    href: NextRoute
     /** The message key for the section's name; resolved with `useT()` where it renders. */
     labelKey: MessageKey
     icon: LucideIcon
@@ -358,8 +360,8 @@ export const INBOX: NavItem = {
 export function activeNavHref(
     pathname: string,
     items: readonly NavItem[]
-): string | undefined {
-    let best: { href: string; length: number } | undefined
+): NextRoute | undefined {
+    let best: { href: NextRoute; length: number } | undefined
 
     for (const item of items) {
         for (const prefix of [item.href, ...(item.matches ?? [])]) {
@@ -452,7 +454,7 @@ export const DEEP_LINKS: readonly DeepLink[] = [
     {
         groupKey: 'deep.group.deployments',
         href: Previews(),
-        labelKey: 'deep.previews',
+        labelKey: 'deep.pullRequestPreviews',
         icon: Rocket,
         keywords: [
             'pull request',
