@@ -110,7 +110,7 @@ export function RemoteTokenStep({ initialToken, onBack, onContinue }: Props) {
                     <div className="relative">
                         <KeyRound
                             aria-hidden="true"
-                            className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4"
+                            className="text-muted-foreground pointer-events-none absolute top-3 start-3 size-4"
                         />
                         <Textarea
                             id="join-token"
@@ -130,7 +130,7 @@ export function RemoteTokenStep({ initialToken, onBack, onContinue }: Props) {
                                       : undefined
                             }
                             placeholder="Paste the join token"
-                            className="min-h-28 pl-9 font-mono text-xs break-all"
+                            className="min-h-28 ps-9 font-mono text-xs break-all"
                             autoComplete="off"
                             autoCapitalize="none"
                             spellCheck={false}

@@ -180,7 +180,7 @@ export function LogViewer({
                                     style={{
                                         position: 'absolute',
                                         top: 0,
-                                        left: 0,
+                                        insetInlineStart: 0,
                                         transform: `translateY(${String(item.start)}px)`,
                                         width: wrap ? '100%' : 'max-content',
                                         minWidth: '100%',
@@ -190,7 +190,7 @@ export function LogViewer({
                                     {lineNumbers ? (
                                         <span
                                             aria-hidden
-                                            className="text-muted-foreground w-12 shrink-0 text-right select-none"
+                                            className="text-muted-foreground w-12 shrink-0 text-end select-none"
                                         >
                                             {number}
                                         </span>

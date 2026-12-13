@@ -68,7 +68,7 @@ export function Select({
                 aria-invalid={merged['aria-invalid']}
                 className={cn(
                     CONTROL,
-                    'data-[placeholder]:text-muted-foreground flex h-9 items-center justify-between gap-2 text-left',
+                    'data-[placeholder]:text-muted-foreground flex h-9 items-center justify-between gap-2 text-start',
                     className
                 )}
             >
@@ -95,9 +95,9 @@ export function Select({
                                 key={option.value}
                                 value={option.value}
                                 disabled={option.disabled}
-                                className="data-[highlighted]:bg-muted relative flex min-h-9 cursor-default flex-col justify-center rounded-md py-1.5 pr-3 pl-8 text-sm outline-none select-none data-[disabled]:opacity-50"
+                                className="data-[highlighted]:bg-muted relative flex min-h-9 cursor-default flex-col justify-center rounded-md py-1.5 pe-3 ps-8 text-sm outline-none select-none data-[disabled]:opacity-50"
                             >
-                                <span className="absolute left-2 grid size-4 place-items-center">
+                                <span className="absolute start-2 grid size-4 place-items-center">
                                     <SelectPrimitive.ItemIndicator>
                                         <Check aria-hidden className="size-4" />
                                     </SelectPrimitive.ItemIndicator>

@@ -202,9 +202,14 @@ Controlled (`open`, `onOpenChange`). `title` is required. Not for forms.
 `consequence` says what happens, `confirmLabel` is the verb. `confirmPhrase` adds type-to-confirm. `onConfirm` may be async: spinner,
 closes on resolve, stays open if it throws (report the failure from the mutation).
 
-**`Sheet` / `SheetTrigger` / `SheetClose` / `SheetContent({ title, description?, footer?, size?, onSubmit? })`** right-hand panel.
-**`FormSheet({ open, onOpenChange, title, description?, submitLabel, onSubmit, pending?, submitDisabled?, error?, size?, children })`**
+**`Sheet` / `SheetTrigger` / `SheetClose` / `SheetContent({ title, description?, footer?, size?, side?, onSubmit? })`** panel at the
+logical end edge (right in LTR, left in RTL). `side="start"` is the opposite edge; `left`/`right` still work as deprecated aliases
+(`left` → `start`, `right` → `end`, via `normalizeSheetSide`).
+**`FormSheet({ open, onOpenChange, title, description?, submitLabel, onSubmit, pending?, submitDisabled?, error?, size?, side?, children })`**
 The form-in-a-sheet: Cancel + the submit verb, `pending` spinner, blocks closing mid-request, `error` is a form-level failure.
+**`DirProvider({ dir?, locale?, children })`** + **`dirForLocale(locale)`**: syncs `<html dir>` from a resolved direction/locale
+(`ar`/`he`/`fa`/`ur` → `rtl`, everything else `ltr`) without forcing one when neither prop is given. Primitives use logical utilities
+(`ms-`/`me-`/`ps-`/`pe-`/`start-`/`end-`/`text-start`/`text-end`) and flip directional icons with `rtl:rotate-180`, so they mirror under `dir="rtl"`.
 
 **`DropdownMenu`, `DropdownMenuTrigger`, `DropdownMenuContent`, `DropdownMenuItem({ tone?: 'default'|'danger' })`, `DropdownMenuCheckboxItem`,
 `DropdownMenuRadioGroup`, `DropdownMenuRadioItem`, `DropdownMenuLabel`, `DropdownMenuSeparator`, `DropdownMenuGroup`** Radix menu, styled.

@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 
 import { Button, InlineAlert } from '@deployer/ui/dashboard'
 
+import { useT } from '@/i18n/provider'
+
 import { formatCachedAt } from '@/lib/offline/cache'
 import { useOnline } from '@/lib/offline/use-online'
 import {
@@ -42,6 +44,7 @@ function isStandalone(): boolean {
  * only tells the truth about the state.
  */
 export function PwaRuntime() {
+    const t = useT()
     const online = useOnline()
     const served = useOfflineServed()
     const [registration, setRegistration] =
@@ -101,16 +104,17 @@ export function PwaRuntime() {
 
     const offlineTitle =
         served === null
-            ? 'Offline — read-only; no cached response has been served yet'
-            : `Offline — showing data cached at ${formatCachedAt(served.cachedAt)}`
+            ? t('pwa.offlineNoCache')
+            : t('pwa.offlineCached', {
+                  time: formatCachedAt(served.cachedAt),
+              })
 
     return (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 p-3 sm:p-4">
             {online ? null : (
                 <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                     <InlineAlert tone="warn" title={offlineTitle}>
-                        Writes are refused while offline and nothing is queued.
-                        Reconnect, then act.
+                        {t('pwa.offlineBody')}
                     </InlineAlert>
                 </div>
             )}
@@ -119,28 +123,29 @@ export function PwaRuntime() {
                 <div className="pointer-events-auto mx-auto w-full max-w-2xl">
                     <InlineAlert
                         tone="info"
-                        title="A new version of Deployer is ready"
+                        title={t('pwa.updateTitle')}
                         action={
                             <Button size="sm" onClick={update.apply}>
-                                Reload
+                                {t('pwa.reload')}
                             </Button>
                         }
                     >
-                        Reload to use it. Unsaved form input is lost.
+                        {t('pwa.updateBody')}
                     </InlineAlert>
                 </div>
             ) : null}
 
             {installEvent !== null && !installed && !installDismissed ? (
                 <section
-                    aria-label="Install Deployer"
+                    aria-label={t('pwa.installDeployer')}
                     className="bg-card border-border pointer-events-auto mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
                 >
                     <div className="min-w-0">
-                        <p className="font-medium">Install Deployer</p>
+                        <p className="font-medium">
+                            {t('pwa.installDeployer')}
+                        </p>
                         <p className="text-muted-foreground text-sm">
-                            Add the console to your home screen for approvals
-                            and offline reads.
+                            {t('pwa.installBody')}
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -152,10 +157,10 @@ export function PwaRuntime() {
                             }}
                         >
                             <X aria-hidden />
-                            Not now
+                            {t('pwa.notNow')}
                         </Button>
                         <Button variant="primary" size="sm" onClick={install}>
-                            Install
+                            {t('pwa.install')}
                         </Button>
                     </div>
                 </section>

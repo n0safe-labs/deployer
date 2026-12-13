@@ -24,6 +24,7 @@ export function Tooltip({
     content: ReactNode
     /** One focusable element. */
     children: ReactNode
+    /** Radix placement relative to the trigger (physical); `align` below is the logical one. */
     side?: 'top' | 'right' | 'bottom' | 'left'
     align?: 'start' | 'center' | 'end'
     delayDuration?: number

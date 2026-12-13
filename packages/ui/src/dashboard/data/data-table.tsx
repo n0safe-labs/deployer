@@ -34,7 +34,7 @@ export interface DataTableColumn<Row> {
     id: string
     header: string
     cell: (row: Row, index: number) => ReactNode
-    /** `end` for numbers, sizes and durations: right-aligned so digits line up. */
+    /** `end` for numbers, sizes and durations: end-aligned so digits line up. */
     align?: 'start' | 'end'
     /**
      * The one column that identifies the row (name, title). It is bold, stays visible while the
@@ -111,7 +111,7 @@ const HIDE = {
     lg: 'max-lg:hidden',
 } as const
 
-/** Width of the selection column, and the left offset of the sticky primary column behind it. */
+/** Width of the selection column, and the inline-start offset of the sticky primary column behind it. */
 const SELECT_COL = 44
 
 const CELL =
@@ -150,7 +150,7 @@ function firstSlot(...slots: ReactNode[]): ReactNode {
  * remains controlled: the table shows `sort` and reports `onSortChange`, and the API does the
  * sorting. Each table registers itself with TanStack Devtools under its caption.
  *
- * - **One primary column**, left, bold; **numbers right-aligned**; the **row menu** always last.
+ * - **One primary column**, at the start, bold; **numbers end-aligned**; the **row menu** always last.
  * - **Sticky header**; the table scrolls INSIDE its own bordered region (both ways), so a wide
  *   table never widens the page at 375px.
  * - **Sorting is controlled**: it shows `sort` and reports `onSortChange`; you re-query.
@@ -264,7 +264,7 @@ export function DataTable<Row extends RowData>({
                 <Button
                     variant="quiet"
                     size="sm"
-                    className="ml-auto"
+                    className="ms-auto"
                     onClick={() => {
                         selection.onSelectedChange(new Set())
                     }}
@@ -300,7 +300,7 @@ export function DataTable<Row extends RowData>({
                 >
                     <table
                         aria-busy={busy || undefined}
-                        className="w-full border-separate border-spacing-0 text-left"
+                        className="w-full border-separate border-spacing-0 text-start"
                         style={{ minWidth }}
                     >
                         <caption className="sr-only">{caption}</caption>
@@ -313,7 +313,7 @@ export function DataTable<Row extends RowData>({
                                             width: SELECT_COL,
                                             minWidth: SELECT_COL,
                                         }}
-                                        className="border-border bg-card sticky top-0 left-0 z-20 h-10 border-b pl-4"
+                                        className="border-border bg-card sticky top-0 start-0 z-20 h-10 border-b ps-4"
                                     >
                                         <Checkbox
                                             aria-label="Select all rows on this page"
@@ -350,17 +350,17 @@ export function DataTable<Row extends RowData>({
                                         }
                                         style={{
                                             width: column.width,
-                                            left: column.primary
+                                            insetInlineStart: column.primary
                                                 ? stickyLeft
                                                 : undefined,
                                         }}
                                         className={cn(
                                             'border-border bg-card text-muted-foreground sticky top-0 h-10 border-b px-4 text-sm font-medium whitespace-nowrap',
                                             column.primary
-                                                ? 'z-20 left-0'
+                                                ? 'z-20 start-0'
                                                 : 'z-10',
                                             column.align === 'end' &&
-                                                'text-right',
+                                                'text-end',
                                             column.hideBelow &&
                                                 HIDE[column.hideBelow],
                                             column.className
@@ -428,7 +428,7 @@ export function DataTable<Row extends RowData>({
                                                   <td
                                                       className={cn(
                                                           CELL,
-                                                          'sticky left-0 z-[1]'
+                                                          'sticky start-0 z-[1]'
                                                       )}
                                                       style={{
                                                           width: SELECT_COL,
@@ -442,9 +442,10 @@ export function DataTable<Row extends RowData>({
                                                       <td
                                                           key={column.id}
                                                           style={{
-                                                              left: column.primary
-                                                                  ? stickyLeft
-                                                                  : undefined,
+                                                              insetInlineStart:
+                                                                  column.primary
+                                                                      ? stickyLeft
+                                                                      : undefined,
                                                           }}
                                                           className={cn(
                                                               CELL,
@@ -469,7 +470,7 @@ export function DataTable<Row extends RowData>({
                                                                             'w-20'),
                                                                   column.align ===
                                                                       'end' &&
-                                                                      'ml-auto'
+                                                                      'ms-auto'
                                                               )}
                                                           />
                                                       </td>
@@ -482,7 +483,7 @@ export function DataTable<Row extends RowData>({
                                                           'px-2'
                                                       )}
                                                   >
-                                                      <Skeleton className="ml-auto size-6" />
+                                                      <Skeleton className="ms-auto size-6" />
                                                   </td>
                                               ) : null}
                                           </tr>
@@ -527,7 +528,7 @@ export function DataTable<Row extends RowData>({
                                                   <td
                                                       className={cn(
                                                           CELL,
-                                                          'sticky left-0 z-[1] pl-4'
+                                                          'sticky start-0 z-[1] ps-4'
                                                       )}
                                                       style={{
                                                           width: SELECT_COL,
@@ -556,9 +557,10 @@ export function DataTable<Row extends RowData>({
                                                   <td
                                                       key={column.id}
                                                       style={{
-                                                          left: column.primary
-                                                              ? stickyLeft
-                                                              : undefined,
+                                                          insetInlineStart:
+                                                              column.primary
+                                                                  ? stickyLeft
+                                                                  : undefined,
                                                       }}
                                                       className={cn(
                                                           CELL,
@@ -566,7 +568,7 @@ export function DataTable<Row extends RowData>({
                                                               'sticky z-[1] min-w-48 font-medium',
                                                           column.align ===
                                                               'end' &&
-                                                              'text-right',
+                                                              'text-end',
                                                           column.hideBelow &&
                                                               HIDE[
                                                                   column
@@ -585,7 +587,7 @@ export function DataTable<Row extends RowData>({
                                                   <td
                                                       className={cn(
                                                           CELL,
-                                                          'px-2 text-right'
+                                                          'px-2 text-end'
                                                       )}
                                                   >
                                                       <ActionMenu

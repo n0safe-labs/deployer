@@ -221,6 +221,115 @@ export const de: Record<MessageKey, string> = {
     'preferences.languageHint':
         'Wirkt sofort, auch auf serverseitig gerenderten Seiten.',
 
+    // ── Sign-in ─────────────────────────────────────────────────────────────
+    'signin.slogan': 'Ausrollen. Ankommen sehen.',
+    'signin.heading': 'Anmelden',
+    'signin.subheading':
+        'Melde dich mit dem Konto an, das ein Admin für dich erstellt hat, oder mit der Einladung, die du angenommen hast.',
+    'signin.emailLabel': 'E-Mail',
+    'signin.passwordLabel': 'Passwort',
+    'signin.couldntTitle': 'Anmeldung fehlgeschlagen',
+    'signin.signIn': 'Anmelden',
+    'signin.signingIn': 'Anmeldung läuft…',
+    'signin.signInWithPasskey': 'Mit Passkey anmelden',
+    'signin.alreadySignedIn':
+        'Du bist bereits angemeldet. Du wirst zur gewünschten Seite gebracht…',
+    'signin.or': 'oder',
+    'signin.continueWith': 'Weiter mit {provider}',
+    'signin.backupCodeLabel': 'Backup-Code',
+    'signin.authenticatorCodeLabel': 'Authenticator-Code',
+    'signin.backupCodeHint':
+        'Einer der Codes, die du beim Aktivieren der Zwei-Faktor-Authentifizierung gespeichert hast.',
+    'signin.authenticatorCodeHint':
+        'Die 6 Ziffern, die deine Authenticator-App gerade zeigt.',
+    'signin.trustDeviceLabel': 'Diesem Gerät 30 Tage lang vertrauen',
+    'signin.trustDeviceDescription':
+        'In diesem Browser wird kein Code mehr abgefragt.',
+    'signin.verifyAndSignIn': 'Prüfen und anmelden',
+    'signin.checking': 'Prüfung läuft…',
+    'signin.useBackupCode': 'Backup-Code verwenden',
+    'signin.useAuthenticatorApp': 'Authenticator-App verwenden',
+    'signin.useDifferentAccount': 'Anderes Konto verwenden',
+    'signin.errorTooManyAttempts':
+        'Zu viele Anmeldeversuche. Warte eine Minute und versuche es erneut.',
+    'signin.errorRefused':
+        'Die Anmeldung für dieses Konto wurde abgelehnt. Frage einen Admin, wenn du Zugriff erwartest.',
+    'signin.errorMismatch':
+        'Diese E-Mail und dieses Passwort gehören zu keinem Konto hier.',
+    'signin.errorUnreachable':
+        'Server nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.',
+    'signin.errorFallback': 'Anmeldung fehlgeschlagen. Versuche es erneut.',
+    'signin.errorSocialUnreachable':
+        'Server nicht erreichbar, um die Anmeldung zu starten. Prüfe deine Verbindung und versuche es erneut.',
+    'signin.errorSocialStart':
+        'Der Identitätsanbieter konnte die Anmeldung nicht starten. Versuche es erneut oder nutze ein Passwort.',
+    'signin.errorEnterCredentials': 'Gib deine E-Mail und dein Passwort ein.',
+    'signin.errorPasskeyRejected':
+        'Der Passkey wurde nicht akzeptiert. Versuche es erneut oder melde dich mit deinem Passwort an.',
+    'signin.errorPasskeyUnfinished':
+        'Die Passkey-Prüfung wurde nicht abgeschlossen. Versuche es erneut oder melde dich mit deinem Passwort an.',
+    'signin.errorEnterBackupCode': 'Gib einen deiner Backup-Codes ein.',
+    'signin.errorEnterCode':
+        'Gib die 6 Ziffern aus deiner Authenticator-App ein.',
+    'signin.errorBackupRejected':
+        'Dieser Backup-Code wurde nicht akzeptiert. Jeder Code gilt nur einmal: versuche einen anderen.',
+    'signin.errorCodeRejected':
+        'Dieser Code wurde nicht akzeptiert. Gib den Code ein, den die App gerade zeigt, oder nutze einen Backup-Code.',
+
+    // ── Route error boundary ────────────────────────────────────────────────
+    'routeError.heading': 'Der Bereich {area} konnte nicht angezeigt werden',
+    'routeError.defaultArea': 'Seite',
+    'routeError.body':
+        'Beim Darstellen dieser Seite ist ein Fehler aufgetreten.',
+    'routeError.reassuranceDefault': 'Deine Daten sind nicht betroffen.',
+    'routeError.tryAgainHint':
+        'Versuche es erneut; bleibt der Fehler, prüfe, ob die API erreichbar ist, oder lade die Seite neu.',
+    'routeError.status': 'Status',
+    'routeError.code': 'Code',
+    'routeError.reference': 'Referenz',
+    'routeError.errorReferenceLabel': 'Fehlerreferenz',
+    'routeError.correlation': 'Korrelation',
+    'routeError.correlationLabel': 'Korrelations-ID',
+    'routeError.details': 'Details',
+    'routeError.tryAgain': 'Erneut versuchen',
+    'routeError.goToBoard': 'Zur Übersicht',
+    'routeError.dashboardRecovery': 'Dashboard-Wiederherstellung',
+    'routeError.copyDiagnostics': 'Diagnose kopieren',
+    'routeError.diagnosticsCopied': 'Diagnose kopiert',
+    'routeError.copyFailedBody':
+        'Der Browser hat den Zugriff auf die Zwischenablage blockiert.',
+    'routeError.missingWhat': 'Seite unter dieser Adresse',
+    'routeError.missingHint':
+        'Der Link stammt vielleicht von einer früheren Adresse, oder das Benannte wurde gelöscht.',
+
+    // ── PWA runtime (offline, update, install) ──────────────────────────────
+    'pwa.offlineNoCache':
+        'Offline — nur lesend; noch keine zwischengespeicherte Antwort wurde ausgeliefert',
+    'pwa.offlineCached':
+        'Offline — Daten werden gezeigt, zwischengespeichert um {time}',
+    'pwa.offlineBody':
+        'Schreiben wird offline abgelehnt; nichts wird vorgemerkt. Verbinde dich erneut und versuche es dann.',
+    'pwa.updateTitle': 'Eine neue Version von Deployer ist bereit',
+    'pwa.reload': 'Neu laden',
+    'pwa.updateBody':
+        'Lade neu, um sie zu verwenden. Nicht gespeicherte Eingaben gehen verloren.',
+    'pwa.installDeployer': 'Deployer installieren',
+    'pwa.installBody':
+        'Füge die Konsole zu deinem Startbildschirm hinzu — für Freigaben und Offline-Lektüre.',
+    'pwa.notNow': 'Nicht jetzt',
+    'pwa.install': 'Installieren',
+
+    // ── Password field ──────────────────────────────────────────────────────
+    'password.show': 'Passwort anzeigen',
+    'password.hide': 'Passwort verbergen',
+
+    // ── Charts ──────────────────────────────────────────────────────────────
+    'chart.noDataLabel': '{title}: keine Daten',
+    'chart.noData': 'Keine Daten für diesen Zeitraum.',
+    'chart.now': 'jetzt',
+    'chart.seriesNow': '{label} {value} jetzt',
+    'chart.seriesNoData': '{label} keine Daten jetzt',
+
     // ── Locale switcher ─────────────────────────────────────────────────────
     'locale.label': 'Sprache',
     'locale.submit': 'Übernehmen',

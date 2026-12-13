@@ -52,7 +52,7 @@ export function Banner({
                     type="button"
                     aria-label="Dismiss"
                     onClick={onDismiss}
-                    className="text-muted-foreground hover:text-foreground hover:bg-background/60 -mr-1 grid size-8 place-items-center rounded-lg"
+                    className="text-muted-foreground hover:text-foreground hover:bg-background/60 -me-1 grid size-8 place-items-center rounded-lg"
                 >
                     <X aria-hidden className="size-4" />
                 </button>

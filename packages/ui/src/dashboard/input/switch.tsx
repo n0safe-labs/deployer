@@ -67,7 +67,7 @@ export function Switch({
                 !label && className
             )}
         >
-            <SwitchPrimitive.Thumb className="bg-card pointer-events-none block size-4 rounded-md transition-transform data-[state=checked]:translate-x-4" />
+            <SwitchPrimitive.Thumb className="bg-card pointer-events-none block size-4 rounded-md transition-transform data-[state=checked]:translate-x-4 rtl:data-[state=checked]:-translate-x-4" />
         </SwitchPrimitive.Root>
     )
 

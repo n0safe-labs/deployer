@@ -76,7 +76,7 @@ export function ReviewStep({
                     >
                         <dt className="text-muted-foreground">{row.label}</dt>
                         <dd
-                            className="truncate text-right font-medium"
+                            className="truncate text-end font-medium"
                             title={row.value}
                         >
                             {row.value}
@@ -89,7 +89,7 @@ export function ReviewStep({
                 <h3 className="text-muted-foreground font-mono text-[10px] tracking-[0.18em] uppercase">
                     What happens next
                 </h3>
-                <ol className="text-muted-foreground flex list-decimal flex-col gap-1 pl-5 text-sm">
+                <ol className="text-muted-foreground flex list-decimal flex-col gap-1 ps-5 text-sm">
                     {willDo.map((item) => (
                         <li key={item}>{item}</li>
                     ))}

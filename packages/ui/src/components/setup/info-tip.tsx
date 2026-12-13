@@ -66,7 +66,7 @@ export function InfoTip({
                 </TooltipTrigger>
                 <TooltipContent
                     side={side}
-                    className="max-w-72 flex-col items-start gap-1 py-2 text-left leading-relaxed"
+                    className="max-w-72 flex-col items-start gap-1 py-2 text-start leading-relaxed"
                 >
                     {children}
                 </TooltipContent>
@@ -95,7 +95,7 @@ export function Tip({
                 <TooltipTrigger asChild>{children}</TooltipTrigger>
                 <TooltipContent
                     side={side}
-                    className="max-w-72 flex-col items-start gap-1 py-2 text-left leading-relaxed"
+                    className="max-w-72 flex-col items-start gap-1 py-2 text-start leading-relaxed"
                 >
                     {content}
                 </TooltipContent>

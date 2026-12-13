@@ -74,7 +74,7 @@ export function SearchInput({
         <div className={cn('relative w-full', className)}>
             <Search
                 aria-hidden
-                className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                className="text-muted-foreground pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2"
             />
             <input
                 type="search"
@@ -94,7 +94,7 @@ export function SearchInput({
                 }}
                 className={cn(
                     CONTROL,
-                    'h-9 pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden'
+                    'h-9 pe-9 ps-9 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden'
                 )}
             />
             {draft !== '' ? (
@@ -102,7 +102,7 @@ export function SearchInput({
                     type="button"
                     aria-label="Clear search"
                     onClick={clear}
-                    className="text-muted-foreground hover:text-foreground hover:bg-muted absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-md"
+                    className="text-muted-foreground hover:text-foreground hover:bg-muted absolute top-1/2 end-1 grid size-7 -translate-y-1/2 place-items-center rounded-md"
                 >
                     <X aria-hidden className="size-4" />
                 </button>

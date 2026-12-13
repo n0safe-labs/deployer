@@ -222,6 +222,110 @@ export const en = {
     'preferences.languageHint':
         'Takes effect immediately, including on server-rendered pages.',
 
+    // ── Sign-in ─────────────────────────────────────────────────────────────
+    'signin.slogan': 'Ship it. Watch it land.',
+    'signin.heading': 'Sign in',
+    'signin.subheading':
+        'Use the account an administrator created for you, or the invitation you accepted.',
+    'signin.emailLabel': 'Email',
+    'signin.passwordLabel': 'Password',
+    'signin.couldntTitle': 'Couldn’t sign in',
+    'signin.signIn': 'Sign in',
+    'signin.signingIn': 'Signing in…',
+    'signin.signInWithPasskey': 'Sign in with a passkey',
+    'signin.alreadySignedIn':
+        'You are already signed in. Taking you to the page you asked for…',
+    'signin.or': 'or',
+    'signin.continueWith': 'Continue with {provider}',
+    'signin.backupCodeLabel': 'Backup code',
+    'signin.authenticatorCodeLabel': 'Authenticator code',
+    'signin.backupCodeHint':
+        'One of the codes you saved when you turned on two-factor.',
+    'signin.authenticatorCodeHint':
+        'The 6 digits your authenticator app shows now.',
+    'signin.trustDeviceLabel': 'Trust this device for 30 days',
+    'signin.trustDeviceDescription':
+        'It will not ask for a code again on this browser.',
+    'signin.verifyAndSignIn': 'Verify and sign in',
+    'signin.checking': 'Checking…',
+    'signin.useBackupCode': 'Use a backup code',
+    'signin.useAuthenticatorApp': 'Use the authenticator app',
+    'signin.useDifferentAccount': 'Use a different account',
+    'signin.errorTooManyAttempts':
+        'Too many sign-in attempts. Wait a minute and try again.',
+    'signin.errorRefused':
+        'Sign-in was refused for this account. Ask an administrator if you expect access.',
+    'signin.errorMismatch':
+        'That email and password don’t match an account here.',
+    'signin.errorUnreachable':
+        'Could not reach the server. Check your connection and try again.',
+    'signin.errorFallback': 'Sign-in failed. Try again.',
+    'signin.errorSocialUnreachable':
+        'Could not reach the server to start the sign-in. Check your connection and try again.',
+    'signin.errorSocialStart':
+        'The identity provider could not start the sign-in. Try again or use a password.',
+    'signin.errorEnterCredentials': 'Enter your email and password.',
+    'signin.errorPasskeyRejected':
+        'The passkey was not accepted. Try again, or sign in with your password.',
+    'signin.errorPasskeyUnfinished':
+        'The passkey check did not finish. Try again, or sign in with your password.',
+    'signin.errorEnterBackupCode': 'Enter one of your backup codes.',
+    'signin.errorEnterCode': 'Enter the 6 digits from your authenticator app.',
+    'signin.errorBackupRejected':
+        'That backup code was not accepted. Each code works once: try another.',
+    'signin.errorCodeRejected':
+        'That code was not accepted. Enter the code the app shows now, or use a backup code.',
+
+    // ── Route error boundary ────────────────────────────────────────────────
+    'routeError.heading': 'The {area} could not be shown',
+    'routeError.defaultArea': 'page',
+    'routeError.body': 'Something failed while drawing this screen.',
+    'routeError.reassuranceDefault': 'Your data is not affected.',
+    'routeError.tryAgainHint':
+        'Try again; if it keeps failing, check that the API is reachable or reload the page.',
+    'routeError.status': 'Status',
+    'routeError.code': 'Code',
+    'routeError.reference': 'Reference',
+    'routeError.errorReferenceLabel': 'error reference',
+    'routeError.correlation': 'Correlation',
+    'routeError.correlationLabel': 'correlation id',
+    'routeError.details': 'Details',
+    'routeError.tryAgain': 'Try again',
+    'routeError.goToBoard': 'Go to the Board',
+    'routeError.dashboardRecovery': 'Dashboard recovery',
+    'routeError.copyDiagnostics': 'Copy diagnostics',
+    'routeError.diagnosticsCopied': 'Diagnostics copied',
+    'routeError.copyFailedBody': 'The browser blocked clipboard access.',
+    'routeError.missingWhat': 'page at this address',
+    'routeError.missingHint':
+        'The link may be from before it existed, or the thing it named was deleted.',
+
+    // ── PWA runtime (offline, update, install) ──────────────────────────────
+    'pwa.offlineNoCache':
+        'Offline — read-only; no cached response has been served yet',
+    'pwa.offlineCached': 'Offline — showing data cached at {time}',
+    'pwa.offlineBody':
+        'Writes are refused while offline and nothing is queued. Reconnect, then act.',
+    'pwa.updateTitle': 'A new version of Deployer is ready',
+    'pwa.reload': 'Reload',
+    'pwa.updateBody': 'Reload to use it. Unsaved form input is lost.',
+    'pwa.installDeployer': 'Install Deployer',
+    'pwa.installBody':
+        'Add the console to your home screen for approvals and offline reads.',
+    'pwa.notNow': 'Not now',
+    'pwa.install': 'Install',
+
+    // ── Password field ──────────────────────────────────────────────────────
+    'password.show': 'Show password',
+    'password.hide': 'Hide password',
+
+    // ── Charts ──────────────────────────────────────────────────────────────
+    'chart.noDataLabel': '{title}: no data',
+    'chart.noData': 'No data for this period.',
+    'chart.now': 'now',
+    'chart.seriesNow': '{label} {value} now',
+    'chart.seriesNoData': '{label} no data now',
+
     // ── Locale switcher ─────────────────────────────────────────────────────
     'locale.label': 'Language',
     'locale.submit': 'Apply',

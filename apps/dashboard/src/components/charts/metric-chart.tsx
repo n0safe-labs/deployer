@@ -7,6 +7,8 @@ import { useEffect, useId, useMemo, useState } from 'react'
 
 import { chartDevtools, cn, formatRelative } from '@deployer/ui/dashboard'
 
+import { useT } from '@/i18n/provider'
+
 export type ChartTone = 'live' | 'motion' | 'fault' | 'idle'
 
 export interface ChartSeries {
@@ -73,6 +75,7 @@ export function MetricChart({
     filled?: boolean
     className?: string
 }) {
+    const t = useT()
     const [hover, setHover] = useState<number | null>(null)
     const id = useId()
     const length = Math.max(0, ...series.map((entry) => entry.values.length))
@@ -145,7 +148,7 @@ export function MetricChart({
                                 const time = times?.[index]
                                 if (time === undefined) return ''
                                 return index === length - 1
-                                    ? 'now'
+                                    ? t('chart.now')
                                     : formatRelative(new Date(time))
                             },
                         },
@@ -166,16 +169,16 @@ export function MetricChart({
             pointer: true,
             keyboard: true,
         })
-    }, [series, times, filled, min, top, length, format])
+    }, [series, times, filled, min, top, length, format, t])
 
     if (length < 2) {
         return (
             <p
                 className="py-8 text-center text-sm text-muted-foreground"
                 role="img"
-                aria-label={`${title}: no data`}
+                aria-label={t('chart.noDataLabel', { title })}
             >
-                No data for this period.
+                {t('chart.noData')}
             </p>
         )
     }
@@ -183,7 +186,12 @@ export function MetricChart({
     const summary = series
         .map((entry) => {
             const last = entry.values[entry.values.length - 1]
-            return `${entry.label} ${last === undefined ? 'no data' : format(last)} now`
+            return last === undefined
+                ? t('chart.seriesNoData', { label: entry.label })
+                : t('chart.seriesNow', {
+                      label: entry.label,
+                      value: format(last),
+                  })
         })
         .join(', ')
 

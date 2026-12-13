@@ -258,7 +258,7 @@ export function SwarmParticipationForm({
                                     }}
                                     aria-pressed={active}
                                     className={cn(
-                                        'flex flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-all',
+                                        'flex flex-col items-start gap-1.5 rounded-lg border p-3 text-start transition-all',
                                         active
                                             ? 'border-primary bg-primary/6 ring-primary ring-1'
                                             : 'border-border hover:border-primary/40 hover:bg-muted/40'
@@ -331,7 +331,7 @@ export function SwarmParticipationForm({
                                     }}
                                     aria-pressed={active}
                                     className={cn(
-                                        'relative flex flex-col gap-1.5 rounded-lg border p-4 text-left transition-all',
+                                        'relative flex flex-col gap-1.5 rounded-lg border p-4 text-start transition-all',
                                         'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
                                         active
                                             ? 'border-primary bg-primary/5 ring-primary ring-1'
@@ -339,7 +339,7 @@ export function SwarmParticipationForm({
                                     )}
                                 >
                                     {p.policy === recommendedPolicy && (
-                                        <Badge className="bg-primary text-primary-foreground absolute -top-2 right-3 text-[10px]">
+                                        <Badge className="bg-primary text-primary-foreground absolute -top-2 end-3 text-[10px]">
                                             RECOMMENDED
                                         </Badge>
                                     )}

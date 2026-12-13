@@ -13,8 +13,9 @@ import {
     notify,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
-import { logger } from '@/lib/logger'
+import { useT } from '@/i18n/provider'
+import { AppLink } from '@/lib/nav/app-link'
+import { logger } from '@/lib/system/logger'
 import { App, Unavailable } from '@/routes'
 
 import { diagnosticsText, statusWord, toDiagnostics } from './error-diagnostics'
@@ -54,13 +55,16 @@ export function RouteError({
     error,
     reset,
     retry,
-    area = 'page',
+    area,
     fullPage = false,
     autoFocusRetry = true,
-    reassurance = 'Your data is not affected.',
+    reassurance,
     reload,
 }: RouteErrorProps) {
+    const t = useT()
     const pathname = usePathname()
+    const areaText = area ?? t('routeError.defaultArea')
+    const reassuranceText = reassurance ?? t('routeError.reassuranceDefault')
     const diagnostics = toDiagnostics(error)
     const hasDiagnostics =
         diagnostics.status !== undefined ||
@@ -98,9 +102,9 @@ export function RouteError({
     if (diagnostics.notFound) {
         return frame(
             <Missing
-                what="page at this address"
-                hint="The link may be from before it existed, or the thing it named was deleted."
-                action={{ label: 'Go to the Board', href: App() }}
+                what={t('routeError.missingWhat')}
+                hint={t('routeError.missingHint')}
+                action={{ label: t('routeError.goToBoard'), href: App() }}
             />
         )
     }
@@ -110,11 +114,11 @@ export function RouteError({
     const copyDiagnostics = () => {
         void copyText(diagnosticsText(diagnostics, pathname, new Date())).then(
             (copied) => {
-                if (copied) notify.success('Diagnostics copied')
+                if (copied) notify.success(t('routeError.diagnosticsCopied'))
                 else
                     notify.failure(
-                        'Copy diagnostics',
-                        'The browser blocked clipboard access.'
+                        t('routeError.copyDiagnostics'),
+                        t('routeError.copyFailedBody')
                     )
             }
         )
@@ -127,12 +131,12 @@ export function RouteError({
         >
             <div className="space-y-1">
                 <h1 className="font-display text-xl leading-[26px] font-semibold">
-                    The {area} could not be shown
+                    {t('routeError.heading', { area: areaText })}
                 </h1>
                 <p className="text-muted-foreground">
-                    Something failed while drawing this screen. {reassurance}
+                    {t('routeError.body')} {reassuranceText}
                     {reload === undefined
-                        ? ' Try again; if it keeps failing, check that the API is reachable or reload the page.'
+                        ? ` ${t('routeError.tryAgainHint')}`
                         : null}
                 </p>
             </div>
@@ -140,7 +144,9 @@ export function RouteError({
                 <dl className="border-border bg-muted/40 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-sm">
                     {diagnostics.status === undefined ? null : (
                         <>
-                            <dt className="text-muted-foreground">Status</dt>
+                            <dt className="text-muted-foreground">
+                                {t('routeError.status')}
+                            </dt>
                             <dd>
                                 {diagnostics.status} ·{' '}
                                 {statusWord(diagnostics.status)}
@@ -149,7 +155,9 @@ export function RouteError({
                     )}
                     {diagnostics.code === undefined ? null : (
                         <>
-                            <dt className="text-muted-foreground">Code</dt>
+                            <dt className="text-muted-foreground">
+                                {t('routeError.code')}
+                            </dt>
                             <dd className="font-mono text-xs break-words">
                                 {diagnostics.code}
                             </dd>
@@ -157,11 +165,13 @@ export function RouteError({
                     )}
                     {diagnostics.digest === undefined ? null : (
                         <>
-                            <dt className="text-muted-foreground">Reference</dt>
+                            <dt className="text-muted-foreground">
+                                {t('routeError.reference')}
+                            </dt>
                             <dd className="min-w-0">
                                 <MonoId
                                     value={diagnostics.digest}
-                                    label="error reference"
+                                    label={t('routeError.errorReferenceLabel')}
                                 />
                             </dd>
                         </>
@@ -169,19 +179,21 @@ export function RouteError({
                     {diagnostics.correlationId === undefined ? null : (
                         <>
                             <dt className="text-muted-foreground">
-                                Correlation
+                                {t('routeError.correlation')}
                             </dt>
                             <dd className="min-w-0">
                                 <MonoId
                                     value={diagnostics.correlationId}
-                                    label="correlation id"
+                                    label={t('routeError.correlationLabel')}
                                 />
                             </dd>
                         </>
                     )}
                     {diagnostics.details === undefined ? null : (
                         <>
-                            <dt className="text-muted-foreground">Details</dt>
+                            <dt className="text-muted-foreground">
+                                {t('routeError.details')}
+                            </dt>
                             <dd className="min-w-0">
                                 <code className="font-mono text-xs break-words whitespace-pre-wrap">
                                     {diagnostics.details}
@@ -194,7 +206,7 @@ export function RouteError({
             <div className="flex flex-wrap gap-2">
                 {recover === undefined ? null : (
                     <Button ref={primary} variant="primary" onClick={recover}>
-                        Try again
+                        {t('routeError.tryAgain')}
                     </Button>
                 )}
                 {reload === undefined ? null : (
@@ -206,14 +218,14 @@ export function RouteError({
                     </a>
                 )}
                 <Button asChild variant="secondary">
-                    <AppLink href={App()}>Go to the Board</AppLink>
+                    <AppLink href={App()}>{t('routeError.goToBoard')}</AppLink>
                 </Button>
                 {fullPage ? (
                     <a
                         href={Unavailable()}
                         className={buttonVariants({ variant: 'secondary' })}
                     >
-                        Dashboard recovery
+                        {t('routeError.dashboardRecovery')}
                     </a>
                 ) : null}
                 {hasDiagnostics ? (
@@ -222,7 +234,7 @@ export function RouteError({
                         size="sm"
                         onClick={copyDiagnostics}
                     >
-                        Copy diagnostics
+                        {t('routeError.copyDiagnostics')}
                     </Button>
                 ) : null}
             </div>

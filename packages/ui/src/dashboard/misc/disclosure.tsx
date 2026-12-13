@@ -8,7 +8,7 @@ import { cn } from '../lib/cn'
 import type { ReactNode } from 'react'
 
 const TRIGGER =
-    'group flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium hover:bg-muted'
+    'group flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-start text-sm font-medium hover:bg-muted'
 
 /** One show/hide section. Closed by default; the trigger is a real button with `aria-expanded`. */
 export function Disclosure({

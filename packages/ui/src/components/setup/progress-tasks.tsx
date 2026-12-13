@@ -428,7 +428,7 @@ export function ProgressTasks({
             className={cn(
                 'flex gap-2.5',
                 scrollable
-                    ? 'min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain pr-1'
+                    ? 'min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain pe-1'
                     : 'shrink-0 flex-col'
             )}
             aria-label="Setup progress"
@@ -480,7 +480,7 @@ function TaskCard({
                 disabled={!hasLogs}
                 aria-expanded={expanded}
                 className={cn(
-                    'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors',
+                    'flex w-full items-center gap-3 px-4 py-3 text-start transition-colors',
                     hasLogs && 'hover:bg-muted/30 cursor-pointer',
                     !hasLogs && 'cursor-default'
                 )}
@@ -578,8 +578,8 @@ function LogPanel({ task }: { task: ProgressTask }) {
 function LogLine({ line }: { line: string }) {
     const isCommand = line.startsWith('$')
     return (
-        <div className="animate-in fade-in slide-in-from-left-1 flex gap-2 duration-300">
-            <span className="text-muted-foreground/40 w-4 shrink-0 text-right select-none">
+        <div className="animate-in fade-in slide-in-from-left-1 rtl:slide-in-from-right-1 flex gap-2 duration-300">
+            <span className="text-muted-foreground/40 w-4 shrink-0 text-end select-none">
                 ›
             </span>
             <span

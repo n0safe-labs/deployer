@@ -13,9 +13,12 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
+import { useT } from '@/i18n/provider'
 import { authClient, useSession } from '@/lib/auth'
+
+import type { Translator } from '@/i18n/translate'
 
 interface AuthFailure {
     status?: number | undefined
@@ -23,30 +26,27 @@ interface AuthFailure {
 }
 
 /** The status is the fact; the message is only a fallback for an unknown code. */
-function signInFailure(error: AuthFailure | undefined): string {
+function signInFailure(error: AuthFailure | undefined, t: Translator): string {
     if (error?.status === 429) {
-        return 'Too many sign-in attempts. Wait a minute and try again.'
+        return t('signin.errorTooManyAttempts')
     }
     if (error?.status === 403) {
-        return 'Sign-in was refused for this account. Ask an administrator if you expect access.'
+        return t('signin.errorRefused')
     }
     if (error?.status === 400 || error?.status === 401) {
-        return 'That email and password don’t match an account here.'
+        return t('signin.errorMismatch')
     }
     if (error?.status === undefined) {
-        return 'Could not reach the server. Check your connection and try again.'
+        return t('signin.errorUnreachable')
     }
-    return error.message ?? 'Sign-in failed. Try again.'
+    return error.message ?? t('signin.errorFallback')
 }
 
-function socialFailure(error: AuthFailure | undefined): string {
+function socialFailure(error: AuthFailure | undefined, t: Translator): string {
     if (error?.status === undefined) {
-        return 'Could not reach the server to start the sign-in. Check your connection and try again.'
+        return t('signin.errorSocialUnreachable')
     }
-    return (
-        error.message ??
-        'The identity provider could not start the sign-in. Try again or use a password.'
-    )
+    return error.message ?? t('signin.errorSocialStart')
 }
 
 /**
@@ -60,6 +60,7 @@ function CodeForm({
     destination: Route
     onBack: () => void
 }) {
+    const t = useT()
     const router = useRouter()
     const [backup, setBackup] = useState(false)
     const [code, setCode] = useState('')
@@ -73,8 +74,8 @@ function CodeForm({
         if (value === '') {
             setError(
                 backup
-                    ? 'Enter one of your backup codes.'
-                    : 'Enter the 6 digits from your authenticator app.'
+                    ? t('signin.errorEnterBackupCode')
+                    : t('signin.errorEnterCode')
             )
             return
         }
@@ -90,16 +91,14 @@ function CodeForm({
             if (result.error) {
                 setError(
                     backup
-                        ? 'That backup code was not accepted. Each code works once: try another.'
-                        : 'That code was not accepted. Enter the code the app shows now, or use a backup code.'
+                        ? t('signin.errorBackupRejected')
+                        : t('signin.errorCodeRejected')
                 )
                 return
             }
             router.replace(destination)
         } catch {
-            setError(
-                'Could not reach the server. Check your connection and try again.'
-            )
+            setError(t('signin.errorUnreachable'))
         } finally {
             setBusy(false)
         }
@@ -115,11 +114,15 @@ function CodeForm({
             className="space-y-5"
         >
             <Field
-                label={backup ? 'Backup code' : 'Authenticator code'}
+                label={
+                    backup
+                        ? t('signin.backupCodeLabel')
+                        : t('signin.authenticatorCodeLabel')
+                }
                 hint={
                     backup
-                        ? 'One of the codes you saved when you turned on two-factor.'
-                        : 'The 6 digits your authenticator app shows now.'
+                        ? t('signin.backupCodeHint')
+                        : t('signin.authenticatorCodeHint')
                 }
                 required
             >
@@ -140,12 +143,12 @@ function CodeForm({
                 <Checkbox
                     checked={trust}
                     onCheckedChange={setTrust}
-                    label="Trust this device for 30 days"
-                    description="It will not ask for a code again on this browser."
+                    label={t('signin.trustDeviceLabel')}
+                    description={t('signin.trustDeviceDescription')}
                 />
             )}
             {error ? (
-                <InlineAlert tone="danger" title="Couldn’t sign in">
+                <InlineAlert tone="danger" title={t('signin.couldntTitle')}>
                     {error}
                 </InlineAlert>
             ) : null}
@@ -156,7 +159,7 @@ function CodeForm({
                 className="w-full"
                 loading={busy}
             >
-                {busy ? 'Checking…' : 'Verify and sign in'}
+                {busy ? t('signin.checking') : t('signin.verifyAndSignIn')}
             </Button>
             <div className="flex flex-wrap justify-between gap-3">
                 <Button
@@ -168,10 +171,12 @@ function CodeForm({
                         setError(null)
                     }}
                 >
-                    {backup ? 'Use the authenticator app' : 'Use a backup code'}
+                    {backup
+                        ? t('signin.useAuthenticatorApp')
+                        : t('signin.useBackupCode')}
                 </Button>
                 <Button variant="quiet" size="sm" onClick={onBack}>
-                    Use a different account
+                    {t('signin.useDifferentAccount')}
                 </Button>
             </div>
         </form>
@@ -192,6 +197,7 @@ function SsoButtons({
     destination: string
     onError: (message: string) => void
 }) {
+    const t = useT()
     const providers = usePublicSsoProviders()
     const [pending, setPending] = useState<string | null>(null)
 
@@ -204,7 +210,7 @@ function SsoButtons({
             <div className="flex items-center gap-3">
                 <span className="bg-border h-px flex-1" />
                 <span className="text-muted-foreground text-xs uppercase">
-                    or
+                    {t('signin.or')}
                 </span>
                 <span className="bg-border h-px flex-1" />
             </div>
@@ -224,20 +230,18 @@ function SsoButtons({
                             })
                             .then((result) => {
                                 if (result.error) {
-                                    onError(socialFailure(result.error))
+                                    onError(socialFailure(result.error, t))
                                 }
                             })
                             .catch(() => {
-                                onError(
-                                    'Could not reach the server to start the sign-in. Check your connection and try again.'
-                                )
+                                onError(t('signin.errorSocialUnreachable'))
                             })
                             .finally(() => {
                                 setPending(null)
                             })
                     }}
                 >
-                    Continue with {provider.name}
+                    {t('signin.continueWith', { provider: provider.name })}
                 </Button>
             ))}
         </div>
@@ -245,6 +249,7 @@ function SsoButtons({
 }
 
 export function SignInForm({ next }: { next: Route }) {
+    const t = useT()
     const router = useRouter()
     const { data: session } = useSession()
     const [error, setError] = useState<string | null>(null)
@@ -267,7 +272,7 @@ export function SignInForm({ next }: { next: Route }) {
         const email = typeof emailEntry === 'string' ? emailEntry.trim() : ''
         const password = typeof passwordEntry === 'string' ? passwordEntry : ''
         if (!email || !password) {
-            setError('Enter your email and password.')
+            setError(t('signin.errorEnterCredentials'))
             return
         }
         setBusy(true)
@@ -275,7 +280,7 @@ export function SignInForm({ next }: { next: Route }) {
         try {
             const result = await authClient.signIn.email({ email, password })
             if (result.error) {
-                setError(signInFailure(result.error))
+                setError(signInFailure(result.error, t))
                 return
             }
             if (
@@ -287,9 +292,7 @@ export function SignInForm({ next }: { next: Route }) {
             }
             router.replace(next)
         } catch {
-            setError(
-                'Could not reach the server. Check your connection and try again.'
-            )
+            setError(t('signin.errorUnreachable'))
         } finally {
             setBusy(false)
         }
@@ -301,16 +304,12 @@ export function SignInForm({ next }: { next: Route }) {
         try {
             const result = await authClient.signIn.passkey()
             if (result.error) {
-                setError(
-                    'The passkey was not accepted. Try again, or sign in with your password.'
-                )
+                setError(t('signin.errorPasskeyRejected'))
                 return
             }
             router.replace(next)
         } catch {
-            setError(
-                'The passkey check did not finish. Try again, or sign in with your password.'
-            )
+            setError(t('signin.errorPasskeyUnfinished'))
         } finally {
             setPasskeyBusy(false)
         }
@@ -319,7 +318,7 @@ export function SignInForm({ next }: { next: Route }) {
     if (session) {
         return (
             <p className="text-muted-foreground">
-                You are already signed in. Taking you to the page you asked for…
+                {t('signin.alreadySignedIn')}
             </p>
         )
     }
@@ -342,7 +341,7 @@ export function SignInForm({ next }: { next: Route }) {
                 onSubmit={(event) => void onSubmit(event)}
                 className="space-y-5"
             >
-                <Field label="Email">
+                <Field label={t('signin.emailLabel')}>
                     <TextInput
                         name="email"
                         type="email"
@@ -350,7 +349,7 @@ export function SignInForm({ next }: { next: Route }) {
                         required
                     />
                 </Field>
-                <Field label="Password">
+                <Field label={t('signin.passwordLabel')}>
                     <PasswordInput
                         name="password"
                         autoComplete="current-password webauthn"
@@ -358,7 +357,7 @@ export function SignInForm({ next }: { next: Route }) {
                     />
                 </Field>
                 {error ? (
-                    <InlineAlert tone="danger" title="Couldn’t sign in">
+                    <InlineAlert tone="danger" title={t('signin.couldntTitle')}>
                         {error}
                     </InlineAlert>
                 ) : null}
@@ -370,7 +369,7 @@ export function SignInForm({ next }: { next: Route }) {
                     loading={busy}
                     disabled={passkeyBusy}
                 >
-                    {busy ? 'Signing in…' : 'Sign in'}
+                    {busy ? t('signin.signingIn') : t('signin.signIn')}
                 </Button>
             </form>
             <Button
@@ -381,7 +380,7 @@ export function SignInForm({ next }: { next: Route }) {
                 disabled={busy}
                 onClick={() => void withPasskey()}
             >
-                Sign in with a passkey
+                {t('signin.signInWithPasskey')}
             </Button>
             <SsoButtons destination={next} onError={setError} />
         </div>

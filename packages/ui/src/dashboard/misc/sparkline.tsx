@@ -13,6 +13,7 @@ const STROKE: Record<Tone, string> = {
 
 /**
  * A trend line from plain numbers. Pure SVG, no chart library, no axes: it shows the shape, and
+ * time runs left-to-right in both writing directions (a data axis, not layout direction), and
  * the `label` says what it means ("CPU, last hour: 12% to 64%") because the shape alone cannot.
  */
 export function Sparkline({
