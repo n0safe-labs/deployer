@@ -8,13 +8,14 @@ import {
 
 import { notify } from '@deployer/ui/dashboard'
 
+import { notificationsEndpoints } from '@/domains/notifications/endpoints'
+import { notificationsInvalidations } from '@/domains/notifications/invalidations'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { notificationOrpc } from './client'
 
-const ROUTES = notificationOrpc.routes.key()
-const ACKS = notificationOrpc.acks.key()
 const DIGESTS = notificationOrpc.digests.key()
 
 // ─── Routing rules ──────────────────────────────────────────────────────────
@@ -27,48 +28,71 @@ export function useRoutes() {
 }
 
 export function useCreateRoute(onSaved?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        notificationsEndpoints,
+        notificationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...notificationOrpc.routeCreate.mutationOptions(),
+        ...enhanced.routeCreate.mutationOptions({
+            onSuccess: () => {
+                onSaved?.()
+            },
+        }),
         label: 'Create routing rule',
         success: 'Routing rule created',
-        invalidate: [ROUTES],
-        onSuccess: () => {
-            onSaved?.()
-        },
     })
 }
 
 export function useUpdateRoute(onSaved?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        notificationsEndpoints,
+        notificationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...notificationOrpc.routeUpdate.mutationOptions(),
+        ...enhanced.routeUpdate.mutationOptions({
+            onSuccess: () => {
+                onSaved?.()
+            },
+        }),
         label: 'Save routing rule',
         success: 'Routing rule saved',
-        invalidate: [ROUTES],
-        onSuccess: () => {
-            onSaved?.()
-        },
     })
 }
 
 export function useDeleteRoute(onDeleted?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        notificationsEndpoints,
+        notificationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...notificationOrpc.routeDelete.mutationOptions(),
+        ...enhanced.routeDelete.mutationOptions({
+            onSuccess: () => {
+                onDeleted?.()
+            },
+        }),
         label: 'Delete routing rule',
         success: 'Routing rule deleted',
-        invalidate: [ROUTES],
-        onSuccess: () => {
-            onDeleted?.()
-        },
     })
 }
 
 /** Wording is the caller's: the same call flips an enabled switch and saves a form. */
 export function useUpdateRouteInline() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        notificationsEndpoints,
+        notificationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...notificationOrpc.routeUpdate.mutationOptions(),
+        ...enhanced.routeUpdate.mutationOptions(),
         label: 'Update routing rule',
         success: 'Routing rule updated',
-        invalidate: [ROUTES],
     })
 }
 
@@ -82,11 +106,16 @@ export function useAcks() {
 }
 
 export function useAcknowledgeAck() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        notificationsEndpoints,
+        notificationsInvalidations,
+        qc
+    )
     return useMutationToast({
-        ...notificationOrpc.acknowledge.mutationOptions(),
+        ...enhanced.acknowledge.mutationOptions(),
         label: 'Acknowledge',
         success: 'Acknowledged',
-        invalidate: [ACKS],
     })
 }
 
