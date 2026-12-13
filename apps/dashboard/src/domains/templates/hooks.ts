@@ -7,8 +7,11 @@ import {
 } from '@tanstack/react-query'
 
 import type {
+    TemplateBrowseCatalogueInput,
     TemplateInstallInput,
     TemplateListInput,
+    TemplateParametersValidationResult,
+    TemplateVerificationRecord,
 } from '@deployer/bff-contracts'
 import type {
     TemplateInstallation,
@@ -17,9 +20,9 @@ import type {
     TemplateVersionMigrationApplyResult,
 } from '@deployer/contracts-entities'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { templatesEndpoints } from './endpoints'
 import { templatesInvalidations } from './invalidations'
@@ -121,6 +124,69 @@ export function useTemplateDetail(
         }),
         placeholderData: keepPreviousData,
         enabled: templateId !== '',
+    })
+}
+
+/**
+ * The marketplace gallery read. The server filters, sorts and pages; the
+ * client renders items as returned and never filters or sorts them itself.
+ */
+export function useTemplateBrowseCatalogue(
+    input: TemplateBrowseCatalogueInput
+) {
+    return useQuery({
+        ...templatesEndpoints.browseCatalogue.queryOptions({
+            input: { query: input },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export interface TemplateValidateParametersInput {
+    templateId: string
+    version: string
+    values: Record<string, string>
+}
+
+/**
+ * Server validation of parameter values before install. A raw mutation with
+ * no success toast and no invalidation: validation changes nothing, and the
+ * caller renders `fieldErrors` next to the fields.
+ */
+export function useValidateTemplateParameters() {
+    return useMutation<
+        TemplateParametersValidationResult,
+        Error,
+        TemplateValidateParametersInput
+    >({
+        mutationFn: (input) =>
+            templatesEndpoints.validateParameters.call(input),
+    })
+}
+
+export interface TemplateRunVerificationInput {
+    templateId: string
+    version: string
+}
+
+/** Run the platform verification for one exact version (operators only). */
+export function useRunTemplateVerification() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateVerificationRecord,
+        Error,
+        TemplateRunVerificationInput
+    >({
+        label: 'Run template verification',
+        success: 'Template verification run',
+        mutationFn: (input: TemplateRunVerificationInput) =>
+            templatesEndpoints.runVerification.call(input),
+        onSuccess: enhanced.runVerification.withInvalidationOnSuccess(),
     })
 }
 

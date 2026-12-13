@@ -10,15 +10,15 @@ import {
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { ProjectForbidden } from '@/modules/project/domain/project.errors'
+import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 
 import {
     actorFromContext,
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
 
-import { TemplateRegistryService } from '../services/template-registry.service'
-import { TemplateService } from '../services/template.service'
+import { TemplateRegistryService } from '../services/template-registry/template-registry.service'
+import { TemplateService } from '../services/template/template.service'
 
 import type { Middleware } from '@orpc/server'
 
@@ -105,6 +105,22 @@ export class TemplateController {
     // `/installations` must be declared before `findById` (`/:id`), or the
     // parameter route shadows them. Multi-segment paths (`/:id/versions`,
     // `/registry/manifests`) cannot collide.
+
+    @Implement(templateContract.browseCatalogue)
+    browseCatalogue() {
+        return procedure(templateContract.browseCatalogue)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.browseCatalogue(input.query ?? {})
+            })
+    }
 
     @Implement(templateContract.listVersionMigrations)
     listVersionMigrations() {
@@ -419,6 +435,58 @@ export class TemplateController {
                     assertOperator(context)
                     const registry = yield* TemplateRegistryService
                     return yield* registry.listManifests()
+                })
+        )
+    }
+
+    @Implement(templateContract.validateParameters)
+    validateParameters() {
+        return procedure(templateContract.validateParameters)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.validateParameters(input)
+            })
+    }
+
+    @Implement(templateContract.getVerification)
+    getVerification() {
+        return procedure(templateContract.getVerification)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.getVerification(input)
+            })
+    }
+
+    @Implement(templateContract.runVerification)
+    runVerification() {
+        return (
+            procedure(templateContract.runVerification)
+                .use(requireAuth())
+                // Recording a verification is catalogue-operator work: like
+                // `create`, the platform requirement plus `assertOperator`.
+                .use(accessRequired(Settings.can('manage')))
+                .effect(function* ({ input, context }) {
+                    const actor = assertOperator(context)
+                    const templates = yield* TemplateService
+                    return yield* templates.runVerification(
+                        input.templateId,
+                        input.version,
+                        actor.userId
+                    )
                 })
         )
     }

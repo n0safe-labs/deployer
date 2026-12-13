@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     TEMPLATE_CATALOGUE,
     TEMPLATE_CATALOGUE_BY_KEY,
-} from './template-catalogue'
+} from '../template-catalogue/template-catalogue'
 import {
     compareTemplateVersions,
     diffTemplateConfig,

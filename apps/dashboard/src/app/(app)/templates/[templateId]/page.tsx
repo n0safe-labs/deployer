@@ -46,7 +46,7 @@ import {
     versionStandingView,
     type TemplateEntry,
 } from '@/domains/templates/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { isNotFound } from '@/lib/orpc'
 import {
     ServicesServiceId,
@@ -61,6 +61,7 @@ import { TargetFactsPanel } from './_components/target-facts-panel'
 import { TemplateConfigPanel } from './_components/template-config-panel'
 import { UpgradeDialog } from './_components/upgrade-dialog'
 import { VersionChangesPanel } from './_components/version-changes-panel'
+import { VerificationPanel } from './_components/verification-panel'
 import { VersionPanel } from './_components/version-panel'
 
 function hasFacts(facts: TemplateNodeFacts): boolean {
@@ -478,6 +479,12 @@ export default function TemplatePage() {
                 </Panel>
             </div>
 
+            <VerificationPanel
+                verification={detail.verification}
+                selectedVersion={row.version}
+                templateId={row.id}
+            />
+
             <TargetFactsPanel facts={facts} onChange={setFacts} />
 
             <div className="grid gap-4 lg:grid-cols-2">
@@ -710,6 +717,8 @@ export default function TemplatePage() {
                     key={`${row.id}-${String(installEpoch)}`}
                     template={row}
                     config={detail.config}
+                    parameters={detail.parameters ?? []}
+                    selectedVersion={row.version}
                     validation={validationView}
                     compatibility={installSummary}
                     open={installOpen}

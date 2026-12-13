@@ -8,8 +8,8 @@ import { TemplateStore } from '../repositories/template.repository'
 import {
     TEMPLATE_CATALOGUE_REVISION,
     TEMPLATE_CATALOGUE_VERSIONS,
-} from './template-catalogue'
-import { TemplateServiceImpl } from './template.service'
+} from './template-catalogue/template-catalogue'
+import { TemplateServiceImpl } from './template/template.service'
 
 import type { TemplateStoreShape } from '../repositories/template.repository'
 

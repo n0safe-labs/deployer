@@ -11,19 +11,22 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import { ProjectService } from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
-import { ServiceService } from '@/modules/service/services/service.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'
-import { TemplateInstallCompensationFailed } from '../template.errors'
+import {
+    TemplateInstallCompensationFailed,
+    TemplateParameterInvalid,
+} from '../template.errors'
 
-import { TemplateServiceImpl } from './template.service'
+import { TemplateServiceImpl } from './template/template.service'
 
 const now = new Date('2026-12-08T00:00:00.000Z')
 const templateId = '11111111-1111-4111-8111-111111111111'
@@ -85,6 +88,7 @@ const installation = {
 type RuntimeClient = {
     create: ReturnType<typeof vi.fn>
     list: ReturnType<typeof vi.fn>
+    deletePlan: ReturnType<typeof vi.fn>
     delete: ReturnType<typeof vi.fn>
     trigger: ReturnType<typeof vi.fn>
 }
@@ -97,6 +101,10 @@ function runtimeClient(overrides: Partial<RuntimeClient> = {}): RuntimeClient {
                 data: [{ id: databaseId, serviceId }],
                 meta: {},
             })
+        ),
+        // C08 compensation: a delete needs the one-shot plan token first.
+        deletePlan: vi.fn(() =>
+            Promise.resolve({ confirmationToken: 'plan-token' })
         ),
         delete: vi.fn(() => Promise.resolve({ success: true })),
         trigger: vi.fn(() =>
@@ -120,16 +128,33 @@ function harness(
     } = {}
 ) {
     const store = {
-        findById: vi.fn(() => Effect.succeed(template())),
+        findById: vi.fn((_id: string) => Effect.succeed(template())),
         findByKeyAndVersion: vi.fn(() => Effect.succeed(null)),
         findInstallationByIdempotencyKey: vi.fn(() => Effect.succeed(null)),
-        createInstallation: vi.fn(() => Effect.succeed(installation)),
+        createInstallation: vi.fn((_input: unknown) =>
+            Effect.succeed(installation)
+        ),
         deleteInstallation: vi.fn(() => Effect.void),
         markInstallationFailed: vi.fn(() =>
             Effect.succeed({ ...installation, status: 'failed' })
         ),
         markInstallationDeployment: vi.fn(() => Effect.succeed(installation)),
         ...options.store,
+    }
+    // D03: `version` is a required pin resolved by (key, version). Unless a
+    // test overrides the lookup, the fake store resolves it against the same
+    // single row `findById` returns — the honest one-row version of the real
+    // (key, version) query. A version the row is not at resolves to null.
+    if (options.store?.findByKeyAndVersion === undefined) {
+        store.findByKeyAndVersion = vi.fn((key: string, version: string) =>
+            Effect.flatMap(
+                store.findById(templateId) as Effect.Effect<DeploymentTemplate>,
+                (row) =>
+                    Effect.succeed(
+                        row.key === key && row.version === version ? row : null
+                    )
+            )
+        ) as typeof store.findByKeyAndVersion
     }
     const projects = {
         findById: vi.fn(() => Effect.succeed({ id: projectId })),
@@ -203,6 +228,8 @@ function harness(
 
 const installInput = {
     templateId,
+    // D03: the pin is required; the harness template is at 1.0.0.
+    version: '1.0.0',
     environment: 'production' as const,
     deploy: false,
     env: {},
@@ -224,7 +251,10 @@ describe('TemplateService install peers', () => {
 
         expect(runtime.list).toHaveBeenCalled()
         expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
+            {
+                params: { id: databaseId },
+                body: { confirmationToken: 'plan-token', keepVolume: true },
+            },
             expect.anything()
         )
         // Runtime first, rows second.
@@ -251,7 +281,10 @@ describe('TemplateService install peers', () => {
         ).rejects.toBeInstanceOf(ProjectInvalid)
 
         expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
+            {
+                params: { id: databaseId },
+                body: { confirmationToken: 'plan-token', keepVolume: true },
+            },
             expect.anything()
         )
         expect(h.store.deleteInstallation).toHaveBeenCalledWith(installationId)
@@ -279,7 +312,10 @@ describe('TemplateService install peers', () => {
         await Effect.runPromise(Fiber.interrupt(fiber))
 
         expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
+            {
+                params: { id: databaseId },
+                body: { confirmationToken: 'plan-token', keepVolume: true },
+            },
             expect.anything()
         )
         expect(h.services.delete).toHaveBeenCalledWith(serviceId)
@@ -601,6 +637,11 @@ describe('TemplateService install peers', () => {
                                 env: {
                                     N8N_DIAGNOSTICS_ENABLED: 'false',
                                     KEEP_DEFAULT: 'yes',
+                                    // D03: supplied values must be declared
+                                    // parameters (unknown keys are refused),
+                                    // so the operator override names a
+                                    // template env entry like a form would.
+                                    OPERATOR_VALUE: 'unset',
                                 },
                                 generatedSecrets: {
                                     N8N_ENCRYPTION_KEY: 'hex32',
@@ -652,6 +693,200 @@ describe('TemplateService install peers', () => {
                     },
                 }),
             })
+        )
+    })
+
+    // ── D03 marketplace parameters ──────────────────────────────────────────
+
+    function appTemplateWithEnv(
+        env: Record<string, string>,
+        extra: Partial<DeploymentTemplate> = {}
+    ): DeploymentTemplate {
+        return template({
+            kind: 'app',
+            key: 'n8n',
+            config: {
+                image: 'n8nio/n8n:1.0',
+                port: 5678,
+                command: [],
+                args: [],
+                env,
+                generatedSecrets: {},
+                mounts: [],
+            },
+            ...extra,
+        })
+    }
+
+    it('refuses a missing required parameter by name, before any project exists', async () => {
+        const h = harness({
+            store: {
+                findById: vi.fn(() =>
+                    Effect.succeed(appTemplateWithEnv({ API_URL: '' }))
+                ),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        const error = await h
+            .run(service.install(installInput, 'user-1'))
+            .then(() => null)
+            .catch((cause: unknown) => cause)
+
+        expect(error).toBeInstanceOf(TemplateParameterInvalid)
+        const invalid = error as TemplateParameterInvalid
+        expect(invalid.fields).toEqual([
+            expect.objectContaining({ field: 'API_URL', code: 'required' }),
+        ])
+        expect(invalid.reason).toContain('API_URL')
+        expect(invalid.publicMessage()).toContain('API_URL')
+        expect(h.projectService.createProject).not.toHaveBeenCalled()
+        expect(h.serviceService.createService).not.toHaveBeenCalled()
+        expect(h.store.createInstallation).not.toHaveBeenCalled()
+    })
+
+    it('refuses a parameter value that fails its declared pattern, before any project exists', async () => {
+        const h = harness({
+            store: {
+                findById: vi.fn(() =>
+                    Effect.succeed(
+                        appTemplateWithEnv(
+                            { APP_NAME: 'n8n' },
+                            {
+                                metadata: {
+                                    parameters: [
+                                        {
+                                            key: 'APP_NAME',
+                                            label: 'Application name',
+                                            type: 'string',
+                                            required: false,
+                                            secret: false,
+                                            generated: false,
+                                            defaultValue: 'n8n',
+                                            helpText: null,
+                                            placeholder: null,
+                                            options: [],
+                                            pattern: '^[a-z]+$',
+                                            minLength: null,
+                                            maxLength: null,
+                                            minimum: null,
+                                            maximum: null,
+                                            group: 'environment',
+                                        },
+                                    ],
+                                },
+                            }
+                        )
+                    )
+                ),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        const error = await h
+            .run(
+                service.install(
+                    { ...installInput, parameters: { APP_NAME: 'ABC123' } },
+                    'user-1'
+                )
+            )
+            .then(() => null)
+            .catch((cause: unknown) => cause)
+
+        expect(error).toBeInstanceOf(TemplateParameterInvalid)
+        expect((error as TemplateParameterInvalid).fields).toEqual([
+            expect.objectContaining({
+                field: 'APP_NAME',
+                code: 'pattern_mismatch',
+            }),
+        ])
+        expect(h.projectService.createProject).not.toHaveBeenCalled()
+        expect(h.store.createInstallation).not.toHaveBeenCalled()
+    })
+
+    it('refuses a caller-supplied generated secret value', async () => {
+        const generated = template({
+            kind: 'app',
+            key: 'n8n',
+            config: {
+                image: 'n8nio/n8n:1.0',
+                port: 5678,
+                command: [],
+                args: [],
+                env: {},
+                generatedSecrets: { GEN_KEY: 'hex32' },
+                mounts: [],
+            },
+        })
+        const h = harness({
+            store: { findById: vi.fn(() => Effect.succeed(generated)) },
+        })
+        const service = new TemplateServiceImpl()
+
+        const error = await h
+            .run(
+                service.install(
+                    { ...installInput, parameters: { GEN_KEY: 'mine' } },
+                    'user-1'
+                )
+            )
+            .then(() => null)
+            .catch((cause: unknown) => cause)
+
+        expect(error).toBeInstanceOf(TemplateParameterInvalid)
+        expect((error as TemplateParameterInvalid).fields).toEqual([
+            expect.objectContaining({
+                field: 'GEN_KEY',
+                code: 'secret_not_allowed',
+            }),
+        ])
+        expect(h.projectService.createProject).not.toHaveBeenCalled()
+    })
+
+    it('records secret parameters redacted (null) in parameterOverrides, never their value', async () => {
+        const h = harness({
+            store: {
+                findById: vi.fn(() =>
+                    Effect.succeed(
+                        appTemplateWithEnv({
+                            PUBLIC_NAME: 'visible-default',
+                            API_KEY: '',
+                        })
+                    )
+                ),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        await h.run(
+            service.install(
+                {
+                    ...installInput,
+                    parameters: {
+                        API_KEY: 'super-secret-value',
+                        PUBLIC_NAME: 'chosen',
+                    },
+                },
+                'user-1'
+            )
+        )
+
+        const create = h.serviceService.createService.mock.calls[0]?.[0] as {
+            environmentVariables: Record<string, string>
+        }
+        // The live service env carries the secret…
+        expect(create.environmentVariables.API_KEY).toBe('super-secret-value')
+        expect(create.environmentVariables.PUBLIC_NAME).toBe('chosen')
+
+        const recorded = h.store.createInstallation.mock.calls[0]?.[0] as {
+            parameterOverrides?: Record<string, string | null>
+        }
+        expect(recorded.parameterOverrides).toEqual({
+            PUBLIC_NAME: 'chosen',
+            API_KEY: null,
+        })
+        expect(JSON.stringify(recorded.parameterOverrides)).not.toContain(
+            'super-secret-value'
         )
     })
 })

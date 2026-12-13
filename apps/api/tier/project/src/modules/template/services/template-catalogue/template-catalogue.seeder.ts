@@ -1,6 +1,6 @@
 import { Cause, Context, Effect } from 'effect'
 
-import { TemplateService } from './template.service'
+import { TemplateService } from '../template/template.service'
 
 /**
  * Reconciles the built-in catalogue at boot (FEAT-002).

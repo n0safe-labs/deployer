@@ -33,11 +33,20 @@ export const templateInstallInputSchema = storedInstallInputSchema
     .omit({ target: true })
     .extend({
         /**
-         * The version the caller picked. The service resolves it against the
-         * stored rows and refuses a mismatch, so an install never records a
-         * version the operator did not choose.
+         * The exact version the caller picked (D03 marketplace v2). Required:
+         * an install is a pin, never a guess at "latest". The service resolves
+         * it against the stored rows by (key, version) and refuses a missing
+         * row, so an install never records a version the operator did not
+         * choose.
          */
-        version: templateVersionSchema.optional(),
+        version: templateVersionSchema,
+        /**
+         * Marketplace parameter values for this version, validated against
+         * `templateParametersOf` before any row is created. Merged over `env`
+         * (parameters win per key). Secret values are used for the install
+         * only and are never persisted as values in provenance.
+         */
+        parameters: z.record(z.string(), z.string()).optional(),
         /** Stable for one install attempt; a retry reuses it. */
         idempotencyKey: z.string().min(1).max(200).optional(),
     })

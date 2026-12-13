@@ -1,9 +1,14 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    TemplateBrowseCatalogueInput,
     TemplateCatalogue,
     TemplateDetailSection,
     TemplateListInput,
+    TemplateParametersValidationInput,
+    TemplateParametersValidationResult,
+    TemplateRunVerificationInput,
+    TemplateVerificationSummary,
 } from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
@@ -18,6 +23,8 @@ import {
     compareTemplateVersions,
     templateConfigViewOf,
     templateContract,
+    templateCreatesOf,
+    templateParametersOf,
     templateVersionDescriptorOf,
 } from '@deployer/project-contracts/modules/template/index'
 import type {
@@ -37,10 +44,14 @@ import { TemplateClientsPort } from '../template.ports'
  * ── WHAT THIS SERVICE OWNS ──────────────────────────────────────────────────
  * Two composed reads: `catalogue` (one card per key with its version timeline,
  * plus the newest version the transforms reach) and `detail` (row +
- * installations + versions/config + validation + compatibility). The project
+ * installations + versions/config + validation + compatibility + marketplace
+ * parameters/creates/verification). The project
  * service owns every rule; this class asks for the sections concurrently and
  * composes the payload the screen renders. It is not a one-to-one proxy: only the
- * actions whose rules/access must stay at the owner are forwarded.
+ * actions whose rules/access must stay at the owner are forwarded, plus the
+ * marketplace v2 procedures (`browseCatalogue`, `validateParameters`,
+ * `runVerification`) whose owner-side search/validation/verification the edge
+ * passes through (secret-stripping validation output on the way out).
  *
  * ── WHY FAILURES ARE NAMED, NOT QUOTED ─────────────────────────────────────
  * `notChecked` carries section NAMES. A client error message can contain a URL or
@@ -79,6 +90,23 @@ class TemplateServiceImpl {
     }
 
     /**
+     * Marketplace browse: forwarded verbatim to the owner.
+     *
+     * Search, facets, sorting and pagination are the owner's job (that is the
+     * marketplace v2 feature). The edge must NOT fetch a page and filter it
+     * itself: a client-side filter over one page would silently drop matches
+     * the owner never returned and break the owner's page counts.
+     */
+    browseCatalogue(input: { query?: TemplateBrowseCatalogueInput }) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .browseCatalogue(input)
+        })
+    }
+
+    /**
      * One read for the detail page. The template row is required (a 404 stays a
      * 404); every other section degrades and is named in `notChecked`.
      */
@@ -113,6 +141,7 @@ class TemplateServiceImpl {
                 validation,
                 gateCompatibility,
                 timeline,
+                verification,
             ] = yield* Effect.all(
                 [
                     optional(
@@ -150,6 +179,14 @@ class TemplateServiceImpl {
                         'versions',
                         templates.versionView({
                             params: { id: template.id },
+                        })
+                    ),
+                    optional(
+                        sections,
+                        'verification',
+                        templates.getVerification({
+                            templateId: template.id,
+                            version: template.version,
                         })
                     ),
                 ] as const,
@@ -198,6 +235,16 @@ class TemplateServiceImpl {
                     input.body.target === undefined
                         ? ('none' as const)
                         : ('operator-what-if' as const),
+                // Pure project-contract derivations from the stored row, the
+                // same pattern as the `templateConfigViewOf` fallback above:
+                // the owner defines what a parameter / created resource is,
+                // the edge only applies its helper.
+                parameters: templateParametersOf(template),
+                creates: templateCreatesOf(template),
+                // `getVerification` already answers the summary shape; a
+                // failed read degrades to the unverified summary above.
+                verification:
+                    track('verification', verification) ?? unverifiedSummary,
                 notChecked,
             }
         })
@@ -245,6 +292,42 @@ class TemplateServiceImpl {
             return yield* clients
                 .effectFor('project', templateContract)
                 .applyVersionMigration(input)
+        })
+    }
+
+    /**
+     * Parameter validation, forwarded to the owner, then secret-stripped.
+     *
+     * ── DEFENSE IN DEPTH ─────────────────────────────────────────────────────
+     * The owner must already keep secret/generated values out of
+     * `normalizedValues`. This edge does not trust that alone: any normalized
+     * value whose parameter is `secret` or `generated` is removed here, so a
+     * future owner regression cannot leak a generated secret (or an entered
+     * secret) to the browser. Field errors are kept as-is — they name the
+     * problem without carrying the value. Unknown keys are NOT stripped here:
+     * unknown-field errors are the owner's call.
+     */
+    validateParameters(input: TemplateParametersValidationInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            const result = yield* clients
+                .effectFor('project', templateContract)
+                .validateParameters(input)
+            return withoutSecretValues(result)
+        })
+    }
+
+    /**
+     * Run verification for one template version, forwarded verbatim. The
+     * owner asserts the operator; the edge only authenticates (see the
+     * controller's DELEGATED reason).
+     */
+    runVerification(input: TemplateRunVerificationInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .runVerification(input)
         })
     }
 
@@ -315,6 +398,33 @@ function groupCatalogueRows(rows: readonly DeploymentTemplate[]) {
         })
     }
     return { data, entries }
+}
+
+/**
+ * The validation result with every secret/generated parameter's normalized
+ * value removed. Defense in depth only — see `validateParameters`.
+ */
+function withoutSecretValues(
+    result: TemplateParametersValidationResult
+): TemplateParametersValidationResult {
+    const secretKeys = result.parameters
+        .filter((parameter) => parameter.secret || parameter.generated)
+        .map((parameter) => parameter.key)
+    if (secretKeys.length === 0) return result
+
+    const normalizedValues = { ...result.normalizedValues }
+    for (const key of secretKeys) {
+        delete normalizedValues[key]
+    }
+    return { ...result, normalizedValues }
+}
+
+/** The badge summary when no verification was read for this version. */
+const unverifiedSummary: TemplateVerificationSummary = {
+    state: 'unverified',
+    version: null,
+    checkedAt: null,
+    evidence: null,
 }
 
 /**

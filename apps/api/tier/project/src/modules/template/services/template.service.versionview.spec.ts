@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 
-import { ResourceNotFound } from '@/modules/project/domain/project.errors'
+import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { TemplateStore } from '../repositories/template.repository'
 
-import { TemplateServiceImpl } from './template.service'
+import { TemplateServiceImpl } from './template/template.service'
 
 import type { TemplateStoreShape } from '../repositories/template.repository'
 

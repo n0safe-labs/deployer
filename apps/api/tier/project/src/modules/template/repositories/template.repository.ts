@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -14,6 +14,8 @@ import type { DbError } from '@deployer/effect-infra'
 import type {
     TemplateInstallInput,
     TemplateListInput,
+    TemplateVerificationEvidence,
+    TemplateVerificationRecord,
 } from '@deployer/project-contracts/modules/template/index'
 import { compareTemplateVersions } from '@deployer/project-contracts/modules/template/versioning'
 import {
@@ -21,12 +23,13 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/schema/global/project/template'
+import { templateVerifications } from '@deployer/schema/global/project/template-marketplace'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import {
     ProjectConflict,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { attempt } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
@@ -34,6 +37,25 @@ import { ProjectDb } from '@project/core/database/project-db'
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
+type VerificationRow = typeof templateVerifications.$inferSelect
+
+/**
+ * Row → verification record. Evidence is written only by the verification
+ * service (never caller-supplied), so it is read back as stored.
+ */
+export function toTemplateVerification(
+    row: VerificationRow
+): TemplateVerificationRecord {
+    return {
+        templateId: row.templateId,
+        key: row.templateKey,
+        version: row.version,
+        status: row.status === 'passed' ? 'passed' : 'failed',
+        checkedAt: row.checkedAt.toISOString(),
+        checkedBy: row.checkedBy ?? null,
+        evidence: row.evidence as unknown as TemplateVerificationEvidence,
+    }
+}
 
 /** A published row: the template body plus the metadata JSON stored beside it. */
 export type CatalogueVersionRow = {
@@ -642,6 +664,13 @@ export class TemplateStoreImpl {
         environmentId: string | null
         serviceId: string | null
         createdBy: string
+        /**
+         * D03 redacted parameter provenance: each supplied marketplace
+         * parameter key → its value, or `null` for a secret/generated
+         * parameter. The service builds this from the declarations; this
+         * store never receives a secret value here.
+         */
+        parameterOverrides?: Record<string, string | null>
     }) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
@@ -659,6 +688,7 @@ export class TemplateStoreImpl {
                         name: input.install.name ?? input.template.key,
                         status: 'installed',
                         createdBy: input.createdBy,
+                        parameterOverrides: input.parameterOverrides ?? null,
                         metadata: {
                             environment: input.install.environment,
                             templateKind: input.template.kind,
@@ -1102,6 +1132,158 @@ export class TemplateStoreImpl {
                 )
             }
             return toTemplateInstallation(row)
+        })
+    }
+
+    // ── Marketplace (D03) ───────────────────────────────────────────────────
+
+    /**
+     * Every active app/database row, for the marketplace browse. One row per
+     * version: the service groups by key, so the cap is a safety bound on a
+     * catalogue read, not a page — the built-in catalogue publishes a few
+     * hundred rows in total.
+     */
+    listMarketplaceTemplates() {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(deploymentTemplates)
+                    .where(
+                        and(
+                            inArray(deploymentTemplates.kind, [
+                                'app',
+                                'database',
+                            ]),
+                            eq(deploymentTemplates.status, 'active')
+                        )
+                    )
+                    .limit(2000)
+                return rows.map(toDeploymentTemplate)
+            })
+        })
+    }
+
+    /** Installation counts keyed by template row id (absent id = 0 installs). */
+    countInstallationsByTemplateIds(templateIds: readonly string[]) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const counts: Record<string, number> = {}
+                if (templateIds.length === 0) return counts
+                const rows = await db
+                    .select({
+                        templateId: templateInstallations.templateId,
+                        value: count(),
+                    })
+                    .from(templateInstallations)
+                    .where(
+                        inArray(templateInstallations.templateId, [
+                            ...templateIds,
+                        ])
+                    )
+                    .groupBy(templateInstallations.templateId)
+                for (const row of rows) counts[row.templateId] = row.value
+                return counts
+            })
+        })
+    }
+
+    /** Persist one verification run (passed or failed); a run is a record, never an overwrite. */
+    recordVerification(input: {
+        templateId: string
+        key: string
+        version: string
+        status: 'passed' | 'failed'
+        evidence: TemplateVerificationEvidence
+        checkedBy: string | null
+    }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .insert(templateVerifications)
+                    .values({
+                        id: randomUUID(),
+                        templateId: input.templateId,
+                        templateKey: input.key,
+                        version: input.version,
+                        status: input.status,
+                        evidence: input.evidence as unknown as Record<
+                            string,
+                            unknown
+                        >,
+                        checkedBy: input.checkedBy,
+                        checkedAt: new Date(),
+                    })
+                    .returning()
+                if (row === undefined) {
+                    throw new Error(
+                        'The template verification record could not be written'
+                    )
+                }
+                return toTemplateVerification(row)
+            })
+        })
+    }
+
+    /** The latest verification record for one exact template row + version. */
+    latestVerificationFor(templateId: string, version: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(templateVerifications)
+                    .where(
+                        and(
+                            eq(templateVerifications.templateId, templateId),
+                            eq(templateVerifications.version, version)
+                        )
+                    )
+                    .orderBy(desc(templateVerifications.checkedAt))
+                    .limit(1)
+                return row === undefined ? null : toTemplateVerification(row)
+            })
+        })
+    }
+
+    /**
+     * The latest record per `{templateId, version}` ref, newest first in the
+     * query so the first match per ref wins. Used by the browse so a card's
+     * badge is the latest run for its representative version, in one query.
+     */
+    latestVerificationsFor(
+        refs: readonly {
+            readonly templateId: string
+            readonly version: string
+        }[]
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                if (refs.length === 0) return []
+                const wanted = new Map(
+                    refs.map((ref) => [`${ref.templateId}@${ref.version}`, ref])
+                )
+                const rows = await db
+                    .select()
+                    .from(templateVerifications)
+                    .where(
+                        inArray(templateVerifications.templateId, [
+                            ...new Set(refs.map((ref) => ref.templateId)),
+                        ])
+                    )
+                    .orderBy(desc(templateVerifications.checkedAt))
+                const found = new Map<string, TemplateVerificationRecord>()
+                for (const row of rows) {
+                    const refKey = `${row.templateId}@${row.version}`
+                    if (!wanted.has(refKey) || found.has(refKey)) continue
+                    found.set(refKey, toTemplateVerification(row))
+                }
+                return [...found.values()]
+            })
         })
     }
 }

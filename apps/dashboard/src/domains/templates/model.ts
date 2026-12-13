@@ -1,5 +1,9 @@
 import type {
     TemplateConfigView,
+    TemplateCreates,
+    TemplateParameter,
+    TemplateParameterFieldError,
+    TemplateVerificationSummary,
     TemplateVersionConfigManifest,
     TemplateVersionDescriptor,
 } from '@deployer/bff-contracts'
@@ -752,4 +756,248 @@ export function formatConfigValue(value: unknown): string {
     if (value === undefined) return 'not set'
     const text = typeof value === 'string' ? value : JSON.stringify(value)
     return text.length > 120 ? `${text.slice(0, 117)}…` : text
+}
+
+// ── Marketplace parameters (D03) ────────────────────────────────────────────
+
+/**
+ * Client mirror of the server parameter validation. It only checks the
+ * parameters it is given: unknown keys in `values` are ignored here and
+ * remain the server's authority (`unknown_field` is a server-only code).
+ * A generated parameter accepts no supplied value (`secret_not_allowed`).
+ */
+export function validateParameterValuesClient(
+    parameters: readonly TemplateParameter[],
+    values: Record<string, string>
+): TemplateParameterFieldError[] {
+    const errors: TemplateParameterFieldError[] = []
+    for (const parameter of parameters) {
+        const field = parameter.key
+        const label = parameter.label ?? field
+        const raw = values[field]
+        const value = raw ?? ''
+        const supplied = value.trim() !== ''
+
+        if (parameter.generated) {
+            if (supplied) {
+                errors.push({
+                    field,
+                    code: 'secret_not_allowed',
+                    message: `${label} is generated at install and cannot be set.`,
+                })
+            }
+            continue
+        }
+
+        if (!supplied) {
+            if (parameter.required) {
+                errors.push({
+                    field,
+                    code: 'required',
+                    message: `${label} is required.`,
+                })
+            }
+            continue
+        }
+
+        if (parameter.type === 'number') {
+            const numeric = Number(value)
+            if (!Number.isFinite(numeric)) {
+                errors.push({
+                    field,
+                    code: 'invalid_type',
+                    message: `${label} must be a number.`,
+                })
+                continue
+            }
+            if (
+                (parameter.minimum !== null &&
+                    parameter.minimum !== undefined &&
+                    numeric < parameter.minimum) ||
+                (parameter.maximum !== null &&
+                    parameter.maximum !== undefined &&
+                    numeric > parameter.maximum)
+            ) {
+                errors.push({
+                    field,
+                    code: 'out_of_range',
+                    message: `${label} is out of range.`,
+                })
+            }
+            continue
+        }
+
+        if (parameter.type === 'boolean') {
+            if (value !== 'true' && value !== 'false') {
+                errors.push({
+                    field,
+                    code: 'invalid_type',
+                    message: `${label} must be true or false.`,
+                })
+            }
+            continue
+        }
+
+        if (parameter.type === 'select') {
+            const options = parameter.options ?? []
+            if (!options.some((option) => option.value === value)) {
+                errors.push({
+                    field,
+                    code: 'invalid_option',
+                    message: `${label} must be one of the available options.`,
+                })
+            }
+            continue
+        }
+
+        // string and secret parameters
+        if (
+            parameter.minLength !== null &&
+            parameter.minLength !== undefined &&
+            value.length < parameter.minLength
+        ) {
+            errors.push({
+                field,
+                code: 'too_short',
+                message: `${label} is too short.`,
+            })
+            continue
+        }
+        if (
+            parameter.maxLength !== null &&
+            parameter.maxLength !== undefined &&
+            value.length > parameter.maxLength
+        ) {
+            errors.push({
+                field,
+                code: 'too_long',
+                message: `${label} is too long.`,
+            })
+            continue
+        }
+        const pattern = parameter.pattern
+        if (pattern !== null && pattern !== undefined && pattern !== '') {
+            let matched: boolean
+            try {
+                matched = new RegExp(pattern).test(value)
+            } catch {
+                // Mirrors the server: an uncompilable declared pattern is a
+                // pattern mismatch on this field.
+                matched = false
+            }
+            if (!matched) {
+                errors.push({
+                    field,
+                    code: 'pattern_mismatch',
+                    message: `${label} does not match the required format.`,
+                })
+            }
+        }
+    }
+    return errors
+}
+
+/**
+ * Starting values for the parameter form: non-secret defaults only. Secret
+ * and generated parameters start empty — a secret is never prefilled from a
+ * detail read. A boolean default is stored as `'true'`/`'false'`; with no
+ * stored default it starts `'false'` so the checkbox has a definite value.
+ */
+export function parameterInitialValues(
+    parameters: readonly TemplateParameter[]
+): Record<string, string> {
+    const values: Record<string, string> = {}
+    for (const parameter of parameters) {
+        if (
+            parameter.generated ||
+            parameter.secret ||
+            parameter.type === 'secret'
+        ) {
+            values[parameter.key] = ''
+            continue
+        }
+        if (parameter.type === 'boolean') {
+            values[parameter.key] =
+                parameter.defaultValue === 'true' ? 'true' : 'false'
+            continue
+        }
+        values[parameter.key] = parameter.defaultValue ?? ''
+    }
+    return values
+}
+
+/**
+ * The values sent to validation/install: generated keys are omitted, empty
+ * optional values are omitted, secrets are included exactly as typed, and a
+ * boolean `'false'` is a real value (never treated as empty).
+ */
+export function parameterValuesForSubmit(
+    parameters: readonly TemplateParameter[],
+    values: Record<string, string>
+): Record<string, string> {
+    const submitted: Record<string, string> = {}
+    for (const parameter of parameters) {
+        if (parameter.generated) continue
+        const raw = values[parameter.key]
+        if (raw === undefined) continue
+        if (!parameter.required && raw.trim() === '') continue
+        submitted[parameter.key] = raw
+    }
+    return submitted
+}
+
+/** Field errors keyed by parameter key; the first error per field wins. */
+export function fieldErrorByField(
+    errors: readonly TemplateParameterFieldError[]
+): Record<string, TemplateParameterFieldError> {
+    const byField: Record<string, TemplateParameterFieldError> = {}
+    for (const error of errors) {
+        if (byField[error.field] === undefined) byField[error.field] = error
+    }
+    return byField
+}
+
+export interface VerifiedBadgeView {
+    tone: 'live' | 'fault' | 'idle'
+    word: string
+}
+
+/**
+ * The one presentation of a verification state. Only a `verified` state is
+ * live; `failed` is a fault, and unverified (or an unread summary) stays
+ * plain idle — never green.
+ */
+export function verifiedBadgeView(
+    summary:
+        | Pick<TemplateVerificationSummary, 'state'>
+        | { state?: string }
+        | string
+        | undefined
+        | null
+): VerifiedBadgeView {
+    const state = typeof summary === 'string' ? summary : summary?.state
+    if (state === 'verified') return { tone: 'live', word: 'Verified' }
+    if (state === 'failed')
+        return { tone: 'fault', word: 'Verification failed' }
+    return { tone: 'idle', word: 'Not verified' }
+}
+
+/** What installing a template creates, one line per resource, deduped. */
+export function createsLines(
+    creates: TemplateCreates | undefined | null
+): string[] {
+    const resources = creates?.resources ?? []
+    const seen = new Set<string>()
+    const lines: string[] = []
+    for (const resource of resources) {
+        if (resource === null || resource === undefined) continue
+        const name = resource.name ?? ''
+        if (name.trim() === '') continue
+        const detail = resource.detail ?? ''
+        const line = detail.trim() === '' ? name : `${name} — ${detail}`
+        if (seen.has(line)) continue
+        seen.add(line)
+        lines.push(line)
+    }
+    return lines
 }

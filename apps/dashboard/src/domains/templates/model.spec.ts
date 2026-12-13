@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import type {
     TemplateConfigView,
+    TemplateCreates,
+    TemplateParameter,
     TemplateVersionConfigManifest,
     TemplateVersionDescriptor,
 } from '@deployer/bff-contracts'
@@ -14,17 +16,23 @@ import {
     changePath,
     compatibilitySummary,
     configOverrideEnv,
+    createsLines,
     diffTemplateConfig,
+    fieldErrorByField,
     humanizeConfigPath,
     installationOverrideCount,
     installationStanding,
     latestVersionForKind,
     missingRequiredConfig,
+    parameterInitialValues,
+    parameterValuesForSubmit,
     sourceVersionForInstallation,
     templateMigrationOf,
     templateVersionStanding,
     upgradeTargetFor,
+    validateParameterValuesClient,
     validationSummary,
+    verifiedBadgeView,
     versionChangesBetween,
     versionPickerOptions,
     versionStandingView,
@@ -651,5 +659,237 @@ describe('install config review', () => {
             installationOverrideCount({ metadata: { envOverrideKeys: 'A' } })
         ).toBe(0)
         expect(installationOverrideCount({ metadata: {} })).toBe(0)
+    })
+})
+
+const parameter = (
+    overrides: Partial<TemplateParameter> = {}
+): TemplateParameter => ({
+    key: 'NAME',
+    label: 'Name',
+    type: 'string',
+    required: false,
+    secret: false,
+    generated: false,
+    defaultValue: null,
+    helpText: '',
+    placeholder: '',
+    options: [],
+    pattern: null,
+    minLength: null,
+    maxLength: null,
+    minimum: null,
+    maximum: null,
+    group: '',
+    ...overrides,
+})
+
+const codesOf = (
+    parameters: readonly TemplateParameter[],
+    values: Record<string, string>
+): string[] =>
+    validateParameterValuesClient(parameters, values).map((error) => error.code)
+
+describe('marketplace parameter client validation', () => {
+    it('requires a value for required parameters only', () => {
+        const required = parameter({ required: true })
+        expect(codesOf([required], {})).toEqual(['required'])
+        expect(codesOf([required], { NAME: 'web' })).toEqual([])
+        expect(codesOf([parameter()], {})).toEqual([])
+        expect(codesOf([parameter()], { NAME: '' })).toEqual([])
+    })
+
+    it('rejects non-numeric and out-of-range numbers', () => {
+        const amount = parameter({ type: 'number', minimum: 2, maximum: 5 })
+        expect(codesOf([amount], { NAME: 'abc' })).toEqual(['invalid_type'])
+        expect(codesOf([amount], { NAME: '1' })).toEqual(['out_of_range'])
+        expect(codesOf([amount], { NAME: '9' })).toEqual(['out_of_range'])
+        expect(codesOf([amount], { NAME: '3' })).toEqual([])
+    })
+
+    it('accepts only true/false for booleans', () => {
+        const flag = parameter({ type: 'boolean' })
+        expect(codesOf([flag], { NAME: 'yes' })).toEqual(['invalid_type'])
+        expect(codesOf([flag], { NAME: 'true' })).toEqual([])
+        expect(codesOf([flag], { NAME: 'false' })).toEqual([])
+    })
+
+    it('rejects a select value outside its options', () => {
+        const choice = parameter({
+            type: 'select',
+            options: [
+                { value: 'a', label: 'A' },
+                { value: 'b', label: 'B' },
+            ],
+        })
+        expect(codesOf([choice], { NAME: 'c' })).toEqual(['invalid_option'])
+        expect(codesOf([choice], { NAME: 'a' })).toEqual([])
+    })
+
+    it('checks string and secret length and pattern', () => {
+        const word = parameter({ minLength: 3, maxLength: 5 })
+        expect(codesOf([word], { NAME: 'ab' })).toEqual(['too_short'])
+        expect(codesOf([word], { NAME: 'abcdef' })).toEqual(['too_long'])
+        expect(codesOf([word], { NAME: 'abcd' })).toEqual([])
+
+        const secret = parameter({
+            type: 'secret',
+            secret: true,
+            minLength: 4,
+        })
+        expect(codesOf([secret], { NAME: 'abc' })).toEqual(['too_short'])
+
+        const digits = parameter({ pattern: '^\\d+$' })
+        expect(codesOf([digits], { NAME: 'abc' })).toEqual(['pattern_mismatch'])
+        expect(codesOf([digits], { NAME: '123' })).toEqual([])
+        // An uncompilable declared pattern mismatches, as on the server.
+        const broken = parameter({ pattern: '(' })
+        expect(codesOf([broken], { NAME: 'anything' })).toEqual([
+            'pattern_mismatch',
+        ])
+    })
+
+    it('forbids a supplied value for a generated parameter', () => {
+        const generated = parameter({
+            type: 'secret',
+            secret: true,
+            generated: true,
+            required: true,
+        })
+        expect(codesOf([generated], { NAME: 'typed-value' })).toEqual([
+            'secret_not_allowed',
+        ])
+        expect(codesOf([generated], { NAME: '' })).toEqual([])
+        expect(codesOf([generated], {})).toEqual([])
+    })
+
+    it('ignores unknown keys client-side', () => {
+        expect(codesOf([parameter()], { UNKNOWN: 'x' })).toEqual([])
+    })
+})
+
+describe('marketplace parameter values', () => {
+    const fields = [
+        parameter({ key: 'TEXT', defaultValue: 'hello' }),
+        parameter({ key: 'EMPTY_TEXT' }),
+        parameter({
+            key: 'PASSWORD',
+            type: 'secret',
+            secret: true,
+            required: true,
+            defaultValue: 'leaked-secret',
+        }),
+        parameter({
+            key: 'GENERATED',
+            type: 'secret',
+            secret: true,
+            generated: true,
+            defaultValue: 'leaked-generated',
+        }),
+        parameter({
+            key: 'ENABLED',
+            type: 'boolean',
+            defaultValue: 'true',
+        }),
+        parameter({ key: 'DISABLED', type: 'boolean' }),
+        parameter({ key: 'COUNT', type: 'number', defaultValue: '3' }),
+    ]
+
+    it('never prefills secrets or generated values', () => {
+        const initial = parameterInitialValues(fields)
+        expect(initial).toEqual({
+            TEXT: 'hello',
+            EMPTY_TEXT: '',
+            PASSWORD: '',
+            GENERATED: '',
+            ENABLED: 'true',
+            DISABLED: 'false',
+            COUNT: '3',
+        })
+        expect(Object.values(initial)).not.toContain('leaked-secret')
+        expect(Object.values(initial)).not.toContain('leaked-generated')
+    })
+
+    it('omits generated and empty optional values but keeps boolean false and typed secrets', () => {
+        const submitted = parameterValuesForSubmit(fields, {
+            TEXT: 'typed',
+            EMPTY_TEXT: '',
+            PASSWORD: '  spaced secret  ',
+            GENERATED: 'typed-generated',
+            ENABLED: 'false',
+            DISABLED: 'false',
+            COUNT: '',
+            UNKNOWN: 'ignored',
+        })
+        expect(submitted).toEqual({
+            TEXT: 'typed',
+            PASSWORD: '  spaced secret  ',
+            ENABLED: 'false',
+            DISABLED: 'false',
+        })
+    })
+
+    it('keeps an empty required value for the server to name', () => {
+        expect(
+            parameterValuesForSubmit([parameter({ required: true })], {
+                NAME: '',
+            })
+        ).toEqual({ NAME: '' })
+    })
+
+    it('keys field errors by field, first error winning', () => {
+        const byField = fieldErrorByField([
+            { field: 'NAME', code: 'required', message: 'Name is required.' },
+            { field: 'PORT', code: 'invalid_type', message: 'Bad port.' },
+            { field: 'NAME', code: 'too_short', message: 'Later error.' },
+        ])
+        expect(byField.NAME?.message).toBe('Name is required.')
+        expect(byField.PORT?.code).toBe('invalid_type')
+        expect(fieldErrorByField([])).toEqual({})
+    })
+})
+
+describe('marketplace verified badge and creates lines', () => {
+    it('words every verification state, unverified never green', () => {
+        expect(verifiedBadgeView({ state: 'verified' })).toEqual({
+            tone: 'live',
+            word: 'Verified',
+        })
+        expect(verifiedBadgeView({ state: 'failed' })).toEqual({
+            tone: 'fault',
+            word: 'Verification failed',
+        })
+        expect(verifiedBadgeView({ state: 'unverified' })).toEqual({
+            tone: 'idle',
+            word: 'Not verified',
+        })
+        expect(verifiedBadgeView(undefined)).toEqual({
+            tone: 'idle',
+            word: 'Not verified',
+        })
+    })
+
+    it('formats creates resources and dedupes them', () => {
+        const creates: TemplateCreates = {
+            resources: [
+                {
+                    type: 'service',
+                    name: 'Web service',
+                    detail: 'nginx image',
+                },
+                {
+                    type: 'service',
+                    name: 'Web service',
+                    detail: 'nginx image',
+                },
+                { type: 'volume', name: 'Data volume', detail: '' },
+            ],
+        }
+        expect(createsLines(creates)).toEqual([
+            'Web service — nginx image',
+            'Data volume',
+        ])
+        expect(createsLines(undefined)).toEqual([])
+        expect(createsLines({ resources: [] })).toEqual([])
     })
 })

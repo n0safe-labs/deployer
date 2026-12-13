@@ -2,7 +2,10 @@
 
 import { useRef, useState } from 'react'
 
-import type { TemplateConfigView } from '@deployer/bff-contracts'
+import type {
+    TemplateConfigView,
+    TemplateParameter,
+} from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateInstallInput,
@@ -10,6 +13,7 @@ import type {
 import { templateEnvironmentSchema } from '@deployer/contracts-entities'
 import {
     Badge,
+    Checkbox,
     Disclosure,
     errorMessage,
     Field,
@@ -25,10 +29,15 @@ import {
 import {
     useInstallTemplate,
     useTemplateProjectChoices,
+    useValidateTemplateParameters,
 } from '@/domains/templates/hooks'
 import {
     configOverrideEnv,
+    fieldErrorByField,
     missingRequiredConfig,
+    parameterInitialValues,
+    parameterValuesForSubmit,
+    validateParameterValuesClient,
     type TemplateCompatibilitySummary,
     type TemplateValidationSummary,
 } from '@/domains/templates/model'
@@ -48,6 +57,29 @@ function defaultHint(defaultValue: string | null): string {
 
 function countLabel(count: number, singular: string): string {
     return `${String(count)} ${singular}${count === 1 ? '' : 's'}`
+}
+
+function parameterHint(parameter: TemplateParameter): string | undefined {
+    const parts: string[] = []
+    const help = parameter.helpText?.trim() ?? ''
+    if (help !== '') parts.push(help)
+    if (parameter.secret || parameter.type === 'secret') {
+        parts.push('Stored as a secret; never shown back.')
+    }
+    return parts.length === 0 ? undefined : parts.join(' ')
+}
+
+function parameterGroups(
+    parameters: readonly TemplateParameter[]
+): { label: string; fields: TemplateParameter[] }[] {
+    const groups = new Map<string, TemplateParameter[]>()
+    for (const parameter of parameters) {
+        const label = (parameter.group ?? '').trim() || 'Parameters'
+        const fields = groups.get(label) ?? []
+        fields.push(parameter)
+        groups.set(label, fields)
+    }
+    return [...groups.entries()].map(([label, fields]) => ({ label, fields }))
 }
 
 /**
@@ -72,6 +104,8 @@ function countLabel(count: number, singular: string): string {
 export function InstallTemplateSheet({
     template,
     config,
+    parameters,
+    selectedVersion,
     validation,
     compatibility,
     open,
@@ -79,6 +113,9 @@ export function InstallTemplateSheet({
 }: {
     template: DeploymentTemplate
     config: TemplateConfigView
+    parameters: readonly TemplateParameter[]
+    /** The exact version pinned by the detail picker; never a moving alias. */
+    selectedVersion: string
     validation: TemplateValidationSummary
     compatibility: TemplateCompatibilitySummary
     open: boolean
@@ -92,12 +129,30 @@ export function InstallTemplateSheet({
         useState<TemplateInstallInput['environment']>('production')
     const [deploy, setDeploy] = useState(false)
     const [overrides, setOverrides] = useState<Record<string, string>>({})
+    const [parameterValues, setParameterValues] = useState<
+        Record<string, string>
+    >(() => parameterInitialValues(parameters))
+    const [parameterErrors, setParameterErrors] = useState<
+        Record<string, string>
+    >({})
+    const [parameterValidateError, setParameterValidateError] = useState<
+        string | undefined
+    >(undefined)
     const idempotencyKey = useRef(crypto.randomUUID())
     const install = useInstallTemplate(() => {
         onOpenChange(false)
     })
+    const validateParameters = useValidateTemplateParameters()
 
-    const missing = missingRequiredConfig(config, overrides)
+    const parameterKeys = new Set(parameters.map((parameter) => parameter.key))
+    const submittedParameters = parameterValuesForSubmit(
+        parameters,
+        parameterValues
+    )
+    const missing = missingRequiredConfig(config, {
+        ...overrides,
+        ...submittedParameters,
+    })
     const missingLabels = missing.map((key) => {
         for (const group of config.groups) {
             const field = group.fields.find((entry) => entry.key === key)
@@ -105,7 +160,13 @@ export function InstallTemplateSheet({
         }
         return key
     })
-    const effectiveOverrides = configOverrideEnv(config, overrides)
+    // Parameter keys travel as `parameters`, never also as `env` overrides.
+    const effectiveOverrides: Record<string, string> = {}
+    for (const [key, value] of Object.entries(
+        configOverrideEnv(config, overrides)
+    )) {
+        if (!parameterKeys.has(key)) effectiveOverrides[key] = value
+    }
     const typedGroups = config.groups
         .map((group) => ({
             group,
@@ -118,12 +179,17 @@ export function InstallTemplateSheet({
         .map((group) => ({
             group,
             fields: group.fields.filter(
-                (field) => field.editable && !field.generated
+                (field) =>
+                    field.editable &&
+                    !field.generated &&
+                    !parameterKeys.has(field.key)
             ),
         }))
         .filter((entry) => entry.fields.length > 0)
     const generatedFields = config.groups.flatMap((group) =>
-        group.fields.filter((field) => field.generated)
+        group.fields.filter(
+            (field) => field.generated && !parameterKeys.has(field.key)
+        )
     )
     const typedCount = typedGroups.reduce(
         (count, entry) => count + entry.fields.length,
@@ -131,8 +197,70 @@ export function InstallTemplateSheet({
     )
     const hasConfig = config.groups.some((group) => group.fields.length > 0)
 
-    const submit = () => {
+    const setParameterValue = (key: string, value: string) => {
+        setParameterValues((current) => ({ ...current, [key]: value }))
+        setParameterErrors((current) => {
+            if (current[key] === undefined) return current
+            const next = { ...current }
+            delete next[key]
+            return next
+        })
+    }
+
+    const submit = async () => {
         if (missing.length > 0) return
+        setParameterValidateError(undefined)
+        const submitted = parameterValuesForSubmit(parameters, parameterValues)
+
+        const clientErrors = validateParameterValuesClient(
+            parameters,
+            parameterValues
+        )
+        if (clientErrors.length > 0) {
+            const byField = fieldErrorByField(clientErrors)
+            const messages: Record<string, string> = {}
+            for (const [key, error] of Object.entries(byField)) {
+                messages[key] = error.message
+            }
+            setParameterErrors(messages)
+            return
+        }
+        setParameterErrors({})
+
+        if (parameters.length > 0) {
+            let result
+            try {
+                result = await validateParameters.mutateAsync({
+                    templateId: template.id,
+                    version: selectedVersion,
+                    values: submitted,
+                })
+            } catch (error) {
+                setParameterValidateError(
+                    errorMessage(
+                        error instanceof Error
+                            ? error
+                            : new Error('Parameter validation failed.')
+                    )
+                )
+                return
+            }
+            if (!result.valid) {
+                const byField = fieldErrorByField(result.fieldErrors ?? [])
+                const messages: Record<string, string> = {}
+                for (const [key, error] of Object.entries(byField)) {
+                    messages[key] = error.message
+                }
+                setParameterErrors(messages)
+                if (Object.keys(messages).length === 0) {
+                    setParameterValidateError(
+                        'The server reported these parameters are invalid, but named no field. Check the built-in validation rules and try again.'
+                    )
+                }
+                return
+            }
+        }
+
         install.mutate({
             templateId: template.id,
             name: name.trim() === '' ? undefined : name.trim(),
@@ -143,8 +271,9 @@ export function InstallTemplateSheet({
                 : { projectId: projectChoice }),
             environment,
             deploy,
-            env: configOverrideEnv(config, overrides),
-            version: template.version,
+            env: effectiveOverrides,
+            version: selectedVersion,
+            parameters: submitted,
             idempotencyKey: idempotencyKey.current,
         })
     }
@@ -156,7 +285,7 @@ export function InstallTemplateSheet({
             title={`Install ${template.name}`}
             description={`Creates a real project, environment and service from version ${template.version}.`}
             submitLabel="Install template"
-            pending={install.pending}
+            pending={install.pending || validateParameters.isPending}
             submitDisabled={
                 compatibility.tone === 'fault' ||
                 validation.tone === 'fault' ||
@@ -165,7 +294,7 @@ export function InstallTemplateSheet({
             error={install.error ? errorMessage(install.error) : undefined}
             onSubmit={(event) => {
                 event.preventDefault()
-                submit()
+                void submit()
             }}
             size="lg"
         >
@@ -313,6 +442,165 @@ export function InstallTemplateSheet({
                         }))}
                     />
                 </Section>
+            ) : null}
+
+            {parameters.length > 0 ? (
+                <>
+                    {parameterValidateError !== undefined ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="Parameters could not be validated"
+                        >
+                            {parameterValidateError}
+                        </InlineAlert>
+                    ) : null}
+                    {parameterGroups(parameters).map((group) => (
+                        <Section key={group.label} as="h3" title={group.label}>
+                            <div className="space-y-4">
+                                {group.fields.map((parameter) => {
+                                    const value =
+                                        parameterValues[parameter.key] ?? ''
+                                    const error = parameterErrors[parameter.key]
+                                    if (parameter.generated) {
+                                        return (
+                                            <Field
+                                                key={parameter.key}
+                                                label={parameter.label}
+                                                hint={parameterHint(parameter)}
+                                                required={parameter.required}
+                                            >
+                                                <span className="flex flex-wrap items-center gap-2">
+                                                    <span className="text-muted-foreground text-sm">
+                                                        Generated at install
+                                                    </span>
+                                                    {parameter.secret ||
+                                                    parameter.type ===
+                                                        'secret' ? (
+                                                        <Badge>Secret</Badge>
+                                                    ) : null}
+                                                </span>
+                                            </Field>
+                                        )
+                                    }
+                                    if (parameter.type === 'boolean') {
+                                        return (
+                                            <Field
+                                                key={parameter.key}
+                                                label={parameter.label}
+                                                hint={parameterHint(parameter)}
+                                                required={parameter.required}
+                                                error={error}
+                                            >
+                                                <Checkbox
+                                                    checked={value === 'true'}
+                                                    onCheckedChange={(
+                                                        checked
+                                                    ) => {
+                                                        setParameterValue(
+                                                            parameter.key,
+                                                            checked
+                                                                ? 'true'
+                                                                : 'false'
+                                                        )
+                                                    }}
+                                                    aria-label={parameter.label}
+                                                />
+                                            </Field>
+                                        )
+                                    }
+                                    if (parameter.type === 'select') {
+                                        return (
+                                            <Field
+                                                key={parameter.key}
+                                                label={parameter.label}
+                                                hint={parameterHint(parameter)}
+                                                required={parameter.required}
+                                                error={error}
+                                            >
+                                                <Select
+                                                    value={value}
+                                                    onValueChange={(next) => {
+                                                        setParameterValue(
+                                                            parameter.key,
+                                                            next
+                                                        )
+                                                    }}
+                                                    options={(
+                                                        parameter.options ?? []
+                                                    ).map((option) => ({
+                                                        value: option.value,
+                                                        label: option.label,
+                                                    }))}
+                                                    placeholder={
+                                                        parameter.placeholder ??
+                                                        undefined
+                                                    }
+                                                />
+                                            </Field>
+                                        )
+                                    }
+                                    if (
+                                        parameter.type === 'secret' ||
+                                        parameter.secret
+                                    ) {
+                                        return (
+                                            <Field
+                                                key={parameter.key}
+                                                label={parameter.label}
+                                                hint={parameterHint(parameter)}
+                                                required={parameter.required}
+                                                error={error}
+                                            >
+                                                <TextInput
+                                                    type="password"
+                                                    value={value}
+                                                    onChange={(event) => {
+                                                        setParameterValue(
+                                                            parameter.key,
+                                                            event.target.value
+                                                        )
+                                                    }}
+                                                    placeholder={
+                                                        parameter.placeholder ??
+                                                        undefined
+                                                    }
+                                                    autoComplete="new-password"
+                                                />
+                                            </Field>
+                                        )
+                                    }
+                                    return (
+                                        <Field
+                                            key={parameter.key}
+                                            label={parameter.label}
+                                            hint={parameterHint(parameter)}
+                                            required={parameter.required}
+                                            error={error}
+                                        >
+                                            <TextInput
+                                                {...(parameter.type === 'number'
+                                                    ? { type: 'number' }
+                                                    : {})}
+                                                value={value}
+                                                onChange={(event) => {
+                                                    setParameterValue(
+                                                        parameter.key,
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder={
+                                                    parameter.placeholder ??
+                                                    undefined
+                                                }
+                                                autoComplete="off"
+                                            />
+                                        </Field>
+                                    )
+                                })}
+                            </div>
+                        </Section>
+                    ))}
+                </>
             ) : null}
 
             <Field

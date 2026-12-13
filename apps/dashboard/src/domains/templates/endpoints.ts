@@ -12,6 +12,9 @@ import { orpc } from '@/lib/orpc'
  */
 export const templatesEndpoints = {
     catalogue: orpc.template.catalogue,
+    browseCatalogue: orpc.template.browseCatalogue,
+    validateParameters: orpc.template.validateParameters,
+    runVerification: orpc.template.runVerification,
     detail: orpc.template.detail,
     previewVersionMigration: orpc.template.previewVersionMigration,
     applyVersionMigration: orpc.template.applyVersionMigration,

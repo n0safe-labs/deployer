@@ -79,6 +79,38 @@ export class TemplateMigrationSourceMismatch extends domainError(
     }
 }
 
+/**
+ * Caller-supplied marketplace parameter values failed validation for the
+ * exact template version being installed (D03).
+ *
+ * `fields` carries the structured per-field errors
+ * (`TemplateParameterFieldError[]` from the contract): each entry names a
+ * field and a code, never a secret value — a generated/secret key is named
+ * only so the caller can remove it. The public message names the first
+ * offending field so a form can focus it without parsing the reason.
+ */
+export class TemplateParameterInvalid extends domainError(
+    'TemplateParameterInvalid',
+    'validation'
+)<{
+    readonly reason: string
+    readonly fields: readonly {
+        readonly field: string
+        readonly code: string
+        readonly message: string
+    }[]
+}>() {
+    override publicData() {
+        return { fields: this.fields }
+    }
+    override publicMessage() {
+        const first = this.fields[0]
+        return first === undefined
+            ? this.reason
+            : `${first.field}: ${first.message}`
+    }
+}
+
 /** A template cannot be installed on a target that does not satisfy its requirements. */
 export class TemplateIncompatible extends domainError(
     'TemplateIncompatible',

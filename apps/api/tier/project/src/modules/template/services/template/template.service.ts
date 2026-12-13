@@ -33,12 +33,25 @@ import type {
 } from '@deployer/contracts-entities'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import {
+    browseMarketplaceCards,
     compareTemplateVersions,
     templateConfigViewOf,
+    templateCreatesOf,
+    templateMetadataString,
+    templateMetadataStrings,
+    templateParametersOf,
     templateVersionConfigManifestSchema,
     templateVersionDescriptorOf,
+    validateTemplateParameterValues,
+    type TemplateBrowseCatalogueInput,
+    type TemplateBrowseCatalogueOutput,
     type TemplateInstallInput,
     type TemplateListInput,
+    type TemplateMarketplaceCard,
+    type TemplateParametersValidationInput,
+    type TemplateParametersValidationResult,
+    type TemplateVerificationRecord,
+    type TemplateVerificationSummary,
     type TemplateVersionConfigManifest,
 } from '@deployer/project-contracts/modules/template/index'
 import {
@@ -53,11 +66,11 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import { ProjectService } from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
-import { ServiceService } from '@/modules/service/services/service.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -65,10 +78,11 @@ import { ProjectDb } from '@project/core/database/project-db'
 import {
     TemplateStore,
     type TemplateStoreShape,
-} from '../repositories/template.repository'
+} from '../../repositories/template.repository'
 import {
     TemplateIncompatible,
     TemplateInstallCompensationFailed,
+    TemplateParameterInvalid,
     TemplateMigrationConfirmationRequired,
     TemplateMigrationDirection,
     TemplateMigrationGap,
@@ -76,13 +90,13 @@ import {
     TemplateMigrationInvalid,
     TemplateMigrationKindMismatch,
     TemplateMigrationSourceMismatch,
-} from '../template.errors'
+} from '../../template.errors'
 
 import {
     TEMPLATE_CATALOGUE_BY_KEY,
     TEMPLATE_CATALOGUE_REVISION,
     TEMPLATE_CATALOGUE_VERSIONS,
-} from './template-catalogue'
+} from '../template-catalogue/template-catalogue'
 import {
     buildCompatibilityMatrix,
     latestTemplateVersions,
@@ -94,8 +108,8 @@ import {
     validateTemplateSemantic,
     validateTemplateSet,
     validateTemplateStructural,
-} from './template-rules'
-import { TEMPLATE_VERSION_MANIFESTS } from './template-version-manifests'
+} from '../template-rules/template-rules'
+import { TEMPLATE_VERSION_MANIFESTS } from '../template-version-manifests'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
@@ -268,6 +282,44 @@ function versionManifestsOf(
     return [...manifests.values()].sort((left, right) =>
         compareTemplateVersions(left.fromVersion, right.fromVersion)
     )
+}
+
+/** The badge a card/summary shows for one exact version's latest verification record. */
+function verificationSummaryOf(
+    record: TemplateVerificationRecord | null,
+    requestedVersion: string
+): TemplateVerificationSummary {
+    if (record === null) {
+        return {
+            state: 'unverified',
+            version: requestedVersion,
+            checkedAt: null,
+            evidence: null,
+        }
+    }
+    return {
+        state: record.status === 'passed' ? 'verified' : 'failed',
+        version: record.version,
+        checkedAt: record.checkedAt,
+        evidence: record.evidence as unknown as Record<string, unknown>,
+    }
+}
+
+/** The marketplace provider of a row: registry provenance wins, then system vs custom. */
+function marketplaceProviderOf(
+    template: DeploymentTemplate
+): TemplateMarketplaceCard['provider'] {
+    const registry = templateVersionDescriptorOf(template).registry
+    if (registry !== null) {
+        return {
+            kind: 'registry',
+            label: registry.name,
+            registryId: registry.id,
+        }
+    }
+    return template.isSystem
+        ? { kind: 'platform', label: 'Platform', registryId: null }
+        : { kind: 'custom', label: 'Custom', registryId: null }
 }
 
 /** The first real issue names the typed refusal an apply raises. */
@@ -871,6 +923,370 @@ export class TemplateServiceImpl {
         })
     }
 
+    // ── Marketplace (D03) ───────────────────────────────────────────────────
+
+    /**
+     * The marketplace browse: every active app/database key as one card,
+     * fed through the pure {@link browseMarketplaceCards} ordering.
+     *
+     * The representative of a key is its newest INSTALLABLE version (else its
+     * newest version); `versions` lists the whole timeline newest-first, and
+     * `releasedAt` is the newest descriptor's. An empty catalogue is a valid
+     * empty page, never an error.
+     */
+    browseCatalogue(input: TemplateBrowseCatalogueInput) {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const rows = (yield* store.listMarketplaceTemplates()).filter(
+                (row) =>
+                    (row.kind === 'app' || row.kind === 'database') &&
+                    row.status === 'active'
+            )
+            const counts = yield* store.countInstallationsByTemplateIds(
+                rows.map((row) => row.id)
+            )
+
+            const byKey = new Map<string, DeploymentTemplate[]>()
+            for (const row of rows) {
+                const group = byKey.get(row.key) ?? []
+                group.push(row)
+                byKey.set(row.key, group)
+            }
+
+            type Group = {
+                readonly representative: DeploymentTemplate
+                readonly versions: TemplateMarketplaceCard['versions']
+                readonly installCount: number
+            }
+            const groups: Group[] = []
+            for (const groupRows of byKey.values()) {
+                const versions = groupRows
+                    .map(templateVersionDescriptorOf)
+                    .sort((left, right) =>
+                        compareTemplateVersions(right.version, left.version)
+                    )
+                const byId = new Map(groupRows.map((row) => [row.id, row]))
+                const installable = versions.find(
+                    (descriptor) => descriptor.installable
+                )
+                const representative =
+                    byId.get((installable ?? versions[0])?.templateId ?? '') ??
+                    groupRows[0]
+                if (representative === undefined) continue
+                groups.push({
+                    representative,
+                    versions,
+                    installCount: groupRows.reduce(
+                        (total, row) => total + (counts[row.id] ?? 0),
+                        0
+                    ),
+                })
+            }
+
+            const records = yield* store.latestVerificationsFor(
+                groups.map((group) => ({
+                    templateId: group.representative.id,
+                    version: group.representative.version,
+                }))
+            )
+            const recordByRef = new Map(
+                records.map(
+                    (record) =>
+                        [
+                            `${record.templateId}@${record.version}`,
+                            record,
+                        ] as const
+                )
+            )
+
+            const cards: TemplateMarketplaceCard[] = groups.map((group) => {
+                const representative = group.representative
+                const metadataCategory = templateMetadataString(
+                    representative.metadata,
+                    'category'
+                )
+                const tags = templateMetadataStrings(
+                    representative.metadata,
+                    'tags'
+                )
+                const categories = [
+                    ...new Set(
+                        [metadataCategory, ...tags].filter(
+                            (value): value is string =>
+                                value !== null && value.length > 0
+                        )
+                    ),
+                ]
+                const parameters = templateParametersOf(representative)
+                const record =
+                    recordByRef.get(
+                        `${representative.id}@${representative.version}`
+                    ) ?? null
+                return {
+                    templateId: representative.id,
+                    key: representative.key,
+                    name: representative.name,
+                    description:
+                        templateMetadataString(
+                            representative.metadata,
+                            'slogan'
+                        ) ?? representative.description,
+                    about: representative.description,
+                    category: metadataCategory ?? representative.kind,
+                    categories,
+                    tags,
+                    provider: marketplaceProviderOf(representative),
+                    kind: representative.kind as 'app' | 'database',
+                    latestVersion: representative.version,
+                    versions: group.versions,
+                    creates: templateCreatesOf(representative),
+                    installCount: group.installCount,
+                    verified: verificationSummaryOf(
+                        record,
+                        representative.version
+                    ),
+                    parameters: {
+                        total: parameters.length,
+                        required: parameters.filter(
+                            (parameter) => parameter.required
+                        ).length,
+                        hasSecrets: parameters.some(
+                            (parameter) => parameter.secret
+                        ),
+                    },
+                    releasedAt: group.versions[0]?.releasedAt ?? null,
+                    updatedAt: representative.updatedAt,
+                }
+            })
+
+            return browseMarketplaceCards(cards, input)
+        })
+    }
+
+    /**
+     * Validate caller values against one exact version's parameters. The
+     * version is resolved by (key, version) when named; without one the
+     * named row itself is the version. Normalized values never carry secrets.
+     */
+    validateParameters(input: TemplateParametersValidationInput) {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const template = yield* store.findById(input.templateId)
+            if (template === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: input.templateId,
+                    })
+                )
+            let selected = template
+            if (input.version !== undefined) {
+                const resolved = yield* store.findByKeyAndVersion(
+                    template.key,
+                    input.version
+                )
+                if (resolved === null)
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'TemplateVersion',
+                            id: `${template.key}@${input.version}`,
+                        })
+                    )
+                selected = resolved
+            }
+            const parameters = templateParametersOf(selected)
+            const { fieldErrors, normalizedValues } =
+                validateTemplateParameterValues(parameters, input.values)
+            const result: TemplateParametersValidationResult = {
+                valid: fieldErrors.length === 0,
+                parameters,
+                fieldErrors,
+                normalizedValues,
+            }
+            return result
+        })
+    }
+
+    /**
+     * The latest verification summary for one exact template row + version:
+     * passed → `verified`, failed → `failed`, no record → `unverified` with
+     * the requested version and no checkedAt/evidence.
+     */
+    getVerification(input: {
+        readonly templateId: string
+        readonly version: string
+    }) {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const record = yield* store.latestVerificationFor(
+                input.templateId,
+                input.version
+            )
+            return verificationSummaryOf(record, input.version)
+        })
+    }
+
+    /**
+     * Run an install-shape verification of one exact version and RECORD it
+     * (passed or failed — a run is a row, and a later failure revokes a badge).
+     *
+     * ── DEGRADED MODE, STATED PLAINLY ───────────────────────────────────────
+     * This does NOT create a project/service and does NOT deploy anything:
+     * `evidence.mode` is `'install-shape'`, and the assertions are everything
+     * checkable from the stored row alone — config parses, template is valid,
+     * parameters validate with defaults (no supplied values; generated
+     * secrets are generated at install so they are omitted), compatibility is
+     * not incompatible, resources derive, and the version is installable. A
+     * live deploy would prove the image runs; this run proves the install
+     * shape is sound, and says so. Evidence never contains a secret value
+     * (generated secrets appear as resource names only).
+     */
+    runVerification(
+        templateId: string,
+        version: string,
+        checkedBy: string | null
+    ) {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const template = yield* store.findById(templateId)
+            if (template === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: templateId,
+                    })
+                )
+            let selected = template
+            if (template.version !== version) {
+                const resolved = yield* store.findByKeyAndVersion(
+                    template.key,
+                    version
+                )
+                if (resolved === null)
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'TemplateVersion',
+                            id: `${template.key}@${version}`,
+                        })
+                    )
+                selected = resolved
+            }
+
+            const configExit = yield* Effect.exit(installConfig(selected))
+            const configPassed = Exit.isSuccess(configExit)
+            const templateValidation = validateTemplate(
+                validationInputOf(selected)
+            )
+            const parameterCheck = validateTemplateParameterValues(
+                templateParametersOf(selected),
+                {}
+            )
+            const compatibility = validateCompatibility(
+                { templateId: selected.id },
+                requirementsOf(selected.config)
+            )
+            const creates = templateCreatesOf(selected)
+            const descriptor = templateVersionDescriptorOf(selected)
+            const installablePassed =
+                descriptor.installable && isInstallable(selected)
+            const resourcesPassed =
+                creates.resources.length > 0 &&
+                creates.resources.some(
+                    (resource) =>
+                        resource.type === 'service' ||
+                        resource.type === 'database'
+                )
+
+            const configFailure = Exit.isFailure(configExit)
+                ? Cause.squash(configExit.cause)
+                : null
+            const configDetail =
+                configFailure instanceof ProjectInvalid
+                    ? configFailure.publicMessage()
+                    : 'Config does not parse'
+
+            const assertions = [
+                {
+                    id: 'config-parses',
+                    label: 'Config parses',
+                    passed: configPassed,
+                    detail: configPassed
+                        ? `${selected.kind} config parses against its schema`
+                        : configDetail,
+                },
+                {
+                    id: 'template-valid',
+                    label: 'Template valid',
+                    passed: templateValidation.valid,
+                    detail: templateValidation.valid
+                        ? 'Template validation passed'
+                        : templateValidation.issues
+                              .filter((issue) => issue.severity === 'error')
+                              .map((issue) => issue.message)
+                              .join('; '),
+                },
+                {
+                    id: 'parameters-valid',
+                    label: 'Parameters valid',
+                    passed: parameterCheck.fieldErrors.length === 0,
+                    detail:
+                        parameterCheck.fieldErrors.length === 0
+                            ? 'Parameters validate with their defaults (generated secrets omitted)'
+                            : parameterCheck.fieldErrors
+                                  .map(
+                                      (error) =>
+                                          `${error.field}: ${error.message}`
+                                  )
+                                  .join('; '),
+                },
+                {
+                    id: 'compatibility-not-incompatible',
+                    label: 'Compatibility not incompatible',
+                    passed: compatibility.status !== 'incompatible',
+                    detail:
+                        compatibility.status === 'incompatible'
+                            ? compatibility.reasons.join('; ')
+                            : compatibility.status === 'unknown'
+                              ? `Compatibility is unknown: ${compatibility.warnings.join('; ')}`
+                              : 'Declared requirements are compatible',
+                },
+                {
+                    id: 'resources-derived',
+                    label: 'Resources derived',
+                    passed: resourcesPassed,
+                    detail: resourcesPassed
+                        ? `${String(creates.resources.length)} resource(s) derived from the config`
+                        : 'No service/database resource could be derived from the config',
+                },
+                {
+                    id: 'installable',
+                    label: 'Installable version',
+                    passed: installablePassed,
+                    detail: installablePassed
+                        ? `Version ${selected.version} is installable`
+                        : `Version ${selected.version} is not installable`,
+                },
+            ]
+            const failures = assertions
+                .filter((assertion) => !assertion.passed)
+                .map((assertion) => `${assertion.id}: ${assertion.detail}`)
+
+            return yield* store.recordVerification({
+                templateId: selected.id,
+                key: selected.key,
+                version: selected.version,
+                status: failures.length === 0 ? 'passed' : 'failed',
+                evidence: {
+                    mode: 'install-shape',
+                    resources: creates.resources,
+                    assertions,
+                    failures,
+                },
+                checkedBy,
+            })
+        })
+    }
+
     // ── Install ─────────────────────────────────────────────────────────────
 
     listInstallations(input: { projectId?: string; templateId?: string }) {
@@ -925,25 +1341,23 @@ export class TemplateServiceImpl {
                         id: input.templateId,
                     })
                 )
-            // A caller may pick a version; the row it names is resolved by
-            // (key, version), never by assuming the id row's version is the one
-            // meant. The selected row is then the source for the config, the
+            // D03: the version is a required pin. The row it names is resolved
+            // by (key, version) — never by assuming the id row's version is the
+            // one meant, and with no fallback to the id row. The selected row
+            // is then the source for the config, the parameters, the
             // provenance, the installability flag and the idempotency check.
-            let selected = template
-            if (input.version !== undefined) {
-                const resolved = yield* store.findByKeyAndVersion(
-                    template.key,
-                    input.version
+            const resolvedVersion = yield* store.findByKeyAndVersion(
+                template.key,
+                input.version
+            )
+            if (resolvedVersion === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TemplateVersion',
+                        id: `${template.key}@${input.version}`,
+                    })
                 )
-                if (resolved === null)
-                    return yield* Effect.fail(
-                        new ResourceNotFound({
-                            entity: 'TemplateVersion',
-                            id: `${template.key}@${input.version}`,
-                        })
-                    )
-                selected = resolved
-            }
+            const selected = resolvedVersion
             if (!isInstallable(selected)) {
                 return yield* Effect.fail(
                     new ProjectInvalid({
@@ -1025,6 +1439,49 @@ export class TemplateServiceImpl {
                     })
                 )
 
+            // D03: caller-supplied marketplace parameters (merged over the
+            // legacy `env` overrides, parameters win) are validated against
+            // this exact version's parameters BEFORE any project row exists.
+            // Only caller-supplied values are validated: template defaults
+            // and install-generated secrets are not checked as if supplied,
+            // and a supplied generated key is refused (`secret_not_allowed`).
+            // Secrets are validated here and nowhere persisted as values —
+            // `parameterOverrides` below records them as `null`.
+            const suppliedValues: Record<string, string> = {
+                ...(input.env ?? {}),
+                ...(input.parameters ?? {}),
+            }
+            const parameterDeclarations = templateParametersOf(selected)
+            const parameterCheck = validateTemplateParameterValues(
+                parameterDeclarations,
+                suppliedValues
+            )
+            if (parameterCheck.fieldErrors.length > 0) {
+                const first = parameterCheck.fieldErrors[0]
+                return yield* Effect.fail(
+                    new TemplateParameterInvalid({
+                        reason: `Template "${selected.key}" version ${selected.version} parameter "${first?.field ?? ''}" is invalid: ${parameterCheck.fieldErrors
+                            .map((error) => `${error.field}: ${error.message}`)
+                            .join('; ')}`,
+                        fields: parameterCheck.fieldErrors,
+                    })
+                )
+            }
+            const parameterOverrides: Record<string, string | null> = {}
+            for (const declaration of parameterDeclarations) {
+                if (
+                    !Object.prototype.hasOwnProperty.call(
+                        suppliedValues,
+                        declaration.key
+                    )
+                )
+                    continue
+                parameterOverrides[declaration.key] =
+                    declaration.secret || declaration.generated
+                        ? null
+                        : (suppliedValues[declaration.key] ?? null)
+            }
+
             // Server-sourced facts only: the install contract carries no caller
             // `target`. Requirements the platform cannot verify are `unknown`.
             const requirements = requirementsOf(selected.config)
@@ -1080,7 +1537,7 @@ export class TemplateServiceImpl {
             const name = input.name ?? selected.key
             const env: Record<string, string> = {
                 ...(declared.kind === 'app' ? declared.config.env : {}),
-                ...input.env,
+                ...suppliedValues,
             }
             if (declared.kind === 'app') {
                 for (const [key, generator] of Object.entries(
@@ -1195,6 +1652,7 @@ export class TemplateServiceImpl {
                             environmentId: environment.id,
                             serviceId: service.id,
                             createdBy: requesterId,
+                            parameterOverrides,
                         })
                         return { installation, serviceId: service.id }
                     })
