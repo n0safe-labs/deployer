@@ -246,6 +246,8 @@ RUN for dir in /app/vendor/packages/* /app/vendor/tooling/*; do \
         [ -z "$name" ] && continue; \
         mkdir -p "/app/node_modules/$(dirname "$name")"; \
         ln -sfn "$dir" "/app/node_modules/$name"; \
+        mkdir -p "/app/tooling/dependency-builder/node_modules/$(dirname "$name")"; \
+        ln -sfn "$dir" "/app/tooling/dependency-builder/node_modules/$name"; \
     done
 
 CMD ["bun", "--bun", "src/main.ts", "build", "--root", "/app"]
