@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 import { Effect, Stream } from 'effect'
 
 import { procedure } from '@deployer/nest-effect'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { setupSessionContract } from '@deployer/setup-contracts'
 import { DatabaseProbeService } from '@deployer/shared/core/modules/database/services/database-probe.service'
 

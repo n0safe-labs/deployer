@@ -35,7 +35,7 @@ import {
 } from '@deployer/fleet-contracts'
 import { orchestratorContract } from '@deployer/orchestrator-contracts'
 import { standardErrorActions } from '@deployer/orpc-utils'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
 
 import type { ServiceClientRegistry } from '@/clients/service-registry'

@@ -7,7 +7,7 @@ import type {
     ServiceObservabilityMetrics,
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import {
     dockerContract,
     observabilityContract,

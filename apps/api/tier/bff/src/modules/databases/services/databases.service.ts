@@ -1,7 +1,7 @@
 import { Context, Effect, Stream } from 'effect'
 
 import { stepUpContract } from '@deployer/identity-contracts'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { databaseContract } from '@deployer/runtime-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 

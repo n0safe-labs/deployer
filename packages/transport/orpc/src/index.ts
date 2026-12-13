@@ -60,7 +60,7 @@ export {
     type ObservableObserver,
     type ObservableSubscription,
     type ObservableSchemaDetails,
-} from '@deployer/orpc-utils/utils/observable/contract'
+} from '@deployer/orpc-utils/observable/contract'
 export {
     createDirectObservable,
     createEventIteratorFrame,

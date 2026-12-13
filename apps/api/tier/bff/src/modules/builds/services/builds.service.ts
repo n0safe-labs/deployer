@@ -15,7 +15,7 @@ import type {
     BuildVulnerabilitiesQuery,
 } from '@deployer/bff-contracts/modules/builds'
 import { standardErrorActions } from '@deployer/orpc-utils'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
 import { projectRegistryContract } from '@deployer/runtime-contracts/modules/registry/index'
 

@@ -11,7 +11,7 @@ import {
 } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
 import {
     DatabasePort,

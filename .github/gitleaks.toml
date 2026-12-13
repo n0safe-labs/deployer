@@ -32,7 +32,7 @@ paths = [
     # test asserts are masked or refused, never credentials.
     '''apps/api/tier/bff/src/modules/ai/ai\.evidence\.spec\.ts''',
     '''apps/api/tier/bff/src/modules/ai/ai\.redaction\.spec\.ts''',
-    '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client\.registry\.spec\.ts''',
+    '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client(/git-provider-client)?\.registry\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/builds/build-log-pipeline\.spec\.ts''',
     '''packages/runtime-sdk/src/errors\.spec\.ts''',
     # Audit prose quoting a redacted example shape, not a credential.

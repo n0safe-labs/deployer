@@ -11,7 +11,7 @@ import type {
     NodeAgentLookupResult,
 } from '@deployer/contracts-entities'
 import { meshContract, reachabilityContract } from '@deployer/fleet-contracts'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 
 import {
     optional,

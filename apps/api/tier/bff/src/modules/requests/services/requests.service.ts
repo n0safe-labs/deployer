@@ -10,7 +10,7 @@ import type {
     RequestsScreenStatus,
     RequestsStreamQuery,
 } from '@deployer/bff-contracts/modules/requests'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import {
     requestsContract,
     type RequestsReadOutput,

@@ -33,7 +33,7 @@ import type {
     DeploymentDeadLetterJob,
     DeploymentQueueJob,
 } from '@deployer/contracts-entities'
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { projectServiceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
