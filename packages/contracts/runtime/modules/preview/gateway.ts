@@ -42,7 +42,10 @@ const stateOps = standard.zod(
     'previewGatewayState'
 )
 export const previewGatewayStateContract = stateOps
-    .read()
+    // `.read()` pre-declares a `{id}` path param, which would make this public
+    // route require a params object it does not have; `.list()` keeps the input
+    // exactly the query part the handler reads.
+    .list()
     .path('/preview/state')
     .input((b) => b.query(previewGatewayStateInputSchema))
     .output(previewGatewayStateOutputSchema)
