@@ -8,9 +8,9 @@ import { spawnSync } from 'child_process'
 // The CLI is resolved through node_modules when the org packages are vendored
 // (monorepo product sync links them there); standalone checkouts fall back to
 // the vendored copy at `<repo>/vendor/tooling/bin-declarative-routing`. The
-// generated `route.info.ts` files are committed, so `dr:build` is a manual
-// regeneration step, not part of `type-check` (the published tarball is not
-// fetchable by every CI token).
+// generated `route.info.ts` files are committed, and where the CLI is absent
+// (standalone CI: the published tarball is not fetchable by every token)
+// `dr:build` is a no-op over the committed `src/routes/index.ts`.
 function resolveCliPkgDir(): string {
     try {
         return dirname(
@@ -37,6 +37,13 @@ function run(): void {
             '❌ Missing declarative-routing command arguments (e.g. build, build --watch)'
         )
         process.exit(1)
+    }
+
+    if (!existsSync(LOCAL_CLI_PKG_DIR)) {
+        console.warn(
+            '⚠️  declarative-routing CLI not found (no node_modules link, no vendor copy); using the committed src/routes/index.ts'
+        )
+        return
     }
 
     if (!existsSync(LOCAL_CLI_DIST_ENTRY)) {

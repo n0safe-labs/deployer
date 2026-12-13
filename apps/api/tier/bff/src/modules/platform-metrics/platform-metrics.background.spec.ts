@@ -103,8 +103,8 @@ function snapshot(
         : effect.pipe(Effect.provide(Logger.layer([logger])))
 }
 
-function warningLogger(warnings: string[]): Logger.Logger<unknown, never> {
-    return Logger.make<unknown, never>(({ logLevel, message }) => {
+function warningLogger(warnings: string[]): Logger.Logger<unknown, undefined> {
+    return Logger.make<unknown, undefined>(({ logLevel, message }) => {
         if (logLevel !== 'Warn') return
         const parts = Array.isArray(message) ? message : [message]
         warnings.push(parts.map(String).join(' '))
