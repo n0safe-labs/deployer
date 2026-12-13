@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 
 import type {
     ServiceRuntimeDrift,
+    ServiceRuntimeDriftKey,
     ServiceRuntimeDriftItem,
 } from '@deployer/bff-contracts'
 import {
@@ -28,6 +29,28 @@ import {
 /** A plain object, as `providerConfig` is stored on the service row. */
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The KEYS of the sealed release manifest's environment map, or null when
+ * the deployment in force carries no sealed manifest to compare against.
+ * Only keys are read: entries are `{ ref, hash }` and neither is emitted.
+ */
+function sealedEnvironmentKeys(manifest: unknown): Set<string> | null {
+    if (!isRecord(manifest)) return null
+    const variables = manifest.environmentVariables
+    if (!isRecord(variables)) return null
+    return new Set(Object.keys(variables))
+}
+
+/** Every saved key unknown, with the one reason that applies. */
+function unknownKeys(
+    keys: readonly string[],
+    reason: string
+): ServiceRuntimeDriftKey[] {
+    return [...new Set(keys)]
+        .sort()
+        .map((key) => ({ key, state: 'unknown' as const, reason }))
+}
 
 /** The effective-config path the configured container image lives at. */
 const IMAGE_CONFIG_PATH = 'source.customData.containerImage'
@@ -199,6 +222,42 @@ class ServiceHistoryServiceImpl {
                 restoredRevisionId: restored.restoredRevisionId,
                 skippedSecrets: restored.skippedSecrets,
                 appliedAt: restored.appliedAt,
+                changes: restored.changes ?? [],
+                keys: restored.keys ?? [],
+            }
+        })
+    }
+
+    /** E07: preview a restore before applying it (exact keys + skipped secrets). */
+    restorePreview(serviceId: string, revisionId: string) {
+        return Effect.gen(function* () {
+            const project = yield* projectClient()
+            const history = yield* project.configRepo.revisions({
+                resourceType: 'service',
+                resourceId: serviceId,
+                limit: 200,
+            })
+            if (
+                !history.revisions.some(
+                    (revision) => revision.id === revisionId
+                )
+            ) {
+                return yield* new ServiceRevisionMissingError({
+                    serviceId,
+                    revisionId,
+                })
+            }
+            const preview = yield* project.configRepo.restorePreview({
+                revisionId,
+            })
+            return {
+                targetRevisionId: preview.targetRevisionId,
+                currentRevisionId: preview.currentRevisionId,
+                resourceType: preview.resourceType,
+                resourceId: preview.resourceId,
+                changes: preview.changes,
+                keys: preview.keys,
+                skippedSecrets: preview.skippedSecrets,
             }
         })
     }
@@ -257,14 +316,25 @@ class ServiceHistoryServiceImpl {
                     ? null
                     : environmentId
 
+            // E07: the keys stored on THIS service row. Environment-layer
+            // (inherited) keys are never read here; a key the runtime does
+            // not report is `unknown`, never drawn as equal.
+            const savedKeys: string[] = isRecord(service.environmentVariables)
+                ? Object.keys(service.environmentVariables)
+                : []
+
             let runtime: ServiceRuntimeDrift
             if (environment === null) {
+                const selectReason =
+                    'Select an environment to compare the running release.'
                 runtime = {
                     items: [],
                     environment: null,
                     needed: null,
                     truncated: false,
-                    reason: 'Select an environment to compare the running release.',
+                    reason: selectReason,
+                    keys: unknownKeys(savedKeys, selectReason),
+                    unknownReason: selectReason,
                 }
             } else {
                 const status = yield* attempt(
@@ -284,12 +354,16 @@ class ServiceHistoryServiceImpl {
                 )
 
                 if (status === null) {
+                    const lookupReason =
+                        'The running release could not be read, so saved environment keys are unknown.'
                     runtime = {
                         items: [],
                         environment: null,
                         needed: null,
                         truncated: false,
                         reason: null,
+                        keys: unknownKeys(savedKeys, lookupReason),
+                        unknownReason: lookupReason,
                     }
                 } else {
                     const configured = isRecord(service.providerConfig)
@@ -308,18 +382,26 @@ class ServiceHistoryServiceImpl {
                             change.kind === 'config' && isImagePath(change.key)
                     )
 
-                    // The image row shows WHAT the deployment in force runs. It is a
-                    // supplemental read: a failure leaves the row, with `unknown`.
+                    // The deployment in force: its sealed manifest KEYS are
+                    // the running side of the E07 key comparison, and its
+                    // image feeds the image row. One read serves both; a
+                    // failure leaves keys `unknown` and the image `unknown`.
                     let imageRunning = 'unknown'
                     const deploymentId = status.deployedDeploymentId
-                    if (deploymentId !== null && changedImage) {
-                        const deployment = yield* Effect.gen(function* () {
+                    let deployment: {
+                        containerImage: string | null
+                        imageDigest: string | null
+                        releaseManifest?: unknown
+                    } | null = null
+                    if (deploymentId !== null) {
+                        deployment = yield* Effect.gen(function* () {
                             const runtimeReads = yield* RuntimeReadsPort
                             return yield* runtimeReads.effect.deployment.findById(
                                 { params: { id: deploymentId } }
                             )
                         }).pipe(Effect.catch(() => Effect.succeed(null)))
                         if (
+                            changedImage &&
                             deployment !== null &&
                             deployment.containerImage !== null
                         ) {
@@ -371,6 +453,121 @@ class ServiceHistoryServiceImpl {
                         })
                     }
 
+                    // ── E07 key classification: saved keys vs sealed KEYS ──
+                    // Direction: saved (stored on the service) → running
+                    // (sealed in the deployment in force). `added` = saved,
+                    // absent from the sealed release, reported changed;
+                    // `removed` = sealed, absent from saved, reported
+                    // changed; `changed` = both, reported changed;
+                    // `unchanged` = both, not reported changed (and the
+                    // change list is not truncated); everything else unknown.
+                    const changedEnvKeys = new Set(
+                        status.changes
+                            .filter((change) => change.kind === 'environment')
+                            .map((change) => change.key)
+                    )
+                    const sealedKeys =
+                        deployment === null
+                            ? null
+                            : sealedEnvironmentKeys(deployment.releaseManifest)
+                    const truncatedReason =
+                        'The runtime change list is truncated, so keys it does not report are unknown rather than unchanged.'
+                    let keys: ServiceRuntimeDriftKey[]
+                    let unknownReason: string | null
+                    let driftReason = status.reason
+                    if (status.needed === null) {
+                        const why =
+                            status.reason ??
+                            'The runtime could not compare the saved configuration with the running release.'
+                        unknownReason = status.truncated
+                            ? `${why} ${truncatedReason}`
+                            : why
+                        keys = unknownKeys(
+                            [...savedKeys, ...changedEnvKeys],
+                            why
+                        )
+                    } else if (sealedKeys === null) {
+                        const why =
+                            deploymentId === null
+                                ? 'No deployment is in force, so saved environment keys cannot be compared with a running release.'
+                                : deployment === null
+                                  ? 'The deployment in force could not be read, so saved environment keys are unknown.'
+                                  : 'The deployment in force has no sealed environment manifest, so saved environment keys are unknown.'
+                        unknownReason = status.truncated
+                            ? `${why} ${truncatedReason}`
+                            : why
+                        keys = unknownKeys(
+                            [...savedKeys, ...changedEnvKeys],
+                            why
+                        )
+                    } else {
+                        const savedSet = new Set(savedKeys)
+                        const universe = new Set<string>(savedKeys)
+                        for (const key of changedEnvKeys) {
+                            // Sealed-only keys the runtime reports as changed
+                            // are `removed`; sealed-only keys it does not
+                            // report belong to the environment layer.
+                            if (sealedKeys.has(key)) universe.add(key)
+                        }
+                        const excluded = [...sealedKeys].filter(
+                            (key) =>
+                                !universe.has(key) && !changedEnvKeys.has(key)
+                        )
+                        if (excluded.length > 0) {
+                            const note = `${String(excluded.length)} key(s) present only in the running release are not stored on this service and were not reported as changed; they belong to the environment layer and are excluded.`
+                            driftReason = driftReason
+                                ? `${driftReason} ${note}`
+                                : note
+                        }
+                        const absentReason =
+                            'The sealed release does not report this saved key and the runtime does not report it changed, so its state is unknown.'
+                        keys = [...universe].sort().map((key) => {
+                            const inSaved = savedSet.has(key)
+                            const inSealed = sealedKeys.has(key)
+                            if (changedEnvKeys.has(key)) {
+                                if (inSaved && inSealed)
+                                    return {
+                                        key,
+                                        state: 'changed' as const,
+                                        reason: null,
+                                    }
+                                if (inSaved)
+                                    return {
+                                        key,
+                                        state: 'added' as const,
+                                        reason: null,
+                                    }
+                                return {
+                                    key,
+                                    state: 'removed' as const,
+                                    reason: null,
+                                }
+                            }
+                            if (status.truncated)
+                                return {
+                                    key,
+                                    state: 'unknown' as const,
+                                    reason: truncatedReason,
+                                }
+                            if (inSaved && inSealed)
+                                return {
+                                    key,
+                                    state: 'unchanged' as const,
+                                    reason: null,
+                                }
+                            return {
+                                key,
+                                state: 'unknown' as const,
+                                reason: absentReason,
+                            }
+                        })
+                        unknownReason = status.truncated
+                            ? truncatedReason
+                            : keys.some((row) => row.state === 'unknown')
+                              ? 'Some saved keys are not reported by the sealed release or the runtime, so their state is unknown.'
+                              : null
+                    }
+
                     runtime = {
                         items,
                         environment: {
@@ -379,7 +576,9 @@ class ServiceHistoryServiceImpl {
                         },
                         needed: status.needed,
                         truncated: status.truncated,
-                        reason: status.reason,
+                        reason: driftReason,
+                        keys,
+                        unknownReason,
                     }
                 }
             }

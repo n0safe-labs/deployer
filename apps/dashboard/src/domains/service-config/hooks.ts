@@ -75,6 +75,25 @@ export function useRevisionDiff(serviceId: string, revisionId: string | null) {
     })
 }
 
+/**
+ * E07: what restoring this revision WOULD change — exact keys, field diff
+ * and skipped secrets — loaded before the confirm dialog may act. Idle
+ * until a revision is being restored.
+ */
+export function useRestorePreview(
+    serviceId: string,
+    revisionId: string | null
+) {
+    return useQuery({
+        ...serviceConfigEndpoints.restoreRevisionPreview.queryOptions({
+            input: {
+                params: { serviceId, revisionId: revisionId ?? '' },
+            },
+        }),
+        enabled: revisionId !== null,
+    })
+}
+
 export function useRestoreRevision(serviceId: string) {
     const qc = useQueryClient()
     const enhanced = wrapWithInvalidations(

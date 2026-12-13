@@ -17,6 +17,7 @@ import {
     ReadError,
     SegmentedControl,
     Select,
+    SkeletonCard,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
@@ -24,6 +25,7 @@ import {
 import { useDrift } from '@/domains/service-config/hooks'
 import {
     RUNTIME_DRIFT_KIND_LABEL,
+    groupRuntimeDriftKeys,
     runtimeEnvironmentKeys,
 } from '@/domains/service-config/model'
 import { useApplyEnvironmentChanges } from '@/domains/service-runtime/hooks'
@@ -133,6 +135,7 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
     const drift = useDrift(serviceId, environmentId)
     const repository = drift.data?.repository ?? []
     const runtime = drift.data?.runtime
+    const keyGroups = groupRuntimeDriftKeys(runtime?.keys)
     const affectedKeys = runtimeEnvironmentKeys(runtime?.items ?? [])
     const apply = useApplyEnvironmentChanges(serviceId)
     const [applying, setApplying] = useState(false)
@@ -218,7 +221,9 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                 footer={
                     runtime?.truncated ? (
                         <p className="text-muted-foreground text-sm">
-                            Only the first batch of differences is shown.
+                            Only the first batch of differences is shown. Keys
+                            the runtime does not report are shown as Unknown
+                            below, never as unchanged.
                         </p>
                     ) : undefined
                 }
@@ -265,6 +270,64 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                         )
                     }
                 />
+            </Panel>
+
+            <Panel
+                title="Environment keys: saved vs running"
+                description="Keys stored on this service, compared with the sealed release in force. Keys only the running release has are excluded unless the runtime reports them changed — those belong to the environment layer."
+                meta={
+                    runtime && !deniedRuntime
+                        ? String(runtime.keys.length)
+                        : undefined
+                }
+            >
+                {runtime?.unknownReason ? (
+                    <p className="text-muted-foreground border-border border-b px-4 py-3 text-sm">
+                        {runtime.unknownReason}
+                    </p>
+                ) : null}
+                {drift.isPending ? (
+                    <div className="p-4">
+                        <SkeletonCard lines={4} />
+                    </div>
+                ) : keyGroups.length === 0 ? (
+                    <EmptyState
+                        title="No stored environment keys"
+                        hint="This service stores no environment keys to compare with the running release."
+                    />
+                ) : (
+                    <div className="divide-border divide-y">
+                        {keyGroups.map((group) => (
+                            <section key={group.state} className="px-4 py-3">
+                                <h3 className="flex items-center gap-2 text-sm font-medium">
+                                    {group.label}
+                                    <Badge>{String(group.keys.length)}</Badge>
+                                </h3>
+                                <p className="text-muted-foreground mt-1 text-sm">
+                                    {group.hint}
+                                </p>
+                                <ul className="mt-2 space-y-1">
+                                    {group.keys.map((row) => (
+                                        <li
+                                            key={row.key}
+                                            className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+                                        >
+                                            <span className="font-mono text-sm break-all">
+                                                {row.key}
+                                            </span>
+                                            {row.state === 'unknown' &&
+                                            row.reason ? (
+                                                <span className="text-muted-foreground text-sm">
+                                                    {row.reason}
+                                                </span>
+                                            ) : null}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                    </div>
+                )}
             </Panel>
 
             <Panel

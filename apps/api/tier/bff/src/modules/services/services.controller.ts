@@ -333,6 +333,104 @@ export class ServicesController {
             })
     }
 
+    // `.env` dry-run import + bulk delete (E07 feature 3): passthrough to the
+    // project service, which owns the grammar, the comparison and the one
+    // transaction. Previews write nothing; apply/delete refuse whole.
+    @Implement(contract.previewVariablesImport)
+    previewVariablesImport() {
+        return procedure(contract.previewVariablesImport)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.variablesImport.preview({
+                    params: {
+                        serviceId: input.params.serviceId,
+                        environmentId: input.params.environmentId,
+                    },
+                    body: { text: input.body.text },
+                })
+            })
+    }
+
+    @Implement(contract.applyVariablesImport)
+    applyVariablesImport() {
+        return procedure(contract.applyVariablesImport)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const projects = yield* ProjectReadsPort
+                const { user } = context.auth.requireAuth()
+                const result =
+                    yield* projects.effect.service.variablesImport.apply({
+                        params: {
+                            serviceId: input.params.serviceId,
+                            environmentId: input.params.environmentId,
+                        },
+                        body: input.body,
+                    })
+                yield* recordServiceVariableChange({
+                    kind: 'update',
+                    serviceId: input.params.serviceId,
+                    method: 'POST',
+                    path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/import/apply`,
+                    actorUserId: user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
+                })
+                return result
+            })
+    }
+
+    @Implement(contract.previewVariableDelete)
+    previewVariableDelete() {
+        return procedure(contract.previewVariableDelete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.variablesImport.previewDelete(
+                    {
+                        params: {
+                            serviceId: input.params.serviceId,
+                            environmentId: input.params.environmentId,
+                        },
+                        body: input.body,
+                    }
+                )
+            })
+    }
+
+    @Implement(contract.deleteVariables)
+    deleteVariables() {
+        return procedure(contract.deleteVariables)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const projects = yield* ProjectReadsPort
+                const { user } = context.auth.requireAuth()
+                const result =
+                    yield* projects.effect.service.variablesImport.delete({
+                        params: {
+                            serviceId: input.params.serviceId,
+                            environmentId: input.params.environmentId,
+                        },
+                        body: input.body,
+                    })
+                for (const variableId of input.body.variableIds) {
+                    yield* recordServiceVariableChange({
+                        kind: 'delete',
+                        serviceId: input.params.serviceId,
+                        variableId,
+                        method: 'POST',
+                        path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/delete`,
+                        actorUserId: user.id,
+                        actorLabel: user.name.trim() || user.email || user.id,
+                    })
+                }
+                return result
+            })
+    }
+
     @Implement(contract.attachDomain)
     attachDomain() {
         return procedure(contract.attachDomain)
@@ -499,6 +597,20 @@ export class ServicesController {
             .effect(function* ({ input }) {
                 const history = yield* ServiceHistoryService
                 return yield* history.revisionDiff(
+                    input.params.serviceId,
+                    input.params.revisionId
+                )
+            })
+    }
+
+    @Implement(contract.restoreRevisionPreview)
+    restoreRevisionPreview() {
+        return procedure(contract.restoreRevisionPreview)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.restorePreview(
                     input.params.serviceId,
                     input.params.revisionId
                 )

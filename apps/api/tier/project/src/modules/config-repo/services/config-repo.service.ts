@@ -23,6 +23,7 @@ import {
     ConfigRevisionStore,
     type ConfigResourceType,
 } from '@/modules/config-history/repositories/config-history.repository'
+import { redactedPaths } from '@/modules/config-history/domain/config-snapshot'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
     diffManifest,
@@ -791,9 +792,94 @@ class ConfigRepoServiceImpl {
     }
 
     /**
+     * E07: what restoring a revision WOULD change, with no effects — the
+     * field-level diff from the CURRENT (latest) dashboard revision to the
+     * target, the exact keys it names, and the redacted paths it will skip.
+     * Computed only from `ConfigHistoryService.diff` and store reads; the
+     * config-history bundle surface is not edited. Git revisions are
+     * refused exactly as restore refuses them.
+     *
+     * Previewing a write is gated like the write: `admin` on the owning
+     * project, the same level restore itself requires.
+     */
+    restorePreview(input: { revisionId: string }, actor: ConfigRepoActor) {
+        return Effect.gen({ self: this }, function* () {
+            const preview = yield* this.previewRestore(input.revisionId)
+            const projectId = yield* this.projectOf(
+                preview.resourceType,
+                preview.resourceId
+            )
+            yield* assertProjectAccess(projectId, actor.userId, 'admin')
+            return preview
+        })
+    }
+
+    /**
+     * The preview data for one revision, after the dashboard/git refusal.
+     * Access is the caller's job (`restorePreview` and `restore` both gate
+     * on `admin` before using it).
+     */
+    private previewRestore(revisionId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* ConfigRevisionStore
+            const target = yield* store.findById(revisionId)
+            if (!target) {
+                return yield* Effect.fail(
+                    new ConfigRevisionMissing({ revisionId })
+                )
+            }
+            if (
+                !target.snapshot ||
+                !target.resourceType ||
+                !target.resourceId
+            ) {
+                return yield* Effect.fail(
+                    new ConfigRepoInvalid({
+                        reason: 'Only a dashboard revision can be restored; a git revision is rolled back by re-applying its commit',
+                    })
+                )
+            }
+
+            const latest = yield* store.latestFor(
+                target.resourceType,
+                target.resourceId
+            )
+            if (!latest) {
+                return yield* Effect.fail(
+                    new ConfigRepoInvalid({
+                        reason: 'No current dashboard revision exists to compare the restored revision against',
+                    })
+                )
+            }
+
+            const changes =
+                latest.id === target.id
+                    ? []
+                    : (yield* (yield* ConfigHistoryService).diff(
+                          latest.id,
+                          target.id
+                      )).changes
+            return {
+                targetRevisionId: target.id,
+                currentRevisionId: latest.id,
+                resourceType: target.resourceType,
+                resourceId: target.resourceId,
+                changes,
+                keys: changes.map((change) => ({
+                    key: change.path,
+                    kind: change.kind,
+                })),
+                skippedSecrets: redactedPaths(target.snapshot),
+            }
+        })
+    }
+
+    /**
      * Restore a dashboard revision. Restoring is a config WRITE, so it needs
      * `admin` on the owning project — the same level as the edit it undoes. The
      * ledger only ever appends: the target revision is not rewritten.
+     * The result states what changed (E07): the preview diff is taken BEFORE
+     * the write, so the keys named are the ones this restore actually made.
      */
     restore(input: { revisionId: string }, actor: ConfigRepoActor) {
         return Effect.gen({ self: this }, function* () {
@@ -818,8 +904,17 @@ class ConfigRepoServiceImpl {
             )
             yield* assertProjectAccess(projectId, actor.userId, 'admin')
 
+            const preview = yield* this.previewRestore(input.revisionId)
             const history = yield* ConfigHistoryService
-            return yield* history.restore(input.revisionId, actor.userId)
+            const restored = yield* history.restore(
+                input.revisionId,
+                actor.userId
+            )
+            return {
+                ...restored,
+                changes: preview.changes,
+                keys: preview.keys,
+            }
         })
     }
 

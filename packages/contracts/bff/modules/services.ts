@@ -4,6 +4,13 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { createPaginationMetaSchema } from '@deployer/orpc-utils/standard'
 import {
+    envImportApplyBodySchema,
+    envImportApplyOutputSchema,
+    envImportDeleteBodySchema,
+    envImportDeleteOutputSchema,
+    envImportDeletePreviewOutputSchema,
+    envImportPreviewOutputSchema,
+    envImportTextSchema,
     composeReviewApplyInputSchema,
     composeReviewPlanInputSchema,
     manifestChangeSchema,
@@ -224,6 +231,84 @@ export const serviceVariableRotateContract = serviceVariableWriteOps
             .body(projectVariableRotateInputSchema)
     )
     .output(projectAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * `.env` dry-run import + bulk delete (E07 feature 3). The project service
+ * owns the grammar, the comparison and the one transaction; the BFF only
+ * forwards. The preview outputs carry no value anywhere.
+ */
+const serviceVariablesImportPreviewOps = standard.zod(
+    envImportPreviewOutputSchema,
+    'servicesVariablesImportPreview'
+)
+export const bffPreviewVariablesImportContract =
+    serviceVariablesImportPreviewOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/import/preview`
+                )
+                .body(z.object({ text: envImportTextSchema }))
+        )
+        .output(envImportPreviewOutputSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+const serviceVariablesImportApplyOps = standard.zod(
+    envImportApplyOutputSchema,
+    'servicesVariablesImportApply'
+)
+export const bffApplyVariablesImportContract = serviceVariablesImportApplyOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/import/apply`
+            )
+            .body(envImportApplyBodySchema)
+    )
+    .output(envImportApplyOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceVariablesDeletePreviewOps = standard.zod(
+    envImportDeletePreviewOutputSchema,
+    'servicesVariablesDeletePreview'
+)
+export const bffPreviewVariableDeleteContract = serviceVariablesDeletePreviewOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/delete/preview`
+            )
+            .body(envImportDeleteBodySchema)
+    )
+    .output(envImportDeletePreviewOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceVariablesDeleteOps = standard.zod(
+    envImportDeleteOutputSchema,
+    'servicesVariablesDelete'
+)
+export const bffDeleteVariablesContract = serviceVariablesDeleteOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/delete`
+            )
+            .body(envImportDeleteBodySchema)
+    )
+    .output(envImportDeleteOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -525,6 +610,15 @@ export const serviceHistoryDiffSchema = z.object({
 })
 export type ServiceHistoryDiff = z.output<typeof serviceHistoryDiffSchema>
 
+/** One configuration path a restore changes, with how it changes. */
+export const serviceHistoryRestoreKeySchema = z.object({
+    key: z.string(),
+    kind: z.enum(['added', 'removed', 'changed']),
+})
+export type ServiceHistoryRestoreKey = z.output<
+    typeof serviceHistoryRestoreKeySchema
+>
+
 export const serviceHistoryRestoreSchema = z.object({
     /** The NEW revision the restore appended. */
     revisionId: z.uuid(),
@@ -532,8 +626,31 @@ export const serviceHistoryRestoreSchema = z.object({
     /** Paths left alone because the stored value is a secret. */
     skippedSecrets: z.array(z.string()),
     appliedAt: z.string(),
+    /** Field-level changes the restore made (additive, E07). */
+    changes: z.array(serviceHistoryChangeSchema),
+    /** The exact configuration keys that changed (additive, E07). */
+    keys: z.array(serviceHistoryRestoreKeySchema),
 })
 export type ServiceHistoryRestore = z.output<typeof serviceHistoryRestoreSchema>
+
+/**
+ * E07 restore preview: what restoring a revision WOULD change — the diff
+ * from the CURRENT revision, the exact keys, and the secrets that will be
+ * skipped. Computed before applying; the dashboard shows this first.
+ */
+export const serviceHistoryRestorePreviewSchema = z.object({
+    targetRevisionId: z.uuid(),
+    /** The current (latest) dashboard revision; null only if none exists. */
+    currentRevisionId: z.uuid().nullable(),
+    resourceType: z.enum(['project', 'service', 'environment']),
+    resourceId: z.uuid(),
+    changes: z.array(serviceHistoryChangeSchema),
+    keys: z.array(serviceHistoryRestoreKeySchema),
+    skippedSecrets: z.array(z.string()),
+})
+export type ServiceHistoryRestorePreview = z.output<
+    typeof serviceHistoryRestorePreviewSchema
+>
 
 /**
  * One repository drift row: the repository's declared config against the
@@ -587,6 +704,30 @@ export type ServiceRuntimeDriftItem = z.output<
     typeof serviceRuntimeDriftItemSchema
 >
 
+/**
+ * One stored environment key compared against what the deployment in force
+ * actually runs (E07). Values and hashes are NEVER included — the state is
+ * the answer: `added` (saved, absent from the sealed release), `removed`
+ * (in the sealed release, absent from the saved service keys, and reported
+ * changed by the runtime), `changed` (in both, reported changed),
+ * `unchanged` (in both, not reported changed), or `unknown` (the runtime
+ * does not report this key's state — no sealed manifest, `needed: null`, a
+ * truncated change list, or a failed lookup; never drawn as equal).
+ *
+ * Keys present only in the sealed release that the runtime does NOT report
+ * as changed are excluded: they belong to the environment layer, not to
+ * the keys stored on this service.
+ */
+export const serviceRuntimeDriftKeySchema = z.object({
+    key: z.string(),
+    state: z.enum(['added', 'removed', 'changed', 'unchanged', 'unknown']),
+    /** Why the state is `unknown`; null for a known state. */
+    reason: z.string().nullable(),
+})
+export type ServiceRuntimeDriftKey = z.output<
+    typeof serviceRuntimeDriftKeySchema
+>
+
 export const serviceRuntimeDriftSchema = z.object({
     items: z.array(serviceRuntimeDriftItemSchema),
     /** The environment the comparison used; null when none was selected. */
@@ -597,6 +738,14 @@ export const serviceRuntimeDriftSchema = z.object({
     truncated: z.boolean(),
     /** Why `needed` is what it is, or why there was nothing to compare. */
     reason: z.string().nullable(),
+    /** Per-key saved-vs-running states (E07); values/hashes never included. */
+    keys: z.array(serviceRuntimeDriftKeySchema),
+    /**
+     * Why any key (or the completeness of the list) is unknown: no sealed
+     * manifest, `needed: null`, lookup failure, or a truncated change list.
+     * Null only when every reported key's state is known and complete.
+     */
+    unknownReason: z.string().nullable(),
 })
 export type ServiceRuntimeDrift = z.output<typeof serviceRuntimeDriftSchema>
 
@@ -741,6 +890,26 @@ export const serviceHistoryRestoreContract = serviceRevisionRestoreOps
     .output(serviceHistoryRestoreSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+const serviceRevisionRestorePreviewOps = standard.zod(
+    serviceHistoryRestorePreviewSchema,
+    'serviceHistoryRestorePreview'
+)
+export const serviceHistoryRestorePreviewContract =
+    serviceRevisionRestorePreviewOps
+        .read({ idFieldName: 'revisionId', idSchema: z.uuid() })
+        .summary(
+            'Preview a revision restore: exact keys, field diff and skipped secrets (no effects)'
+        )
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/revisions/${p('revisionId', z.uuid())}/restore-preview`
+            )
+        )
+        .output(serviceHistoryRestorePreviewSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 const serviceDriftOps = standard.zod(
     serviceHistoryDriftSchema,
@@ -1089,6 +1258,10 @@ export const servicesContract = oc.router({
     updateVariable: serviceVariableUpdateContract,
     removeVariable: serviceVariableRemoveContract,
     rotateVariable: serviceVariableRotateContract,
+    previewVariablesImport: bffPreviewVariablesImportContract,
+    applyVariablesImport: bffApplyVariablesImportContract,
+    previewVariableDelete: bffPreviewVariableDeleteContract,
+    deleteVariables: bffDeleteVariablesContract,
     attachDomain: serviceAttachDomainContract,
     detachDomain: serviceDetachDomainContract,
     settings: bffServiceSettingsContract,
@@ -1103,6 +1276,7 @@ export const servicesContract = oc.router({
     historyRevisions: serviceHistoryRevisionsContract,
     revisionDiff: serviceHistoryRevisionDiffContract,
     restoreRevision: serviceHistoryRestoreContract,
+    restoreRevisionPreview: serviceHistoryRestorePreviewContract,
     historyDrift: serviceHistoryDriftContract,
     manifest: serviceHistoryManifestContract,
     previewManifest: serviceHistoryManifestPreviewContract,

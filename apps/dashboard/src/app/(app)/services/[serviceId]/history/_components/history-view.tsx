@@ -18,6 +18,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useRestorePreview,
     useRestoreRevision,
     useRevisionDiff,
     useRevisions,
@@ -115,6 +116,9 @@ function RevisionsTab({
     const revisions = useRevisions(serviceId)
     const restore = useRestoreRevision(serviceId)
     const [restoring, setRestoring] = useState<Revision | null>(null)
+    // E07: the restore is previewed first — exact keys, field diff and
+    // skipped secrets — and may only run once that preview has loaded.
+    const restorePreview = useRestorePreview(serviceId, restoring?.id ?? null)
     const [full, setFull] = useState(false)
     const list = revisions.data?.revisions ?? []
 
@@ -288,10 +292,102 @@ function RevisionsTab({
                 consequence="The Build and Runtime settings return to how they were in this revision, and a new revision is recorded. Running instances change on the next rollout."
                 confirmLabel="Restore this revision"
                 pending={restore.pending}
-                onConfirm={() =>
-                    restoring ? restore.mutateAsync(restoring.id) : undefined
-                }
-            />
+                onConfirm={async () => {
+                    // Never restore blind: without the loaded preview the
+                    // operator has not seen what changes, so stay open.
+                    if (!restoring || !restorePreview.data) {
+                        throw new Error(
+                            'The restore preview has not loaded yet.'
+                        )
+                    }
+                    await restore.mutateAsync(restoring.id)
+                }}
+            >
+                {restorePreview.isPending ? (
+                    <p>Loading exactly what this restore changes…</p>
+                ) : restorePreview.isError || !restorePreview.data ? (
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span>
+                            The restore preview could not be loaded, so nothing
+                            will be restored yet.
+                        </span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void restorePreview.refetch()}
+                        >
+                            Retry preview
+                        </Button>
+                    </span>
+                ) : (
+                    <span className="block space-y-3">
+                        <span className="block">
+                            This restore replaces the current revision (
+                            {restorePreview.data.currentRevisionId ?? 'none'})
+                            with revision {restorePreview.data.targetRevisionId}
+                            :
+                        </span>
+                        {restorePreview.data.keys.length === 0 ? (
+                            <span className="block">
+                                No configuration keys change — the current
+                                configuration already matches this revision.
+                            </span>
+                        ) : (
+                            <span className="block space-y-2">
+                                {(
+                                    [
+                                        ['added', 'Added'],
+                                        ['removed', 'Removed'],
+                                        ['changed', 'Changed'],
+                                    ] as const
+                                ).map(([kind, label]) => {
+                                    const group =
+                                        restorePreview.data.keys.filter(
+                                            (row) => row.kind === kind
+                                        )
+                                    return group.length === 0 ? null : (
+                                        <span key={kind} className="block">
+                                            <span className="font-medium">
+                                                {label} ({String(group.length)}
+                                                ):
+                                            </span>{' '}
+                                            <span className="font-mono break-all">
+                                                {group
+                                                    .map((row) => row.key)
+                                                    .join(', ')}
+                                            </span>
+                                        </span>
+                                    )
+                                })}
+                            </span>
+                        )}
+                        {restorePreview.data.changes.length > 0 ? (
+                            <DiffView
+                                lines={revisionDiffLines(
+                                    restorePreview.data.changes
+                                )}
+                                label="Field changes this restore will make"
+                                full
+                                maxHeight="14rem"
+                            />
+                        ) : null}
+                        {restorePreview.data.skippedSecrets.length > 0 ? (
+                            <span className="block">
+                                <span className="font-medium">
+                                    Not restored (secret values stay as they
+                                    are):
+                                </span>{' '}
+                                <span className="font-mono break-all">
+                                    {restorePreview.data.skippedSecrets.join(
+                                        ', '
+                                    )}
+                                </span>
+                            </span>
+                        ) : null}
+                    </span>
+                )}
+            </ConfirmDialog>
         </>
     )
 }

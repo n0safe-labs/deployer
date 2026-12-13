@@ -356,6 +356,14 @@ export const configRevisionDiffSchema = z.object({
 })
 export type ConfigRevisionDiff = z.infer<typeof configRevisionDiffSchema>
 
+/** One configuration path a restore changes, with how it changes. */
+export const configRestoreKeySchema = z.object({
+    /** Dotted/indexed snapshot path, e.g. `environmentVariables.FOO`. */
+    key: z.string(),
+    kind: z.enum(['added', 'removed', 'changed']),
+})
+export type ConfigRestoreKey = z.infer<typeof configRestoreKeySchema>
+
 export const configRevisionRestoreSchema = z.object({
     /** The NEW revision the restore appended. */
     revisionId: z.uuid(),
@@ -366,8 +374,39 @@ export const configRevisionRestoreSchema = z.object({
     /** Paths left at their current value because the stored value is a secret. */
     skippedSecrets: z.array(z.string()),
     appliedAt: z.string(),
+    /**
+     * Field-level changes the restore made (current revision → restored
+     * revision). Additive (E07): a restore states exactly what it changed.
+     */
+    changes: z.array(configRevisionDiffChangeSchema).default([]),
+    /** The exact configuration keys that changed, named by path. */
+    keys: z.array(configRestoreKeySchema).default([]),
 })
 export type ConfigRevisionRestore = z.infer<typeof configRevisionRestoreSchema>
+
+/**
+ * E07 restore preview: what restoring `targetRevisionId` WOULD change,
+ * computed from the CURRENT (latest) dashboard revision with no effects.
+ * `skippedSecrets` are the redacted paths the restore will leave at their
+ * live value. A git revision is refused, exactly as restore refuses it.
+ */
+export const configRevisionRestorePreviewSchema = z.object({
+    /** The revision the caller asked to restore. */
+    targetRevisionId: z.uuid(),
+    /** The current (latest) dashboard revision; null only if none exists. */
+    currentRevisionId: z.uuid().nullable(),
+    resourceType: configResourceTypeSchema,
+    resourceId: z.uuid(),
+    /** Field-level changes current → target, secrets redacted. */
+    changes: z.array(configRevisionDiffChangeSchema),
+    /** The exact configuration keys that will change. */
+    keys: z.array(configRestoreKeySchema),
+    /** Redacted paths that will not be restored (left at their live value). */
+    skippedSecrets: z.array(z.string()),
+})
+export type ConfigRevisionRestorePreview = z.infer<
+    typeof configRevisionRestorePreviewSchema
+>
 
 export const configManagedSchema = z.object({
     /** Fields the applied files own, per resource (the UI write lock). */
@@ -632,6 +671,21 @@ export const configRepoRestoreContract = restoreOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const restorePreviewOps = standard.zod(
+    configRevisionRestorePreviewSchema,
+    'configRevisionRestorePreview'
+)
+export const configRepoRestorePreviewContract = restorePreviewOps
+    .create()
+    .summary(
+        'Preview a dashboard revision restore: exact keys, field diff, skipped secrets (no effects)'
+    )
+    .path('/config-repo/restore/preview')
+    .input((b) => b.body(z.object({ revisionId: z.uuid() })))
+    .output(configRevisionRestorePreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const publishPreviewOps = standard.zod(
     configPublishPreviewSchema,
     'configPublishPreview'
@@ -696,6 +750,7 @@ export const configRepoContract = oc.router({
     revisions: configRepoRevisionsContract,
     diff: configRepoDiffContract,
     restore: configRepoRestoreContract,
+    restorePreview: configRepoRestorePreviewContract,
     managed: configRepoManagedContract,
     sync: configRepoSyncContract,
     publishPreview: configRepoPublishPreviewContract,

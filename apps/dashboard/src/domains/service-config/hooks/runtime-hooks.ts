@@ -308,6 +308,21 @@ export function useRestartService(
  * Resolve the configured image tag NOW and record the outcome. A changed tag queues a normal
  * deployment through the runtime; an unchanged or unsupported one records that status.
  */
+/**
+ * E10: the read-only image comparison — the configured tag resolved now
+ * against the deployment in force. No deployment is queued and no status is
+ * written by this read; `unknown` carries the runtime's reason verbatim.
+ */
+export function useRuntimeImageUpdate(serviceId: string) {
+    return useQuery({
+        ...serviceConfigEndpoints.runtimeImageUpdate.queryOptions({
+            input: { params: { serviceId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: serviceId !== '',
+    })
+}
+
 export function useCheckImageUpdate(serviceId: string) {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
