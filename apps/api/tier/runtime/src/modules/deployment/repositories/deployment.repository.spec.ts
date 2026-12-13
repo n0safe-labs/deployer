@@ -1,6 +1,7 @@
+import { Logger } from '@nestjs/common'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
     deploymentRollbacks,
@@ -23,6 +24,21 @@ vi.mock('../../../core/database/runtime-db', () => ({
     }),
 }))
 
+// Two sibling modules this repository imports carry PRE-EXISTING stale
+// relative paths (`../services/deployment-manifest`,
+// `../deployment-queue-concurrency` — both now subdirectories) that fail
+// module resolution before any test runs. They are not this spec's files to
+// fix, so they are stubbed at the seam the repository actually uses:
+// `sealDeploymentManifest` is never asserted here, and the rollback spec
+// reads the queue job back by `objectContaining` on the row's own fields,
+// which the identity mapping preserves.
+vi.mock('./deployment-manifest.repository', () => ({
+    sealDeploymentManifest: vi.fn(async () => undefined),
+}))
+vi.mock('../queue/repositories/deployment-queue.repository', () => ({
+    toQueueJob: (job: unknown) => job,
+}))
+
 import {
     DeploymentRepository,
     TERMINAL_DEPLOYMENT_STATUSES,
@@ -33,11 +49,41 @@ import {
 const dialect = new PgDialect()
 
 /**
- * A stand-in for the Drizzle handle: it records every `.where(...)` fragment and returns whatever rows
- * the test decides, so a guarded UPDATE can be asserted without a database.
+ * A stand-in for the Drizzle handle: it records every UPDATE `.where(...)`
+ * fragment and returns whatever rows the test decides, so a guarded UPDATE
+ * can be asserted without a database.
+ *
+ * The SELECT side is separate on purpose: since D05 the status writers read
+ * the pre-transition status under a row lock (`select().from().where()
+ * .for('update')`), and the lifecycle stamp resolves the service's project
+ * and name through `select()….limit(1)` reads. Neither may pollute the
+ * UPDATE fragment record the DEPLOY-018 assertions read, so the select chain
+ * has its own where and answers from `previousStatus` / `selectResults`.
  */
-function makeFakeDb(rows: unknown[]) {
+function makeFakeDb(
+    rows: unknown[],
+    options?: {
+        readonly previousStatus?: string | null
+        readonly selectResults?: unknown[][]
+    }
+) {
     const where: unknown[] = []
+    const selectResults = [...(options?.selectResults ?? [])]
+    const selectChain: Record<string, unknown> = {
+        from: () => selectChain,
+        where: () => selectChain,
+        for: () =>
+            Promise.resolve(
+                options?.previousStatus === null
+                    ? []
+                    : [
+                          {
+                              status: options?.previousStatus ?? 'queued',
+                          },
+                      ]
+            ),
+        limit: () => Promise.resolve(selectResults.shift() ?? []),
+    }
     const chain = {
         update: () => chain,
         set: () => chain,
@@ -48,6 +94,7 @@ function makeFakeDb(rows: unknown[]) {
         returning: () => Promise.resolve(rows),
         insert: () => chain,
         values: () => Promise.resolve(undefined),
+        select: () => selectChain,
     }
     return { db: chain, where }
 }
@@ -497,5 +544,217 @@ describe('DeploymentRepository — atomic rollback attempt', () => {
                 payload: jobPayload,
             })
         )
+    })
+})
+
+describe('DeploymentRepository — D05 lifecycle activity stamps', () => {
+    const DEPLOYMENT_ID = '11111111-1111-4111-8111-111111111111'
+    const SERVICE_ID = '22222222-2222-4222-8222-222222222222'
+    const PROJECT_ID = '33333333-3333-4333-8333-333333333333'
+
+    const deploymentRow = (status: string) => ({
+        id: DEPLOYMENT_ID,
+        serviceId: SERVICE_ID,
+        status,
+        environment: 'production',
+        environmentId: null,
+        sourceType: 'github',
+        sourceConfig: null,
+        releaseManifest: null,
+        metadata: null,
+        errorMessage: null,
+        buildStartedAt: null,
+        buildCompletedAt: null,
+        deployStartedAt: null,
+        deployCompletedAt: null,
+        createdAt: new Date('2026-12-08T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-08T10:05:00.000Z'),
+    })
+
+    function setup(options: {
+        readonly previousStatus: string | null
+        readonly updatedRows: unknown[]
+        readonly record?: ReturnType<typeof vi.fn>
+        readonly projectId?: string | null
+        readonly serviceName?: string | null
+    }) {
+        const record = options.record ?? vi.fn(() => Effect.void)
+        const fake = makeFakeDb(options.updatedRows, {
+            previousStatus: options.previousStatus,
+            // The stamp resolves project, then service name, in that order.
+            selectResults: [
+                options.projectId === null ? [] : [{ projectId: PROJECT_ID }],
+                options.serviceName === null ? [] : [{ name: 'checkout-api' }],
+            ],
+        })
+        tx.value = fake.db
+        const repository = new DeploymentRepository(
+            { db: fake.db } as never,
+            undefined,
+            { record } as never
+        )
+        return { repository, record }
+    }
+
+    beforeEach(() => {
+        tx.value = undefined
+    })
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    it('records deployment_started exactly once on the queued → building transition, as the system', async () => {
+        const { repository, record } = setup({
+            previousStatus: 'queued',
+            updatedRows: [deploymentRow('building')],
+        })
+
+        const updated = await repository.updateStatus(DEPLOYMENT_ID, 'building')
+
+        expect(updated?.status).toBe('building')
+        expect(record).toHaveBeenCalledTimes(1)
+        expect(record.mock.calls[0]?.[0]).toEqual({
+            projectId: PROJECT_ID,
+            actorKind: 'system',
+            kind: 'deployment_started',
+            resourceKind: 'deployment',
+            resourceId: DEPLOYMENT_ID,
+            resourceLabel: 'checkout-api',
+            href: `/releases/${DEPLOYMENT_ID}`,
+            detail: 'Deployment started: building',
+            metadata: {
+                deploymentId: DEPLOYMENT_ID,
+                status: 'building',
+                previousStatus: 'queued',
+                serviceId: SERVICE_ID,
+            },
+        })
+    })
+
+    it('records nothing on a repeated same-status write (the start already happened)', async () => {
+        const { repository, record } = setup({
+            previousStatus: 'building',
+            updatedRows: [deploymentRow('building')],
+        })
+
+        await repository.updateStatus(DEPLOYMENT_ID, 'building')
+
+        expect(record).not.toHaveBeenCalled()
+    })
+
+    it('records nothing for a move inside the not-started set', async () => {
+        const { repository, record } = setup({
+            previousStatus: 'pending',
+            updatedRows: [deploymentRow('queued')],
+        })
+
+        await repository.updateStatus(DEPLOYMENT_ID, 'queued')
+
+        expect(record).not.toHaveBeenCalled()
+    })
+
+    it('records deployment_finished exactly once on the transition into a terminal status', async () => {
+        const { repository, record } = setup({
+            previousStatus: 'deploying',
+            updatedRows: [deploymentRow('success')],
+        })
+
+        await repository.updateStatus(DEPLOYMENT_ID, 'success')
+
+        expect(record).toHaveBeenCalledTimes(1)
+        expect(record.mock.calls[0]?.[0]).toMatchObject({
+            kind: 'deployment_finished',
+            actorKind: 'system',
+            resourceKind: 'deployment',
+            resourceId: DEPLOYMENT_ID,
+            href: `/releases/${DEPLOYMENT_ID}`,
+            metadata: { status: 'success', previousStatus: 'deploying' },
+        })
+        expect(record.mock.calls[0]?.[0]).not.toHaveProperty('actorId')
+    })
+
+    it('records nothing when the guarded write is refused (0 rows)', async () => {
+        const { repository, record } = setup({
+            previousStatus: 'success',
+            updatedRows: [],
+        })
+
+        const updated = await repository.updateStatus(DEPLOYMENT_ID, 'failed')
+
+        expect(updated).toBeNull()
+        expect(record).not.toHaveBeenCalled()
+    })
+
+    it('stamps the happy-path transitions persistBuildArtifacts lands (building, then success)', async () => {
+        const started = setup({
+            previousStatus: 'queued',
+            updatedRows: [deploymentRow('building')],
+        })
+        await started.repository.persistBuildArtifacts(DEPLOYMENT_ID, {
+            status: 'building',
+            phase: 'building',
+        })
+        expect(started.record).toHaveBeenCalledTimes(1)
+        expect(started.record.mock.calls[0]?.[0]).toMatchObject({
+            kind: 'deployment_started',
+        })
+
+        const finished = setup({
+            previousStatus: 'deploying',
+            updatedRows: [deploymentRow('success')],
+        })
+        await finished.repository.persistBuildArtifacts(DEPLOYMENT_ID, {
+            status: 'success',
+            phase: 'active',
+        })
+        expect(finished.record).toHaveBeenCalledTimes(1)
+        expect(finished.record.mock.calls[0]?.[0]).toMatchObject({
+            kind: 'deployment_finished',
+            detail: 'Deployment finished: success',
+        })
+    })
+
+    it('swallows a recording failure with a warning and still returns the committed write', async () => {
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        const record = vi.fn(() => {
+            throw new Error('activity door is down')
+        })
+        const { repository } = setup({
+            previousStatus: 'queued',
+            updatedRows: [deploymentRow('building')],
+            record,
+        })
+
+        const updated = await repository.updateStatus(DEPLOYMENT_ID, 'building')
+
+        expect(updated?.status).toBe('building')
+        expect(record).toHaveBeenCalledTimes(1)
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(String(warn.mock.calls[0]?.[0])).toContain('deployment_started')
+        expect(String(warn.mock.calls[0]?.[0])).toContain(DEPLOYMENT_ID)
+        expect(String(warn.mock.calls[0]?.[0])).toContain(
+            'activity door is down'
+        )
+    })
+
+    it('skips the stamp (with a warning) when the service has no project to name', async () => {
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        const { repository, record } = setup({
+            previousStatus: 'queued',
+            updatedRows: [deploymentRow('building')],
+            projectId: null,
+        })
+
+        const updated = await repository.updateStatus(DEPLOYMENT_ID, 'building')
+
+        expect(updated?.status).toBe('building')
+        expect(record).not.toHaveBeenCalled()
+        expect(String(warn.mock.calls[0]?.[0])).toContain('deployment_started')
+        expect(String(warn.mock.calls[0]?.[0])).toContain(SERVICE_ID)
     })
 })

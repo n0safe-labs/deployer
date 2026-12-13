@@ -10,6 +10,10 @@ import {
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
@@ -57,6 +61,7 @@ import {
     type TraefikConfigRefresherShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
@@ -73,6 +78,7 @@ import { RunnerEnvPort } from '../runners/runners.ports'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deployment-trigger.source'
 
+import { ProjectActivityClient } from './activity/project-activity.client'
 import {
     BUILDER_STRATEGIES,
     BuilderRegistry,
@@ -248,13 +254,37 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentSettingsImpact,
             useClass: DeploymentSettingsImpact.live,
         },
+        // D05 §g: the project-tier activity door. The runtime stamps its
+        // deployment facts (`deployment_started`/`deployment_finished` in
+        // the repository, `release_created` in the release-set service) on
+        // the project feed through this client — signed system actor, no
+        // forged user. It captures the two global transports the app
+        // already provides (`ServiceClientModule`, `PlatformSecret`)
+        // exactly as `ApprovalGuard` does; the factories below thread it
+        // into their constructors, whose parameters stay optional so a
+        // repository built elsewhere records nothing rather than failing.
+        {
+            provide: ProjectActivityClient,
+            useFactory: (
+                services: ServiceClientShape,
+                secrets: PlatformSecretShape
+            ) => new ProjectActivityClient.live(services, secrets),
+            inject: [ServiceClient, PlatformSecret],
+        },
         {
             provide: DeploymentRepository,
             useFactory: (
                 database: GlobalDatabaseServiceShape,
-                logDrains: LogDrainDispatcher
-            ) => new DeploymentRepository(database, logDrains),
-            inject: [GlobalDatabaseService, LogDrainDispatcher],
+                logDrains: LogDrainDispatcher,
+                activityClient: Context.Service.Shape<
+                    typeof ProjectActivityClient
+                >
+            ) => new DeploymentRepository(database, logDrains, activityClient),
+            inject: [
+                GlobalDatabaseService,
+                LogDrainDispatcher,
+                ProjectActivityClient,
+            ],
         },
         // Outbound log drains: the store, the bounded dispatcher and the admin surface.
         // The dispatcher is a plain Nest provider with start/stop hooks; the repository
@@ -519,19 +549,24 @@ export class DeploymentDomainModule extends createModuleContext({
                 deploymentRuns: Context.Service.Shape<
                     typeof DeploymentRunRepository
                 >,
-                host: EffectHostShape
+                host: EffectHostShape,
+                activityClient: Context.Service.Shape<
+                    typeof ProjectActivityClient
+                >
             ) =>
                 new DeploymentReleaseSetService.live(
                     deployments,
                     deploymentRepository,
                     deploymentRuns,
-                    host
+                    host,
+                    activityClient
                 ),
             inject: [
                 DeploymentService,
                 DeploymentRepository,
                 DeploymentRunRepository,
                 EffectHost,
+                ProjectActivityClient,
             ],
         },
         // What the queue, event and stream services need from the not-yet-migrated deployment core: ports bound

@@ -11,6 +11,8 @@ import {
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 
+import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
@@ -29,12 +31,12 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../domain/project/project.errors'
+import { ProjectStore } from '../../repositories/project.repository'
 
 import { ProjectServiceImpl } from './project.service'
 
-import type { ProjectStoreShape } from '../repositories/project.repository'
+import type { ProjectStoreShape } from '../../repositories/project.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { [K in keyof T]: Fn }
@@ -125,6 +127,7 @@ describe('ProjectService', () => {
     let events: Fakes<ProjectEventServiceShape>
     let core: Fakes<CoreEventSyncShape>
     let configuration: Fakes<RuntimeConfigurationAccessorShape>
+    let recorder: { record: Fn }
 
     type Deps =
         | ProjectDb
@@ -136,6 +139,8 @@ describe('ProjectService', () => {
         | RuntimeConfigurationAccessor
         | DatabasePort
         | ApprovalGuard
+        | ActivityRecorder
+        | ActivityStore
 
     /** Run a use case against the fakes, as the module's Effect context would. */
     const run = <A, E>(effect: Effect.Effect<A, E, Deps>) =>
@@ -169,7 +174,14 @@ describe('ProjectService', () => {
                 // Approval enforcement has its own spec; these use cases run as a caller who holds the capability.
                 Effect.provideService(ApprovalGuard, {
                     require: () => Effect.void,
-                } as unknown as ApprovalGuard['Service'])
+                } as unknown as ApprovalGuard['Service']),
+                // The activity recorder is faked like the comments spec's: the
+                // feed write is asserted, the row itself is the recorder's spec.
+                Effect.provideService(
+                    ActivityRecorder,
+                    recorder as unknown as ActivityRecorder['Service']
+                ),
+                Effect.provideService(ActivityStore, {} as never)
             )
         )
 
@@ -249,6 +261,10 @@ describe('ProjectService', () => {
             resolveStrict: vi.fn(),
             projectConfigFromSettings: vi.fn(),
             serviceConfigFromRecord: vi.fn(),
+        }
+
+        recorder = {
+            record: vi.fn(() => Effect.succeed({ id: 'activity-1' })),
         }
 
         service = new ProjectServiceImpl()
@@ -609,6 +625,95 @@ describe('ProjectService', () => {
             )
 
             expect(result.inviteId).toBe('collab-1')
+        })
+
+        /** D05 §(g): a real grant stamps exactly one `member_added` feed row. */
+        it('records member_added exactly once, with the granted role and the inviter as actor', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject)) // owner
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.createCollaborator.mockReturnValue(
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
+            )
+
+            await run(
+                service.inviteCollaborator('proj-1', 'user-1', {
+                    email: 'other@example.com',
+                    role: 'deployer',
+                })
+            )
+
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+            expect(recorder.record).toHaveBeenCalledWith({
+                kind: 'member_added',
+                resourceKind: 'project',
+                resourceId: 'proj-1',
+                href: '/projects/proj-1',
+                projectId: 'proj-1',
+                actorKind: 'user',
+                actorId: 'user-1',
+                detail: 'other@example.com joined as deployer',
+                metadata: { userId: 'user-2', role: 'deployer' },
+            })
+        })
+
+        /** No membership was added on the already-member refusal: no feed row. */
+        it('does not record member_added when the user is already a collaborator', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(mockCollaborator)
+            )
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(recorder.record).not.toHaveBeenCalled()
+        })
+
+        /** The atomic-insert duplicate loser added no membership: no feed row. */
+        it('does not record member_added when the atomic insert reports a duplicate', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.createCollaborator.mockReturnValue(
+                Effect.succeed({ ok: false, reason: 'duplicate' })
+            )
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(recorder.record).not.toHaveBeenCalled()
+        })
+
+        /** The feed write is a consequence of the grant, never a condition of it. */
+        it('still completes the invite when recording member_added fails', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject)) // owner
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.createCollaborator.mockReturnValue(
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
+            )
+            recorder.record.mockReturnValue(
+                Effect.fail(new Error('feed unavailable'))
+            )
+
+            const result = await run(
+                service.inviteCollaborator('proj-1', 'user-1', {
+                    email: 'other@example.com',
+                    role: 'deployer',
+                })
+            )
+
+            expect(result.inviteId).toBe('collab-1')
+            expect(recorder.record).toHaveBeenCalledTimes(1)
         })
 
         it('refuses to invite the project owner as a collaborator', async () => {

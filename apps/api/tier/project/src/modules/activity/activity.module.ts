@@ -1,4 +1,4 @@
-import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
+import { createGlobalModule, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
 import { ProjectDomainModule } from '@/modules/project/project.module'
@@ -20,7 +20,7 @@ import { ActivityService } from './services/activity.service'
  * The recorder is exported so owning services stamp their facts through the
  * one writer door; comments import this module for `comment_posted`.
  */
-export class ActivityDomainModule extends createModuleContext(
+export class ActivityDomainModule extends createGlobalModule(
     {
         imports: [DatabaseModule, ProjectDomainModule],
         controllers: [ActivityController],

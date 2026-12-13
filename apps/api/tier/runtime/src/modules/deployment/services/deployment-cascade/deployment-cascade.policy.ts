@@ -1,4 +1,4 @@
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
  * DEPLOY-080: a cascaded deploy respects the PERSISTED dependency graph (`service_dependencies`),

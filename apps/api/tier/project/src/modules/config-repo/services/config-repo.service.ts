@@ -18,6 +18,7 @@ import type {
 } from '@deployer/project-contracts'
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
 
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import {
     ConfigRevisionStore,
     type ConfigResourceType,
@@ -455,7 +456,7 @@ class ConfigRepoServiceImpl {
                 }
             }
 
-            return yield* this.write(
+            const result = yield* this.write(
                 loaded,
                 {
                     expectedPlanHash: input.planHash,
@@ -466,6 +467,51 @@ class ConfigRepoServiceImpl {
                 info,
                 trust
             )
+
+            // D05 §(g): one `config_applied` feed row per project this apply
+            // actually changed. The set is enumerable from what the write
+            // transaction returned (`result.projects` carries the real row ids,
+            // including freshly created projects) — no speculative fan-out. A
+            // project whose only "change" is the lock rewrite (`noop`) is not
+            // claimed as affected. The idempotent re-apply above returned
+            // before this point, so a re-applied commit records nothing twice.
+            // Recording is best-effort per project: a feed failure must not
+            // un-apply a committed config (mirrors the `comment_posted` and
+            // `member_added` precedents). Rollback shares `write()` but is not
+            // recorded here: it is a distinct operation with its own result.
+            yield* Effect.forEach(
+                result.projects.filter((project) =>
+                    project.applied.some((change) => change.entity !== 'lock')
+                ),
+                (project) =>
+                    Effect.gen(function* () {
+                        const recorder = yield* ActivityRecorder
+                        yield* recorder.record({
+                            projectId: project.projectId,
+                            actorId: input.actor.userId,
+                            actorKind: 'user',
+                            kind: 'config_applied',
+                            resourceKind: 'project',
+                            resourceId: project.projectId,
+                            href: `/projects/${project.projectId}`,
+                            detail: `Config applied from commit ${input.commit.slice(0, 12)}`,
+                            metadata: {
+                                commit: input.commit,
+                                planHash: result.planHash,
+                                revisionId: result.revisionId,
+                            },
+                        })
+                    }).pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `config_applied activity for project ${project.projectId} could not be recorded: ${String(cause)}`
+                            )
+                        )
+                    ),
+                { discard: true }
+            )
+
+            return result
         })
     }
 

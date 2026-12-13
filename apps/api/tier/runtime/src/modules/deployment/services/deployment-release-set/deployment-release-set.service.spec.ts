@@ -6,14 +6,14 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
+} from '../../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-deployment-run.repository'
 
 import { DeploymentReleaseSetService } from './deployment-release-set.service'
 
-import type { DeploymentServiceShape } from './deployment.service'
-import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
+import type { DeploymentRunRepositoryRequirements } from '../../repositories/deployment-run.repository'
 
 const OWNER = 'user-1'
 const PROJECT = 'project-1'
@@ -73,6 +73,9 @@ function setup(options?: {
     readonly projects?: Record<string, string>
     readonly dependencies?: Record<string, Dependency[]>
     readonly deployCascade?: ReturnType<typeof vi.fn>
+    readonly activityClient?: {
+        readonly record: ReturnType<typeof vi.fn>
+    }
 }) {
     const repository = {
         getServiceProjectId: vi.fn((serviceId: string) =>
@@ -102,7 +105,8 @@ function setup(options?: {
         deployments as unknown as DeploymentServiceShape,
         repository as never,
         runs,
-        host
+        host,
+        options?.activityClient as never
     )
     return { service, deployments, repository, runs }
 }
@@ -377,6 +381,97 @@ describe('DeploymentReleaseSetService', () => {
         const run = await runLedger(runs.findRun(created.releaseSetId))
         expect(run?.status).toBe('succeeded')
         expect(run?.error).toBeNull()
+    })
+
+    it('records release_created exactly once for a created set, as the system', async () => {
+        const record = vi.fn((_input: Record<string, unknown>) => Effect.void)
+        const { service } = setup({ activityClient: { record } })
+
+        const result = await Effect.runPromise(
+            service.create(
+                { serviceIds: ['web'], environment: 'production' },
+                OWNER,
+                null
+            )
+        )
+
+        expect(record).toHaveBeenCalledTimes(1)
+        expect(record.mock.calls[0]?.[0]).toEqual({
+            projectId: PROJECT,
+            actorKind: 'system',
+            kind: 'release_created',
+            resourceKind: 'release',
+            resourceId: result.releaseSetId,
+            resourceLabel: 'Release set in production',
+            href: `/releases/sets/${result.releaseSetId}`,
+            detail: 'Release set created in production for 1 requested service(s)',
+            metadata: {
+                releaseSetId: result.releaseSetId,
+                environment: 'production',
+                serviceIds: ['web'],
+                serviceCount: 1,
+            },
+        })
+        expect(record.mock.calls[0]?.[0]).not.toHaveProperty('actorId')
+    })
+
+    it('does not record release_created again on an idempotent replay', async () => {
+        const record = vi.fn((_input: Record<string, unknown>) => Effect.void)
+        const { service } = setup({ activityClient: { record } })
+        const input = {
+            serviceIds: ['web'],
+            environment: 'production',
+            idempotencyKey: 'release-set-key-activity',
+        }
+
+        const first = await Effect.runPromise(
+            service.create(input, OWNER, null)
+        )
+        const second = await Effect.runPromise(
+            service.create(input, OWNER, null)
+        )
+
+        expect(second.releaseSetId).toBe(first.releaseSetId)
+        expect(record).toHaveBeenCalledTimes(1)
+    })
+
+    it('records nothing when the trigger fails, and the failure still reaches the caller', async () => {
+        const record = vi.fn(() => Effect.void)
+        const { service } = setup({
+            activityClient: { record },
+            deployCascade: vi.fn(() =>
+                Effect.fail(new Error('cascade refused'))
+            ),
+        })
+
+        await expect(
+            Effect.runPromise(
+                service.create(
+                    { serviceIds: ['web'], environment: 'production' },
+                    OWNER,
+                    null
+                )
+            )
+        ).rejects.toThrow(/cascade refused/)
+        expect(record).not.toHaveBeenCalled()
+    })
+
+    it('creates the set even when recording release_created fails', async () => {
+        const record = vi.fn(() => {
+            throw new Error('activity door is down')
+        })
+        const { service } = setup({ activityClient: { record } })
+
+        const result = await Effect.runPromise(
+            service.create(
+                { serviceIds: ['web'], environment: 'production' },
+                OWNER,
+                null
+            )
+        )
+
+        expect(result.releaseSetId).toBeTruthy()
+        expect(record).toHaveBeenCalledTimes(1)
     })
 
     it('keeps a set listed as running when its member read fails', async () => {

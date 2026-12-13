@@ -21,6 +21,7 @@ import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.g
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service'
 
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { recordConfigRevision } from '@/modules/config-history/record'
 
 import type { DatabasePort } from '@project/core/database/database.port'
@@ -29,39 +30,39 @@ import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-config
 import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
-import { readManifestLockFromMetadata } from '../domain/managed'
+import { readManifestLockFromMetadata } from '../../domain/managed'
 import {
     checkProjectCreation,
     checkSeatAllocation,
     collaboratorSeatLimit,
-} from '../domain/plan.policy'
-import { projectRules } from '../domain/project.entity'
+} from '../../domain/plan/plan.policy'
+import { projectRules } from '../../domain/project/project.entity'
 import {
     ResourceNotFound,
     ProjectConflict,
     ProjectEntitlementExceeded,
     ProjectForbidden,
     ProjectInvalid,
-} from '../domain/project.errors'
-import { configurationRule, rule } from '../project-effects'
+} from '../../domain/project/project.errors'
+import { configurationRule, rule } from '../../project-effects'
 import {
     environmentSlug,
     ProjectStore,
-} from '../repositories/project.repository'
+} from '../../repositories/project.repository'
 
 import {
     describeEnvironmentConfigIssues,
     environmentRulesIssues,
     serviceEnvironmentLinkIssues,
-} from './environment-config-validation'
+} from '../environment-config-validation/environment-config-validation'
 import {
     assertProjectAccess,
     assertProjectAccessWithRole,
-} from './project-access'
+} from '../project-access'
 import {
     streamProjectEvents,
     type SequencedProjectEvent,
-} from './project-stream'
+} from '../project-stream'
 
 import type {
     EnvironmentCreateInput,
@@ -70,7 +71,7 @@ import type {
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
-} from '../repositories/project.repository.types'
+} from '../../repositories/project.repository.types'
 
 // ---------------------------------------------------------------------------
 // Typed settings stored in project.settings JSONB
@@ -668,6 +669,35 @@ export class ProjectServiceImpl {
                     role,
                     timestamp: new Date().toISOString(),
                 }
+            )
+
+            // The feed entry is a consequence of the grant, not a condition of
+            // it — and only this point is reachable when a membership was
+            // actually added: the already-member refusal above and the atomic
+            // insert's duplicate/limit/missing outcomes all fail earlier, so a
+            // re-invite records nothing. The recorder is obtained inside the
+            // guarded effect so even a missing service degrades to a warning
+            // instead of failing an invite that already succeeded (mirrors the
+            // `comment_posted` precedent in comments.service.ts).
+            yield* Effect.gen(function* () {
+                const recorder = yield* ActivityRecorder
+                yield* recorder.record({
+                    kind: 'member_added',
+                    resourceKind: 'project',
+                    resourceId: projectId,
+                    href: `/projects/${projectId}`,
+                    projectId,
+                    actorKind: 'user',
+                    actorId: requesterId,
+                    detail: `${targetUser.email} joined as ${role}`,
+                    metadata: { userId: targetUser.id, role },
+                })
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `member_added activity for project ${projectId} could not be recorded: ${String(cause)}`
+                    )
+                )
             )
 
             return {

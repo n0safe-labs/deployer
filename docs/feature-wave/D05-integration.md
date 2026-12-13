@@ -5,8 +5,10 @@ snippet below is copied from a pattern inspected in this worktree; line
 numbers were re-grepped at the time of writing and are marked `~` where a
 neighbouring bundle may drift them. Nothing here was edited by the
 dashboard lane: schema barrel, table ownership, contract barrels, app
-modules, attention vocabularies, inbox queue, owned writers, dashboard
-shell/nav, route registry and i18n catalogue are all primary-owned.
+modules, attention vocabularies, inbox queue, dashboard shell/nav, route
+registry and i18n catalogue are all primary-owned. The §(g) owned writers
+have since landed in code by the follow-up workers (status per kind in
+§(g)); their module wiring remains primary-owned.
 
 ## What this lane shipped (no wiring needed)
 
@@ -279,23 +281,114 @@ Record inside the owning generator:
 yield * (yield * ActivityRecorder).record({/* ProjectActivityRecordInput */})
 ```
 
-Anchors re-grepped in this worktree (paths corrected from the brief):
+All writers are **best-effort**: each warn-logs the kind + projectId on
+recording failure and never fails the owning operation, and all of them
+go through `ActivityRecorder` / `activity.record` only — there is no
+second feed-insert path.
 
-| Kind                                         | Anchor                                                                                                                                                                                                                    | Line        |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `service_created`                            | `apps/api/tier/project/src/modules/service/services/service/service.service.ts`, `createService` (~L951), after `events.emitEffect('serviceCreated', …)`                                                                  | emit ~L1086 |
-| `service_deleted`                            | same file, `deleteService` (~L1492), after the cascade `serviceDeleted` emits                                                                                                                                             | emit ~L1567 |
-| `member_added`                               | `apps/api/tier/project/src/modules/project/services/project/project.service.ts`, `inviteCollaborator` (~L543), after `events.emitEffect('projectCollaboratorInvited', …)`; detail `${targetUser.email} joined as ${role}` | emit ~L662  |
-| `config_applied`                             | `apps/api/tier/project/src/modules/config-repo/services/config-repo.service.ts`, `apply` (~L394) — platform-wide today; per-project fan-out is the primary's decision                                                     | ~L394       |
-| `deployment_started` / `deployment_finished` | **runtime tier**: `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.ts`, `updateStatus` (~L2008), via the project tier's `activity.record` HTTP door with a system actor                   | ~L2008      |
-| `release_created`                            | **runtime tier**: `apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set/deployment-release-set.service.ts`, run creation (~L382)                                                                  | ~L382       |
+Anchors re-grepped in this worktree (paths corrected from the brief);
+all rows below are test-proven in code:
 
-**None of these writers is live yet.** Until the primary lands them, the
-feed contains only `comment_posted` rows (wired in the comments service);
-the dashboard renders that honestly as an empty feed, never fabricated
-rows. Runtime-tier rows must be recorded with `actorKind: 'system'`
-(the cross-tier door carries no user session); user-attributed deployment
-facts belong to a future impersonation decision, not a forged `actorId`.
+| Kind                                         | Anchor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Line                                | Status                                                  |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------- |
+| `service_created`                            | `apps/api/tier/project/src/modules/service/services/service/service.service.ts`, `createService` after the `serviceCreated` emit, payload `{projectId: created.projectId, actorId: requesterId, actorKind: 'user', kind: 'service_created', resourceKind: 'service', resourceId: created.id, resourceLabel: created.name, href: \`/services/${created.id}\`}`                                                                                                                                                                                                                                                                                                                                                                             | stamp ~L1157                        | **LIVE-IN-CODE** — pending wiring §(g).1                |
+| `service_deleted`                            | same file, `deleteService` cascade loop, one row per deleted service row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | ~L1649                              | **LIVE-IN-CODE** — pending wiring §(g).1                |
+| `member_added`                               | `apps/api/tier/project/src/modules/project/services/project/project.service.ts`, `inviteCollaborator` after `events.emitEffect('projectCollaboratorInvited', …)`; payload `{kind: 'member_added', resourceKind: 'project', resourceId: projectId, href: \`/projects/${projectId}\`, projectId, actorKind: 'user', actorId: requesterId, detail: \`${targetUser.email} joined as ${role}\`, metadata: {userId: targetUser.id, role}}` — recorded only on the path where the atomic insert actually added the membership (already-member and duplicate/limit losers record nothing)                                                                                                                                                         | block ~L674–703                     | **LIVE-IN-CODE** — pending wiring §(g).2                |
+| `config_applied`                             | `apps/api/tier/project/src/modules/config-repo/services/config-repo.service.ts`, `apply` after `write()` returns; one row per project with non-lock applied changes, taken from the write transaction's returned `result.projects` (real row ids, incl. freshly created projects); payload `{projectId, actorId: input.actor.userId, actorKind: 'user', kind: 'config_applied', resourceKind: 'project', resourceId: projectId, href: \`/projects/${projectId}\`, detail: \`Config applied from commit ${commit.slice(0, 12)}\`, metadata: {commit, planHash, revisionId}}`. The idempotent re-apply early return and `rollback`(which shares`write()`) record nothing                                                                    | write ~L459, stamp ~L482            | **LIVE-IN-CODE** — pending wiring §(g).3                |
+| `deployment_started` / `deployment_finished` | **runtime tier**: `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.ts` — locking pre-read + stamp helper `recordDeploymentLifecycleActivity`, called after commit from `updateStatus` **and** `persistBuildArtifacts` (deviation from the original anchor: the execution workflow lands building/deploying/success via `persistBuildArtifacts`). System actor via the new `ProjectActivityClient` (`activity/project-activity.client.ts`, signed claim, flat `POST /activity` body): `agentKind: 'system'`, **no `actorId`**; `projectId` resolved via the service row (the deployments table has no `projectId` column); `href: /releases/<deploymentId>`; terminal set = `TERMINAL_DEPLOYMENT_STATUSES` | helper ~L508, calls ~L2217 / ~L2703 | **LIVE** (runtime; needs no project-tier module wiring) |
+| `release_created`                            | **runtime tier**: `apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set/deployment-release-set.service.ts`, run creation; `href: /releases/sets/<releaseSetId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | ~L514–562                           | **LIVE** (runtime)                                      |
+
+**Writers landed; project-tier rows record only once the wiring below
+lands.** Until then the three project-tier writers warn-log and skip
+(the feed legitimately lacks those rows — never fabricated), while the
+runtime kinds and `comment_posted` record normally. Runtime-tier rows
+are recorded with a system actor (the cross-tier door carries no user
+session); user-attributed deployment facts belong to a future
+impersonation decision, not a forged `actorId`.
+
+### (g).1 `ServiceDomainModule` does not import `ActivityDomainModule` — PENDING PRIMARY
+
+`ServiceDomainModule` (`…/service/service.module.ts`, imports ~L67–75)
+does not import `ActivityDomainModule`, so `ActivityRecorder` is absent
+from that module's Effect scope and the service writers degrade-warn
+(the `serviceOption` pattern). One line each:
+
+```ts
+// apps/api/tier/project/src/modules/service/service.module.ts — with the other @/ imports (~L20)
+import { ActivityDomainModule } from '@/modules/activity/activity.module'
+```
+
+```ts
+// same file, imports array (after ConfigHistoryModule, ~L74)
+        imports: [
+            // …
+            ConfigHistoryModule,
+            ActivityDomainModule,
+        ],
+```
+
+### (g).2 `ProjectDomainModule` scope lacks the recorder — PENDING PRIMARY
+
+`ProjectDomainModule` (`…/project/project.module.ts`, imports ~L79–87)
+does not import `ActivityDomainModule`, so `member_added`
+warn-degrades in production until wired. A plain reverse import is
+circular: `ActivityDomainModule` already imports
+`ProjectDomainModule` (for `ProjectStore`/`ProjectDb`). Recommended
+non-circular fix — make the activity module global (the tier precedent
+is `DatabasePortModule`, already `createGlobalModule` in
+`…/project/src/core/database/database.module.ts`; `EffectRuntime`
+adds every global module's exports to each controller's scope):
+
+```ts
+// apps/api/tier/project/src/modules/activity/activity.module.ts L1 (was createModuleContext)
+import { createGlobalModule, effectHostProvider } from '@deployer/nest-effect'
+```
+
+```ts
+// same file, L23 — metadata and exports ([ActivityStore, ActivityRecorder, ActivityService]) unchanged
+export class ActivityDomainModule extends createGlobalModule(
+```
+
+If the type audit still flags `ProjectController`, also declare the two
+services on the owning module (`…/project/project.module.ts` ~L203–204,
+currently `DatabasePort, ApprovalGuard`):
+
+```ts
+    DatabasePort,
+    ApprovalGuard,
+    ActivityRecorder,
+    ActivityStore
+) {}
+```
+
+Rejected alternatives: duplicating the recorder+store providers inside
+`ProjectDomainModule` (two registrations of the one writer door) and a
+Nest `forwardRef` cycle (the `createModuleContext` metadata typing is
+not built for it). **Not done** — primary to land and re-run the audit.
+
+### (g).3 `ConfigRepoModule` needs the activity import — PENDING PRIMARY
+
+Non-circular (`ActivityDomainModule` imports only `DatabaseModule` +
+`ProjectDomainModule`). In
+`…/config-repo/config-repo.module.ts`:
+
+```ts
+// with the other @/ imports (~L5)
+import { ActivityDomainModule } from '@/modules/activity/activity.module'
+```
+
+```ts
+// imports array (after ConfigHistoryModule, ~L30)
+        imports: [
+            // …
+            ConfigHistoryModule,
+            ActivityDomainModule,
+        ],
+```
+
+Also in the tree already (uncommitted, one line, outside the writer
+owners' files): `deployment-cascade.policy.ts` had a stale import path
+fixed by W3 — primary to keep/fold it into the integration commit.
 
 ## (h) Project-tier neighbour import breakage at HEAD
 
@@ -400,8 +493,11 @@ Degraded paths, all rendered honestly (never fabricated):
 - **History of a soft-deleted comment** answers 404; the dashboard only
   offers history on live rows (`editedAt !== null`), and a delete
   invalidates the history key.
-- **Missing writers** (§g): until they land, deployment/service/member/
-  config kinds are legitimately absent from the feed.
+- **Writers** (§g): every kind now has a writer in code (runtime kinds
+  live; project-tier kinds live-in-code). Until the primary lands the
+  §(g).1–3 module wiring, those project-tier writers warn-log and skip,
+  so service/member/config kinds are legitimately absent from the feed
+  — never fabricated rows.
 
 ## Validation (this lane)
 

@@ -2,6 +2,7 @@ import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
+import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
@@ -28,6 +29,7 @@ export class ConfigRepoModule extends createModuleContext(
             EnvModule,
             ProjectDomainModule,
             ConfigHistoryModule,
+            ActivityDomainModule,
         ],
         controllers: [ConfigRepoController],
         providers: [

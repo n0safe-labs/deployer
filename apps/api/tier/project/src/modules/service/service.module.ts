@@ -17,6 +17,7 @@ import { EventsModule } from '@deployer/shared/core/modules/events/events.module
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
+import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ProjectTransferController } from '@/modules/project-transfer/project-transfer.controller'
@@ -72,6 +73,7 @@ export class ServiceDomainModule extends createModuleContext(
             CoreDomainModule,
             ProjectDomainModule,
             ConfigHistoryModule,
+            ActivityDomainModule,
         ],
         controllers: [ServiceController, ProjectTransferController],
         providers: [

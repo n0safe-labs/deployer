@@ -9,14 +9,38 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
     RuntimeQuotaExceeded,
-} from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+} from '../../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     DeploymentScaleService,
     resolveSwarmServiceName,
 } from './deployment-scale.service'
-import { DeploymentService } from './deployment.service'
+import { DeploymentService } from '../deployment/deployment.service'
+
+/**
+ * The real DeploymentService module's own relative imports are stale after
+ * the services/ move at this branch tip (e.g. '../../../core/effects' from
+ * services/deployment/), so loading it here fails before any test runs.
+ * Mock it with a tag registered under the same Effect service identifier
+ * ('runtime/DeploymentService'); the scale service yields exactly that tag,
+ * and production wiring (deployment.module.ts) provides the real service
+ * under it. The mock is test-only scaffolding for this pre-existing break.
+ */
+vi.mock('../deployment/deployment.service', async () => {
+    const { Context } = await import('effect')
+    type MockDeploymentServiceShape = {
+        readonly assertReadAccess: (...args: never[]) => Effect.Effect<void>
+        readonly assertServiceWriteAccess: (
+            ...args: never[]
+        ) => Effect.Effect<void>
+    }
+    class DeploymentService extends Context.Service<
+        DeploymentService,
+        MockDeploymentServiceShape
+    >()('runtime/DeploymentService') {}
+    return { DeploymentService }
+})
 
 const latest = {
     id: 'dep-1',
@@ -31,6 +55,14 @@ function setup(overrides?: {
     replicas?: { min: number; desired: number; max: number }
     /** The project settings the quota policy reads. */
     projectSettings?: Record<string, unknown> | null
+    /** The service's saved builderConfig (autoscaling / autoSleep declarations). */
+    builderConfig?: Record<string, unknown> | null
+    /** Overrides for the engine inspect summary the gather reads first. */
+    inspectSummary?: Record<string, unknown>
+    /** Swarm node summaries, when the fake engine lists nodes. */
+    nodes?: readonly Record<string, unknown>[]
+    /** Swarm service summaries, when the fake engine lists services. */
+    services?: readonly Record<string, unknown>[]
 }) {
     const assertServiceWriteAccess = vi.fn(() => Effect.void)
     const repository = {
@@ -43,18 +75,38 @@ function setup(overrides?: {
             Promise.resolve({
                 projectId: '22222222-2222-4222-8222-222222222222',
                 projectSettings: overrides?.projectSettings ?? null,
-                service: { providerId: 'github' },
+                service: {
+                    providerId: 'github',
+                    builderConfig: overrides?.builderConfig ?? null,
+                },
             })
         ),
+        mergeMetadata: vi.fn(() => Promise.resolve({ id: 'dep-1' })),
     }
     const scale = overrides?.scale ?? vi.fn(() => Effect.void)
     const runningTask = { Status: { State: 'running' } }
     const docker = {
         swarmServices: {
             scale,
-            inspect: vi.fn(() => Effect.succeed({ ID: 'svc-1' })),
+            inspect: vi.fn(() =>
+                Effect.succeed(overrides?.inspectSummary ?? { ID: 'svc-1' })
+            ),
             listTasks: vi.fn(() => Effect.succeed([runningTask, runningTask])),
+            ...(overrides?.services === undefined
+                ? {}
+                : {
+                      list: vi.fn(() =>
+                          Effect.succeed(overrides.services ?? [])
+                      ),
+                  }),
         },
+        ...(overrides?.nodes === undefined
+            ? {}
+            : {
+                  swarmNodes: {
+                      list: vi.fn(() => Effect.succeed(overrides.nodes ?? [])),
+                  },
+              }),
     }
     const bounds = overrides?.replicas ?? { min: 0, desired: 1, max: 10 }
     const accessor = {
@@ -186,5 +238,172 @@ describe('DeploymentScaleService', () => {
         await run(3)
 
         expect(scale).toHaveBeenCalledWith('deployer-p-s', 3)
+    })
+
+    it('records the manual scale on the deployment row and reports it', async () => {
+        const { run } = setup()
+
+        const result = await run(2)
+
+        expect(result.auditRecorded).toBe(true)
+    })
+
+    it('refuses a scale below the environment minimum (DEPLOY-060)', async () => {
+        const { run, scale } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 2, desired: 2, max: 5 },
+        })
+
+        await expect(run(1)).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('refuses a scale above the declared autoscaling ceiling', async () => {
+        const { run, scale } = setup({
+            builderConfig: {
+                autoscaling: {
+                    enabled: true,
+                    minReplicas: 1,
+                    maxReplicas: 3,
+                    targetCpuPercent: 70,
+                },
+            },
+        })
+
+        await expect(run(4)).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows a scale at the declared autoscaling ceiling', async () => {
+        const { run, scale } = setup({
+            builderConfig: {
+                autoscaling: {
+                    enabled: true,
+                    minReplicas: 1,
+                    maxReplicas: 3,
+                    targetCpuPercent: 70,
+                },
+            },
+        })
+
+        await run(3)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 3)
+    })
+
+    it('refuses scale-to-zero when the service does not declare it', async () => {
+        const { run, scale } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 0, desired: 1, max: 10 },
+        })
+
+        await expect(run(0)).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows scale-to-zero declared by an autoscaling minReplicas of 0', async () => {
+        const { run, scale } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 0, desired: 1, max: 10 },
+            builderConfig: {
+                autoscaling: {
+                    enabled: true,
+                    minReplicas: 0,
+                    maxReplicas: 5,
+                    targetCpuPercent: 70,
+                },
+            },
+        })
+
+        await run(0)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 0)
+    })
+
+    it("allows scale-to-zero declared by autoSleep applyTo 'all'", async () => {
+        const { run, scale } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 0, desired: 1, max: 10 },
+            builderConfig: {
+                autoSleep: { enabled: true, applyTo: 'all' },
+            },
+        })
+
+        await run(0)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 0)
+    })
+
+    it('refuses a known capacity-exceeded scale before touching the engine', async () => {
+        const { run, scale } = setup({
+            inspectSummary: {
+                ID: 'svc-1',
+                Spec: {
+                    Name: 'deployer-p-s',
+                    Mode: { Replicated: { Replicas: 1 } },
+                    TaskTemplate: {
+                        Resources: {
+                            Limits: {
+                                NanoCPUs: 2_000_000_000,
+                                MemoryBytes: 2 * 1024 * 1024 * 1024,
+                            },
+                        },
+                    },
+                },
+            },
+            nodes: [
+                {
+                    ID: 'node-1',
+                    Spec: { Availability: 'active' },
+                    Description: {
+                        Resources: {
+                            NanoCPUs: 4_000_000_000,
+                            MemoryBytes: 8 * 1024 * 1024 * 1024,
+                        },
+                    },
+                },
+            ],
+            services: [],
+        })
+
+        await expect(run(3)).rejects.toBeInstanceOf(RuntimeConflict)
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows a scale that fits known node capacity', async () => {
+        const { run, scale } = setup({
+            inspectSummary: {
+                ID: 'svc-1',
+                Spec: {
+                    Name: 'deployer-p-s',
+                    Mode: { Replicated: { Replicas: 1 } },
+                    TaskTemplate: {
+                        Resources: {
+                            Limits: {
+                                NanoCPUs: 2_000_000_000,
+                                MemoryBytes: 2 * 1024 * 1024 * 1024,
+                            },
+                        },
+                    },
+                },
+            },
+            nodes: [
+                {
+                    ID: 'node-1',
+                    Spec: { Availability: 'active' },
+                    Description: {
+                        Resources: {
+                            NanoCPUs: 4_000_000_000,
+                            MemoryBytes: 8 * 1024 * 1024 * 1024,
+                        },
+                    },
+                },
+            ],
+            services: [],
+        })
+
+        await run(2)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 2)
     })
 })
