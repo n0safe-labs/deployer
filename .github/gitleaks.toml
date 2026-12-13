@@ -27,7 +27,16 @@ paths = [
     '''apps/api/tier/bff/src/modules/webhooks/services/webhooks\.service\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/requests/requests\.capture\.spec\.ts''',
     '''packages/docker/src/engine/images/build\.spec\.ts''',
-    '''packages/nest/schema/src/codecs/__tests__/codec-registry\.spec\.ts''',
+    '''packages/schema/src/codecs/__tests__/codec-registry\.spec\.ts''',
+    # C-wave fixtures: redaction/vector/evidence specs whose values are fakes the
+    # test asserts are masked or refused, never credentials.
+    '''apps/api/tier/bff/src/modules/ai/ai\.evidence\.spec\.ts''',
+    '''apps/api/tier/bff/src/modules/ai/ai\.redaction\.spec\.ts''',
+    '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client\.registry\.spec\.ts''',
+    '''apps/api/tier/runtime/src/modules/builds/build-log-pipeline\.spec\.ts''',
+    '''packages/runtime-sdk/src/errors\.spec\.ts''',
+    # Audit prose quoting a redacted example shape, not a credential.
+    '''docs/audit-2026-12-13/runtime-sdk/02-routing\.md''',
     # The build-server form only contains the literal placeholder shown to the user
     # when a key is not configured.
     '''apps/dashboard/src/app/\(app\)/settings/build-servers/_components/build-server-form\.tsx''',
