@@ -8,11 +8,14 @@
  * nothing else in the app should import these two.
  */
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { ServiceHistoryManifestPreview } from '@deployer/bff-contracts'
 
-import { orpc, orpcClient } from '@/lib/orpc'
+import { serviceConfigEndpoints } from '@/domains/service-config/endpoints'
+import { serviceConfigInvalidations } from '@/domains/service-config/invalidations'
+import { wrapWithInvalidations } from '@/lib/invalidation'
+import { orpcClient } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 export interface ApplyManifestWithPlanInput {
@@ -39,6 +42,12 @@ export function useManifestPreview(serviceId: string) {
  * a plan that changed underneath the screen, instead of writing a diff nobody approved.
  */
 export function useApplyManifestWithPlan(serviceId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceConfigEndpoints,
+        serviceConfigInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Apply manifest',
         success: (result) =>
@@ -46,10 +55,12 @@ export function useApplyManifestWithPlan(serviceId: string) {
                 ? 'Applied 1 change'
                 : `Applied ${String(result.applied)} changes`,
         mutationFn: ({ text, expectedPlanHash }: ApplyManifestWithPlanInput) =>
-            orpcClient.services.applyManifest({
+            serviceConfigEndpoints.applyManifest.call({
                 params: { serviceId },
                 body: { text, expectedPlanHash },
             }),
-        invalidate: [orpc.services.key()],
+        onSuccess: enhanced.applyManifest.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }

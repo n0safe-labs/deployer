@@ -93,4 +93,11 @@ export const inboxInvalidations = defineInvalidations(inboxEndpoints, {
         keys.incidentGet(),
         orpc.board.key(),
     ],
+    incidentPostmortemCreate: () => [orpc.inbox.key()],
+    incidentPostmortemUpdate: () => [orpc.inbox.key()],
+    incidentPostmortemApprove: () => [orpc.inbox.key()],
+    incidentPostmortemPublish: () => [orpc.inbox.key()],
+    incidentPostmortemActionCreate: () => [orpc.inbox.key()],
+    incidentPostmortemActionUpdate: () => [orpc.inbox.key()],
+    incidentPostmortemActionDelete: () => [orpc.inbox.key()],
 })

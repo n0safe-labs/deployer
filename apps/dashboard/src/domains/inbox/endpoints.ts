@@ -23,6 +23,14 @@ export const inboxEndpoints = {
     incidentNote: orpc.inbox.incidentNote,
     incidentClose: orpc.inbox.incidentClose,
     incidentVerify: orpc.inbox.incidentVerify,
+    incidentPostmortemGet: orpc.inbox.incidentPostmortemGet,
+    incidentPostmortemCreate: orpc.inbox.incidentPostmortemCreate,
+    incidentPostmortemUpdate: orpc.inbox.incidentPostmortemUpdate,
+    incidentPostmortemApprove: orpc.inbox.incidentPostmortemApprove,
+    incidentPostmortemPublish: orpc.inbox.incidentPostmortemPublish,
+    incidentPostmortemActionCreate: orpc.inbox.incidentPostmortemActionCreate,
+    incidentPostmortemActionUpdate: orpc.inbox.incidentPostmortemActionUpdate,
+    incidentPostmortemActionDelete: orpc.inbox.incidentPostmortemActionDelete,
     serviceCatalog: orpc.services.catalog,
 } as const
 

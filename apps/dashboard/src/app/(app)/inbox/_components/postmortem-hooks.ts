@@ -1,5 +1,7 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import type {
     InboxPostmortemActionCreateInput,
     InboxPostmortemActionUpdateInput,
@@ -7,6 +9,11 @@ import type {
     InboxPostmortemUpdateInput,
 } from '@deployer/bff-contracts'
 
+import { inboxEndpoints } from '@/domains/inbox/endpoints'
+import { inboxInvalidations } from '@/domains/inbox/invalidations'
+import { usageEndpoints } from '@/domains/usage/endpoints'
+import { usageInvalidations } from '@/domains/usage/invalidations'
+import { wrapWithInvalidations } from '@/lib/invalidation'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
@@ -14,12 +21,13 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 /**
  * The postmortem reads and writes.
  *
- * The shared `domains/inbox` hooks predate the postmortem procedures and are owned by
- * another workstream, so this route keeps its own hooks. A write refetches the whole
- * inbox scope: the incident detail carries the postmortem summary, and the incident
- * page's panel must agree with the document page after a transition.
+ * This route keeps its own hooks because the writes take custom inputs
+ * (`{ incidentId, body }`, a bare `incidentId`, …) and the download is a
+ * two-step generate-then-fetch; they invalidate through the shared
+ * `domains/inbox` trio leaves below. A write refetches the whole inbox
+ * scope: the incident detail carries the postmortem summary, and the
+ * incident page's panel must agree with the document page after a transition.
  */
-const invalidate = [orpc.inbox.key()] as const
 
 /** The document, or `null` when the incident has none yet. */
 export function usePostmortem(incidentId: string) {
@@ -32,6 +40,12 @@ export function usePostmortem(incidentId: string) {
 }
 
 export function useCreatePostmortem() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Create postmortem',
         success: 'Postmortem created',
@@ -39,15 +53,22 @@ export function useCreatePostmortem() {
             incidentId: string
             body: InboxPostmortemCreateInput
         }) =>
-            orpcClient.inbox.incidentPostmortemCreate({
+            inboxEndpoints.incidentPostmortemCreate.call({
                 params: { incidentId: input.incidentId },
                 body: input.body,
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdatePostmortem() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Save postmortem',
         success: 'Postmortem saved',
@@ -55,39 +76,60 @@ export function useUpdatePostmortem() {
             incidentId: string
             body: InboxPostmortemUpdateInput
         }) =>
-            orpcClient.inbox.incidentPostmortemUpdate({
+            inboxEndpoints.incidentPostmortemUpdate.call({
                 params: { incidentId: input.incidentId },
                 body: input.body,
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemUpdate.withInvalidationOnSuccess(),
     })
 }
 
 export function useApprovePostmortem() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Approve postmortem',
         success: 'Postmortem approved',
         mutationFn: (incidentId: string) =>
-            orpcClient.inbox.incidentPostmortemApprove({
+            inboxEndpoints.incidentPostmortemApprove.call({
                 params: { incidentId },
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemApprove.withInvalidationOnSuccess(),
     })
 }
 
 export function usePublishPostmortem() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Publish postmortem',
         success: 'Postmortem published',
         mutationFn: (incidentId: string) =>
-            orpcClient.inbox.incidentPostmortemPublish({
+            inboxEndpoints.incidentPostmortemPublish.call({
                 params: { incidentId },
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemPublish.withInvalidationOnSuccess(),
     })
 }
 
 export function useCreatePostmortemAction() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Add action item',
         success: 'Action item added',
@@ -95,15 +137,22 @@ export function useCreatePostmortemAction() {
             incidentId: string
             body: InboxPostmortemActionCreateInput
         }) =>
-            orpcClient.inbox.incidentPostmortemActionCreate({
+            inboxEndpoints.incidentPostmortemActionCreate.call({
                 params: { incidentId: input.incidentId },
                 body: input.body,
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemActionCreate.withInvalidationOnSuccess(),
     })
 }
 
 export function useUpdatePostmortemAction() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Update action item',
         success: 'Action item updated',
@@ -112,29 +161,37 @@ export function useUpdatePostmortemAction() {
             actionId: string
             body: InboxPostmortemActionUpdateInput
         }) =>
-            orpcClient.inbox.incidentPostmortemActionUpdate({
+            inboxEndpoints.incidentPostmortemActionUpdate.call({
                 params: {
                     incidentId: input.incidentId,
                     actionId: input.actionId,
                 },
                 body: input.body,
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemActionUpdate.withInvalidationOnSuccess(),
     })
 }
 
 export function useDeletePostmortemAction() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Delete action item',
         success: 'Action item deleted',
         mutationFn: (input: { incidentId: string; actionId: string }) =>
-            orpcClient.inbox.incidentPostmortemActionDelete({
+            inboxEndpoints.incidentPostmortemActionDelete.call({
                 params: {
                     incidentId: input.incidentId,
                     actionId: input.actionId,
                 },
             }),
-        invalidate,
+        onSuccess:
+            enhanced.incidentPostmortemActionDelete.withInvalidationOnSuccess(),
     })
 }
 
@@ -145,6 +202,12 @@ export function useDeletePostmortemAction() {
  * browser receives. A failed generation is an error, not an empty download.
  */
 export function useDownloadIncidentReport() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        usageEndpoints,
+        usageInvalidations,
+        qc
+    )
     return useMutationToast({
         label: 'Generate incident report',
         success: 'Incident report downloaded',
@@ -171,6 +234,6 @@ export function useDownloadIncidentReport() {
             anchor.remove()
             URL.revokeObjectURL(url)
         },
-        invalidate: [orpc.usage.key()],
+        onSuccess: enhanced.reportGenerate.withInvalidationOnSuccess(),
     })
 }
