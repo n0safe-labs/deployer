@@ -6,6 +6,7 @@ import {
     onboardingContract,
     type ChecklistItemId,
 } from '@deployer/bff-contracts/modules/onboarding'
+import type { HealthSweepItemId } from '@deployer/bff-contracts/modules/onboarding'
 
 import {
     checklistOf,
@@ -14,12 +15,12 @@ import {
     overallOf,
     sweepReportOf,
 } from './onboarding.model'
+
 import type {
     OnboardingFacts,
     ProbeOutcome,
     ProgressRecord,
 } from './onboarding.ports'
-import type { HealthSweepItemId } from '@deployer/bff-contracts/modules/onboarding'
 
 const emptyFacts: OnboardingFacts = {
     project: null,
@@ -68,7 +69,10 @@ describe('the zero-input state contract', () => {
         }
         const schema = contract['~orpc'].inputSchemas?.[0]
         expect(schema).toBeDefined()
-        const result = await schema!['~standard'].validate({})
+        if (schema === undefined) {
+            throw new Error('expected an input schema')
+        }
+        const result = await schema['~standard'].validate({})
         expect(result).not.toHaveProperty('issues')
     })
 })

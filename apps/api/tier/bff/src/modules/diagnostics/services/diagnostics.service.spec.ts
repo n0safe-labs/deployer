@@ -10,6 +10,7 @@ import {
     RuntimeReadsPort,
 } from '@/clients/service-clients.ports'
 
+import { ScreenReadService } from '../../shared/services/screen-read.service'
 import { DiagnosticsClientsPort } from '../diagnostics.ports'
 import {
     DiagnosticBundleRepository,
@@ -25,7 +26,6 @@ import {
     type SectionCollector,
 } from './diagnostics.service'
 import { redactConfigEntries } from './redaction'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
 
 const ACTOR = { id: 'user-1', label: 'Ada Operator' }
 const NOW = new Date('2026-12-13T10:00:00.000Z')
@@ -37,34 +37,33 @@ function collector(data: unknown): SectionCollector {
 
 const allCollectors = (
     overrides: Partial<Record<string, SectionCollector>> = {}
-): DiagnosticsServiceDeps['collectors'] =>
-    ({
-        versions: collector({
-            service: 'bff',
-            contractVersion: '1',
-            buildVersion: '0',
-            protocolVersion: 1,
-            nodeVersion: 'v22.0.0',
-            startedAt: '2026-12-13T09:00:00.000Z',
-            generatedAt: NOW.toISOString(),
-        }),
-        inventory: collector({
-            nodes: [{ id: 'node-1', name: 'node-a', status: 'active' }],
-            services: [],
-            nodeCount: 1,
-            serviceCount: 0,
-        }),
-        'recent-errors': collector({
-            windowMinutes: 1440,
-            truncated: false,
-            errors: [],
-        }),
-        health: collector({ services: [] }),
-        config: collector({ entries: [], redactedCount: 0 }),
-        deployments: collector({ deployments: [] }),
-        activity: collector({ events: [] }),
-        ...overrides,
-    }) as DiagnosticsServiceDeps['collectors']
+): DiagnosticsServiceDeps['collectors'] => ({
+    versions: collector({
+        service: 'bff',
+        contractVersion: '1',
+        buildVersion: '0',
+        protocolVersion: 1,
+        nodeVersion: 'v22.0.0',
+        startedAt: '2026-12-13T09:00:00.000Z',
+        generatedAt: NOW.toISOString(),
+    }),
+    inventory: collector({
+        nodes: [{ id: 'node-1', name: 'node-a', status: 'active' }],
+        services: [],
+        nodeCount: 1,
+        serviceCount: 0,
+    }),
+    'recent-errors': collector({
+        windowMinutes: 1440,
+        truncated: false,
+        errors: [],
+    }),
+    health: collector({ services: [] }),
+    config: collector({ entries: [], redactedCount: 0 }),
+    deployments: collector({ deployments: [] }),
+    activity: collector({ events: [] }),
+    ...overrides,
+})
 
 type FakeRepo = {
     readonly records: DiagnosticBundleRecord[]
@@ -179,19 +178,17 @@ function fakeRepository(): FakeRepo {
         records.push(record)
         return record
     }
-    return { ...shape, records, created, uploads, seedReady } as FakeRepo &
-        typeof shape
+    return { ...shape, records, created, uploads, seedReady }
 }
 
 function run<A, E, R>(
-    impl: DiagnosticsServiceImpl,
+    _impl: DiagnosticsServiceImpl,
     effect: Effect.Effect<A, E, R>,
     repo: FakeRepo
 ): Promise<A> {
-    void impl
     // The fake repo and dummy ports do no I/O, so the tags only need to be
     // satisfied for the type, not called (the backups spec's pattern).
-    const erased = effect as unknown as Effect.Effect<A, E, never>
+    const erased = effect as unknown as Effect.Effect<A, E>
     const provided = erased.pipe(
         Effect.provideService(
             DiagnosticBundleRepository,
@@ -285,7 +282,10 @@ describe('diagnostics collection', () => {
 
         const archive = repo.created[0]?.archive
         expect(archive).not.toBeNull()
-        const tarText = gunzipSync(archive as Buffer).toString('utf8')
+        if (archive === null || archive === undefined) {
+            throw new Error('expected a created archive')
+        }
+        const tarText = gunzipSync(archive).toString('utf8')
         for (const sentinel of [
             cfgSentinel,
             urlSentinel,
@@ -294,7 +294,7 @@ describe('diagnostics collection', () => {
         ]) {
             expect(tarText).not.toContain(sentinel)
         }
-        const files = readDiagnosticArchive(archive as Buffer)
+        const files = readDiagnosticArchive(archive)
         expect(files.get('sections/config.json')?.toString('utf8')).toContain(
             'AWS_SECRET_ACCESS_KEY'
         )
@@ -311,10 +311,8 @@ describe('diagnostics collection', () => {
         const result = await run(impl, impl.collect(collectInput, ACTOR), repo)
 
         const health = result.bundle.sections.find((s) => s.id === 'health')
-        expect(health).toMatchObject({
-            status: 'unavailable',
-            reason: expect.stringContaining('probe exploded'),
-        })
+        expect(health).toMatchObject({ status: 'unavailable' })
+        expect(health?.reason).toContain('probe exploded')
         expect(result.bundle.health).toBeNull()
         expect(result.summary.status).toBe('ready')
         expect(result.bundle.versions).not.toBeNull()
@@ -387,10 +385,12 @@ describe('diagnostics collection', () => {
         expect(download.filename).toBe(
             `diagnostics-${collected.bundle.supportReference}.tar.gz`
         )
+        const createdArchive = repo.created[0]?.archive
+        if (createdArchive === null || createdArchive === undefined) {
+            throw new Error('expected a created archive')
+        }
         expect(
-            Buffer.from(download.content, 'base64').equals(
-                repo.created[0]?.archive as Buffer
-            )
+            Buffer.from(download.content, 'base64').equals(createdArchive)
         ).toBe(true)
     })
 })
@@ -399,7 +399,7 @@ describe('diagnostics upload', () => {
     it('webhook unset: not_configured, ledgered, no fetch', async () => {
         const repo = fakeRepository()
         repo.seedReady(Buffer.from('archive-bytes'))
-        const fetchFn = vi.fn(async () => ({ ok: true, status: 200 }))
+        const fetchFn = vi.fn(() => Promise.resolve({ ok: true, status: 200 }))
         const impl = makeImpl({
             env: {},
             fetchFn: fetchFn as unknown as typeof fetch,
@@ -427,7 +427,7 @@ describe('diagnostics upload', () => {
     it('webhook 200 uploads; webhook 500 fails; both are ledgered', async () => {
         const okRepo = fakeRepository()
         okRepo.seedReady(Buffer.from('archive-bytes'))
-        const okFetch = vi.fn(async (url: string, init: RequestInit) => {
+        const okFetch = vi.fn((url: string, init: RequestInit) => {
             expect(url).toBe('https://hooks.example/diag')
             expect(init.method).toBe('POST')
             const headers = init.headers as Record<string, string>
@@ -437,7 +437,7 @@ describe('diagnostics upload', () => {
             )
             expect(headers['x-diagnostic-schema-version']).toBe('1')
             expect(headers.authorization).toBe('Bearer SENTINEL-AUTH')
-            return { ok: true, status: 200 }
+            return Promise.resolve({ ok: true, status: 200 })
         })
         const okImpl = makeImpl({
             env: {
@@ -459,10 +459,11 @@ describe('diagnostics upload', () => {
         failRepo.seedReady(Buffer.from('archive-bytes'))
         const failImpl = makeImpl({
             env: { DIAGNOSTICS_WEBHOOK_URL: 'https://hooks.example/diag' },
-            fetchFn: (async () => ({
-                ok: false,
-                status: 500,
-            })) as unknown as typeof fetch,
+            fetchFn: (() =>
+                Promise.resolve({
+                    ok: false,
+                    status: 500,
+                })) as unknown as typeof fetch,
         })
         const failed = await run(
             failImpl,
@@ -477,7 +478,7 @@ describe('diagnostics upload', () => {
     it('s3 env missing: not_configured names the missing variables, no fetch', async () => {
         const repo = fakeRepository()
         repo.seedReady(Buffer.from('archive-bytes'))
-        const fetchFn = vi.fn(async () => ({ ok: true, status: 200 }))
+        const fetchFn = vi.fn(() => Promise.resolve({ ok: true, status: 200 }))
         const impl = makeImpl({
             env: {},
             fetchFn: fetchFn as unknown as typeof fetch,
@@ -501,9 +502,9 @@ describe('diagnostics upload', () => {
         const repo = fakeRepository()
         repo.seedReady(Buffer.from('archive-bytes'))
         const calls: { url: string; init: RequestInit }[] = []
-        const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
+        const fetchFn = vi.fn((url: string, init: RequestInit) => {
             calls.push({ url, init })
-            return { ok: true, status: 200 }
+            return Promise.resolve({ ok: true, status: 200 })
         })
         const impl = makeImpl({
             env: {

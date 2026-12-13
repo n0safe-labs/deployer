@@ -16,6 +16,17 @@ import type {
 } from '@deployer/bff-contracts/modules/saved-views'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { ResourceShortcutsRepository } from '../repositories/resource-shortcuts.repository'
+import { SavedViewsRepository } from '../repositories/saved-views.repository'
+import {
+    FavouriteResourceNotFoundError,
+    RecentResourceNotFoundError,
+    ResourceShortcutInvalidError,
+    SavedViewInvalidError,
+    SavedViewNameTakenError,
+    SavedViewNotFoundError,
+    SavedViewProjectNotFoundError,
+} from '../saved-views.errors'
 import {
     clampRecentLimit,
     normalizeResourceShortcut,
@@ -26,17 +37,6 @@ import {
     toSavedView,
     type SavedViewRecord,
 } from '../saved-views.model'
-import {
-    FavouriteResourceNotFoundError,
-    RecentResourceNotFoundError,
-    ResourceShortcutInvalidError,
-    SavedViewInvalidError,
-    SavedViewNameTakenError,
-    SavedViewNotFoundError,
-    SavedViewProjectNotFoundError,
-} from '../saved-views.errors'
-import { ResourceShortcutsRepository } from '../repositories/resource-shortcuts.repository'
-import { SavedViewsRepository } from '../repositories/saved-views.repository'
 
 /**
  * Saved views, recents and favourites: the caller's own discovery rows.

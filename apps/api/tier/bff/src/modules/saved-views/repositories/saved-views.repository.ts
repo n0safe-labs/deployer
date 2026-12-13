@@ -6,13 +6,13 @@ import type {
     SavedViewScope,
 } from '@deployer/bff-contracts/modules/saved-views'
 import {
-    projects,
-    projectCollaborators,
-} from '@deployer/schema/global/project/deployment'
-import {
     savedViews,
     type SavedViewRow,
 } from '@deployer/schema/global/platform/saved-view'
+import {
+    projects,
+    projectCollaborators,
+} from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     storage,

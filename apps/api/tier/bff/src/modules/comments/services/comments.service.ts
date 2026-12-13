@@ -1,9 +1,15 @@
 import { Context, Effect } from 'effect'
 
 import { commentsContract } from '@deployer/project-contracts/modules/comments/index'
+import type {
+    ResourceComment,
+    ResourceCommentCreateInput,
+    ResourceCommentListInput,
+    ResourceCommentUpdateInput,
+} from '@deployer/project-contracts/modules/comments/index'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { ServiceClients } from '@/clients/service-clients'
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 import { IncidentNotFoundError } from '../../inbox/inbox.errors'
 import {
@@ -12,13 +18,6 @@ import {
 } from '../../inbox/incident-read-model'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-
-import type {
-    ResourceComment,
-    ResourceCommentCreateInput,
-    ResourceCommentListInput,
-    ResourceCommentUpdateInput,
-} from '@deployer/project-contracts/modules/comments/index'
 
 type BffComment = ResourceComment & {
     readonly canEdit: boolean
@@ -110,7 +109,7 @@ class BffCommentsServiceImpl {
         })
     }
 
-    remove(commentId: string, callerId: string) {
+    remove(commentId: string, _callerId: string) {
         return Effect.gen({ self: this }, function* () {
             const client = yield* this.client()
             // Unwatch/delete semantics: the project tier stamps `deleted_at`
@@ -119,7 +118,7 @@ class BffCommentsServiceImpl {
         })
     }
 
-    history(commentId: string, callerId: string) {
+    history(commentId: string, _callerId: string) {
         return Effect.gen({ self: this }, function* () {
             const client = yield* this.client()
             return yield* client.history({ params: { commentId } })

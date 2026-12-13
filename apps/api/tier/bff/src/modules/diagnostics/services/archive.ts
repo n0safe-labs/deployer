@@ -77,7 +77,7 @@ export async function buildDiagnosticArchive(
     // Pin the gzip header mtime (bytes 4-7) to zero: the header is not covered
     // by the trailer CRC, so this keeps the bytes deterministic across runs.
     gzipped.writeUInt32LE(0, 4)
-    return gzipped
+    return await Promise.resolve(gzipped)
 }
 
 /**

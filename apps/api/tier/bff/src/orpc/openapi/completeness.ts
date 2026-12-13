@@ -1,4 +1,3 @@
-import type { OpenAPIDocument } from '@orpc/openapi'
 import { walkProcedureContractsAsync } from '@orpc/server'
 
 import {
@@ -7,7 +6,9 @@ import {
     type ExcludedProcedure,
 } from './exclusions'
 
+import type { OpenApiPathItem } from './snapshot-types'
 import type { RouterContract } from '@orpc/contract'
+import type { OpenAPIDocument } from '@orpc/openapi'
 
 /**
  * The completeness contract: every procedure in the composed contract is
@@ -86,7 +87,10 @@ export function emittedOperationIds(
     document: OpenAPIDocument<'3.1.0'>
 ): readonly (string | undefined)[] {
     const ids: (string | undefined)[] = []
-    for (const pathItem of Object.values(document.paths ?? {})) {
+    // The generator's type package is not resolvable here; narrow once.
+    const paths = document.paths as unknown as
+        Record<string, OpenApiPathItem> | undefined
+    for (const pathItem of Object.values(paths ?? {})) {
         for (const method of OPERATION_METHODS) {
             const operation = pathItem[method]
             if (operation !== undefined) ids.push(operation.operationId)

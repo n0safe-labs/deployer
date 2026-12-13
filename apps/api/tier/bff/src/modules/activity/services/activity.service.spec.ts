@@ -99,7 +99,7 @@ function world() {
             effect.pipe(
                 Effect.provideService(ServiceClients, registry),
                 Effect.provideService(ScreenReadService, reads as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
 
     return { client, reads, service, run }

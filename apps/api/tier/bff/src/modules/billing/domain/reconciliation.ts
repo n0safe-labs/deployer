@@ -175,7 +175,8 @@ function reconcileUsageLine(
             'missing_metric: this usage line names no metered dimension'
         )
     }
-    if (line.metric === 'storage_byte_seconds') {
+    const metric = line.metric
+    if (metric === 'storage_byte_seconds') {
         return unexplained(
             'storage_not_metered_as_byte_seconds: metering stores a maximum byte count, not byte-seconds'
         )
@@ -207,8 +208,7 @@ function reconcileUsageLine(
     }
 
     const meteredQuantity = matching.reduce(
-        (sum, bucket) =>
-            sum + meteredQuantityFor(bucket, line.metric as BillingMetric),
+        (sum, bucket) => sum + meteredQuantityFor(bucket, metric),
         0
     )
 
@@ -351,8 +351,7 @@ export function reconcileInvoice(
     return {
         invoiceId: input.invoice.id,
         number: input.invoice.number,
-        currency: input.invoice
-            .currency as BillingInvoiceReconciliation['currency'],
+        currency: input.invoice.currency,
         periodStart: input.invoice.periodStart.toISOString(),
         periodEnd: input.invoice.periodEnd.toISOString(),
         lines,

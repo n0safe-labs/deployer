@@ -34,9 +34,8 @@ import type { StorageFailure } from '@deployer/shared/core/modules/database/stor
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
-import type { PlatformAuditActor } from '../../platform-audit/services/platform-audit.service'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import {
     BillingDependencyMissingError,
@@ -45,14 +44,13 @@ import {
     BillingPlanChangeRefusedError,
     BillingProviderError,
     BillingValidationError,
-    type BillingPlanChangeExceeding,
 } from '../billing.errors'
-import { BillingClientsPort } from '../billing.ports'
 import {
     toInvoiceArtifact,
     toInvoiceLine,
     toPlanChange,
 } from '../billing.mapper'
+import { BillingClientsPort } from '../billing.ports'
 import { renderInvoicePdf, type InvoicePdfParty } from '../domain/invoice-pdf'
 import { budgetPeriodWindow, meteringWindowFor } from '../domain/period'
 import {
@@ -72,6 +70,8 @@ import { InvoiceRepository } from '../repositories/invoice.repository'
 import { BillingSelfServeRepository } from '../repositories/self-serve.repository'
 
 import { BillingAccountService } from './billing-account.service'
+
+import type { PlatformAuditActor } from '../../platform-audit/services/platform-audit.service'
 
 /**
  * Billing self-serve (`D07`): plan/seat preview+apply, invoice PDF with tax
@@ -219,14 +219,13 @@ class BillingSelfServeServiceImpl {
                 planId,
                 name: planNameOf(planId),
                 priceAmountMinor: priceMinor,
-                currency: account.currency as BillingSelfServePlan['currency'],
+                currency: account.currency,
                 interval: priceMinor === null ? null : 'month',
             })
             return {
                 targetPlanId: input.targetPlanId,
                 seats: input.seats,
-                currency:
-                    account.currency as BillingPlanChangePreview['currency'],
+                currency: account.currency,
                 effectiveAt: now.toISOString(),
                 currentPlan:
                     currentSubscription === null
@@ -250,8 +249,7 @@ class BillingSelfServeServiceImpl {
                 remainingFractionBps: computed.proration.remainingFractionBps,
                 lines: computed.proration.lines.map((line) => ({
                     ...line,
-                    currency:
-                        line.currency as BillingPlanChangePreview['lines'][number]['currency'],
+                    currency: line.currency,
                 })),
                 currentUsage: computed.currentUsage,
                 refusal: computed.refusal,
@@ -288,8 +286,7 @@ class BillingSelfServeServiceImpl {
             if (computed.refusal !== null) {
                 return yield* new BillingPlanChangeRefusedError({
                     code: computed.refusal.code,
-                    exceeding: computed.refusal
-                        .exceeding as readonly BillingPlanChangeExceeding[],
+                    exceeding: computed.refusal.exceeding,
                     reason: refusalReason(
                         computed.refusal,
                         planNameOf(input.targetPlanId)
@@ -627,7 +624,7 @@ class BillingSelfServeServiceImpl {
                 )
                 if (read !== null && page !== null) {
                     const known = new Set(
-                        (page.data ?? []).map(
+                        page.data.map(
                             (project) => (project as { id: string }).id
                         )
                     )
@@ -766,7 +763,7 @@ class BillingSelfServeServiceImpl {
 
             let currentUsage: CurrentUsage | null = null
             if (page !== null && read !== null) {
-                const rows = (page.data ?? []) as readonly ProjectUsageRow[]
+                const rows = page.data as readonly ProjectUsageRow[]
                 let seats = 0
                 let services = 0
                 for (const row of rows) {
@@ -805,15 +802,17 @@ class BillingSelfServeServiceImpl {
                       ? { code: 'below_current_usage', exceeding }
                       : null
 
+            const subscriptionPeriodStart =
+                currentSubscription?.currentPeriodStart ?? null
+            const subscriptionPeriodEnd =
+                currentSubscription?.currentPeriodEnd ?? null
             const subscriptionPeriod =
-                currentSubscription !== null &&
-                currentSubscription.currentPeriodStart !== null &&
-                currentSubscription.currentPeriodEnd !== null &&
-                currentSubscription.currentPeriodEnd >
-                    currentSubscription.currentPeriodStart
+                subscriptionPeriodStart !== null &&
+                subscriptionPeriodEnd !== null &&
+                subscriptionPeriodEnd > subscriptionPeriodStart
                     ? {
-                          start: currentSubscription.currentPeriodStart,
-                          end: currentSubscription.currentPeriodEnd,
+                          start: subscriptionPeriodStart,
+                          end: subscriptionPeriodEnd,
                       }
                     : null
             const period =

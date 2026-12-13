@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { ServiceClients } from '@/clients/service-clients'
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 import { IncidentNotFoundError } from '../../inbox/inbox.errors'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -35,7 +35,7 @@ const comment = (overrides: Record<string, unknown> = {}) => ({
  */
 function world() {
     const client = {
-        list: vi.fn(() =>
+        list: vi.fn((_input: { query: { resourceId?: string } }) =>
             Effect.succeed({
                 items: [comment()],
                 total: 1,
@@ -92,7 +92,7 @@ function world() {
                 ),
                 Effect.provideService(ScreenReadService, reads as never),
                 Effect.provideService(ProjectReadsPort, projectReads as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
 
     return {
@@ -153,8 +153,10 @@ describe('BffCommentsService project-less incident gate', () => {
             )
         )
 
-        expect(w.client.list).toHaveBeenCalledWith({
-            query: expect.objectContaining({ resourceId: INCIDENT_ID }),
+        const listCalls = vi.mocked(w.client.list).mock.calls
+        expect(listCalls).toHaveLength(1)
+        expect(listCalls[0]?.[0].query).toMatchObject({
+            resourceId: INCIDENT_ID,
         })
         expect(page.items[0]).toMatchObject({
             canEdit: true,

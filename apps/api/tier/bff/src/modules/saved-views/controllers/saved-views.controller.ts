@@ -133,7 +133,7 @@ export class SavedViewsController {
         return procedure(savedViewsContract.favouriteList)
             .use(requireAuth())
             .use(accessDelegated(SHORTCUTS_REASON))
-            .effect(function* ({ context, input }) {
+            .effect(function* ({ context }) {
                 const views = yield* SavedViewsService
                 return yield* views.listFavourites(
                     context.auth.requireAuth().user.id

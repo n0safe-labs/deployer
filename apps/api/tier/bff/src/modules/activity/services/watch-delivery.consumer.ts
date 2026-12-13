@@ -78,8 +78,8 @@ export function toWatchUserRow(
         fingerprint: watchFingerprint(payload.activityId, userId),
         // See the class-level note: the 'watch' family is not in the
         // persisted vocabulary yet; the primary adds it (D05 report).
-        kind: WATCH_ATTENTION_KIND as AttentionUserWrite['kind'],
-        sourceType: WATCH_ATTENTION_KIND as AttentionUserWrite['sourceType'],
+        kind: WATCH_ATTENTION_KIND,
+        sourceType: WATCH_ATTENTION_KIND,
         sourceId: payload.activityId,
         projectId: payload.projectId,
         serviceId:

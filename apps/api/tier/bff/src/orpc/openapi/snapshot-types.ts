@@ -24,6 +24,40 @@ export const OPENAPI_VERSION_PIN = '3.1.0' as const
 export type OpenApiDocumentV1 = OpenAPIDocument<typeof OPENAPI_VERSION_PIN>
 
 /**
+ * Minimal structural view of a generated operation — only the members this
+ * package reads or writes. The generator's type package is not resolvable
+ * in this install (`@openapi-spec/types` ships no `dist/`), so
+ * `OpenAPIDocument` falls back to `any`; consumers narrow `document.paths`
+ * to these types from `unknown` at the boundary instead of depending on
+ * that resolution (which also keeps working when the real types appear).
+ */
+export interface OpenApiMediaTypeObject {
+    schema?: unknown
+}
+
+export interface OpenApiResponseObject {
+    description?: string
+    content?: Record<string, OpenApiMediaTypeObject>
+}
+
+export interface OpenApiOperation {
+    operationId?: string
+    responses?: Record<string, OpenApiResponseObject>
+}
+
+/** HTTP method keys an OpenAPI path item can carry an operation under (3.1). */
+export interface OpenApiPathItem {
+    get?: OpenApiOperation
+    put?: OpenApiOperation
+    post?: OpenApiOperation
+    delete?: OpenApiOperation
+    options?: OpenApiOperation
+    head?: OpenApiOperation
+    patch?: OpenApiOperation
+    trace?: OpenApiOperation
+}
+
+/**
  * Snapshot (artifact / serving path / DB row) version of the document.
  * Distinct from the OpenAPI spec version above: `v1` is *our* publication
  * version of the document, served at `GET /openapi/v1.json`.

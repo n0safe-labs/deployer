@@ -4,14 +4,6 @@ import { describe, expect, it } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
-    recentIdsBeyondKeep,
-    savedViewUpsertKey,
-    type FavouriteResourceRecord,
-    type RecentResourceRecord,
-    type ResourceShortcutInput,
-    type SavedViewRecord,
-} from '../saved-views.model'
-import {
     ResourceShortcutsRepository,
     type ResourceShortcutsRepositoryShape,
 } from '../repositories/resource-shortcuts.repository'
@@ -20,6 +12,14 @@ import {
     type SavedViewUpsertInput,
     type SavedViewsRepositoryShape,
 } from '../repositories/saved-views.repository'
+import {
+    recentIdsBeyondKeep,
+    savedViewUpsertKey,
+    type FavouriteResourceRecord,
+    type RecentResourceRecord,
+    type ResourceShortcutInput,
+    type SavedViewRecord,
+} from '../saved-views.model'
 
 import {
     SavedViewsService,
@@ -105,9 +105,9 @@ function makeViewsRepository(readable: ReadonlySet<string>) {
         },
         updateView: (id, patch) => {
             const index = rows.findIndex((row) => row.id === id)
-            if (index < 0) return Effect.succeed(null)
+            const current = rows[index]
+            if (current === undefined) return Effect.succeed(null)
             clock += 1
-            const current = rows[index] as SavedViewRecord
             const updated: SavedViewRecord = {
                 ...current,
                 ...(patch.name === undefined ? {} : { name: patch.name }),
@@ -189,7 +189,8 @@ function makeShortcutsRepository() {
                 recentIdsBeyondKeep(newestFirst(userId), keep)
             )
             for (let i = recents.length - 1; i >= 0; i -= 1) {
-                const row = recents[i] as RecentResourceRecord
+                const row = recents[i]
+                if (row === undefined) continue
                 if (row.userId === userId && beyond.has(row.id)) {
                     recents.splice(i, 1)
                 }

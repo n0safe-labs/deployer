@@ -15,6 +15,9 @@ import type {
     FleetNode,
     FleetNodeAction,
     FleetNodeDetail,
+    FleetNodeLifecycleAction,
+    FleetNodeLifecycleApplyResult,
+    FleetNodeLifecyclePreview,
     FleetOverview,
     FleetPlatformServices,
     FleetPruneImagesResult,
@@ -1285,15 +1288,18 @@ class FleetServiceImpl {
             const params = { nodeId }
             const failedSteps: string[] = []
             switch (action) {
+                // Lifecycle is preview-first now (D01): the bare engine call is
+                // refused so no caller can change scheduling without the
+                // consequence preview and its confirm token. Promote, demote
+                // and remove keep their direct behaviour below.
                 case 'drain':
-                    yield* cluster.drainNode({ params })
-                    break
                 case 'pause':
-                    yield* cluster.pauseNode({ params })
-                    break
                 case 'activate':
-                    yield* cluster.activateNode({ params })
-                    break
+                    return yield* Effect.fail(
+                        standardErrorActions.BAD_REQUEST(
+                            `"${action}" needs a preview first: preview the lifecycle change, show its consequences, then apply it with the confirm token the preview issued.`
+                        )
+                    )
                 case 'promote':
                     yield* cluster.promoteNode({ params })
                     break
@@ -1320,6 +1326,44 @@ class FleetServiceImpl {
                 failedSteps,
             }
             return result
+        })
+    }
+
+    /**
+     * The consequence preview for a lifecycle action, computed by the fleet
+     * service. The BFF forwards credentials and changes nothing itself; the
+     * preview's confirm token goes back to the caller verbatim.
+     */
+    previewNodeLifecycle(
+        nodeId: string,
+        action: FleetNodeLifecycleAction
+    ): Effect.Effect<FleetNodeLifecyclePreview, unknown, FleetClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const preview = yield* nodes.previewNodeLifecycle({
+                nodeId,
+                action,
+            })
+            return preview.body
+        })
+    }
+
+    /** Apply a previewed lifecycle action with its single-use confirm token. */
+    applyNodeLifecycle(
+        nodeId: string,
+        action: FleetNodeLifecycleAction,
+        confirmToken: string
+    ): Effect.Effect<FleetNodeLifecycleApplyResult, unknown, FleetClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const applied = yield* nodes.applyNodeLifecycle({
+                nodeId,
+                action,
+                confirmToken,
+            })
+            return applied.body
         })
     }
 

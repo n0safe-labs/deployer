@@ -1,11 +1,6 @@
 import { Context, Effect } from 'effect'
 
 import { activityContract } from '@deployer/project-contracts/modules/activity/index'
-
-import { ServiceClients } from '@/clients/service-clients'
-
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-
 import type {
     ProjectActivityListInput,
     WatchListInput,
@@ -13,6 +8,10 @@ import type {
     WatchUnwatchInput,
     WatchWatchInput,
 } from '@deployer/project-contracts/modules/activity/index'
+
+import { ServiceClients } from '@/clients/service-clients'
+
+import { ScreenReadService } from '../../shared/services/screen-read.service'
 
 /** User pages read for actor names: the identity service caps a page at 100. */
 const USER_WINDOW = 100
@@ -61,7 +60,7 @@ class BffActivityServiceImpl {
         })
     }
 
-    watchesList(input: WatchListInput, callerId: string) {
+    watchesList(input: WatchListInput, _callerId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
             const project = clients.effectFor('project', activityContract)
@@ -80,7 +79,7 @@ class BffActivityServiceImpl {
         })
     }
 
-    watch(input: WatchWatchInput, callerId: string) {
+    watch(input: WatchWatchInput, _callerId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
             const project = clients.effectFor('project', activityContract)
@@ -88,7 +87,7 @@ class BffActivityServiceImpl {
         })
     }
 
-    unwatch(input: WatchUnwatchInput, callerId: string) {
+    unwatch(input: WatchUnwatchInput, _callerId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
             const project = clients.effectFor('project', activityContract)

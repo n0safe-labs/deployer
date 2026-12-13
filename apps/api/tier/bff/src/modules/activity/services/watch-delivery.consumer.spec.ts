@@ -7,10 +7,10 @@ import { NotificationControlRepository } from '@deployer/shared/core/modules/not
 
 import { AttentionItemRepository } from '../../attention/repositories/attention-item.repository'
 
+import { WatchDeliveryConsumer } from './watch-delivery.consumer'
+
 import type { AttentionUserWrite } from '../../attention/attention-item.model'
 import type { AttentionItemRepositoryShape } from '../../attention/repositories/attention-item.repository'
-
-import { WatchDeliveryConsumer } from './watch-delivery.consumer'
 
 const ACTIVITY_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OCCURRED = '2026-12-13T10:00:00.000Z'

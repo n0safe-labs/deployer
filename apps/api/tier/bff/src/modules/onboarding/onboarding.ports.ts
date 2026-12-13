@@ -13,14 +13,13 @@ import type {
 
 import type { ProjectReadsPort } from '@/clients/service-clients.ports'
 
-import type { ProjectsWriteService } from '../projects/services/projects-write.service'
-import type { TemplateService } from '../template/services/template.service'
-import type { TemplateClientsPort } from '../template/template.ports'
-
 import type {
     GuidedDependencyError,
     SampleTemplateUnavailableError,
 } from './onboarding.errors'
+import type { ProjectsWriteService } from '../projects/services/projects-write.service'
+import type { TemplateService } from '../template/services/template.service'
+import type { TemplateClientsPort } from '../template/template.ports'
 
 /** Who is acting, read from the verified session and the tenant edge. */
 export type OnboardingActor = {
@@ -247,9 +246,9 @@ export type HealthProbeOutcomes = Readonly<
  * row, the worker heartbeats) — never a guess, and never a credential attempt.
  */
 export type OnboardingProbes = {
-    readonly apiReady: () => Effect.Effect<ProbeOutcome, never>
+    readonly apiReady: () => Effect.Effect<ProbeOutcome>
     readonly database: () => Effect.Effect<ProbeOutcome, never, DatabasePort>
-    readonly ingressDashboard: () => Effect.Effect<ProbeOutcome, never>
+    readonly ingressDashboard: () => Effect.Effect<ProbeOutcome>
     readonly firstAdmin: () => Effect.Effect<ProbeOutcome, never, DatabasePort>
     readonly backgroundWorkers: () => Effect.Effect<
         ProbeOutcome,

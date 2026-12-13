@@ -13,10 +13,10 @@ import type {
 
 import type { ProjectReadsPort } from '@/clients/service-clients.ports'
 
-import type { ProjectsWriteService } from '../../projects/services/projects-write.service'
-import type { TemplateService } from '../../template/services/template.service'
-import type { TemplateClientsPort } from '../../template/template.ports'
-
+import {
+    GuidedDependencyError,
+    SampleTemplateUnavailableError,
+} from '../onboarding.errors'
 import {
     GUIDED_ENVIRONMENT_NAME,
     GUIDED_PROJECT_NAME,
@@ -29,10 +29,6 @@ import {
     sweepReportOf,
 } from '../onboarding.model'
 import {
-    GuidedDependencyError,
-    SampleTemplateUnavailableError,
-} from '../onboarding.errors'
-import {
     OnboardingFactsPort,
     OnboardingGuidedPort,
     OnboardingProbesPort,
@@ -44,6 +40,10 @@ import {
     type SampleTemplate,
     type SweepRecord,
 } from '../onboarding.ports'
+
+import type { ProjectsWriteService } from '../../projects/services/projects-write.service'
+import type { TemplateService } from '../../template/services/template.service'
+import type { TemplateClientsPort } from '../../template/template.ports'
 
 export type OnboardingServiceOptions = {
     /** Injected so a spec is independent of the wall clock. */

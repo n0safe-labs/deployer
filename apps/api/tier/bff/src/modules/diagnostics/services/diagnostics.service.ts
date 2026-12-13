@@ -1,9 +1,8 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 
-import { clusterContract } from '@deployer/fleet-contracts'
-import { logsContract } from '@deployer/runtime-contracts/modules/logs'
 import { Context, Effect, Result } from 'effect'
 
+import { BFF_CONTRACT_VERSION } from '@deployer/bff-contracts'
 import type {
     DiagnosticBundle,
     DiagnosticBundleSummary,
@@ -20,18 +19,19 @@ import {
     DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
     diagnosticSectionIdSchema,
 } from '@deployer/bff-contracts/modules/diagnostics'
-import { BFF_CONTRACT_VERSION } from '@deployer/bff-contracts'
 import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { clusterContract } from '@deployer/fleet-contracts'
+import { logsContract } from '@deployer/runtime-contracts/modules/logs'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
 
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
 } from '@/clients/service-clients.ports'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
 import { PlatformHealthServiceImpl } from '../../health/services/platform-health.service'
+import { ScreenReadService } from '../../shared/services/screen-read.service'
 import { DiagnosticsClientsPort } from '../diagnostics.ports'
 import {
     DiagnosticBundleRepository,
@@ -85,7 +85,7 @@ export type SectionCollectorInput = {
  */
 export type SectionCollector = (
     input: SectionCollectorInput
-) => Effect.Effect<unknown, unknown, never>
+) => Effect.Effect<unknown, unknown>
 
 export type DiagnosticsServiceDeps = {
     /** Per-section collector overrides; absent sections use the live collectors. */
@@ -116,7 +116,7 @@ export function generateSupportReference(
     let reference = 'SUP-'
     for (let index = 0; index < 8; index += 1) {
         const byte = bytes[index] ?? 0
-        reference += SUPPORT_REFERENCE_ALPHABET[byte & 31]
+        reference += SUPPORT_REFERENCE_ALPHABET[byte & 31] ?? ''
     }
     return reference
 }
@@ -181,8 +181,16 @@ export function scrubCollectedSection(
         }[]
     }
     if (!Array.isArray(record.entries)) return scrubStrings(data)
+    // `Array.isArray` narrows a readonly array to `any[]`; re-assert the
+    // element type at this boundary so the map below stays typed.
+    const configEntries = record.entries as readonly {
+        readonly key: string
+        readonly value: string | null
+        readonly source: string
+        readonly redacted?: boolean
+    }[]
     let redactedCount = 0
-    const entries = record.entries.map((entry) => {
+    const entries = configEntries.map((entry) => {
         if (entry.value === null) {
             redactedCount += entry.redacted === true ? 1 : 0
             return entry
@@ -402,11 +410,12 @@ export function configEntriesFromEnv(
         .filter((key) => allowed(key) && env[key] !== undefined)
         .sort()
         .slice(0, 200)
-        .map((key) => ({
-            key,
-            value: env[key] as string,
-            source: 'process-env',
-        }))
+        .flatMap((key) => {
+            const value = env[key]
+            return value === undefined
+                ? []
+                : [{ key, value, source: 'process-env' }]
+        })
 }
 
 function toSummary(
@@ -424,7 +433,7 @@ function toSummary(
         createdAt: row.createdAt.toISOString(),
         sizeBytes: row.sizeBytes,
         sha256: row.sha256,
-        sections: row.sections as DiagnosticSectionSummary[],
+        sections: row.sections,
         upload: {
             destination: row.uploadDestination,
             status: row.uploadStatus,
@@ -675,7 +684,7 @@ export class DiagnosticsServiceImpl {
                     id: row.id,
                     serviceId: row.serviceId,
                     environment: row.environment,
-                    status: String(row.status),
+                    status: row.status,
                     createdAt: row.createdAt.toISOString(),
                     finishedAt:
                         (
@@ -734,26 +743,35 @@ export class DiagnosticsServiceImpl {
     // ── procedures ──────────────────────────────────────────────────────────
 
     list(limit: number) {
-        const self = this
+        const nowOf = (): Date => this.nowOf()
         return Effect.gen(function* () {
             const repository = yield* DiagnosticBundleRepository
             const records = yield* repository.listBundles(limit)
             return {
                 bundles: records.map((record) => toSummary(record)),
-                generatedAt: self.nowOf().toISOString(),
+                generatedAt: nowOf().toISOString(),
             } satisfies DiagnosticListOutput
         })
     }
 
     collect(input: DiagnosticCollect, actor: DiagnosticActor) {
-        const self = this
+        const nowOf = (): Date => this.nowOf()
+        const envOf = (): Readonly<Record<string, string | undefined>> =>
+            this.envOf()
+        const runCollector = (
+            id: DiagnosticSectionId,
+            collectorInput: SectionCollectorInput
+        ): ReturnType<DiagnosticsServiceImpl['runCollector']> =>
+            this.runCollector(id, collectorInput)
+        const randomBytesOf = (): DiagnosticsServiceDeps['randomBytes'] =>
+            this.deps.randomBytes
         return Effect.gen(function* () {
-            const now = self.nowOf()
+            const now = nowOf()
             const collectorInput: SectionCollectorInput = {
                 errorLimit: input.errorLimit,
                 deploymentLimit: input.deploymentLimit,
                 activityLimit: input.activityLimit,
-                env: self.envOf(),
+                env: envOf(),
                 now,
             }
             const requested = new Set<DiagnosticSectionId>(
@@ -771,7 +789,7 @@ export class DiagnosticsServiceImpl {
                     continue
                 }
                 const attempted = yield* Effect.result(
-                    self.runCollector(id, collectorInput)
+                    runCollector(id, collectorInput)
                 )
                 if (Result.isFailure(attempted)) {
                     outcomes.push({
@@ -797,9 +815,7 @@ export class DiagnosticsServiceImpl {
                 }
             }
 
-            const supportReference = generateSupportReference(
-                self.deps.randomBytes
-            )
+            const supportReference = generateSupportReference(randomBytesOf())
             const assembled = yield* Effect.promise(() =>
                 assembleBundle({
                     outcomes,
@@ -837,7 +853,9 @@ export class DiagnosticsServiceImpl {
     }
 
     get(id: string) {
-        const self = this
+        const skeletonBundle = (
+            record: DiagnosticBundleRecord
+        ): DiagnosticBundle => this.skeletonBundle(record)
         return Effect.gen(function* () {
             const repository = yield* DiagnosticBundleRepository
             const record = yield* repository.findBundle(id)
@@ -877,10 +895,10 @@ export class DiagnosticsServiceImpl {
                 )
                 bundle =
                     decoded === null
-                        ? self.skeletonBundle(record)
+                        ? skeletonBundle(record)
                         : { ...decoded, upload: summary.upload }
             } else {
-                bundle = self.skeletonBundle(record)
+                bundle = skeletonBundle(record)
             }
             return { bundle, summary }
         })
@@ -955,7 +973,18 @@ export class DiagnosticsServiceImpl {
         destination: DiagnosticUploadDestination,
         actor: DiagnosticActor
     ) {
-        const self = this
+        const nowOf = (): Date => this.nowOf()
+        const attemptWebhook = (
+            supportReference: string,
+            archive: Buffer
+        ): ReturnType<DiagnosticsServiceImpl['attemptWebhook']> =>
+            this.attemptWebhook(supportReference, archive)
+        const attemptS3 = (
+            supportReference: string,
+            archive: Buffer,
+            attemptedAt: Date
+        ): ReturnType<DiagnosticsServiceImpl['attemptS3']> =>
+            this.attemptS3(supportReference, archive, attemptedAt)
         return Effect.gen(function* () {
             const repository = yield* DiagnosticBundleRepository
             const record = yield* repository.findBundle(id)
@@ -974,18 +1003,14 @@ export class DiagnosticsServiceImpl {
                 )
             }
             const archive = Buffer.from(row.archive)
-            const attemptedAt = self.nowOf()
+            const attemptedAt = nowOf()
             const outcome =
                 destination === 'webhook'
                     ? yield* Effect.promise(() =>
-                          self.attemptWebhook(row.supportReference, archive)
+                          attemptWebhook(row.supportReference, archive)
                       )
                     : yield* Effect.promise(() =>
-                          self.attemptS3(
-                              row.supportReference,
-                              archive,
-                              attemptedAt
-                          )
+                          attemptS3(row.supportReference, archive, attemptedAt)
                       )
             const updated = yield* repository.recordUpload({
                 bundleId: row.id,
@@ -1091,8 +1116,29 @@ export class DiagnosticsServiceImpl {
                 detail: `missing configuration: ${missing.join(', ')}`,
             }
         }
-        const bucket = env.DIAGNOSTICS_S3_BUCKET as string
-        const region = env.DIAGNOSTICS_S3_REGION || 'us-east-1'
+        const bucket = env.DIAGNOSTICS_S3_BUCKET
+        const accessKeyId = env.DIAGNOSTICS_S3_ACCESS_KEY_ID
+        const secretAccessKey = env.DIAGNOSTICS_S3_SECRET_ACCESS_KEY
+        if (
+            bucket === undefined ||
+            bucket === '' ||
+            accessKeyId === undefined ||
+            accessKeyId === '' ||
+            secretAccessKey === undefined ||
+            secretAccessKey === ''
+        ) {
+            // Unreachable given the `missing` check above; this guard is
+            // what narrows the three values to `string` for the signer.
+            return {
+                status: 'not_configured',
+                detail: `missing configuration: ${missing.join(', ')}`,
+            }
+        }
+        const regionValue = env.DIAGNOSTICS_S3_REGION
+        const region =
+            regionValue === undefined || regionValue === ''
+                ? 'us-east-1'
+                : regionValue
         const endpoint = env.DIAGNOSTICS_S3_ENDPOINT?.replace(/\/+$/, '')
         const prefix = env.DIAGNOSTICS_S3_PREFIX ?? 'diagnostics/'
         const key = `${prefix}${supportReference}.tar.gz`
@@ -1106,8 +1152,8 @@ export class DiagnosticsServiceImpl {
         const headers = signS3Put({
             url,
             region,
-            accessKeyId: env.DIAGNOSTICS_S3_ACCESS_KEY_ID as string,
-            secretAccessKey: env.DIAGNOSTICS_S3_SECRET_ACCESS_KEY as string,
+            accessKeyId,
+            secretAccessKey,
             payloadHash,
             now,
         })

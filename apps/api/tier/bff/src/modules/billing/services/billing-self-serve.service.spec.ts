@@ -118,8 +118,8 @@ function makeService(
         findAccountById: (id) =>
             Effect.succeed(id === account.id ? account : null),
         findCurrentSubscription: () => Effect.succeed(subscription),
-        updateSubscription: updateSubscription as never,
-        insertSubscription: insertSubscription as never,
+        updateSubscription: updateSubscription,
+        insertSubscription: insertSubscription,
     })
     const costs = fakeCostAllocation({
         findPlanPrice: (planId) => {
@@ -156,7 +156,7 @@ function makeService(
         findPlanLimits: (planId) => Effect.succeed(limits[planId] ?? null),
         listPlanChanges: () =>
             Effect.succeed({ rows: [planChangeRow()], total: 1 }),
-        insertPlanChange: insertPlanChange as never,
+        insertPlanChange: insertPlanChange,
         findAppConfigValue: (key) =>
             Effect.succeed(options.appConfig?.[key] ?? null),
         findInvoiceArtifactByInvoiceId: () =>
@@ -448,8 +448,7 @@ describe('BillingSelfServeService.invoicePdf', () => {
     it('refuses by exact setting key when the seller tax ID is missing', async () => {
         const harness = makeService({
             appConfig: {
-                'billing.seller.name':
-                    sellerConfig['billing.seller.name'] ?? '',
+                'billing.seller.name': sellerConfig['billing.seller.name'],
             },
         })
 

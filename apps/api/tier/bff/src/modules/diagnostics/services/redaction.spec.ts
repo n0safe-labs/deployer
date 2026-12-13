@@ -37,7 +37,7 @@ describe('redactConfigEntries', () => {
             },
             {
                 key: 'DATABASE_URL',
-                value: `postgres://deployer:${sentinels[1]}@db.internal:5432/deployer`,
+                value: `postgres://deployer:${sentinels[1] ?? ''}@db.internal:5432/deployer`,
                 source: 'process-env',
             },
             {

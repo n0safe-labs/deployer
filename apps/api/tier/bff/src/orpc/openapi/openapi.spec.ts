@@ -31,6 +31,8 @@ import {
     type OpenApiSnapshotArtifact,
 } from './snapshot'
 
+import type { OpenApiPathItem } from './snapshot-types'
+
 /**
  * The public OpenAPI document must be complete, versioned, and honest.
  *
@@ -82,16 +84,16 @@ function operationsById(
         string,
         { path: string; responses: Record<string, unknown> }
     >()
-    for (const [pathKey, pathItem] of Object.entries(doc.paths ?? {})) {
+    // The generator's type package is not resolvable here; narrow once.
+    const paths = doc.paths as unknown as
+        Record<string, OpenApiPathItem> | undefined
+    for (const [pathKey, pathItem] of Object.entries(paths ?? {})) {
         for (const method of OPERATION_METHODS) {
             const operation = pathItem[method]
             if (operation?.operationId !== undefined) {
                 byId.set(operation.operationId, {
                     path: pathKey,
-                    responses: (operation.responses ?? {}) as Record<
-                        string,
-                        unknown
-                    >,
+                    responses: operation.responses ?? {},
                 })
             }
         }
@@ -254,17 +256,17 @@ describe('the generated v1 document', () => {
         expect(Object.keys(schemes).sort()).toEqual(
             ['apiKeyHeader', 'bearerAuth', 'sessionCookie'].sort()
         )
-        expect(schemes['sessionCookie']).toMatchObject({
+        expect(schemes.sessionCookie).toMatchObject({
             type: 'apiKey',
             in: 'cookie',
             name: SESSION_COOKIE_NAME,
         })
         expect(SESSION_COOKIE_NAME).toBe('better-auth.session_token')
-        expect(schemes['bearerAuth']).toMatchObject({
+        expect(schemes.bearerAuth).toMatchObject({
             type: 'http',
             scheme: 'bearer',
         })
-        expect(schemes['apiKeyHeader']).toMatchObject({
+        expect(schemes.apiKeyHeader).toMatchObject({
             type: 'apiKey',
             in: 'header',
             name: API_KEY_HEADER_NAME,
@@ -284,7 +286,7 @@ describe('the generated v1 document', () => {
             }
         }
         const schemas = document.components?.schemas ?? {}
-        expect(schemas['StandardDomainErrorData']).toBeDefined()
+        expect(schemas.StandardDomainErrorData).toBeDefined()
         for (const status of STANDARD_ERROR_STATUSES) {
             expect(schemas[`StandardError${status}`]).toBeDefined()
         }

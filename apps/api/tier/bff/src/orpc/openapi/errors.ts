@@ -2,7 +2,6 @@ import {
     COMMON_ERROR_STATUS_MAP,
     type JsonSchema,
     type OpenAPIErrorBodyDefinition,
-    type OpenAPIV3_1,
 } from '@orpc/openapi'
 import { ZodToJsonSchemaConverter } from '@orpc/zod'
 
@@ -13,7 +12,7 @@ import {
 
 import { OPERATION_METHODS } from './completeness'
 
-import type { OpenApiDocumentV1 } from './snapshot-types'
+import type { OpenApiDocumentV1, OpenApiPathItem } from './snapshot-types'
 
 /**
  * Typed error responses for the public document.
@@ -167,18 +166,21 @@ export function applyStandardErrorResponses(
     )
 
     let added = 0
-    const ensureComponents = (): Record<string, OpenAPIV3_1.SchemaObject> => {
-        document.components ??= {}
-        document.components.schemas ??= {}
-        const schemas = document.components.schemas
-        if (schemas[STANDARD_ERROR_DATA_COMPONENT] === undefined) {
-            schemas[STANDARD_ERROR_DATA_COMPONENT] =
-                payloadSchema as unknown as OpenAPIV3_1.SchemaObject
-        }
+    // The generator's type package is not resolvable here; narrow once.
+    const mutableDocument = document as unknown as {
+        components?: { schemas?: Record<string, unknown> }
+        paths?: Record<string, OpenApiPathItem>
+    }
+    const ensureComponents = (): Record<string, unknown> => {
+        mutableDocument.components ??= {}
+        const components = mutableDocument.components
+        components.schemas ??= {}
+        const schemas = components.schemas
+        schemas[STANDARD_ERROR_DATA_COMPONENT] ??= payloadSchema
         return schemas
     }
 
-    for (const pathItem of Object.values(document.paths ?? {})) {
+    for (const pathItem of Object.values(mutableDocument.paths ?? {})) {
         for (const method of OPERATION_METHODS) {
             const operation = pathItem[method]
             if (operation === undefined) continue
@@ -188,13 +190,8 @@ export function applyStandardErrorResponses(
                 if (operation.responses[statusKey] !== undefined) continue
                 const componentName = standardErrorComponentName(spec.status)
                 const schemas = ensureComponents()
-                if (schemas[componentName] === undefined) {
-                    schemas[componentName] = {
-                        oneOf: [
-                            definedVariantFor(spec),
-                            undefinedErrorSchema(),
-                        ],
-                    } as unknown as OpenAPIV3_1.SchemaObject
+                schemas[componentName] ??= {
+                    oneOf: [definedVariantFor(spec), undefinedErrorSchema()],
                 }
                 operation.responses[statusKey] = {
                     description: spec.message,

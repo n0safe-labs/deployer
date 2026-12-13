@@ -109,10 +109,10 @@ describe('composeSearchResults', () => {
     it('counts matching rows before the per-kind slice and sums the total', () => {
         const services = Array.from({ length: 7 }, (_, index) =>
             candidate({
-                id: `svc-${index}`,
-                name: `api-${index}`,
-                path: `/services/svc-${index}`,
-                scoreTexts: [`api-${index}`],
+                id: `svc-${String(index)}`,
+                name: `api-${String(index)}`,
+                path: `/services/svc-${String(index)}`,
+                scoreTexts: [`api-${String(index)}`],
             })
         )
         const result = composeSearchResults({

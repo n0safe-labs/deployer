@@ -52,7 +52,7 @@ class SearchServiceImpl implements SearchServiceShape {
         input: SearchInput
     ): ReturnType<SearchServiceShape['search']> {
         return Effect.gen(function* () {
-            const query = normalizeQuery(input.q ?? '')
+            const query = normalizeQuery(input.q)
             if (query === '') return emptySearchResponse(query)
 
             const scope = scopeForCaller({

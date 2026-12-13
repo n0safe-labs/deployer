@@ -163,7 +163,11 @@ class OnboardingProbesImpl implements OnboardingProbes {
                 })
             )
             if (typeof rows === 'string') return rows
-            const first = rows[0]
+            const first: { readonly id: string } | undefined = Array.isArray(
+                rows
+            )
+                ? rows[0]
+                : undefined
             if (first === undefined) {
                 return fail(
                     'no active superAdmin user row exists; nobody can sign in as the first admin'
@@ -213,11 +217,11 @@ class OnboardingProbesImpl implements OnboardingProbes {
                 const parts: string[] = []
                 if (fresh(sampler))
                     parts.push(
-                        `metric sampler succeeded at ${sampler?.toISOString()}`
+                        `metric sampler succeeded at ${sampler?.toISOString() ?? 'never'}`
                     )
                 if (fresh(evaluator))
                     parts.push(
-                        `alert evaluator succeeded at ${evaluator?.toISOString()}`
+                        `alert evaluator succeeded at ${evaluator?.toISOString() ?? 'never'}`
                     )
                 return pass(parts.join('; '))
             }

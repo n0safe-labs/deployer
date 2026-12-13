@@ -412,10 +412,12 @@ function withoutSecretValues(
         .map((parameter) => parameter.key)
     if (secretKeys.length === 0) return result
 
-    const normalizedValues = { ...result.normalizedValues }
-    for (const key of secretKeys) {
-        delete normalizedValues[key]
-    }
+    const secretKeySet = new Set(secretKeys)
+    const normalizedValues: Record<string, string> = Object.fromEntries(
+        Object.entries(result.normalizedValues).filter(
+            ([key]) => !secretKeySet.has(key)
+        )
+    )
     return { ...result, normalizedValues }
 }
 

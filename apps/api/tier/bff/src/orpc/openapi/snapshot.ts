@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 
 import { emittedOperationIds } from './completeness'
 import { EXCLUDED_PROCEDURES } from './exclusions'
-
 import {
     GENERATOR_VERSION,
     OPENAPI_SNAPSHOT_VERSION,
@@ -49,7 +48,11 @@ export {
 /** Deterministic JSON: sorted object keys, arrays in order, no `undefined`. */
 export function canonicalStringify(value: unknown): string {
     if (value === null || typeof value !== 'object') {
-        return JSON.stringify(value) ?? 'null'
+        return value === undefined ||
+            typeof value === 'function' ||
+            typeof value === 'symbol'
+            ? 'null'
+            : JSON.stringify(value)
     }
     if (Array.isArray(value)) {
         return `[${value.map((item) => canonicalStringify(item)).join(',')}]`

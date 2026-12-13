@@ -299,6 +299,43 @@ export class FleetController {
             })
     }
 
+    @Implement(bffContract.fleet.previewNodeLifecycle)
+    previewNodeLifecycle() {
+        return procedure(bffContract.fleet.previewNodeLifecycle)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns node lifecycle and decides whether this caller may preview a drain, pause or activate; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.previewNodeLifecycle(
+                    input.nodeId,
+                    input.action
+                )
+            })
+    }
+
+    @Implement(bffContract.fleet.applyNodeLifecycle)
+    applyNodeLifecycle() {
+        return procedure(bffContract.fleet.applyNodeLifecycle)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns node lifecycle and decides whether this caller may apply a previewed drain, pause or activate with its confirm token; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.applyNodeLifecycle(
+                    input.nodeId,
+                    input.action,
+                    input.confirmToken
+                )
+            })
+    }
+
     @Implement(bffContract.fleet.nodeEvacuation)
     nodeEvacuation() {
         return procedure(bffContract.fleet.nodeEvacuation)

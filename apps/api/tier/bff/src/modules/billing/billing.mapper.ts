@@ -309,7 +309,7 @@ export function toPlanChange(row: BillingPlanChangeRow): BillingPlanChange {
         fromSeats: row.fromSeats,
         toSeats: row.toSeats,
         proratedChargeMinor: row.proratedChargeMinor,
-        currency: row.currency as BillingPlanChange['currency'],
+        currency: row.currency,
         effectiveAt: iso(row.effectiveAt),
         provider: row.provider,
         auditRef: row.auditRef,

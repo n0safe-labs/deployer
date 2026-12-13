@@ -5,12 +5,12 @@ import type { ChecklistItemId } from '@deployer/bff-contracts/modules/onboarding
 import { organizationInvitation } from '@deployer/schema/global/identity/organization'
 import { alertRules } from '@deployer/schema/global/platform/notifications'
 import { platformBackupSchedules } from '@deployer/schema/global/platform/platform-backup'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     projectDomains,
     serviceDomainMappings,
 } from '@deployer/schema/global/project/domain'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
-import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     storage,
@@ -35,7 +35,7 @@ class OnboardingFactsRepositoryImpl implements OnboardingFactsReader {
             const unverified: ChecklistItemId[] = []
             const attempt = <A>(
                 ids: readonly ChecklistItemId[],
-                read: Effect.Effect<A, unknown, never>
+                read: Effect.Effect<A, unknown>
             ): Effect.Effect<A | null> =>
                 read.pipe(
                     Effect.catchCause(() => {

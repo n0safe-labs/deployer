@@ -1,6 +1,7 @@
 import { and, asc, eq, ilike, inArray, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { notificationIncidents } from '@deployer/schema/global/platform/notifications'
 import {
     projects,
     projectCollaborators,
@@ -8,17 +9,15 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { projectDomains } from '@deployer/schema/global/project/domain'
 import { groups } from '@deployer/schema/global/project/group'
-import { notificationIncidents } from '@deployer/schema/global/platform/notifications'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import {
     DatabasePort,
     storage,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 
-import type { IncidentRowView } from '../../inbox/incident-read-model'
 import {
     DOMAIN_READ_PROJECT_ROLES,
     READ_PROJECT_ROLES,
@@ -29,6 +28,8 @@ import {
     type SearchCallerScope,
     type ServiceSearchRow,
 } from '../search.model'
+
+import type { IncidentRowView } from '../../inbox/incident-read-model'
 
 /**
  * The search store: one visibility-scoped read per kind.

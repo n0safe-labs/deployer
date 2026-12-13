@@ -2,16 +2,16 @@ import { Context, Effect } from 'effect'
 
 import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { EventConsumerRegistry } from '@/core/modules/events/consumers/event-consumer-registry'
-import type { EventConsumerRegistryShape } from '@/core/modules/events/consumers/event-consumer-registry'
-import { EventsModule } from '@/core/modules/events/events.module'
 import {
     NotificationControlRepository,
     type NotificationControlRepositoryShape,
 } from '@deployer/shared/core/modules/notifications/index'
 
+import type { EventConsumerRegistryShape } from '@/core/modules/events/consumers/event-consumer-registry'
+import { EventConsumerRegistry } from '@/core/modules/events/consumers/event-consumer-registry'
+import { EventsModule } from '@/core/modules/events/events.module'
+
 import { AttentionItemRepository } from '../attention/repositories/attention-item.repository'
-import type { AttentionItemRepositoryShape } from '../attention/repositories/attention-item.repository'
 import { ScreenReadService } from '../shared/services/screen-read.service'
 
 import { BffActivityController } from './controllers/activity.controller'
@@ -21,6 +21,8 @@ import {
     WatchDeliveryConsumer,
     type WatchDeliveryConsumerShape,
 } from './services/watch-delivery.consumer'
+
+import type { AttentionItemRepositoryShape } from '../attention/repositories/attention-item.repository'
 
 /** The registration handle; the provider exists to run at boot, not to be injected. */
 const watchDeliveryConsumerRegistration = Symbol(

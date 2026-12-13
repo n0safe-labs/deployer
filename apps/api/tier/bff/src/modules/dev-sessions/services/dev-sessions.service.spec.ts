@@ -92,13 +92,7 @@ function makeService(client: Partial<DevSessionsRuntimeClient> = {}) {
     const service = new DevSessionsService.live()
     const provide = <A>(
         effect: Effect.Effect<A, unknown, DevSessionsRuntimePort>
-    ) =>
-        effect.pipe(
-            Effect.provideService(
-                DevSessionsRuntimePort,
-                runtime as unknown as DevSessionsRuntimePort['Service']
-            )
-        )
+    ) => effect.pipe(Effect.provideService(DevSessionsRuntimePort, runtime))
     const run = <A>(
         effect: Effect.Effect<A, unknown, DevSessionsRuntimePort>
     ) => Effect.runPromise(provide(effect))

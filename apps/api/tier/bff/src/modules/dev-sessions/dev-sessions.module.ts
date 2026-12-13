@@ -4,9 +4,10 @@ import { devSessionsContract } from '@deployer/runtime-contracts/modules/dev-ses
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { DevSessionsController } from './controllers/dev-sessions.controller'
-import type { DevSessionsRuntimeClient } from './dev-sessions.ports'
 import { DevSessionsRuntimePort } from './dev-sessions.ports'
 import { DevSessionsService } from './services/dev-sessions.service'
+
+import type { DevSessionsRuntimeClient } from './dev-sessions.ports'
 
 /**
  * Dev sessions — the dashboard's development-environment procedures.

@@ -2,6 +2,10 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import {
+    HEALTH_SWEEP_ITEM_IDS,
+    type HealthSweepItemId,
+} from '@deployer/bff-contracts/modules/onboarding'
+import {
     healthSweepRuns,
     type HealthSweepRunRow,
 } from '@deployer/schema/global/platform/health-sweep'
@@ -9,10 +13,6 @@ import {
     onboardingProgress,
     type OnboardingProgressRow,
 } from '@deployer/schema/global/platform/onboarding-progress'
-import {
-    HEALTH_SWEEP_ITEM_IDS,
-    type HealthSweepItemId,
-} from '@deployer/bff-contracts/modules/onboarding'
 import {
     DatabasePort,
     storage,
