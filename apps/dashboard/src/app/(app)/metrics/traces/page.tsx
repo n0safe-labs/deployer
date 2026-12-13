@@ -23,7 +23,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useTraceSearch,
     useTraceStatus,
@@ -34,10 +34,10 @@ import {
     formatDurationMs,
     rangeOfPreset,
     type RangePreset,
-} from '@/domains/platform-metrics/observability.model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+} from '@/domains/platform-metrics/models/observability.model'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Metrics, MetricsDashboards } from '@/routes'
 
 import { TraceWaterfall } from './_components/trace-waterfall'

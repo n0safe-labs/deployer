@@ -3,13 +3,13 @@ import {
     ancestorsOf,
     indexChildren,
     visibleGraph,
-} from '@/domains/infra/expand'
+} from '@/domains/infra/core/expand'
 import {
     blastRadius,
     dependencies,
     dependencyOf,
     descendants,
-} from '@/domains/infra/query'
+} from '@/domains/infra/core/query'
 import {
     ALL_KINDS,
     ENV_KINDS,

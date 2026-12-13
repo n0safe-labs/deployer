@@ -13,10 +13,10 @@ import { inboxEndpoints } from '@/domains/inbox/endpoints'
 import { inboxInvalidations } from '@/domains/inbox/invalidations'
 import { usageEndpoints } from '@/domains/usage/endpoints'
 import { usageInvalidations } from '@/domains/usage/invalidations'
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 /**
  * The postmortem reads and writes.

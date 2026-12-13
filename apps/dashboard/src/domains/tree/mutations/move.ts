@@ -1,4 +1,4 @@
-import { KEYS } from './catalog'
+import { KEYS } from '../core/catalog'
 import {
     ancestorChain,
     canNestUnder,
@@ -8,9 +8,9 @@ import {
     nameProblem,
     serviceById,
     subtreeHeight,
-} from './path'
-import { resolveSetting, sameValue } from './settings'
-import { MAX_DEPTH, type SettingValue, type TreeState } from './types'
+} from '../core/path'
+import { resolveSetting, sameValue } from '../settings-previews/settings'
+import { MAX_DEPTH, type SettingValue, type TreeState } from '../core/types'
 
 export interface MoveChange {
     nodeId: string

@@ -1,5 +1,5 @@
 import { matchesAny, imageRepository } from './glob'
-import { EXPOSURES } from './types'
+import { EXPOSURES } from '../core/types'
 
 import type {
     Binding,
@@ -8,7 +8,7 @@ import type {
     RunsOn,
     ServiceTopology,
     ToolDecl,
-} from './types'
+} from '../core/types'
 
 /**
  * Which tools run on which services, and how services name each other.

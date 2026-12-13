@@ -6,13 +6,13 @@ import { useMemo } from 'react'
 import type { FleetEngineEventSource } from '@deployer/bff-contracts'
 
 import type { PlacementNode } from '@/domains/swarm/model'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { fleetEndpoints } from './endpoints'
-import { useFleetOverview } from './hooks'
-import { fleetInvalidations } from './invalidations'
+import { fleetEndpoints } from '../endpoints'
+import { useFleetOverview } from '../hooks'
+import { fleetInvalidations } from '../invalidations'
 
 /**
  * Data hooks for the Fleet workload screens: swarm services, this node's networks, and the

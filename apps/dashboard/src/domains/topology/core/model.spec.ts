@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { defaultBuild, emptySource, sourceFromImage } from '../source/model'
-import { defaultRunner } from '../source/runner'
+import { defaultBuild, emptySource, sourceFromImage } from '../../source/model'
+import { defaultRunner } from '../../source/models/runner'
 
 import { TOOL_CATALOG } from './catalog'
-import { parseCompose, planSplit } from './compose'
+import { parseCompose, planSplit } from '../compose/compose'
 import {
     buildGraph,
     columns,
@@ -18,7 +18,7 @@ import {
     internalName,
     linksFor,
     parsePortString,
-} from './internal'
+} from '../detect-match/internal'
 import {
     canReach,
     connectionUrl,
@@ -28,7 +28,7 @@ import {
     targetsFor,
     toolsFor,
     validateAlias,
-} from './match'
+} from '../detect-match/match'
 import { primitiveForReal, seedTopology, type RealService } from './seed'
 import {
     addBinding,

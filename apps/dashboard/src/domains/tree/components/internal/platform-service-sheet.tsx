@@ -13,16 +13,16 @@ import {
 import {
     describeInternal,
     INTERNAL_ROLE_LABEL,
-} from '@/domains/topology/internal'
+} from '@/domains/topology/detect-match/internal'
 import type {
     InternalLink,
     InternalProcess,
     InternalService,
-} from '@/domains/topology/internal'
+} from '@/domains/topology/detect-match/internal'
 import {
     useServiceSamples,
     type ServiceSample,
-} from '@/domains/topology/internal-hooks'
+} from '@/domains/topology/detect-match/internal-hooks'
 
 import {
     blastRadius,

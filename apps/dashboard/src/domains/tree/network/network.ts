@@ -6,8 +6,8 @@ import {
     pathOfNode,
     serviceById,
     servicesBelow,
-} from './path'
-import { resolveSetting } from './settings'
+} from '../core/path'
+import { resolveSetting } from '../settings-previews/settings'
 
 import type {
     Exposure,
@@ -15,7 +15,7 @@ import type {
     NetworkPolicy,
     ServicePort,
     TreeState,
-} from './types'
+} from '../core/types'
 
 /** The networking rules, in one place: exposure, policies, bindings and the boundary stance. */
 

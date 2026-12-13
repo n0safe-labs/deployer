@@ -20,11 +20,11 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import { useCheckHostname, useInspectDomain, usePrepareDomain } from '../hooks'
-import { providerHref } from '../provider-model'
-import { useZoneProvider } from '../zones/use-zones'
+import { providerHref } from '../provider/models/provider-model'
+import { useZoneProvider } from '../zones/hooks/use-zones'
 
 import {
     describeCheck,

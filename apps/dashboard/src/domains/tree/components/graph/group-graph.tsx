@@ -10,11 +10,11 @@ import {
     type InfraFocusRequest,
 } from '@/domains/infra/components/infra-canvas'
 import { scopeGraph } from '@/domains/infra/components/view-model'
-import { allowedNodes, expansionForMatches } from '@/domains/infra/expand'
+import { allowedNodes, expansionForMatches } from '@/domains/infra/core/expand'
 import { nodeIds } from '@/domains/infra/types'
-import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
-import { useTreeInfraGraph } from '@/domains/tree/use-tree-graph'
+import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
+import { useTreeInfraGraph } from '@/domains/tree/hooks/use-tree-graph'
 
 import { GraphControls } from './graph-controls'
 import { GraphLegend } from './graph-legend'

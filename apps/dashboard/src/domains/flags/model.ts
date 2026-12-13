@@ -7,7 +7,7 @@ import type {
 } from '@deployer/bff-contracts/modules/flags'
 import type { Tone } from '@deployer/ui/dashboard'
 
-import type { TreeState } from '@/domains/tree/types'
+import type { TreeState } from '@/domains/tree/core/types'
 
 /**
  * Pure model helpers for Settings → Feature flags.

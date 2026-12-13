@@ -19,8 +19,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useDeleteAlertSilence } from './alert-control-hooks'
-import { silenceTargetWords } from './alert-words'
+import { useDeleteAlertSilence } from '../alert-control-hooks'
+import { silenceTargetWords } from '../alert-words'
 import { AlertSilenceSheet } from './silence-sheet'
 
 /**

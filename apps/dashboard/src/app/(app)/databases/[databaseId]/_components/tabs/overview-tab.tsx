@@ -14,7 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { databaseStatus, engineLabel } from '@/domains/databases/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { FleetVolumes, Logs, ServicesServiceId } from '@/routes'
 
 /** What the runtime reports about the database, without asking for the password. */

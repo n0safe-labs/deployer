@@ -49,7 +49,7 @@ import {
     QuantityField,
     UnsavedBar,
     useDraft,
-} from '@/domains/service-config/fields'
+} from '@/domains/service-config/components/fields'
 import {
     countRuntimeDraftErrors,
     draftFromOverview,
@@ -79,9 +79,9 @@ import {
     type RuntimeAutoSleepScheduleDraft,
     type RuntimeDraft,
     type RuntimeProcessDraft,
-} from '@/domains/service-config/runtime-hooks'
+} from '@/domains/service-config/hooks/runtime-hooks'
 import { useServiceEnvironments } from '@/domains/services/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

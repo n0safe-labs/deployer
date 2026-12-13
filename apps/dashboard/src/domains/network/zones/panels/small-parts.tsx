@@ -2,9 +2,9 @@
 
 import { Button, CopyButton, InlineAlert, MonoId } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
-import type { ZoneUse } from './zone-model'
+import type { ZoneUse } from '../models/zone-model'
 
 /** A read that could not be made, in words, with the retry beside it. Never drawn as an empty list. */
 export function CouldNotRead({

@@ -2,8 +2,8 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { emailEndpoints } from './endpoints'
 import { emailInvalidations } from './invalidations'

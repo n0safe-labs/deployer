@@ -31,7 +31,7 @@ import {
     useRevokeKey,
     useRotateKey,
 } from '@/domains/access/hooks'
-import { scopeIdLabel } from '@/domains/access/key-model'
+import { scopeIdLabel } from '@/domains/access/models/key-model'
 import { ActorLabel } from '@/domains/access-extras/actor-label'
 import {
     daysUntil,

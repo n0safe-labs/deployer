@@ -11,9 +11,9 @@ import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
 import {
     withInvalidationOnSuccess,
     wrapWithInvalidations,
-} from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+} from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { settingsEndpoints } from './endpoints'
 import { exportFileName } from './format'

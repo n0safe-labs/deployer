@@ -22,8 +22,8 @@ import {
 
 import { useFleetImages, usePruneImages } from '@/domains/fleet/hooks'
 import { ImageScanPanel } from '@/domains/swarm/components/image-scan-panel'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

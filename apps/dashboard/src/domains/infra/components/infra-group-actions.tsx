@@ -16,11 +16,11 @@ import {
     deleteGroupProblem,
     renameGroup,
     renameGroupProblem,
-} from '@/domains/tree/state'
-import { useTree } from '@/domains/tree/store'
-import type { TreeState } from '@/domains/tree/types'
+} from '@/domains/tree/core/state'
+import { useTree } from '@/domains/tree/core/store'
+import type { TreeState } from '@/domains/tree/core/types'
 
-import type { SelectedTreeTarget } from '../selection'
+import type { SelectedTreeTarget } from '../core/selection'
 
 /**
  * Persisted actions on a group selected in the graph. Rename and delete write the whole tree

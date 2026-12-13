@@ -9,7 +9,7 @@ import {
     type Primitive,
     type PrimitiveGroup,
     type PrimitiveInfo,
-} from '../types'
+} from '../core/types'
 
 import { pick } from './shared'
 

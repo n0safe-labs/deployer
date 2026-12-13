@@ -40,14 +40,14 @@ import {
     ChannelConfiguredMark,
     EventMatrix,
 } from '@/domains/notifications/components/event-matrix'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { SettingsIntegrationsDeliveries } from '@/routes'
 
-import { AcknowledgementsPanel } from './_components/acks-panel'
-import { DigestsPanel } from './_components/digests-panel'
-import { RoutingRulesPanel } from './_components/routing-panel'
+import { AcknowledgementsPanel } from './_components/panels/acks-panel'
+import { DigestsPanel } from './_components/panels/digests-panel'
+import { RoutingRulesPanel } from './_components/panels/routing-panel'
 
 /** Tests run concurrently, but bounded: a slow target must not fan out to every row. */
 const TEST_ALL_CONCURRENCY = 4

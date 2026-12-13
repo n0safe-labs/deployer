@@ -1,6 +1,6 @@
 'use client'
 
-import { createBrowserStore, useBrowserStore } from '../../browser-store'
+import { createBrowserStore, useBrowserStore } from '../../core/browser-store'
 
 /**
  * Setup rows a person chose to hide, per group and requirement. Recommended rows only: a blocking

@@ -10,7 +10,7 @@ import {
     capabilitiesOf,
     kindOf,
     type ProviderCapability,
-} from '../provider-model'
+} from './provider-model'
 
 /**
  * What is worth a look on a provider account, computed only from data the dashboard already reads

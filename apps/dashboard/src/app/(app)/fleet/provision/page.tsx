@@ -35,8 +35,8 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
-import { formatMemoryMb } from '@/domains/fleet/labels'
+import { PasswordInput } from '@/components/forms/password-input'
+import { formatMemoryMb } from '@/domains/fleet/models/labels'
 import {
     useCreateCloudAccount,
     useCreateCloudServer,
@@ -47,7 +47,7 @@ import {
     useReconcileCloudServers,
     useUpdateCloudAccount,
     useValidateCloudAccount,
-} from '@/domains/fleet/provision-hooks'
+} from '@/domains/fleet/hooks/provision-hooks'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

@@ -23,13 +23,13 @@ import {
     buildTabOf,
 } from '@/domains/builds/model'
 import { orpc } from '@/lib/orpc'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
-import { ArtifactsPanel } from './_components/artifacts-panel'
-import { AttemptsPanel } from './_components/attempts-panel'
-import { CapabilitiesPanel } from './_components/capabilities-panel'
-import { RegistryPanel } from './_components/registry-panel'
+import { ArtifactsPanel } from './_components/artifacts/artifacts-panel'
+import { AttemptsPanel } from './_components/builds/attempts-panel'
+import { CapabilitiesPanel } from './_components/builds/capabilities-panel'
+import { RegistryPanel } from './_components/registry/registry-panel'
 
 const LIST = {
     tab: param.oneOf(BUILD_TAB_VALUES, 'attempts'),

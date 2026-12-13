@@ -32,10 +32,10 @@ import {
     useFleetContainerLogs,
     useFleetContainers,
 } from '@/domains/fleet/hooks'
-import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/models/labels'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { FleetContainersContainerId } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'

@@ -21,11 +21,11 @@ import {
     notify,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Fleet, NetworkProviders } from '@/routes'
 
-import { useCheckHostname, useNetworkPublicIp } from './hooks'
-import { exposureMark, recordMark } from './words'
+import { useCheckHostname, useNetworkPublicIp } from '../hooks'
+import { exposureMark, recordMark } from '../core/words'
 
 type Door = NetworkOverview['doors'][number]
 

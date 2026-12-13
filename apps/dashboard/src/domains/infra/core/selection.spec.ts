@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { ROOT_ID, type TreeState } from '@/domains/tree/types'
+import { ROOT_ID, type TreeState } from '@/domains/tree/core/types'
 
 import { portMappingRows, processRows, selectedTreeTarget } from './selection'
-import { nodeIds } from './types'
+import { nodeIds } from '../types'
 
 const GROUP = {
     id: 'storefront',

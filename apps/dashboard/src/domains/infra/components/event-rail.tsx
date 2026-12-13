@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 
 import { EmptyState, Select, Time, cn } from '@deployer/ui/dashboard'
 
-import { eventsUnder } from '../query'
+import { eventsUnder } from '../core/query'
 
 import { KindIcon } from './infra-visuals'
 

@@ -20,9 +20,9 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { useCan } from '@/domains/access/use-can'
+import { useCan } from '@/domains/access/hooks/use-can'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
-import { releaseAuthority } from '@/domains/releases/authority'
+import { releaseAuthority } from '@/domains/releases/core/authority'
 import {
     useApproveRelease,
     useBreakGlassRelease,

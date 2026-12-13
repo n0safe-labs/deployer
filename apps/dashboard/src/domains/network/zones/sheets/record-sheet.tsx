@@ -22,8 +22,8 @@ import {
     useNetworkDnsRecordCheck,
     useNetworkPublicIp,
     useUpdateDnsRecord,
-} from '../hooks'
-import { RECORD_TYPES, contentError } from '../records'
+} from '../../hooks'
+import { RECORD_TYPES, contentError } from '../../core/records'
 
 import {
     DMARC_POLICIES,
@@ -35,7 +35,7 @@ import {
     type DmarcPolicy,
     type PresetId,
     type SpfPolicy,
-} from './presets'
+} from '../models/presets'
 import {
     conflictNote,
     recordNameError,
@@ -43,7 +43,7 @@ import {
     supportsProxy,
     toFqdn,
     ttlChoices,
-} from './zone-model'
+} from '../models/zone-model'
 
 const TYPE_BLURB = {
     A: 'Points a name at an IPv4 address.',

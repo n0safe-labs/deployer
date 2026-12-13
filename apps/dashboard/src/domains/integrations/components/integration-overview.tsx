@@ -28,7 +28,7 @@ import {
     type Registry,
     type RegistryProbe,
 } from '@/domains/registries/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import {
     SettingsIntegrationsDeliveries,
     SettingsIntegrationsWebhooks,

@@ -8,8 +8,8 @@ import {
     gatewayErrorBody,
     gatewayErrorStatus,
     isEventStream,
-} from '@/lib/api-proxy'
-import type { GatewayErrorCode } from '@/lib/api-proxy'
+} from '@/lib/api/api-proxy'
+import type { GatewayErrorCode } from '@/lib/api/api-proxy'
 
 /**
  * The browser's `/api` door, implemented as a Route Handler instead of the `rewrites()`

@@ -38,7 +38,7 @@ import {
     useIncident,
     useVerifyIncident,
 } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Audit, Inbox, InboxIncidents, ServicesServiceId } from '@/routes'
 
 import {
@@ -49,7 +49,7 @@ import {
     incidentStateMark,
 } from '../../_components/inbox-model'
 import { IncidentReportButton } from '../../_components/incident-report-button'
-import { PostmortemPanel } from '../../_components/postmortem-panel'
+import { PostmortemPanel } from '../../_components/postmortems/postmortem-panel'
 import {
     isForbiddenError,
     isMissingError,

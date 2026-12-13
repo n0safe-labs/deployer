@@ -1,5 +1,5 @@
 import { en } from '@/i18n/messages/en'
-import { ADMIN, INBOX, WORK } from '@/lib/nav'
+import { ADMIN, INBOX, WORK } from '@/lib/nav/nav'
 
 /**
  * The keyboard shortcuts the dashboard has, as data. The shortcuts dialog and the reference

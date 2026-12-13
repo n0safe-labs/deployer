@@ -36,7 +36,7 @@ import {
     type FleetSwarmLogLine,
     type FleetSwarmService,
     type FleetSwarmTask,
-} from '@/domains/fleet/swarm-hooks'
+} from '@/domains/fleet/hooks/swarm-hooks'
 import {
     ServiceActionHost,
     type ServiceActionKind,
@@ -49,14 +49,14 @@ import {
     taskMark,
     updateMark,
 } from '@/domains/swarm/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Fleet, FleetNetworks, FleetServices } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
 import { FleetTabs } from '../../_components/fleet-tabs'
-import { formatLogTime } from '../../_utils/log-time'
+import { formatLogTime } from '../../../../../domains/fleet/log-time'
 
 const TABS = ['tasks', 'configuration', 'data', 'logs', 'history'] as const
 const VIEW = {

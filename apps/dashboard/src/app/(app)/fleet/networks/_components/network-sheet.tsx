@@ -11,7 +11,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { FleetNetwork } from '@/domains/fleet/swarm-hooks'
+import type { FleetNetwork } from '@/domains/fleet/hooks/swarm-hooks'
 
 /** Everything the API reports about one network and what is attached to it. */
 export function NetworkSheet({

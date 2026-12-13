@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 
-import { useTree } from '../store'
+import { useTree } from '../../core/store'
 
 import { searchTree, type TreeMatch } from './tree-search'
 

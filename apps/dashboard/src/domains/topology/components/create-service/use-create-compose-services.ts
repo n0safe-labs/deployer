@@ -2,8 +2,8 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { topologyEndpoints } from '../../endpoints'
 import { topologyInvalidations } from '../../invalidations'

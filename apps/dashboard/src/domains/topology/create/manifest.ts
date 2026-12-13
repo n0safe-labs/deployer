@@ -4,10 +4,10 @@ import {
     describeTrigger,
     imageRefOf,
     needsBuild,
-} from '../source/model'
-import { describeRunner } from '../source/runner'
+} from '../../source/model'
+import { describeRunner } from '../../source/models/runner'
 
-import { EXPOSURE_LABEL, primitiveInfo, type Exposure } from './types'
+import { EXPOSURE_LABEL, primitiveInfo, type Exposure } from '../core/types'
 
 import type { ComponentDraft, LinkDraft } from './create-draft'
 

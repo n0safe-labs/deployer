@@ -11,7 +11,7 @@ import {
 
 import { CountBadge, EmptyState, cn } from '@deployer/ui/dashboard'
 
-import { toggle, visibleGraph, type VisibleNode } from '../expand'
+import { toggle, visibleGraph, type VisibleNode } from '../core/expand'
 
 import { KindIcon, StatusLine } from './infra-visuals'
 import { ENV_WORD, KIND_WORD, scopeGraph, summarise } from './view-model'

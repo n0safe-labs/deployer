@@ -1,6 +1,6 @@
 import { stableVolumeName } from '@deployer/contracts-entities'
 
-import type { PlannedVolume } from './compose'
+import type { PlannedVolume } from '../compose/compose'
 
 /**
  * PROJ-044: a volume row the settings writer stores at `runtime.volumes`.

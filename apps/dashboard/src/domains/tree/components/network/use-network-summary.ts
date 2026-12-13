@@ -4,8 +4,8 @@ import { useMemo } from 'react'
 
 import { useSchemaContext } from '@/domains/tree/schema'
 
-import { networkSummary, type NetworkSummary } from '../../network-summary'
-import { useTree } from '../../store'
+import { networkSummary, type NetworkSummary } from '../../network/network-summary'
+import { useTree } from '../../core/store'
 
 /**
  * The network summary of a group, recomputed when the tree or the connected DNS providers change.

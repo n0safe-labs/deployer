@@ -5,7 +5,7 @@ import {
     sharedPortRows,
     sortSharedPorts,
 } from './shared-ports'
-import { ROOT_ID, type ServicePort, type TreeState } from './types'
+import { ROOT_ID, type ServicePort, type TreeState } from '../core/types'
 
 function fixture(): TreeState {
     const group = (id: string, parentId: string | null, slug: string) => ({

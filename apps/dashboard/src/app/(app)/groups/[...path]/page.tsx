@@ -17,17 +17,17 @@ import {
     GroupView,
     GroupViewSkeleton,
     TreeReadError,
-} from '@/domains/tree/components/group-view'
+} from '@/domains/tree/components/groups-projects/group-view'
 import {
     PathCrumbs,
     realProjectOf,
     serviceHref,
 } from '@/domains/tree/components/path-crumbs'
-import { visibleEnvironments } from '@/domains/tree/environments'
-import { internalName, nodeAtPath, pathOfService } from '@/domains/tree/path'
-import { clearGroupRename, isRenamingFrom } from '@/domains/tree/rename-intent'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
+import { visibleEnvironments } from '@/domains/tree/environments/environments'
+import { internalName, nodeAtPath, pathOfService } from '@/domains/tree/core/path'
+import { clearGroupRename, isRenamingFrom } from '@/domains/tree/mutations/rename-intent'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups } from '@/routes'
 
 export default function GroupPathPage() {

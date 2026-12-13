@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { PageFrame, PageHeader, SectionTabs } from '@deployer/ui/dashboard'
 
 import { useActiveOrganization } from '@/domains/organizations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import type { ReactNode } from 'react'
 import {

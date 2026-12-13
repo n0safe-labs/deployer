@@ -3,9 +3,9 @@
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useInfiniteQuery, useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { registriesEndpoints } from './endpoints'
 import { registriesInvalidations } from './invalidations'

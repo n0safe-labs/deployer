@@ -15,7 +15,7 @@ import {
     groupRoleSchema,
     useGrantGroupAccess,
     type GroupRole,
-} from '../../access-store'
+} from '../../hooks/access-store'
 
 import { GROUP_ROLE_LABEL, GROUP_ROLES } from './types'
 

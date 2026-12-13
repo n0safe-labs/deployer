@@ -12,7 +12,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { swarmEndpoints } from './endpoints'
 

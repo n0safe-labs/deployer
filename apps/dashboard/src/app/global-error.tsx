@@ -7,7 +7,7 @@ import { useEffect } from 'react'
 import { buttonVariants } from '@deployer/ui/dashboard'
 
 import { toDiagnostics } from '@/components/states/error-diagnostics'
-import { logger } from '@/lib/logger'
+import { logger } from '@/lib/system/logger'
 import { App, Unavailable } from '@/routes'
 
 /**

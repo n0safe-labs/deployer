@@ -14,12 +14,12 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { clusterStatusView } from '@/domains/fleet/kubernetes-model'
+import { clusterStatusView } from '@/domains/fleet/models/kubernetes-model'
 import type {
     KubernetesClusterDraft,
     KubernetesClusterDraftErrors,
     KubernetesClusterSummary,
-} from '@/domains/fleet/kubernetes-model'
+} from '@/domains/fleet/models/kubernetes-model'
 
 export interface KubernetesClustersPanelProps {
     readonly clusters: readonly KubernetesClusterSummary[]

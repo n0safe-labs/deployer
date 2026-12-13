@@ -12,8 +12,8 @@ import type {
     ProjectTransferReport,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { projectTransferEndpoints } from './endpoints'
 import { projectTransferInvalidations } from './invalidations'

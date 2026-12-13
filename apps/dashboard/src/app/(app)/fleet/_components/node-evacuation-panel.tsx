@@ -31,7 +31,7 @@ import {
     EVACUATION_SUMMARY_ITEMS,
     evacuationNodeOptions,
     evacuationReason,
-} from '@/domains/fleet/evacuation-model'
+} from '@/domains/fleet/models/evacuation-model'
 import {
     useNodeEvacuation,
     useTriggerNodeEvacuation,

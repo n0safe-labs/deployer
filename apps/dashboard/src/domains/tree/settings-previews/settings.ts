@@ -1,5 +1,5 @@
-import { keyDef } from './catalog'
-import { chainOfNode, groupById, serviceById } from './path'
+import { keyDef } from '../core/catalog'
+import { chainOfNode, groupById, serviceById } from '../core/path'
 
 import type {
     EnvKind,
@@ -7,7 +7,7 @@ import type {
     SettingEntry,
     SettingValue,
     TreeState,
-} from './types'
+} from '../core/types'
 
 /**
  * Resolving a setting for a node.

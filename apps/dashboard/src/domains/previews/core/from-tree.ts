@@ -1,13 +1,13 @@
 import type { ReleasePreview } from '@deployer/bff-contracts'
 
-import { visibleEnvironments } from '../tree/environments'
-import { serviceById } from '../tree/path'
+import { visibleEnvironments } from '../../tree/environments/environments'
+import { serviceById } from '../../tree/core/path'
 import {
     previewSafeMode,
     resolveBaseline,
     resolvePreviewDefaults,
-} from '../tree/previews'
-import { resolveSetting } from '../tree/settings'
+} from '../../tree/settings-previews/previews'
+import { resolveSetting } from '../../tree/settings-previews/settings'
 
 import { defaultGroupProvides, defaultProvides, basePolicy } from './defaults'
 import { groupKeyFor } from './plan'
@@ -23,8 +23,8 @@ import type {
     PreviewState,
     ServiceRef,
 } from './types'
-import type { PreviewTtl } from '../tree/previews'
-import type { ServiceNode, TreeState } from '../tree/types'
+import type { PreviewTtl } from '../../tree/settings-previews/previews'
+import type { ServiceNode, TreeState } from '../../tree/core/types'
 
 /**
  * The bridge from the tree's persisted settings to the pure preview model.

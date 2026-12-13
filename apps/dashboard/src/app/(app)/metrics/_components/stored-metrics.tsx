@@ -17,7 +17,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { MetricSeriesChart } from '@/domains/platform-metrics/components/metric-series-chart'
 import {
     useMetricCatalog,
@@ -32,9 +32,9 @@ import {
     rangePreset,
     storeStatusWords,
     type RangePreset,
-} from '@/domains/platform-metrics/observability.model'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+} from '@/domains/platform-metrics/models/observability.model'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 const RANGE_VALUES = RANGE_PRESETS.map((entry) => entry.value)
 

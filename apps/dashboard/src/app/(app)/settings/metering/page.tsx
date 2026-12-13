@@ -32,7 +32,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { isNotFound } from '@/lib/orpc'
 import { Settings, SettingsUsageBilling } from '@/routes'
 

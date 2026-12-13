@@ -5,8 +5,8 @@ import { Server } from 'lucide-react'
 import type { ConsoleNodeSource } from '@/domains/console-node/hooks'
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { consoleNodePhrase } from '@/domains/console-node/model'
-import { AppLink } from '@/lib/app-link'
-import { cn } from '@/lib/utils'
+import { AppLink } from '@/lib/nav/app-link'
+import { cn } from '@/lib/style/utils'
 
 const SHELL =
     'border-border bg-card text-muted-foreground inline-flex max-w-48 min-w-0 items-center gap-1.5 overflow-hidden rounded-md border px-2 py-1 text-xs'

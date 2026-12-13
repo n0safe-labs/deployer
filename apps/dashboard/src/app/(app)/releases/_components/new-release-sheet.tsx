@@ -21,20 +21,20 @@ import { readComposeSnapshot } from '@/domains/topology/components/compose-revie
 import {
     planServiceComposeReview,
     useServiceComposeReview,
-} from '@/domains/topology/compose-review-hooks'
+} from '@/domains/topology/compose/compose-review-hooks'
 import {
     composeGateBlocks,
     composeGateReason,
     composeGateStatusOf,
     composeSourceFromServer,
-} from '@/domains/topology/compose-review-server'
-import { setServiceComposeSource } from '@/domains/topology/state'
-import { useProjectTopology } from '@/domains/topology/store'
+} from '@/domains/topology/compose/compose-review-server'
+import { setServiceComposeSource } from '@/domains/topology/core/state'
+import { useProjectTopology } from '@/domains/topology/core/store'
 import {
     useProjectContext,
     useProjectGroups,
-} from '@/domains/tree/use-project-groups'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/tree/hooks/use-project-groups'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

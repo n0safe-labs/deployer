@@ -3,10 +3,10 @@ import type {
     NetworkDnsRecordType,
 } from '@deployer/bff-contracts'
 
-import { sameContent } from '../records'
+import { sameContent } from '../../core/records'
 
 import { MANAGED_REASON, type ParsedRow } from './import-parse'
-import { normalizeHost } from './zone-model'
+import { normalizeHost } from '../models/zone-model'
 
 /**
  * What importing parsed lines would do, given the records the zone holds now.

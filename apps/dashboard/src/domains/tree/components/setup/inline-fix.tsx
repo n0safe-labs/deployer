@@ -1,6 +1,6 @@
 'use client'
 
-import { ANY_SERVICE } from '../../readiness'
+import { ANY_SERVICE } from '../../overview/readiness'
 
 import { FixControl } from './fix-control'
 import { useReadiness } from './use-readiness'

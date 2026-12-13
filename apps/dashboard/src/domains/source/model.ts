@@ -1,6 +1,6 @@
-import { describeRunner, type RunnerDecl } from './runner'
+import { describeRunner, type RunnerDecl } from './models/runner'
 
-import type { ReleasePolicy } from './rules'
+import type { ReleasePolicy } from './models/rules'
 
 /**
  * Where a component comes from, and how it becomes something that runs.

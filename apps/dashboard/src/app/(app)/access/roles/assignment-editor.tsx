@@ -20,14 +20,14 @@ import {
     roleScopeLabel,
     scopeNeedsResource,
     type RoleScope,
-} from '@/domains/access/role-model'
+} from '@/domains/access/models/role-model'
 import {
     grantConditionParams,
     GRANT_CONDITION_HINT,
     GRANT_CONDITION_LABEL,
     localDateTimeToIso,
     type GrantConditionKind,
-} from '@/domains/access/template-model'
+} from '@/domains/access/models/template-model'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 

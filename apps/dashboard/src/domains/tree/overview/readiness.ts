@@ -6,19 +6,19 @@ import {
     SettingsRegistries,
 } from '@/routes'
 
-import { keyDef } from './catalog'
-import { visibleEnvironments } from './environments'
-import { ancestorChain, groupById, serviceById } from './path'
-import { allowedProviderIds, evaluate } from './schema/availability'
+import { keyDef } from '../core/catalog'
+import { visibleEnvironments } from '../environments/environments'
+import { ancestorChain, groupById, serviceById } from '../core/path'
+import { allowedProviderIds, evaluate } from '../schema/availability'
 import {
     PROVIDER_KINDS,
     type Condition,
     type ProviderKind,
     type SchemaContext,
-} from './schema/types'
-import { resolveSetting } from './settings'
+} from '../schema/types'
+import { resolveSetting } from '../settings-previews/settings'
 
-import type { SectionId, TreeState } from './types'
+import type { SectionId, TreeState } from '../core/types'
 
 /**
  * Readiness: what a group still needs for what you are about to create.

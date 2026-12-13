@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo } from 'react'
 
-import { visibleEnvironments } from '@/domains/tree/environments'
-import { resolveSetting } from '@/domains/tree/settings'
-import { useTree } from '@/domains/tree/store'
-import { createStore, useStore, type Store } from '@/lib/store'
+import { visibleEnvironments } from '@/domains/tree/environments/environments'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import { useTree } from '@/domains/tree/core/store'
+import { createStore, useStore, type Store } from '@/lib/state/store'
 
 import { parseTopology, serializeTopology, storageKey } from './persist'
 import {

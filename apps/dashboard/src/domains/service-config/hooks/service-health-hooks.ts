@@ -11,9 +11,9 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
-import { serviceConfigEndpoints } from './endpoints'
+import { serviceConfigEndpoints } from '../endpoints'
 
 /** The declared check, current container health and recent deployment outcomes. */
 export function useServiceHealth(serviceId: string) {

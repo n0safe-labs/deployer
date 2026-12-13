@@ -8,10 +8,10 @@ import type {
     ContainerTerminalSession,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { containersEndpoints } from './endpoints'
 import { containersInvalidations } from './invalidations'

@@ -38,9 +38,9 @@ import {
     usePrPreview,
     useRemovePrPreview,
 } from '@/domains/previews/pr-previews/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { isNotFound } from '@/lib/orpc'
-import { useNow } from '@/lib/use-now'
+import { useNow } from '@/lib/state/use-now'
 import { Previews } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

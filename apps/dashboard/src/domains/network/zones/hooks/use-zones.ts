@@ -3,19 +3,19 @@
 import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
 
-import { useTree } from '@/domains/tree/store'
-import { useQuery } from '@/lib/query'
+import { useTree } from '@/domains/tree/core/store'
+import { useQuery } from '@/lib/query/tanstack'
 
-import { networkEndpoints } from '../endpoints'
+import { networkEndpoints } from '../../endpoints'
 
 import {
     useNetworkDnsProviders,
     useNetworkDnsZones,
     useNetworkOverview,
-} from '../hooks'
-import { kindOf } from '../provider-model'
+} from '../../hooks'
+import { kindOf } from '../../provider/models/provider-model'
 
-import { groupsUsingZone, type ZoneUse } from './zone-model'
+import { groupsUsingZone, type ZoneUse } from '../models/zone-model'
 
 /**
  * What the zone screens read besides the zone and its records: the account (for its words), the

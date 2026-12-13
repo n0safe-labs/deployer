@@ -1,4 +1,4 @@
-import { IMAGE_PORTS, NODE_FRAMEWORKS, RUNTIME_HINTS } from './catalog'
+import { IMAGE_PORTS, NODE_FRAMEWORKS, RUNTIME_HINTS } from '../core/catalog'
 import { globMatch, imageRepository } from './glob'
 
 import type {
@@ -6,7 +6,7 @@ import type {
     PortProtocol,
     ProcessType,
     ServiceKind,
-} from './types'
+} from '../core/types'
 
 /**
  * Port and process detection.

@@ -1,6 +1,6 @@
 import { createAuthClientFactory } from '@deployer/auth/client'
 
-import { getAuthBaseUrl } from '../api-url'
+import { getAuthBaseUrl } from '../api/api-url'
 
 import { createSessionFetch } from './session-fetch'
 

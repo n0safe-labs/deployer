@@ -15,16 +15,16 @@ import {
     type Tone,
 } from '@deployer/ui/dashboard'
 
-import { resolveSetting } from '../../tree/settings'
-import { previewStateFromTree } from '../from-tree'
-import { envName } from '../labels'
-import { applyPlan, planEvent } from '../plan'
-import { summarizeResolved, violationsFor } from '../resolve'
-import { PREVIEW_EVENTS } from '../types'
+import { resolveSetting } from '../../tree/settings-previews/settings'
+import { previewStateFromTree } from '../core/from-tree'
+import { envName } from '../core/labels'
+import { applyPlan, planEvent } from '../core/plan'
+import { summarizeResolved, violationsFor } from '../core/resolve'
+import { PREVIEW_EVENTS } from '../core/types'
 
 import { ChoiceField, Hint, parseList, type Choice } from './fields'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../tree/core/types'
 import type {
     PlannedPreview,
     PreviewContext,
@@ -33,7 +33,7 @@ import type {
     PreviewState,
     Wiring,
     WiringHealth,
-} from '../types'
+} from '../core/types'
 
 const ACTION_WORDS: Record<
     PlannedPreview['action'],

@@ -7,7 +7,7 @@ import type {
     NetworkLaneRecord,
 } from '@deployer/bff-contracts'
 
-import { EMPTY_TREE, type TreeState } from '../../tree/types'
+import { EMPTY_TREE, type TreeState } from '../../../tree/core/types'
 
 import {
     bulkConfirmPhrase,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { networkSummary, stanceClauses } from './network-summary'
-import { setSetting } from './state'
-import { ROOT_ID, type TreeState } from './types'
+import { setSetting } from '../core/state'
+import { ROOT_ID, type TreeState } from '../core/types'
 
 const g = (id: string, parentId: string | null, slug: string) => ({
     id,

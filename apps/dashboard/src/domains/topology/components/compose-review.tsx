@@ -13,29 +13,29 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { bestDetection } from '@/domains/source/detect'
-import { AppLink } from '@/lib/app-link'
+import { bestDetection } from '@/domains/source/models/detect'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceIdComponents } from '@/routes'
 import { orpc, orpcClient } from '@/lib/orpc'
 
-import { composeServicesFromDetection } from '../compose'
+import { composeServicesFromDetection } from '../compose/compose'
 import {
     describeComposeDiff,
     describeComposeSource,
     snapshotOfCompose,
     type ComposeSnapshot,
     type ComposeSource,
-} from '../compose-source'
+} from '../compose/compose-source'
 import {
     applyServiceComposeReview,
     planServiceComposeReview,
-} from '../compose-review-hooks'
+} from '../compose/compose-review-hooks'
 import {
     composeSourceFromServer,
     type ServerComposeReviewView,
-} from '../compose-review-server'
-import { setServiceComposeSource } from '../state'
-import { topologyStore } from '../store'
+} from '../compose/compose-review-server'
+import { setServiceComposeSource } from '../core/state'
+import { topologyStore } from '../core/store'
 
 /** Five minutes is long enough to survive a tab switch, short enough to notice a push. */
 const CHECK_AFTER_MS = 5 * 60_000

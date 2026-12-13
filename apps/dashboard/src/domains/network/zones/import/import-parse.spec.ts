@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { toBind, toCsv, type ExportableRecord } from './export-format'
+import { toBind, toCsv, type ExportableRecord } from '../models/export-format'
 import {
     detectFormat,
     parseCsv,

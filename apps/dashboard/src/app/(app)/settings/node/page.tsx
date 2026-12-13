@@ -16,14 +16,14 @@ import {
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { consoleNodePhrase } from '@/domains/console-node/model'
 import { useNode } from '@/domains/settings/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import { SourceGate } from '../_components/source-gate'
 
 import { AgentPanel } from './_components/agent-panel'
-import { ConfigPanel } from './_components/config-panel'
+import { ConfigPanel } from './_components/config/config-panel'
 import { InstancesPanel } from './_components/instances-panel'
-import { WebPanel } from './_components/web-panel'
+import { WebPanel } from './_components/web/web-panel'
 
 import type { ReactNode } from 'react'
 

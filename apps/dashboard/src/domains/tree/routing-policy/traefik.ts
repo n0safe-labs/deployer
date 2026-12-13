@@ -1,7 +1,7 @@
-import { internalName, pathOfNode, servicesBelow } from './path'
-import { resolveSetting } from './settings'
+import { internalName, pathOfNode, servicesBelow } from '../core/path'
+import { resolveSetting } from '../settings-previews/settings'
 
-import type { TreeState } from './types'
+import type { TreeState } from '../core/types'
 
 /**
  * The request path generated from the tree. A public port gets a router, a host under the nearest

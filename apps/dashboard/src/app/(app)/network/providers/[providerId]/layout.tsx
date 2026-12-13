@@ -21,26 +21,26 @@ import {
     ProviderSettingsSheet,
     RemoveProviderDialog,
     ReplaceTokenSheet,
-} from '@/domains/network/dns-providers'
+} from '@/domains/network/components/dns-providers'
 import {
     useNetworkDnsProviders,
     useVerifyDnsProvider,
 } from '@/domains/network/hooks'
-import { TokenLine } from '@/domains/network/provider/provider-card'
+import { TokenLine } from '@/domains/network/provider/components/provider-card'
 import {
     useCarriesPublicEdge,
     useProviderRouteId,
     useProviderUsage,
-} from '@/domains/network/provider/use-provider-usage'
+} from '@/domains/network/provider/hooks/use-provider-usage'
 import {
     CAPABILITY_LABEL,
     capabilitiesOf,
     kindOf,
     providerHref,
     usable,
-} from '@/domains/network/provider-model'
-import { providerMark } from '@/domains/network/words'
-import { AppLink } from '@/lib/app-link'
+} from '@/domains/network/provider/models/provider-model'
+import { providerMark } from '@/domains/network/core/words'
+import { AppLink } from '@/lib/nav/app-link'
 import { Network, NetworkProviders } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

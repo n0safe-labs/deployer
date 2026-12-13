@@ -4,7 +4,7 @@ import { Button, Disclosure } from '@deployer/ui/dashboard'
 
 import { RequirementRow } from '@/domains/tree/components/setup/requirement-row'
 import type { ReadinessView } from '@/domains/tree/components/setup/use-readiness'
-import { advice, blockers } from '@/domains/tree/readiness'
+import { advice, blockers } from '@/domains/tree/overview/readiness'
 
 /**
  * "Before this can run": what the chosen kind of service still needs in this group, each with its

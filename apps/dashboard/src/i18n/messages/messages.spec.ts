@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { de } from './messages/de'
-import { en } from './messages/en'
+import { de } from './de'
+import { en } from './en'
 
 const englishKeys = Object.keys(en).sort()
 

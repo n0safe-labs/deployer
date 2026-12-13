@@ -14,11 +14,11 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { useInspectDomain, usePrepareDomain } from '../hooks'
+import { useInspectDomain, usePrepareDomain } from '../../hooks'
 
 import { NameServers, UsedBy } from './small-parts'
-import { usePlatformNetwork, useZoneUsage } from './use-zones'
-import { platformDomainRole, zoneStatus } from './zone-model'
+import { usePlatformNetwork, useZoneUsage } from '../hooks/use-zones'
+import { platformDomainRole, zoneStatus } from '../models/zone-model'
 
 /**
  * One zone's facts: its status in words, its name servers, the groups that use it, and, when the

@@ -15,9 +15,9 @@
 
 import type { Primitive, PrimitiveGroup } from '@deployer/capabilities'
 
-import type { ComposeSource } from './compose-source'
-import type { BuildDecl, SourceDecl } from '../source/model'
-import type { RunnerDecl } from '../source/runner'
+import type { ComposeSource } from '../compose/compose-source'
+import type { BuildDecl, SourceDecl } from '../../source/model'
+import type { RunnerDecl } from '../../source/models/runner'
 
 // ── services, processes, ports ───────────────────────────────────────────────
 

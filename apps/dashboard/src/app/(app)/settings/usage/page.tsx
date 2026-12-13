@@ -57,9 +57,9 @@ import {
     REPORT_KINDS,
     rangeLabel,
 } from '@/domains/usage/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { SettingsUsageBilling } from '@/routes'
 
 import { SourceGate } from '../_components/source-gate'

@@ -1,13 +1,13 @@
 import type { NetworkDnsRecordType } from '@deployer/bff-contracts'
 
-import { RECORD_TYPES, contentError } from '../records'
+import { RECORD_TYPES, contentError } from '../../core/records'
 
 import {
     isWithinZone,
     normalizeHost,
     recordNameError,
     toFqdn,
-} from './zone-model'
+} from '../models/zone-model'
 
 /**
  * Reads pasted or chosen text into records, one line at a time and strictly: a line is either a

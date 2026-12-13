@@ -18,11 +18,11 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { useSession } from '@/lib/auth'
 import { orpc, orpcClient } from '@/lib/orpc'
-import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
-import { useQuery } from '@/lib/query'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
+import { useQuery } from '@/lib/query/tanstack'
 import { Signin } from '@/routes'
 
 /**

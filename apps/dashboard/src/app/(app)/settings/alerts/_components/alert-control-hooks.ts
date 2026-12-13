@@ -13,7 +13,7 @@ import type {
     AlertSilenceUpdate,
 } from '@deployer/bff-contracts/modules/alerts'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { alertOrpc } from './client'
 

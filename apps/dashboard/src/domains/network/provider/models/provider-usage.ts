@@ -5,10 +5,10 @@ import type {
 
 import { GroupsPath } from '@/routes'
 
-import { pathOfGroup, pathOfService, serviceById } from '../../tree/path'
-import { hasValue, resolveSetting } from '../../tree/settings'
+import { pathOfGroup, pathOfService, serviceById } from '../../../tree/core/path'
+import { hasValue, resolveSetting } from '../../../tree/settings-previews/settings'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../../tree/core/types'
 
 /**
  * What a provider account is used for, said from the data the dashboard already holds. Pure: no

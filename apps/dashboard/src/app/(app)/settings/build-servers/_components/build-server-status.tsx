@@ -23,7 +23,7 @@ import {
     buildServerTestSummary,
 } from '@/domains/build-servers/model'
 import { hostOf } from '@/domains/registries/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { SettingsRegistries } from '@/routes'
 
 /** The host part of a push prefix (`registry.example.com/team` → `registry.example.com`). */

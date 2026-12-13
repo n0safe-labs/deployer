@@ -1,6 +1,6 @@
 import { blastRadius, dependencyOf } from './query'
 
-import type { InfraEdge, InfraGraph, InfraNode } from './types'
+import type { InfraEdge, InfraGraph, InfraNode } from '../types'
 
 /**
  * What a platform engineer would flag after looking at the graph for an hour, computed.

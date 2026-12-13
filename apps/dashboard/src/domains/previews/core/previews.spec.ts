@@ -32,7 +32,7 @@ import type {
     SettingEntry,
     SettingValue,
     TreeState,
-} from '../tree/types'
+} from '../../tree/core/types'
 
 const NOW = '2026-12-01T10:00:00.000Z'
 const ROOT = 'grp:root'

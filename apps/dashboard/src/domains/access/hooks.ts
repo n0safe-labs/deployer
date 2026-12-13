@@ -10,14 +10,14 @@ import type {
     AccessSimulation,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useInfiniteQuery, useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { accessEndpoints } from './endpoints'
 import { accessInvalidations } from './invalidations'
 
-import type { RoleScope } from './role-model'
+import type { RoleScope } from './models/role-model'
 
 /**
  * The Access section's data, one hook per screen read and one per action.

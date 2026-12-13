@@ -4,8 +4,8 @@ import type { AlertRulesOverview } from '@deployer/bff-contracts/modules/alerts'
 import { Panel, StatusMark, Time } from '@deployer/ui/dashboard'
 
 import { useAlertRulesOverview } from './alert-control-hooks'
-import { AlertRulePanel } from './rule-panel'
-import { AlertSilencePanel } from './silence-panel'
+import { AlertRulePanel } from './rules/rule-panel'
+import { AlertSilencePanel } from './silences/silence-panel'
 
 /**
  * The evaluator's heartbeat.

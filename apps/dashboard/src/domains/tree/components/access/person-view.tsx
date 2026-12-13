@@ -12,11 +12,11 @@ import {
     SkeletonRows,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
-import { useGroupEffectiveAccess } from '../../access-store'
-import { groupById } from '../../path'
-import type { TreeState } from '../../types'
+import { useGroupEffectiveAccess } from '../../hooks/access-store'
+import { groupById } from '../../core/path'
+import type { TreeState } from '../../core/types'
 
 import { PermissionList } from './permission-list'
 import { grantSource, groupRoleLabel, type GrantEntry } from './types'

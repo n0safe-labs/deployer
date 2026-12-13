@@ -30,7 +30,7 @@ import {
     aggregateMetricHistory,
     latestSamplesByContainer,
     useServiceMetrics,
-} from '@/domains/service-config/observability-hooks'
+} from '@/domains/service-config/hooks/observability-hooks'
 
 const pct = (value: number) =>
     `${(Math.round(value * 10) / 10).toLocaleString('en-US')}%`

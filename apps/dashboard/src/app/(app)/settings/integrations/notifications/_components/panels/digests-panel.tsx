@@ -11,8 +11,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useDigests, useFlushDigests } from './hooks'
-import { digestStatusWords, readinessSummary, windowWords } from './model'
+import { useDigests, useFlushDigests } from '../hooks'
+import { digestStatusWords, readinessSummary, windowWords } from '../model'
 
 /**
  * Settings → Notifications → Digests.

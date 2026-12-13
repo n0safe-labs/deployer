@@ -23,8 +23,8 @@ import {
     useSchedulableServices,
     useServiceSchedules,
 } from '@/domains/schedules/hooks'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 /** The service and schedule selection live in the URL so a view is shareable. */
 const OVERVIEW = {

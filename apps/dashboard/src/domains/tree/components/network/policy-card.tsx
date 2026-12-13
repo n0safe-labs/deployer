@@ -4,9 +4,9 @@ import { Lock, Trash2 } from 'lucide-react'
 
 import { Button, StatusBadge } from '@deployer/ui/dashboard'
 
-import { policyParts } from '../../network'
+import { policyParts } from '../../network/network'
 
-import type { NetworkPolicy, TreeState } from '../../types'
+import type { NetworkPolicy, TreeState } from '../../core/types'
 
 /**
  * One rule, read as a sentence: "Deny calls from any service to shop-db on any port". The effect is a

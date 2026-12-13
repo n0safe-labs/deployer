@@ -7,7 +7,7 @@ import type {
     InfraKind,
     InfraNode,
     InfraStatus,
-} from './types'
+} from '../types'
 
 /**
  * From the whole graph to what is on screen.

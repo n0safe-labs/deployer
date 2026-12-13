@@ -35,22 +35,22 @@ import {
     showsEnvironmentUi,
     visibleEnvironments,
     type VisibleEnvironment,
-} from '../environments'
+} from '../environments/environments'
 import {
     addEnvironment,
     kindForTier,
     removeEnvironmentProblem,
     suggestedEnvironmentNames,
     type RunIn,
-} from '../environments-defaults'
-import { groupById, pathOfNode, servicesBelow } from '../path'
-import { removeEnvironment, updateEnvironment } from '../state'
+} from '../environments/environments-defaults'
+import { groupById, pathOfNode, servicesBelow } from '../core/path'
+import { removeEnvironment, updateEnvironment } from '../core/state'
 import {
     tierOf,
     type EnvDeclaration,
     type EnvTier,
     type TreeState,
-} from '../types'
+} from '../core/types'
 
 import { EnvironmentExplainer } from './environments/environment-explainer'
 import { EnvironmentMatrix } from './environments/environment-matrix'

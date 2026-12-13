@@ -19,7 +19,7 @@ import type {
     RouterDecl,
     ServiceTopology,
     TraceRequest,
-} from './types'
+} from '../core/types'
 
 function service(
     id: string,

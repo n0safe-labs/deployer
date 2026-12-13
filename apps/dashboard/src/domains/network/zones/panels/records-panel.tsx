@@ -26,19 +26,19 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
-import { useBulkRemoveDnsRecords, useRemoveDnsRecord } from '../hooks'
-import { RECORD_TYPES, ttlLabel } from '../records'
+import { useBulkRemoveDnsRecords, useRemoveDnsRecord } from '../../hooks'
+import { RECORD_TYPES, ttlLabel } from '../../core/records'
 
-import { BulkProxySheet } from './bulk-proxy-sheet'
-import { downloadText } from './download'
-import { EXPORT_FORMATS, buildExport, type ExportFormat } from './export-format'
-import { HostnameTestSheet } from './hostname-test-sheet'
-import { ImportSheet } from './import-sheet'
-import { RecordSheet } from './record-sheet'
-import { useAllZoneRecords, usePlatformNetwork } from './use-zones'
+import { BulkProxySheet } from '../sheets/bulk-proxy-sheet'
+import { downloadText } from '../models/download'
+import { EXPORT_FORMATS, buildExport, type ExportFormat } from '../models/export-format'
+import { HostnameTestSheet } from '../sheets/hostname-test-sheet'
+import { ImportSheet } from '../import/import-sheet'
+import { RecordSheet } from '../sheets/record-sheet'
+import { useAllZoneRecords, usePlatformNetwork } from '../hooks/use-zones'
 import {
     RECORD_TYPE_FILTERS,
     bulkConfirmPhrase,
@@ -46,7 +46,7 @@ import {
     laneUsing,
     readOnlyTypes,
     supportsProxy,
-} from './zone-model'
+} from '../models/zone-model'
 
 /** Records shown at once; the whole zone is read once, then this pages through it in the browser. */
 const PAGE_SIZE = 100

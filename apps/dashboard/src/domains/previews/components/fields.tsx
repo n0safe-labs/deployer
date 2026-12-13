@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 
 import { Field, Select, Textarea, TextInput } from '@deployer/ui/dashboard'
 
-import type { PreviewPolicy } from '../types'
+import type { PreviewPolicy } from '../core/types'
 
 /** How an editor changes the service's policy: it hands over a pure function of the old one. */
 export type PolicyUpdater = (

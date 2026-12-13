@@ -7,9 +7,9 @@ import { Button, Panel, ReadError, SkeletonRows } from '@deployer/ui/dashboard'
 
 import { useAccount } from '@/domains/settings/hooks'
 
-import { StepUpNotice } from '../../_components/step-up-notice'
+import { StepUpNotice } from '../../../_components/step-up-notice'
 
-import { PasswordSheet } from './password-sheet'
+import { PasswordSheet } from '../password-sheet'
 import { TwoFactorPanel } from './two-factor-panel'
 
 /** How you prove it is you: the passkey check, the password and the second factor. */

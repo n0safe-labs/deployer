@@ -11,9 +11,9 @@ import type {
     BuildRegistryGcResult,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useInfiniteQuery, useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { buildsEndpoints } from './endpoints'
 import { buildsInvalidations } from './invalidations'

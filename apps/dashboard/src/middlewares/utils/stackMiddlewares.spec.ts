@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls = vi.hoisted(() => ({ error: [] as unknown[][] }))
 
-vi.mock('@/lib/logger', () => ({
+vi.mock('@/lib/system/logger', () => ({
     logger: { error: (...a: unknown[]) => calls.error.push(a) },
 }))
 

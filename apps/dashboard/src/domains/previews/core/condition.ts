@@ -1,4 +1,4 @@
-import { globMatch } from '../topology/glob'
+import { globMatch } from '../../topology/detect-match/glob'
 
 import { PREVIEW_EVENTS } from './types'
 

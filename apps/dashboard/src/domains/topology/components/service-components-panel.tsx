@@ -11,12 +11,12 @@ import {
     imageRefOf,
     needsBuild,
 } from '@/domains/source/model'
-import { describeRunner } from '@/domains/source/runner'
-import { AppLink } from '@/lib/app-link'
+import { describeRunner } from '@/domains/source/models/runner'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceIdComponents } from '@/routes'
 
-import { useProjectTopology } from '../store'
-import { EXPOSURE_LABEL, primitiveInfo } from '../types'
+import { useProjectTopology } from '../core/store'
+import { EXPOSURE_LABEL, primitiveInfo } from '../core/types'
 
 import { PrimitiveBadge } from './atoms'
 

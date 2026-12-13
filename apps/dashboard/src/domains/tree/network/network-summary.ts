@@ -1,10 +1,10 @@
 import { boundaryOf } from './exposure'
 import { crossings } from './network'
-import { groupById, pathOfNode, servicesBelow } from './path'
-import { resolveSetting } from './settings'
-import { generatedRoutes } from './traefik'
+import { groupById, pathOfNode, servicesBelow } from '../core/path'
+import { resolveSetting } from '../settings-previews/settings'
+import { generatedRoutes } from '../routing-policy/traefik'
 
-import type { TreeState } from './types'
+import type { TreeState } from '../core/types'
 
 /**
  * What the Network tab says about one group, read from the tree: how many routes, rules, bindings

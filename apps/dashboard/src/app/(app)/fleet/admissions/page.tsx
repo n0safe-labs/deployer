@@ -26,10 +26,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useFleetAdmissions, useResolveAdmission } from '@/domains/fleet/hooks'
-import { formatCpu, formatMemoryMb } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { formatCpu, formatMemoryMb } from '@/domains/fleet/models/labels'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { FleetNodesNodeId } from '@/routes'
 
 import { FleetTabs } from '../_components/fleet-tabs'

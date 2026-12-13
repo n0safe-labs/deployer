@@ -8,8 +8,8 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { useServiceComponents } from '@/domains/service-config/service-health-hooks'
-import { AppLink } from '@/lib/app-link'
+import { useServiceComponents } from '@/domains/service-config/hooks/service-health-hooks'
+import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceIdComponents } from '@/routes'
 
 /**

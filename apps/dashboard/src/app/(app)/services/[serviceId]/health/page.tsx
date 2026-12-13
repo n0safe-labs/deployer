@@ -30,7 +30,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
+import { useServiceHealth } from '@/domains/service-config/hooks/service-health-hooks'
 import {
     alertingLabel,
     configuredLabel,
@@ -42,7 +42,7 @@ import {
     recentProbes,
     uptimeTone,
     uptimeValueLabel,
-} from '@/domains/service-config/service-health.model'
+} from '@/domains/service-config/models/service-health.model'
 
 import { ServiceFrame } from '../_components/service-frame'
 

@@ -1,4 +1,4 @@
-import type { EnvKind, KeyMode, SectionId, SettingValue } from '../types'
+import type { EnvKind, KeyMode, SectionId, SettingValue } from '../core/types'
 
 /**
  * The settings schema: what each setting IS, how it is edited, when it applies, and where its

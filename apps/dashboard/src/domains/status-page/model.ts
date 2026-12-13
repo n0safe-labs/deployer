@@ -11,9 +11,9 @@ import type {
 import { statusPageSlugProblem } from '@deployer/bff-contracts'
 import type { SortState, Tone } from '@deployer/ui/dashboard'
 
-import { pathOfGroup } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
-import type { TreeState } from '@/domains/tree/types'
+import { pathOfGroup } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import type { TreeState } from '@/domains/tree/core/types'
 
 /**
  * The status page preview, as pure derivations.

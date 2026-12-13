@@ -15,7 +15,7 @@ import {
     type TrailingSlash,
 } from '@/domains/source/model'
 
-import type { ComponentDraft } from '../../create-draft'
+import type { ComponentDraft } from '../../create/create-draft'
 
 /** The builder choices the create call understands, in the order the form shows them. */
 const CHOICES: readonly { value: BuilderKind; label: string }[] = [

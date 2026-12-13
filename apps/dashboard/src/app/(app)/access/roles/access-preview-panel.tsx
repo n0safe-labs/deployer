@@ -32,7 +32,7 @@ import {
     ROLE_SCOPES,
     scopeNeedsResource,
     type RoleScope,
-} from '@/domains/access/role-model'
+} from '@/domains/access/models/role-model'
 import {
     effectiveRows,
     explainSummary,
@@ -42,7 +42,7 @@ import {
     localDateTimeToIso,
     simulationSummary,
     type GrantConditionKind,
-} from '@/domains/access/template-model'
+} from '@/domains/access/models/template-model'
 
 type ChangeKind = 'grant' | 'revoke'
 type ConditionKind = 'none' | GrantConditionKind

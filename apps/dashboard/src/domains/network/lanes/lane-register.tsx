@@ -27,9 +27,9 @@ import {
     useSetConsoleVisibility,
     useSetPrivateLane,
     useTeardownPublicLane,
-} from './hooks'
-import { ServeSheet } from './serve-sheet'
-import { LANE_BLURB, edgeMark, laneMark, probeLine } from './words'
+} from '../hooks'
+import { ServeSheet } from '../components/serve-sheet'
+import { LANE_BLURB, edgeMark, laneMark, probeLine } from '../core/words'
 
 type Probes = Partial<Record<NetworkLaneKey, NetworkLaneCheck | 'checking'>>
 

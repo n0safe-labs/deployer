@@ -12,7 +12,7 @@ import type {
 } from '@deployer/bff-contracts/modules/requests'
 
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useInfiniteQuery, useQuery } from '@/lib/query'
+import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
 
 import { requestsEndpoints } from './endpoints'
 

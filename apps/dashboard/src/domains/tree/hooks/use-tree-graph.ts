@@ -2,12 +2,12 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
-import { buildTreeInfra } from '@/domains/infra/tree'
+import { buildTreeInfra } from '@/domains/infra/core/tree'
 import type { InfraGraph } from '@/domains/infra/types'
-import type { ProjectTopologyState } from '@/domains/topology/seed'
-import { topologyStore } from '@/domains/topology/store'
+import type { ProjectTopologyState } from '@/domains/topology/core/seed'
+import { topologyStore } from '@/domains/topology/core/store'
 
-import { useTree } from './store'
+import { useTree } from '../core/store'
 
 const stateIds = new WeakMap<object, number>()
 let stateCounter = 0

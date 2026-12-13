@@ -18,10 +18,10 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { mergeActivityItems } from '@/domains/fleet/activity-model'
+import { mergeActivityItems } from '@/domains/fleet/models/activity-model'
 import { useFleetActivity, useFleetActivityStream } from '@/domains/fleet/hooks'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

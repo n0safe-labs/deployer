@@ -12,7 +12,7 @@ import {
     Select,
 } from '@deployer/ui/dashboard'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { servicesIndexEndpoints } from './endpoints'
 

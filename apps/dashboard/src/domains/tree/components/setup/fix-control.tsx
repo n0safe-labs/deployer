@@ -5,18 +5,18 @@ import { useId, useState, type KeyboardEvent } from 'react'
 
 import { Button, Checkbox, Select, TextInput } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { GroupsPath } from '@/routes'
 
-import { groupById, pathOfGroup } from '../../path'
+import { groupById, pathOfGroup } from '../../core/path'
 import { optionsOf } from '../../schema/availability'
 import { specOf } from '../../schema/default-schema'
-import { declareEnvironment, setSetting } from '../../state'
+import { declareEnvironment, setSetting } from '../../core/state'
 import { chooseProblem, USE_ROWS } from '../uses/uses-model'
 
-import type { Fix, Requirement } from '../../readiness'
+import type { Fix, Requirement } from '../../overview/readiness'
 import type { SchemaContext, SettingsSchema } from '../../schema/types'
-import type { TreeState } from '../../types'
+import type { TreeState } from '../../core/types'
 
 /** What an inline fix needs to read the tree and change it. */
 export interface FixEnv {

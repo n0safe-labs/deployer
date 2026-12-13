@@ -10,7 +10,7 @@ import {
     SkeletonCard,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { FleetNodesNodeId } from '@/routes'
 
 import { gaugeTone, nodeUsage } from '../model'

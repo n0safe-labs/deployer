@@ -7,7 +7,7 @@ import {
     type CdnContract,
 } from '@deployer/bff-contracts/modules/cdn'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 import type { RouterContractClient } from '@orpc/contract'
 

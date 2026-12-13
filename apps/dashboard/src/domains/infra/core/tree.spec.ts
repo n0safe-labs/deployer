@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ProjectTopologyState } from '@/domains/topology/seed'
-import { ROOT_ID, type TreeState } from '@/domains/tree/types'
+import type { ProjectTopologyState } from '@/domains/topology/core/seed'
+import { ROOT_ID, type TreeState } from '@/domains/tree/core/types'
 
 import { buildTreeInfra } from './tree'
 

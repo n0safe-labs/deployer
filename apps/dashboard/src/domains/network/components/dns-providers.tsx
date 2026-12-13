@@ -21,7 +21,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import {
     useCreateDnsProvider,
@@ -30,7 +30,7 @@ import {
     useReplaceDnsToken,
     useUpdateDnsProvider,
     useVerifyDnsProvider,
-} from './hooks'
+} from '../hooks'
 import {
     CAPABILITY_LABEL,
     PROVIDER_KINDS,
@@ -39,9 +39,9 @@ import {
     kindOf,
     providerHref,
     type ProviderKindInfo,
-} from './provider-model'
+} from '../provider/models/provider-model'
 
-import type { ProviderUsage } from './provider/provider-usage'
+import type { ProviderUsage } from '../provider/models/provider-usage'
 
 /**
  * The flows that change a provider account, as sheets and one confirmation. The pages decide where

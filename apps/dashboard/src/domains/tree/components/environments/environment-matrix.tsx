@@ -5,13 +5,13 @@ import { useState, type CSSProperties } from 'react'
 
 import { Badge, Button, cn, EmptyState, Panel } from '@deployer/ui/dashboard'
 
-import { instancesOf, visibleEnvironments } from '../../environments'
-import { pathOfNode, servicesBelow } from '../../path'
-import { setServiceEnvironments } from '../../state'
+import { instancesOf, visibleEnvironments } from '../../environments/environments'
+import { pathOfNode, servicesBelow } from '../../core/path'
+import { setServiceEnvironments } from '../../core/state'
 
 import { TIER_GLYPH, plural } from './kind'
 
-import type { TreeState } from '../../types'
+import type { TreeState } from '../../core/types'
 
 type Apply = (change: (current: TreeState) => TreeState, label?: string) => void
 

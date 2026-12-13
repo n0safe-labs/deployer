@@ -21,10 +21,10 @@ import {
     useAcceptInvitation,
     useDeclineInvitation,
 } from '@/domains/organizations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { authClient, useSession } from '@/lib/auth'
-import { organizations } from '@/lib/orpc/organizations'
-import { useQuery } from '@/lib/query'
+import { organizations } from '@/domains/organizations/client'
+import { useQuery } from '@/lib/query/tanstack'
 import { OrgInviteToken, Organizations, Signin } from '@/routes'
 
 function Shell({ children }: { children: ReactNode }) {

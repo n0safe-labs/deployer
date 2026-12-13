@@ -9,7 +9,7 @@ import type {
 import { Button, ConfirmDialog } from '@deployer/ui/dashboard'
 
 import { useContainerAction } from '@/domains/fleet/hooks'
-import { CONTAINER_ACTION_COPY } from '@/domains/fleet/labels'
+import { CONTAINER_ACTION_COPY } from '@/domains/fleet/models/labels'
 
 const SHOWN: readonly FleetContainerAction[] = ['start', 'stop', 'restart']
 

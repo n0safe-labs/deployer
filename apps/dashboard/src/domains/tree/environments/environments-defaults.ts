@@ -1,7 +1,7 @@
 import { instancesOf, visibleEnvironments } from './environments'
-import { groupById, servicesBelow } from './path'
-import { declareEnvironment, setServiceEnvironments } from './state'
-import { tierOf, type EnvKind, type EnvTier, type TreeState } from './types'
+import { groupById, servicesBelow } from '../core/path'
+import { declareEnvironment, setServiceEnvironments } from '../core/state'
+import { tierOf, type EnvKind, type EnvTier, type TreeState } from '../core/types'
 
 /**
  * The one-environment default and the helpers around it. A company starts with `production` and

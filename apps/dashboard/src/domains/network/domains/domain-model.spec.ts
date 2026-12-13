@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_TREE, type SettingEntry, type TreeState } from '../../tree/types'
+import { EMPTY_TREE, type SettingEntry, type TreeState } from '../../tree/core/types'
 
 import {
     assessAll,

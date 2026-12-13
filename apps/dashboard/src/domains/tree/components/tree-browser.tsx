@@ -31,7 +31,7 @@ import {
     Skeleton,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import {
     ancestorChain,
@@ -39,13 +39,13 @@ import {
     childServices,
     pathOfGroup,
     pathOfService,
-} from '../path'
-import { countsOf } from '../state'
-import { useTree } from '../store'
+} from '../core/path'
+import { countsOf } from '../core/state'
+import { useTree } from '../core/store'
 
 import { groupHref, serviceHref } from './path-crumbs'
 
-import type { GroupNode, ServiceNode, TreeState } from '../types'
+import type { GroupNode, ServiceNode, TreeState } from '../core/types'
 
 function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`

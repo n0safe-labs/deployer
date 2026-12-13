@@ -10,8 +10,8 @@ import {
     PopoverTrigger,
 } from '@deployer/ui/dashboard'
 
-import { depthOf, descendantGroups, pathOfGroup } from '../path'
-import { useTree } from '../store'
+import { depthOf, descendantGroups, pathOfGroup } from '../../core/path'
+import { useTree } from '../../core/store'
 
 interface Entry {
     id: string

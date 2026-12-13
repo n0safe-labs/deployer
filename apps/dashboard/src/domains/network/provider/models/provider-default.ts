@@ -1,9 +1,9 @@
-import { pathOfGroup, rootGroup } from '../../tree/path'
-import { hasValue } from '../../tree/settings'
+import { pathOfGroup, rootGroup } from '../../../tree/core/path'
+import { hasValue } from '../../../tree/settings-previews/settings'
 
 import { DNS_PROVIDER_KEY } from './provider-usage'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../../tree/core/types'
 
 /**
  * Whether an account is the company default DNS provider: the value of `domains.dnsProvider` on the

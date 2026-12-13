@@ -8,11 +8,11 @@ import type {
 
 import { GroupsPath } from '@/routes'
 
-import { groupById, pathOfGroup } from '../../tree/path'
-import { hasValue } from '../../tree/settings'
-import { sameContent, ttlLabel } from '../records'
+import { groupById, pathOfGroup } from '../../../tree/core/path'
+import { hasValue } from '../../../tree/settings-previews/settings'
+import { sameContent, ttlLabel } from '../../core/records'
 
-import type { TreeState } from '../../tree/types'
+import type { TreeState } from '../../../tree/core/types'
 
 /**
  * What the zone screens ask of a zone and its records, answered once and without a browser:

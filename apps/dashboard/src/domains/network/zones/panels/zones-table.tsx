@@ -15,21 +15,21 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
-import { useNetworkDnsZones } from '../hooks'
-import { providerHref } from '../provider-model'
+import { useNetworkDnsZones } from '../../hooks'
+import { providerHref } from '../../provider/models/provider-model'
 
 import { CouldNotRead, NameServers, UsedBy } from './small-parts'
-import { usePlatformNetwork, useZoneUsage } from './use-zones'
+import { usePlatformNetwork, useZoneUsage } from '../hooks/use-zones'
 import {
     filterZones,
     platformDomainRole,
     sortZones,
     zoneStatus,
-} from './zone-model'
+} from '../models/zone-model'
 
 /** The zones page's address: the search text and the sort. */
 const ZONES_URL = {

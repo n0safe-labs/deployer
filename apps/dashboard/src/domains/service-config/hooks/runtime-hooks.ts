@@ -28,13 +28,13 @@ import {
     type ServiceRuntimeVolumeBackupDownload,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { serviceConfigEndpoints } from './endpoints'
-import { serviceConfigInvalidations } from './invalidations'
-import { toYaml, validateLimits, type YamlValue } from './model'
+import { serviceConfigEndpoints } from '../endpoints'
+import { serviceConfigInvalidations } from '../invalidations'
+import { toYaml, validateLimits, type YamlValue } from '../model'
 
 export function useRuntimeOverview(
     serviceId: string,

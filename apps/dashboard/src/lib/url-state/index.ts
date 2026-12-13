@@ -7,7 +7,7 @@
  * NOT exported here — deep-import it from `./NuqsProvider` so this barrel never pulls the
  * `'use client'` adapter into server consumers.
  */
-export * from './list-query'
-export * from './nuqs-parsers'
-export * from './search-params'
+export * from './search-params/list-query'
+export * from './search-params/nuqs-parsers'
+export * from './search-params/search-params'
 export * from './use-search-param'

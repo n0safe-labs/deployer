@@ -1,4 +1,4 @@
-import type { BuildDecl, BuilderKind } from './model'
+import type { BuildDecl, BuilderKind } from '../model'
 import type { RunnerDecl } from './runner'
 
 /**

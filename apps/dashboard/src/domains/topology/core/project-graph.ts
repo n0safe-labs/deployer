@@ -1,4 +1,4 @@
-import { buildInfra } from '@/domains/infra/build'
+import { buildInfra } from '@/domains/infra/core/build'
 import type {
     InfraGraph,
     InfraSnapshot,

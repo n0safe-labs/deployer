@@ -18,9 +18,9 @@ import {
     useRemoveGroupAccess,
     useUpdateGroupAccess,
     type GroupRole,
-} from '../../access-store'
-import { groupById } from '../../path'
-import { useTree } from '../../store'
+} from '../../hooks/access-store'
+import { groupById } from '../../core/path'
+import { useTree } from '../../core/store'
 
 import { GiveAccessSheet } from './give-access-sheet'
 import { GrantTable } from './grant-table'

@@ -12,14 +12,14 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import type { VisibleEnvironment } from '@/domains/tree/environments'
-import { slugOf } from '@/domains/tree/path'
+import type { VisibleEnvironment } from '@/domains/tree/environments/environments'
+import { slugOf } from '@/domains/tree/core/path'
 
-import { type ComponentDraft, type LinkDraft } from '../../create-draft'
-import { TIERS, type Tier } from '../../manifest'
+import { type ComponentDraft, type LinkDraft } from '../../../create/create-draft'
+import { TIERS, type Tier } from '../../../create/manifest'
 
-import type { ReachChoice } from './ports-editor'
-import type { Exposure } from '../../types'
+import type { ReachChoice } from '../ports-editor'
+import type { Exposure } from '../../../core/types'
 import type { ReactNode } from 'react'
 
 function asTier(value: string, fallback: Tier): Tier {

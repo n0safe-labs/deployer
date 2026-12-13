@@ -22,7 +22,7 @@ import {
     useStorageProjectChoices,
 } from '@/domains/storage/hooks'
 import { isObjectStorageUnavailable } from '@/domains/storage/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups } from '@/routes'
 
 const NO_PROJECT = ''

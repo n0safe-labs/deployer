@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation'
 
 import { DomainsView } from '@/domains/network/domains/domains-view'
-import { decodeSegment } from '@/domains/network/zones/zone-model'
+import { decodeSegment } from '@/domains/network/zones/models/zone-model'
 
 /**
  * The domains the platform and the groups use, and whether this account answers for them. The

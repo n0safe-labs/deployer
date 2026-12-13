@@ -6,20 +6,20 @@ import Link from 'next/link'
 import { Button, Field, TextInput } from '@deployer/ui/dashboard'
 
 import { BUILDER_KINDS, needsBuild, TRIGGERS } from '@/domains/source/model'
-import { GroupPicker } from '@/domains/tree/components/group-picker'
+import { GroupPicker } from '@/domains/tree/components/groups-projects/group-picker'
 import { ProvenanceChip } from '@/domains/tree/components/provenance-chip'
 import {
     showsEnvironmentUi,
     visibleEnvironments,
-} from '@/domains/tree/environments'
-import { pathOfGroup, slugOf } from '@/domains/tree/path'
-import { resolveSetting } from '@/domains/tree/settings'
-import type { TreeState } from '@/domains/tree/types'
+} from '@/domains/tree/environments/environments'
+import { pathOfGroup, slugOf } from '@/domains/tree/core/path'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
+import type { TreeState } from '@/domains/tree/core/types'
 import { GroupsPath } from '@/routes'
 
-import { TIERS } from '../../manifest'
+import { TIERS } from '../../../create/manifest'
 
-import type { ComponentDraft } from '../../create-draft'
+import type { ComponentDraft } from '../../../create/create-draft'
 import type { ReactNode } from 'react'
 
 /** What the group gives a new service, as sentences. Kept for callers that want plain text. */

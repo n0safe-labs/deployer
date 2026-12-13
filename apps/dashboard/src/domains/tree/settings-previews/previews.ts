@@ -1,8 +1,8 @@
-import { visibleEnvironments, type VisibleEnvironment } from './environments'
-import { pathOfNode } from './path'
+import { visibleEnvironments, type VisibleEnvironment } from '../environments/environments'
+import { pathOfNode } from '../core/path'
 import { resolveSetting, type Resolved } from './settings'
 
-import type { TreeState } from './types'
+import type { TreeState } from '../core/types'
 
 /**
  * Previews at the group level.

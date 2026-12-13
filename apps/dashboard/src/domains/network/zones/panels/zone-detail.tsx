@@ -7,13 +7,13 @@ import {
     SkeletonRows,
 } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
-import { providerHref } from '../provider-model'
+import { providerHref } from '../../provider/models/provider-model'
 
 import { RecordsPanel } from './records-panel'
 import { CouldNotRead } from './small-parts'
-import { useZone, useZoneProvider } from './use-zones'
+import { useZone, useZoneProvider } from '../hooks/use-zones'
 import { ZoneHeader } from './zone-header'
 
 /** One zone: its facts, then its records. */

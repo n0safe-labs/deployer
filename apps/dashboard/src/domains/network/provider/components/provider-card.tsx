@@ -6,17 +6,17 @@ import type {
 } from '@deployer/bff-contracts'
 import { Badge, StatusMark, Time } from '@deployer/ui/dashboard'
 
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 
 import {
     CAPABILITY_LABEL,
     capabilitiesOf,
     kindOf,
     providerHref,
-} from '../provider-model'
-import { providerMark } from '../words'
+} from '../models/provider-model'
+import { providerMark } from '../../core/words'
 
-import { tunnelSummary, usageLine, type ProviderUsage } from './provider-usage'
+import { tunnelSummary, usageLine, type ProviderUsage } from '../models/provider-usage'
 
 /** The token's state in words, with when it was last checked. */
 export function TokenLine({

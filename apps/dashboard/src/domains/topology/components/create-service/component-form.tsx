@@ -21,27 +21,27 @@ import {
     portsFromDetection,
     runnerFromDetection,
     type DetectedBuilder,
-} from '@/domains/source/detect'
+} from '@/domains/source/models/detect'
 import type { SourceConnection } from '@/domains/source/model'
 import {
     describeReleasePolicy,
     releasePolicyOf,
     withReleasePolicy,
-} from '@/domains/source/rules'
-import { buildVariableContext } from '@/domains/source/variables'
+} from '@/domains/source/models/rules'
+import { buildVariableContext } from '@/domains/source/models/variables'
 
-import { withPreset, type ComponentDraft } from '../../create-draft'
+import { withPreset, type ComponentDraft } from '../../create/create-draft'
 import {
     describeSchedule,
     presetOf,
     profileFor,
     type FieldSpec,
-} from '../../primitive-profile'
+} from '../../core/primitive-profile'
 import {
     primitiveInfo,
     type PlacementMode,
     type RolloutStrategy,
-} from '../../types'
+} from '../../core/types'
 
 import { PortsEditor, type ReachChoice } from './ports-editor'
 

@@ -4,8 +4,8 @@ import { useEffect, useState, type SyntheticEvent } from 'react'
 
 import { FormSheet, InlineAlert } from '@deployer/ui/dashboard'
 
-import { setComponentSource } from '@/domains/topology/state'
-import { useProjectTopology } from '@/domains/topology/store'
+import { setComponentSource } from '@/domains/topology/core/state'
+import { useProjectTopology } from '@/domains/topology/core/store'
 
 import { useSourceConnections } from '../hooks'
 import {

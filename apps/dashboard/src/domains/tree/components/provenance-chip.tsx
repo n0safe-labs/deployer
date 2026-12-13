@@ -2,10 +2,10 @@ import { ArrowUpLeft, Circle, Lock, Minus } from 'lucide-react'
 
 import { cn } from '@deployer/ui/dashboard'
 
-import { groupById, pathOfNode } from '../path'
+import { groupById, pathOfNode } from '../core/path'
 
-import type { Resolved } from '../settings'
-import type { SettingValue, TreeState } from '../types'
+import type { Resolved } from '../settings-previews/settings'
+import type { SettingValue, TreeState } from '../core/types'
 
 /** A value as a person reads it. */
 export function formatValue(value: SettingValue | null | undefined): string {

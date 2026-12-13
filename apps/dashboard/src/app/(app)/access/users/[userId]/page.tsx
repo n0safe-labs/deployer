@@ -24,13 +24,13 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
-import { describeDevice, isForbiddenError } from '@/domains/access/format'
+import { describeDevice, isForbiddenError } from '@/domains/access/models/format'
 import {
     useAccessCapabilities,
     usePerson,
     useRevokeSession,
 } from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Access, AccessAudit, AccessUsers } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

@@ -18,21 +18,21 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useAccessCapabilities } from '@/domains/access/hooks'
-import { AddProviderSheet } from '@/domains/network/dns-providers'
+import { AddProviderSheet } from '@/domains/network/components/dns-providers'
 import {
     useNetworkDnsProviders,
     useNetworkTunnels,
 } from '@/domains/network/hooks'
-import { ProviderCard } from '@/domains/network/provider/provider-card'
+import { ProviderCard } from '@/domains/network/provider/components/provider-card'
 import {
     attentionOf,
     attentionRank,
     providersSummary,
-} from '@/domains/network/provider/provider-findings'
-import { carriesPublicEdge } from '@/domains/network/provider/provider-usage'
-import { toSource } from '@/domains/network/provider/use-provider-health'
-import { useProviderUsages } from '@/domains/network/provider/use-provider-usage'
-import { addableKinds } from '@/domains/network/provider-model'
+} from '@/domains/network/provider/models/provider-findings'
+import { carriesPublicEdge } from '@/domains/network/provider/models/provider-usage'
+import { toSource } from '@/domains/network/provider/hooks/use-provider-health'
+import { useProviderUsages } from '@/domains/network/provider/hooks/use-provider-usage'
+import { addableKinds } from '@/domains/network/provider/models/provider-model'
 
 type Filter = 'all' | 'attention'
 

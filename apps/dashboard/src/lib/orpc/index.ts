@@ -4,7 +4,7 @@ import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 import { appContract, type AppContract } from './app-contract'
 

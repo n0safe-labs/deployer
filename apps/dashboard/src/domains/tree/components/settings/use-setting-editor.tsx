@@ -15,8 +15,8 @@ import {
     sameValue,
     validateWrite,
     type Resolved,
-} from '../../settings'
-import { removeSetting, setSetting } from '../../state'
+} from '../../settings-previews/settings'
+import { removeSetting, setSetting } from '../../core/state'
 
 import { kindLabel } from './lens'
 import { describeImpact, lockImpact, type LockImpact } from './lock-impact'
@@ -29,7 +29,7 @@ import type {
     ResolvedOption,
     SettingSpec,
 } from '../../schema/types'
-import type { EnvKind, SettingEntry, SettingValue } from '../../types'
+import type { EnvKind, SettingEntry, SettingValue } from '../../core/types'
 
 interface PendingWrite {
     value: SettingValue

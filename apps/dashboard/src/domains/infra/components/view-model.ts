@@ -1,7 +1,7 @@
-import { descendants } from '../query'
+import { descendants } from '../core/query'
 import { ENV_KINDS, ORG_ID } from '../types'
 
-import type { LayoutOptions } from '../layout'
+import type { LayoutOptions } from '../core/layout'
 import type {
     EdgeKind,
     EnvKind,

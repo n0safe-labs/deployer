@@ -1,9 +1,9 @@
-import { sourceFromImage } from '../source/model'
+import { sourceFromImage } from '../../source/model'
 
 import { TOOL_CATALOG } from './catalog'
-import { detectPorts, guessProtocol, knownImage, portName } from './detect'
-import { toolsFor, suggestEnvVar } from './match'
-import { hashString } from './route'
+import { detectPorts, guessProtocol, knownImage, portName } from '../detect-match/detect'
+import { toolsFor, suggestEnvVar } from '../detect-match/match'
+import { hashString } from '../route-traefik/route'
 import { primitiveInfo } from './types'
 
 import type {

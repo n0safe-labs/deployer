@@ -39,10 +39,10 @@ import {
     type ReleasePolicy,
     type RuleAction,
     type RuleEvent,
-} from '../rules'
+} from '../models/rules'
 
 import type { SourceDecl } from '../model'
-import type { RunnerKind } from '../runner'
+import type { RunnerKind } from '../models/runner'
 
 function asAction(value: string, fallback: RuleAction): RuleAction {
     return RULE_ACTIONS.some((entry) => entry.value === value)

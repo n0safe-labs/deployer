@@ -23,7 +23,7 @@ import type {
     SchemaContext,
     SettingSpec,
 } from '../../schema/types'
-import type { SettingValue } from '../../types'
+import type { SettingValue } from '../../core/types'
 
 /** Lists with many choices and maps are edited in a side sheet; everything else in a small popover. */
 export function usesSheet(spec: SettingSpec, optionCount: number): boolean {

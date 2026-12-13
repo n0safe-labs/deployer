@@ -19,7 +19,7 @@ import {
 import { PushPanel } from '@/domains/integrations/components/push-panel'
 import { useChannels } from '@/domains/integrations/hooks'
 import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { SettingsIntegrationsNotifications } from '@/routes'
 
 import { NotificationPreferencesPanel } from './_components/preferences-panel'

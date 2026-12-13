@@ -6,7 +6,7 @@ import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { notificationsContract } from '@deployer/bff-contracts/modules/notifications'
 
-import { browserApiOrigin } from '@/lib/api-url'
+import { browserApiOrigin } from '@/lib/api/api-url'
 
 import type { RouterContractClient } from '@orpc/contract'
 

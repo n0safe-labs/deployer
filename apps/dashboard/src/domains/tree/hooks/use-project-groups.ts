@@ -2,12 +2,12 @@
 
 import { useMemo } from 'react'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
-import { treeEndpoints } from './endpoints'
-import { pathOfGroup } from './path'
-import { resolveSetting } from './settings'
-import { useTree } from './store'
+import { treeEndpoints } from '../endpoints'
+import { pathOfGroup } from '../core/path'
+import { resolveSetting } from '../settings-previews/settings'
+import { useTree } from '../core/store'
 
 /** A top-level group that is backed by a real project: the shape the remaining screens need. */
 export interface ProjectGroup {

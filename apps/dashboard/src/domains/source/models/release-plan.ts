@@ -1,6 +1,6 @@
-import { imageRefOf, needsBuild, providerKind, type SourceDecl } from './model'
+import { imageRefOf, needsBuild, providerKind, type SourceDecl } from '../model'
 
-import type { ComponentDecl, Primitive } from '../topology/types'
+import type { ComponentDecl, Primitive } from '../../topology/core/types'
 
 /**
  * What one release does to a service that holds several components, in the order it does it.

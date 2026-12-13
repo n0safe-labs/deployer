@@ -1,6 +1,6 @@
 import { createObservableQueryUtils } from '@deployer/orpc-utils/observable/tanstack-query'
 
-import { orpcClient } from './orpc'
+import { orpcClient } from '../orpc'
 
 /**
  * The query helpers with the observable-query methods attached.

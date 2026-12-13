@@ -11,7 +11,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { TIMEZONES } from '../rules'
+import { TIMEZONES } from '../models/rules'
 import {
     RUNNER_ENGINES,
     RUNNER_KINDS,
@@ -23,13 +23,13 @@ import {
     type RunnerKind,
     type RunnerVolume,
     type StopSignal,
-} from '../runner'
+} from '../models/runner'
 import {
     isDynamic,
     resolveValue,
     valueProblems,
     type VariableContext,
-} from '../variables'
+} from '../models/variables'
 
 function asKind(value: string, fallback: RunnerKind): RunnerKind {
     return (

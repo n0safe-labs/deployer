@@ -1,8 +1,8 @@
 import type { SortState } from '@deployer/ui/dashboard'
 
-import { groupById, pathOfGroup, pathOfService, serviceById } from './path'
+import { groupById, pathOfGroup, pathOfService, serviceById } from '../core/path'
 
-import type { Exposure, ServicePort, TreeState } from './types'
+import type { Exposure, ServicePort, TreeState } from '../core/types'
 
 /**
  * The shared-service inventory, derived from the tree.

@@ -5,12 +5,12 @@ import { PageFrame, PageHeader } from '@deployer/ui/dashboard'
 import { impersonationState } from '@/domains/settings/impersonation'
 import { useSession } from '@/lib/auth'
 
-import { DataPanel } from './_components/data-panel'
+import { DataPanel } from './_components/panels/data-panel'
 import { ImpersonationBanner } from './_components/impersonation-banner'
-import { PasskeysPanel } from './_components/passkeys-panel'
-import { ProfilePanel } from './_components/profile-panel'
-import { SecurityPanel } from './_components/security-panel'
-import { SessionsPanel } from './_components/sessions-panel'
+import { PasskeysPanel } from './_components/panels/passkeys-panel'
+import { ProfilePanel } from './_components/panels/profile-panel'
+import { SecurityPanel } from './_components/panels/security-panel'
+import { SessionsPanel } from './_components/panels/sessions-panel'
 
 /**
  * Settings → Account: who you are, how you prove it, where you are signed in, and your data.

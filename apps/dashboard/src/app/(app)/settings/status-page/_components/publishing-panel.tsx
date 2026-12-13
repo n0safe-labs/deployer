@@ -29,10 +29,10 @@ import {
     useStatusPageSaved,
     useValidateStatusPageSlug,
 } from '@/domains/status-page/hooks'
-import { validateWrite } from '@/domains/tree/settings'
-import { removeSetting, setSetting } from '@/domains/tree/state'
-import { useTree } from '@/domains/tree/store'
-import type { TreeState } from '@/domains/tree/types'
+import { validateWrite } from '@/domains/tree/settings-previews/settings'
+import { removeSetting, setSetting } from '@/domains/tree/core/state'
+import { useTree } from '@/domains/tree/core/store'
+import type { TreeState } from '@/domains/tree/core/types'
 
 const TITLE_MAX = 80
 const MESSAGE_MAX = 500

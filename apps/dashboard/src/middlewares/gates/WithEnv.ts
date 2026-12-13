@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { getBaseApiUrl } from '@/lib/api-url'
+import { getBaseApiUrl } from '@/lib/api/api-url'
 
-import { isAtOrUnder, isStaticOrApiPath } from './utils/matcher'
-import { redirectSameOrigin } from './utils/redirects'
+import { isAtOrUnder, isStaticOrApiPath } from '../utils/matcher'
+import { redirectSameOrigin } from '../utils/redirects'
 import type {
     MiddlewareFactory,
     MiddlewareModule,
     NextHandler,
-} from './utils/stackMiddlewares'
+} from '../utils/stackMiddlewares'
 
 /**
  * Env gate: when the server API base URL (`API_URL`, read via

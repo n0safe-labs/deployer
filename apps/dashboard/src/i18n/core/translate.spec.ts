@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createTranslator, formatMessage } from './translate'
 
-import type { MessageKey } from './messages/en'
+import type { MessageKey } from '../messages/en'
 
 describe('formatMessage', () => {
     it('replaces named placeholders', () => {

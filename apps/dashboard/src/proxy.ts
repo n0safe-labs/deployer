@@ -1,8 +1,8 @@
-import withAuthModule from './middlewares/WithAuth'
-import withEnvModule from './middlewares/WithEnv'
-import withHeadersModule from './middlewares/WithHeaders'
-import withHealthCheckModule from './middlewares/WithHealthCheck'
-import withLegacyRedirectsModule from './middlewares/WithLegacyRedirects'
+import withAuthModule from './middlewares/gates/WithAuth'
+import withEnvModule from './middlewares/gates/WithEnv'
+import withHeadersModule from './middlewares/gates/WithHeaders'
+import withHealthCheckModule from './middlewares/gates/WithHealthCheck'
+import withLegacyRedirectsModule from './middlewares/gates/WithLegacyRedirects'
 import { stackMiddlewares } from './middlewares/utils/stackMiddlewares'
 
 /**

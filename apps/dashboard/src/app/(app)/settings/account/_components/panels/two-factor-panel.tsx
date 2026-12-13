@@ -16,7 +16,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { codesText } from '@/domains/settings/format'
 import { useTwoFactor } from '@/domains/settings/hooks'
 import { useSession } from '@/lib/auth'

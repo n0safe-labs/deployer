@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { containsSettingValue, sameValue } from './settings'
 
-import type { SettingValue } from './types'
+import type { SettingValue } from '../core/types'
 
 /** Rows of objects are the future `rows` control; the type grows with the registry (doc 20). */
 const rows = (value: unknown): SettingValue => value as SettingValue

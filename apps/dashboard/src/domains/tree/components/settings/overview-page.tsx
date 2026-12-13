@@ -5,7 +5,7 @@ import { useMemo, type ReactNode } from 'react'
 
 import { Button, EmptyState, Panel } from '@deployer/ui/dashboard'
 
-import { resolveSetting } from '../../settings'
+import { resolveSetting } from '../../settings-previews/settings'
 
 import { nodeName } from './ladder-model'
 import { kindLabel } from './lens'
@@ -16,7 +16,7 @@ import { summarise } from './value-editor'
 
 import type { SchemaEditorContext } from './types'
 import type { SettingSpec } from '../../schema/types'
-import type { SettingEntry } from '../../types'
+import type { SettingEntry } from '../../core/types'
 
 function Row({
     label,

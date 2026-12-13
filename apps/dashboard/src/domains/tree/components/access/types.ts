@@ -1,9 +1,9 @@
 import { GroupsPath } from '@/routes'
 
-import { groupById, pathOfGroup } from '../../path'
+import { groupById, pathOfGroup } from '../../core/path'
 
-import type { GroupGrantView, GroupRole } from '../../access-store'
-import type { TreeState } from '../../types'
+import type { GroupGrantView, GroupRole } from '../../hooks/access-store'
+import type { TreeState } from '../../core/types'
 
 /** `service:deploy` -> `service`. */
 export function permissionResource(permission: string): string {

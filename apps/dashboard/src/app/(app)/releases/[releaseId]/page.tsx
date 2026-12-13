@@ -51,13 +51,13 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
-import { useCan } from '@/domains/access/use-can'
+import { useCan } from '@/domains/access/hooks/use-can'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
 import {
     canReplayRelease,
     releaseAuthority,
-} from '@/domains/releases/authority'
+} from '@/domains/releases/core/authority'
 import { ApprovalVotes } from '@/domains/releases/components/approval-votes'
 import {
     useApproveRelease,
@@ -87,10 +87,10 @@ import {
     sourceLabel,
     splitLogBatch,
 } from '@/domains/releases/models'
-import { useServiceLogStream } from '@/domains/service-config/observability-hooks'
-import { AppLink } from '@/lib/app-link'
+import { useServiceLogStream } from '@/domains/service-config/hooks/observability-hooks'
+import { AppLink } from '@/lib/nav/app-link'
 import { useSession } from '@/lib/auth'
-import { useNow } from '@/lib/use-now'
+import { useNow } from '@/lib/state/use-now'
 import { AccessInvitations, Releases, ReleasesReleaseId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 

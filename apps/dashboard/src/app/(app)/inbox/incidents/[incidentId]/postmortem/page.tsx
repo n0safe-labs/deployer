@@ -18,14 +18,14 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useIncident } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Inbox, InboxIncidents, InboxIncidentsIncidentId } from '@/routes'
 
-import { CreatePostmortemSheet } from '../../../_components/create-postmortem-sheet'
+import { CreatePostmortemSheet } from '../../../_components/postmortems/create-postmortem-sheet'
 import { IncidentReportButton } from '../../../_components/incident-report-button'
-import { PostmortemActions } from '../../../_components/postmortem-actions'
-import { PostmortemDocument } from '../../../_components/postmortem-document'
-import { usePostmortem } from '../../../_components/postmortem-hooks'
+import { PostmortemActions } from '../../../_components/postmortems/postmortem-actions'
+import { PostmortemDocument } from '../../../_components/postmortems/postmortem-document'
+import { usePostmortem } from '../../../_components/postmortems/postmortem-hooks'
 
 /**
  * One incident's postmortem.

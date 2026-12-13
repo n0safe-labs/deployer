@@ -5,7 +5,7 @@ import {
     param,
     readUrlState,
     withSearch,
-} from '@/lib/query/search-params'
+} from '@/lib/url-state/search-params/search-params'
 
 const schema = {
     q: param.string(),

@@ -12,7 +12,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useRoleEffective } from '@/domains/access/hooks'
-import { effectiveBuckets, roleScopeLabel } from '@/domains/access/role-model'
+import { effectiveBuckets, roleScopeLabel } from '@/domains/access/models/role-model'
 
 function PermissionList({
     title,

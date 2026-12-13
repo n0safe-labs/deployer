@@ -19,7 +19,7 @@ import {
 } from '@deployer/ui/dashboard'
 import type { KeyValueItem } from '@deployer/ui/dashboard'
 
-import { useCheckHostname } from '../hooks'
+import { useCheckHostname } from '../../hooks'
 
 /** The types whose name can be looked up and answered over HTTP. */
 const TESTABLE: ReadonlySet<string> = new Set(['A', 'AAAA', 'CNAME'])

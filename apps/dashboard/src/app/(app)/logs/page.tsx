@@ -28,9 +28,9 @@ import {
     logRetentionLabel,
     type LogRange,
 } from '@/domains/logs/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Audit, ServicesServiceIdLogs, SettingsLogDrains } from '@/routes'
 
 import { SavedLogViews } from './_components/saved-views'

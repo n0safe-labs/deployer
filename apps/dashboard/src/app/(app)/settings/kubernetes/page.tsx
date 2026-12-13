@@ -19,13 +19,13 @@ import {
     useProbeKubernetesCluster,
     useRemoveKubernetesCluster,
     useUpdateKubernetesCluster,
-} from '@/domains/fleet/kubernetes-hooks'
+} from '@/domains/fleet/hooks/kubernetes-hooks'
 import {
     clusterDraftFrom,
     validateClusterDraft,
     type KubernetesClusterDraft,
     type KubernetesClusterSummary,
-} from '@/domains/fleet/kubernetes-model'
+} from '@/domains/fleet/models/kubernetes-model'
 import { KubernetesClustersPanel } from '@/domains/infra/components/kubernetes-clusters-panel'
 
 function createBody(

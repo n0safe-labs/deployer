@@ -14,10 +14,10 @@ import type {
     StoragePolicyView,
 } from '@deployer/bff-contracts/modules/storage'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpc } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { storageEndpoints } from './endpoints'
 import { storageInvalidations } from './invalidations'

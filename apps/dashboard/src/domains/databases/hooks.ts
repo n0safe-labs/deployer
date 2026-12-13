@@ -16,10 +16,10 @@ import type {
     ManagedDatabaseEngine,
 } from '@deployer/contracts-entities'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { databasesEndpoints } from './endpoints'
 import { databasesInvalidations } from './invalidations'

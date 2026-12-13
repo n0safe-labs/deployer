@@ -5,10 +5,10 @@ import { usePathname, useRouter } from 'next/navigation'
 import { Logo } from '@deployer/ui/dashboard'
 
 import { useT } from '@/i18n/provider'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { authClient, useSession } from '@/lib/auth'
-import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav'
-import { cn } from '@/lib/utils'
+import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav/nav'
+import { cn } from '@/lib/style/utils'
 import { App, Signin } from '@/routes'
 
 function NavLink({

@@ -36,10 +36,10 @@ import {
     backupScheduleEnabled,
     shortHash,
 } from '@/domains/databases/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { Backups } from '@/routes'
 
-import { BackupScheduleSheet } from './backup-schedule-sheet'
+import { BackupScheduleSheet } from '../backup-schedule-sheet'
 
 const scheduleColumns: DataTableColumn<DatabaseBackupSchedule>[] = [
     {

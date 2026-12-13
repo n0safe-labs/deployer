@@ -27,7 +27,7 @@ import {
     bestDetection,
     messageOf,
     splitRepository,
-} from '@/domains/source/detect'
+} from '@/domains/source/models/detect'
 import { useSourceConnections } from '@/domains/source/hooks'
 import {
     defaultBuild,
@@ -36,7 +36,7 @@ import {
 } from '@/domains/source/model'
 import { useTemplates } from '@/domains/templates/hooks'
 import type { TemplateEntry, TemplateService } from '@/domains/templates/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { SettingsIntegrations } from '@/routes'
 import { orpcClient } from '@/lib/orpc'
 
@@ -50,27 +50,27 @@ import {
     type ComposeInterpolationIssue,
     type PlannedComponent,
     type SplitPlan,
-} from '../../compose'
+} from '../../../compose/compose'
 import {
     composeSourceFrom,
     snapshotOfCompose,
     type ComposeSnapshot,
     type ComposeSource,
-} from '../../compose-source'
+} from '../../../compose/compose-source'
 import {
     freshName,
     newDraft,
     type ComponentDraft,
     type LinkDraft,
-} from '../../create-draft'
-import { profileFor, STACKS, type PortDraftSeed } from '../../primitive-profile'
+} from '../../../create/create-draft'
+import { profileFor, STACKS, type PortDraftSeed } from '../../../core/primitive-profile'
 import {
     PRIMITIVE_GROUP_LABEL,
     PRIMITIVES,
     primitiveInfo,
     type Primitive,
     type PrimitiveGroup,
-} from '../../types'
+} from '../../../core/types'
 
 /** What the person chose on the first screen. The sheet turns it into component drafts. */
 export type Launch =

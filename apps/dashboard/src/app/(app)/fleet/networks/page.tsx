@@ -21,9 +21,9 @@ import {
 import {
     useFleetSwarmNetworks,
     type FleetNetwork,
-} from '@/domains/fleet/swarm-hooks'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+} from '@/domains/fleet/hooks/swarm-hooks'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 

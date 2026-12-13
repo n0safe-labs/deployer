@@ -20,7 +20,7 @@ import {
     coverageWords,
     formatMetricValue,
     rangeOfSeconds,
-} from '@/domains/platform-metrics/observability.model'
+} from '@/domains/platform-metrics/models/observability.model'
 
 /**
  * One saved panel, queried with the dashboard's window.

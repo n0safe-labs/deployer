@@ -9,11 +9,11 @@ import {
     type Intent,
     type ReadinessContext,
     type Requirement,
-} from '../../readiness'
-import { useTree } from '../../store'
+} from '../../overview/readiness'
+import { useTree } from '../../core/store'
 
 import type { SettingsSchema } from '../../schema/types'
-import type { TreeState } from '../../types'
+import type { TreeState } from '../../core/types'
 
 export interface ReadinessView {
     state: TreeState

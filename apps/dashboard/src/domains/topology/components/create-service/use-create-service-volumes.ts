@@ -5,16 +5,16 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
     toReleasePolicyWrite,
     type ReleasePolicy,
-} from '@/domains/source/rules'
+} from '@/domains/source/models/rules'
 import { sourceEndpoints } from '@/domains/source/endpoints'
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { volumesForCreate } from '../../create-volumes'
+import { volumesForCreate } from '../../create/create-volumes'
 import { topologyEndpoints } from '../../endpoints'
 import { topologyInvalidations } from '../../invalidations'
 
-import type { PlannedVolume } from '../../compose'
+import type { PlannedVolume } from '../../compose/compose'
 
 export type CreateServiceBody = Omit<
     Parameters<typeof topologyEndpoints.servicesCreate.call>[0],

@@ -2,7 +2,7 @@
 
 import { InlineAlert, PageHeader } from '@deployer/ui/dashboard'
 
-import { useCan } from '@/domains/access/use-can'
+import { useCan } from '@/domains/access/hooks/use-can'
 
 import { ConnectionsPanel } from './_components/connections-panel'
 import { InvocationsPanel } from './_components/invocations-panel'

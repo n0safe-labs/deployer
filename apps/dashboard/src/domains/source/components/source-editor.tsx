@@ -15,7 +15,7 @@ import {
 
 import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
 import { RegistryBrowserSheet } from '@/domains/registries/components/registry-browser-sheet'
-import { messageOf, splitRepository } from '@/domains/source/detect'
+import { messageOf, splitRepository } from '@/domains/source/models/detect'
 import {
     PROVIDER_FAMILY_LABEL,
     PROVIDERS,
@@ -38,10 +38,10 @@ import {
     releaseModesFor,
     rewritePolicyRef,
     triggerForMode,
-} from '@/domains/source/rules'
+} from '@/domains/source/models/rules'
 import { UploadArchiveField } from '@/domains/source/upload/upload-archive-field'
 import { useTemplates } from '@/domains/templates/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { SettingsIntegrations, SettingsRegistries } from '@/routes'
 
 const FAMILIES: readonly { value: ProviderFamily; label: string }[] = [

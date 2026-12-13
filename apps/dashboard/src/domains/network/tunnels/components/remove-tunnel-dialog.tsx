@@ -3,9 +3,9 @@
 import type { NetworkTunnel } from '@deployer/bff-contracts'
 import { ConfirmDialog } from '@deployer/ui/dashboard'
 
-import { useRemoveTunnel } from '../hooks'
+import { useRemoveTunnel } from '../../hooks'
 
-import { recordTarget, removalImpact, tunnelLabel } from './tunnel-model'
+import { recordTarget, removalImpact, tunnelLabel } from '../models/tunnel-model'
 
 import type { EdgeContext } from './tunnel-card'
 

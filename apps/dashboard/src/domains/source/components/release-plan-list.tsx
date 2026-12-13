@@ -1,9 +1,9 @@
 'use client'
 
 import { PrimitiveBadge } from '@/domains/topology/components/atoms'
-import { useProjectTopology } from '@/domains/topology/store'
+import { useProjectTopology } from '@/domains/topology/core/store'
 
-import { releasePlan } from '../release-plan'
+import { releasePlan } from '../models/release-plan'
 
 /**
  * Before "Start release" on a stack: each component in the order the release touches it, and what

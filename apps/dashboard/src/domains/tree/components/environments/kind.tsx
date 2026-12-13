@@ -2,7 +2,7 @@ import { Circle, Rocket, type LucideIcon } from 'lucide-react'
 
 import { cn } from '@deployer/ui/dashboard'
 
-import { tierOf, type EnvKind, type EnvTier } from '../../types'
+import { tierOf, type EnvKind, type EnvTier } from '../../core/types'
 
 /** One glyph and one word per tier: a rocket for production, a plain dot for everything else. */
 export const TIER_GLYPH: Record<EnvTier, LucideIcon> = {

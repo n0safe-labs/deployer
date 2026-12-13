@@ -4,8 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { useQuery } from '@/lib/query'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { identitySsoEndpoints } from './endpoints'
 import { identitySsoInvalidations } from './invalidations'

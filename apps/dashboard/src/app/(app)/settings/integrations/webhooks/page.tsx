@@ -17,7 +17,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useWebhooks } from '@/domains/integrations/hooks'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import {
     Network,
     SettingsIntegrationsDeliveries,

@@ -20,7 +20,7 @@ import {
     messageOf,
     splitRepository,
     type DetectedBuilder,
-} from '@/domains/source/detect'
+} from '@/domains/source/models/detect'
 import {
     BUILD_PLACES,
     BUILDER_FIELDS,
@@ -43,7 +43,7 @@ import {
     resolveValue,
     valueProblems,
     type VariableContext,
-} from '@/domains/source/variables'
+} from '@/domains/source/models/variables'
 
 function asBuilder(value: string, fallback: BuilderKind): BuilderKind {
     return (

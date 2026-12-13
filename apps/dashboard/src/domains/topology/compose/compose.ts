@@ -1,9 +1,9 @@
-import { detectPorts, guessProtocol, knownImage, portName } from './detect'
-import { parseYaml, type YamlValue } from './miniyaml'
+import { detectPorts, guessProtocol, knownImage, portName } from '../detect-match/detect'
+import { parseYaml, type YamlValue } from '../detect-match/miniyaml'
 
-import type { Exposure, Primitive, PortProtocol } from './types'
-import type { DetectedComposeService } from '../source/detect'
-import type { HealthProbe, RunnerVolume } from '../source/runner'
+import type { Exposure, Primitive, PortProtocol } from '../core/types'
+import type { DetectedComposeService } from '../../source/models/detect'
+import type { HealthProbe, RunnerVolume } from '../../source/models/runner'
 
 /**
  * Reading a docker-compose file and turning it into platform services.

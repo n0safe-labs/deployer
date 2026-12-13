@@ -29,8 +29,8 @@ import {
     reveal,
     allowedNodes,
     expansionForMatches,
-} from '@/domains/infra/expand'
-import { countBySeverity, infraFindings } from '@/domains/infra/findings'
+} from '@/domains/infra/core/expand'
+import { countBySeverity, infraFindings } from '@/domains/infra/core/findings'
 import {
     DEFAULT_FILTERS,
     ENV_KINDS,
@@ -38,13 +38,13 @@ import {
     type InfraFilters,
 } from '@/domains/infra/types'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
-import { NewGroupSheet } from '@/domains/tree/components/new-group-sheet'
+import { NewGroupSheet } from '@/domains/tree/components/groups-projects/new-group-sheet'
 import { groupHref } from '@/domains/tree/components/path-crumbs'
-import { useTree } from '@/domains/tree/store'
-import { useTreeInfraGraph } from '@/domains/tree/use-tree-graph'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { useTree } from '@/domains/tree/core/store'
+import { useTreeInfraGraph } from '@/domains/tree/hooks/use-tree-graph'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Groups } from '@/routes'
 
 const VIEWS = ['map', 'list'] as const

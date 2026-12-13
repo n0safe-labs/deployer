@@ -32,8 +32,8 @@ import {
     useSaveServiceBuild,
     useServiceBuildOverview,
     useServiceBuildRuns,
-} from '@/domains/service-config/build-hooks'
-import { UnsavedBar, useDraft } from '@/domains/service-config/fields'
+} from '@/domains/service-config/hooks/build-hooks'
+import { UnsavedBar, useDraft } from '@/domains/service-config/components/fields'
 import { normalizeBuilder } from '@/domains/service-config/model'
 
 import { DeploymentRulesPanel } from './deployment-rules-panel'

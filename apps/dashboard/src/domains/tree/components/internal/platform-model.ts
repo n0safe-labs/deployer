@@ -4,7 +4,7 @@ import type {
     InternalProcess,
     InternalRole,
     InternalService,
-} from '@/domains/topology/internal'
+} from '@/domains/topology/detect-match/internal'
 
 /**
  * Pure model behind the platform map, list and sheet: lanes, health, links, blast radius.

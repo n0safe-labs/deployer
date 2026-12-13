@@ -15,33 +15,33 @@ import {
     sourceFromImage,
     type BuilderKind,
 } from '@/domains/source/model'
-import { releasePolicyOf } from '@/domains/source/rules'
+import { releasePolicyOf } from '@/domains/source/models/rules'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
 import { useReadiness } from '@/domains/tree/components/setup/use-readiness'
-import { markDraft } from '@/domains/tree/drafts-store'
-import { visibleEnvironments } from '@/domains/tree/environments'
+import { markDraft } from '@/domains/tree/core/drafts-store'
+import { visibleEnvironments } from '@/domains/tree/environments/environments'
 import {
     groupById,
     nameProblem as slotProblemOf,
     rootGroup,
     slugOf,
-} from '@/domains/tree/path'
+} from '@/domains/tree/core/path'
 import {
     blockers,
     needsBadge,
     readiness,
     type Intent,
-} from '@/domains/tree/readiness'
-import { resolveSetting } from '@/domains/tree/settings'
+} from '@/domains/tree/overview/readiness'
+import { resolveSetting } from '@/domains/tree/settings-previews/settings'
 import {
     assignService,
     setServiceEnvironments,
     treeId,
-} from '@/domains/tree/state'
-import { useTree } from '@/domains/tree/store'
+} from '@/domains/tree/core/state'
+import { useTree } from '@/domains/tree/core/store'
 import { ServicesServiceId } from '@/routes'
 
-import { addCreatedService } from '../../create'
+import { addCreatedService } from '../../create/create'
 import {
     draftProblems,
     proposeLinks,
@@ -49,14 +49,14 @@ import {
     stackProblems,
     type ComponentDraft,
     type LinkDraft,
-} from '../../create-draft'
-import { renderManifest, TIERS, type Tier } from '../../manifest'
-import { applySplitPlan } from '../../state'
-import { topologyStore } from '../../store'
-import { primitiveInfo } from '../../types'
+} from '../../create/create-draft'
+import { renderManifest, TIERS, type Tier } from '../../create/manifest'
+import { applySplitPlan } from '../../core/state'
+import { topologyStore } from '../../core/store'
+import { primitiveInfo } from '../../core/types'
 
-import { ComponentsStep } from './components-step'
-import { ComposeSplitStep } from './compose-split-step'
+import { ComponentsStep } from './steps/components-step'
+import { ComposeSplitStep } from './steps/compose-split-step'
 import {
     groupDefaults,
     retargetDraft,
@@ -69,8 +69,8 @@ import {
     LaunchStep,
     type Launch,
     type LaunchBadges,
-} from './launch-step'
-import { NameStep } from './name-step'
+} from './steps/launch-step'
+import { NameStep } from './steps/name-step'
 import { reachChoices } from './ports-editor'
 import { SetupBox } from './setup-box'
 import {
@@ -78,10 +78,10 @@ import {
     useCreateServiceWithVolumes,
     type CreateServiceBody,
 } from './use-create-service-volumes'
-import { WiringStep } from './wiring-step'
+import { WiringStep } from './steps/wiring-step'
 
-import type { SplitPlan } from '../../compose'
-import type { ComposeSource } from '../../compose-source'
+import type { SplitPlan } from '../../compose/compose'
+import type { ComposeSource } from '../../compose/compose-source'
 
 type Step = 'launch' | 'name' | 'components' | 'wiring' | 'import'
 

@@ -14,13 +14,13 @@ import {
     withComposite,
     type ComponentDraft,
     type LinkDraft,
-} from '../../create-draft'
-import { PRIMITIVES } from '../../types'
+} from '../../../create/create-draft'
+import { PRIMITIVES } from '../../../core/types'
 
-import { BuilderChoice } from './builder-choice'
-import { ComponentForm } from './component-form'
+import { BuilderChoice } from '../builder-choice'
+import { ComponentForm } from '../component-form'
 
-import type { ReachChoice } from './ports-editor'
+import type { ReachChoice } from '../ports-editor'
 
 /**
  * The components of the service: one form each, and a way to add or remove them. A single

@@ -12,13 +12,13 @@ import type {
     NodeAgentLookupResult,
 } from '@deployer/contracts-entities'
 
-import { wrapWithInvalidations } from '@/lib/invalidation'
-import { liveOrpc } from '@/lib/live-orpc'
-import { useQuery } from '@/lib/query'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { liveOrpc } from '@/lib/query/live-orpc'
+import { useQuery } from '@/lib/query/tanstack'
+import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { fleetEndpoints } from './endpoints'
-import { fleetInvalidations } from './invalidations'
+import { fleetEndpoints } from '../endpoints'
+import { fleetInvalidations } from '../invalidations'
 
 /**
  * Data hooks for the Mesh screen. Peers and this node are durable reads; the topology is

@@ -12,7 +12,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { useSaveRegistry } from '@/domains/registries/hooks'
 import {
     hostOf,

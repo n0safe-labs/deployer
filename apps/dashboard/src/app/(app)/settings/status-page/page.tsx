@@ -16,8 +16,8 @@ import {
     EMPTY_STATUS_PAGE_DRAFT,
     readStatusPageDraft,
 } from '@/domains/status-page/model'
-import { rootGroup } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
+import { rootGroup } from '@/domains/tree/core/path'
+import { useTree } from '@/domains/tree/core/store'
 
 import { ChecksPanel } from './_components/checks-panel'
 import { IncidentsPanel } from './_components/incidents-panel'

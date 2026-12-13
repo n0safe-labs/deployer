@@ -6,9 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FleetPlatformServices } from '@deployer/bff-contracts'
 
 import { useFleetContainers } from '@/domains/fleet/hooks'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
-import { topologyEndpoints } from './endpoints'
+import { topologyEndpoints } from '../endpoints'
 
 import {
     groupInternal,

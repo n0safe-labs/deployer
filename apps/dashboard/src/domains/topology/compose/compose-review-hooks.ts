@@ -1,13 +1,13 @@
 'use client'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import type { ComposeSnapshot, ComposeSource } from './compose-source'
 import {
     composeReviewSourcePayload,
     type ServerComposeReviewView,
 } from './compose-review-server'
-import { topologyEndpoints } from './endpoints'
+import { topologyEndpoints } from '../endpoints'
 
 /**
  * The server's compose review for one service. Disabled unless the caller knows

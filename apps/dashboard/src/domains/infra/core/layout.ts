@@ -1,5 +1,5 @@
 import type { VisibleGraph, VisibleNode } from './expand'
-import type { InfraKind } from './types'
+import type { InfraKind } from '../types'
 
 /**
  * A compound layout: an opened container is a box that holds its children, a closed node is a

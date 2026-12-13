@@ -21,7 +21,7 @@ import {
     useCreateServiceBuildTrigger,
     useDeleteServiceBuildTrigger,
     useUpdateServiceBuildTrigger,
-} from '@/domains/service-config/build-hooks'
+} from '@/domains/service-config/hooks/build-hooks'
 
 import { DeploymentRuleSheet } from './deployment-rule-sheet'
 

@@ -5,7 +5,7 @@ import {
     roleOf,
     type InternalProcess,
     type InternalService,
-} from '@/domains/topology/internal'
+} from '@/domains/topology/detect-match/internal'
 
 /**
  * A made-up platform for when the engine reports none (a development setup without engine

@@ -8,7 +8,7 @@ import {
     completeNavigation,
     getNavigationProgress,
     subscribeNavigation,
-} from '@/lib/navigation-progress'
+} from '@/lib/nav/navigation-progress'
 
 /**
  * A two-pixel bar at the very top of the viewport while an internal navigation is in flight.

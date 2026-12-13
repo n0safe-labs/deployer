@@ -37,7 +37,7 @@ import {
     scanSummary,
     shortDigest,
 } from '@/domains/builds/model'
-import { AppLink } from '@/lib/app-link'
+import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId } from '@/routes'
 
 import { RegistryCredentialSheet } from './registry-credential-sheet'

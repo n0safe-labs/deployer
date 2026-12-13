@@ -28,8 +28,8 @@ import {
     useRevokeInvitation,
 } from '@/domains/access/hooks'
 import { daysUntil } from '@/domains/access-extras/model'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { InviteSheet } from '../_components/invite-sheet'
 import { StepUpNotice } from '../_components/step-up'

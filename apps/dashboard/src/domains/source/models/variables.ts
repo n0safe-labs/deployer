@@ -1,4 +1,4 @@
-import { providerKind, type BuildDecl, type SourceDecl } from './model'
+import { providerKind, type BuildDecl, type SourceDecl } from '../model'
 
 import type { RunnerDecl } from './runner'
 

@@ -18,11 +18,11 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { AccessUsersUserId } from '@/routes'
 
 import { InviteSheet } from '../_components/invite-sheet'

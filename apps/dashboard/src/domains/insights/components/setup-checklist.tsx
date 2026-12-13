@@ -3,8 +3,8 @@
 import { Button, Panel, StatusMark } from '@deployer/ui/dashboard'
 
 import { useGitProviders } from '@/domains/integrations/hooks'
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
-import { AppLink } from '@/lib/app-link'
+import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
+import { AppLink } from '@/lib/nav/app-link'
 import { Groups, SettingsIntegrations } from '@/routes'
 
 type Known = boolean | null

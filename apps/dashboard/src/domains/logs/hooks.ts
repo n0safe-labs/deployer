@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 
 import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
 
-import { useInfiniteQuery } from '@/lib/query'
+import { useInfiniteQuery } from '@/lib/query/tanstack'
 
 import { logsEndpoints } from './endpoints'
 import { explorerQuery, logRangeSince, type LogRange } from './model'

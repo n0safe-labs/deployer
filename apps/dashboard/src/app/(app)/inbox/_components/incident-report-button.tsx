@@ -4,7 +4,7 @@ import { FileDown } from 'lucide-react'
 
 import { Button } from '@deployer/ui/dashboard'
 
-import { useDownloadIncidentReport } from './postmortem-hooks'
+import { useDownloadIncidentReport } from './postmortems/postmortem-hooks'
 
 /**
  * "Incident report": generate the last 30 days from the live ledger and save it.

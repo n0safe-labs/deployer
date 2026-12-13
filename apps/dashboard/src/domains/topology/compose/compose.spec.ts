@@ -12,7 +12,7 @@ import {
     splitComponents,
     volumesFromCompose,
 } from './compose'
-import { parseYaml } from './miniyaml'
+import { parseYaml } from '../detect-match/miniyaml'
 
 const COMPOSE = `
 # a typical stack

@@ -11,12 +11,12 @@ import {
     SkeletonCard,
 } from '@deployer/ui/dashboard'
 
-import { CreateTunnelSheet } from './tunnels/create-tunnel-sheet'
-import { NotAvailableYet } from './tunnels/not-available'
-import { RemoveTunnelDialog } from './tunnels/remove-tunnel-dialog'
-import { TunnelCard, type EdgeContext } from './tunnels/tunnel-card'
-import { orderTunnels } from './tunnels/tunnel-model'
-import { useProviderTunnels } from './tunnels/use-tunnels'
+import { CreateTunnelSheet } from './create-tunnel-sheet'
+import { NotAvailableYet } from './not-available'
+import { RemoveTunnelDialog } from './remove-tunnel-dialog'
+import { TunnelCard, type EdgeContext } from './tunnel-card'
+import { orderTunnels } from '../models/tunnel-model'
+import { useProviderTunnels } from '../hooks/use-tunnels'
 
 /**
  * The tunnels of one provider, as cards: running ones first, and the one that carries the public

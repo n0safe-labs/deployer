@@ -25,7 +25,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { RISK_WORD, ROLE_NAME_PATTERN, roleSlug } from '@/domains/access/format'
+import { RISK_WORD, ROLE_NAME_PATTERN, roleSlug } from '@/domains/access/models/format'
 import {
     useAccessCapabilities,
     useCreateRole,
@@ -42,7 +42,7 @@ import {
     ROLE_SCOPES,
     scopeNeedsResource,
     type RoleScope,
-} from '@/domains/access/role-model'
+} from '@/domains/access/models/role-model'
 import {
     applyTemplateToDraft,
     diffTone,
@@ -50,7 +50,7 @@ import {
     templateDiffFromSelection,
     type DiffKind,
     type PermissionDiff,
-} from '@/domains/access/template-model'
+} from '@/domains/access/models/template-model'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 

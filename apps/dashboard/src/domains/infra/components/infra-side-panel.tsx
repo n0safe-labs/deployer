@@ -12,8 +12,8 @@ import {
     cn,
 } from '@deployer/ui/dashboard'
 
-import type { TreeState } from '@/domains/tree/types'
-import { AppLink } from '@/lib/app-link'
+import type { TreeState } from '@/domains/tree/core/types'
+import { AppLink } from '@/lib/nav/app-link'
 
 import {
     blastRadius,
@@ -23,8 +23,8 @@ import {
     descendants,
     eventsUnder,
     type Reach,
-} from '../query'
-import { selectedTreeTarget } from '../selection'
+} from '../core/query'
+import { selectedTreeTarget } from '../core/selection'
 
 import { EventRow } from './event-rail'
 import { InfraGroupActions } from './infra-group-actions'
@@ -39,7 +39,7 @@ import {
     summarise,
 } from './view-model'
 
-import type { InfraFinding } from '../findings'
+import type { InfraFinding } from '../core/findings'
 import type { EdgeKind, InfraGraph, InfraNode } from '../types'
 
 type Tab = 'links' | 'impact' | 'events' | 'findings'

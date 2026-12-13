@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_TREE, type TreeState } from '../types'
+import { EMPTY_TREE, type TreeState } from '../../core/types'
 
 import { rankMatch, searchTree } from './tree-search'
 

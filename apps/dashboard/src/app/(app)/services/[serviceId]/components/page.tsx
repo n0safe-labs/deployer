@@ -21,7 +21,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { useServiceComponents } from '@/domains/service-config/service-health-hooks'
+import { useServiceComponents } from '@/domains/service-config/hooks/service-health-hooks'
 
 import { ServiceFrame } from '../_components/service-frame'
 

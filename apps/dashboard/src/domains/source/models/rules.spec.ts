@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptySource } from './model'
+import { emptySource } from '../model'
 import {
     MAX_FREEZE_WINDOWS,
     MAX_RELEASE_APPROVERS,

@@ -1,4 +1,4 @@
-import { globMatch } from './glob'
+import { globMatch } from '../detect-match/glob'
 
 import type {
     Entrypoint,
@@ -11,7 +11,7 @@ import type {
     ServiceTopology,
     Trace,
     TraceRequest,
-} from './types'
+} from '../core/types'
 
 /**
  * Follow one request through the project's routing, the way a cloud console's "connectivity

@@ -2,11 +2,11 @@
 
 import { Button, StatusMark } from '@deployer/ui/dashboard'
 
-import { nameOfNode } from '../../tree/policy'
-import { hasValue, resolveSetting, type Resolved } from '../../tree/settings'
+import { nameOfNode } from '../../tree/routing-policy/policy'
+import { hasValue, resolveSetting, type Resolved } from '../../tree/settings-previews/settings'
 
-import type { TreeState } from '../../tree/types'
-import type { PreviewWriter } from '../use-preview-writer'
+import type { TreeState } from '../../tree/core/types'
+import type { PreviewWriter } from '../hooks/use-preview-writer'
 
 /** The row this level wrote for a key, if it wrote one (an allow-only row does not count). */
 export function ownPreviewEntry(state: TreeState, nodeId: string, key: string) {

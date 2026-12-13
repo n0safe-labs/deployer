@@ -18,9 +18,9 @@ import {
     useDeleteAccount,
     useExportAccount,
 } from '@/domains/settings/hooks'
-import { useNow } from '@/lib/use-now'
+import { useNow } from '@/lib/state/use-now'
 
-import { StepUpNotice } from '../../_components/step-up-notice'
+import { StepUpNotice } from '../../../_components/step-up-notice'
 
 const PHRASE = 'delete my account'
 

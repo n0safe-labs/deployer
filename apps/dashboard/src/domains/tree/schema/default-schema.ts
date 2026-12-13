@@ -1,4 +1,4 @@
-import { keyDef } from '../catalog'
+import { keyDef } from '../core/catalog'
 
 import type {
     Condition,

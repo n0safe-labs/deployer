@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_TREE, type TreeState } from '../../tree/types'
+import { EMPTY_TREE, type TreeState } from '../../../tree/core/types'
 
 import { companyDefault } from './provider-default'
 import { DNS_PROVIDER_KEY } from './provider-usage'

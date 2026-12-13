@@ -8,8 +8,8 @@ import {
 import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 
-import { ADMIN, INBOX, WORK } from '@/lib/nav'
-import { startNavigation } from '@/lib/navigation-progress'
+import { ADMIN, INBOX, WORK } from '@/lib/nav/nav'
+import { startNavigation } from '@/lib/nav/navigation-progress'
 import { GroupsPath } from '@/routes'
 
 /**

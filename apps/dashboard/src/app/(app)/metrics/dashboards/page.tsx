@@ -21,7 +21,7 @@ import {
     Skeleton,
 } from '@deployer/ui/dashboard'
 
-import { isForbiddenError } from '@/domains/access/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useDeleteDashboard,
     useMetricCatalog,
@@ -29,10 +29,10 @@ import {
     useUpdateDashboard,
 } from '@/domains/platform-metrics/hooks'
 import { readErrorFacts } from '@/domains/platform-metrics/model'
-import { RANGE_PRESETS } from '@/domains/platform-metrics/observability.model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/query/search-params'
-import { useUrlState } from '@/lib/query/use-search-param'
+import { RANGE_PRESETS } from '@/domains/platform-metrics/models/observability.model'
+import { AppLink } from '@/lib/nav/app-link'
+import { param } from '@/lib/url-state/search-params/search-params'
+import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Metrics, MetricsTraces } from '@/routes'
 
 import { CreateDashboardSheet } from './_components/create-dashboard-sheet'

@@ -11,7 +11,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { PasswordInput } from '@/components/password-input'
+import { PasswordInput } from '@/components/forms/password-input'
 import { useSaveRegistryCredential } from '@/domains/builds/hooks'
 import { normalizeRegistryHost, registryHostHint } from '@/domains/builds/model'
 

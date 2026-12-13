@@ -1,13 +1,13 @@
 import { GroupsPath } from '@/routes'
 
-import { visibleEnvironments } from './environments'
-import { canReach, EXPOSURE_ORDER, exposureLabel } from './exposure'
+import { visibleEnvironments } from '../environments/environments'
+import { canReach, EXPOSURE_ORDER, exposureLabel } from '../network/exposure'
 import {
     bindingVariables,
     crossings,
     networkVerdict,
     type NetworkVerdict,
-} from './network'
+} from '../network/network'
 import {
     chainOfNode,
     groupById,
@@ -16,10 +16,10 @@ import {
     serviceById,
     servicesBelow,
     slugOf,
-} from './path'
-import { CATALOGUE, readiness, serviceIntent } from './readiness'
-import { EMPTY_CONTEXT } from './schema/types'
-import { resolveSetting } from './settings'
+} from '../core/path'
+import { CATALOGUE, readiness, serviceIntent } from '../overview/readiness'
+import { EMPTY_CONTEXT } from '../schema/types'
+import { resolveSetting } from '../settings-previews/settings'
 import { FALLBACK_DOMAIN, generatedRoutes } from './traefik'
 
 import type { Route } from 'next'
@@ -31,7 +31,7 @@ import type {
     ServicePort,
     SettingValue,
     TreeState,
-} from './types'
+} from '../core/types'
 
 /** A setting value as words: text as it is, anything else as JSON (never "[object Object]"). */
 function valueText(value: SettingValue | undefined): string {

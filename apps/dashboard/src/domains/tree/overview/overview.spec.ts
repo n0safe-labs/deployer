@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { attentionOf, figuresOf } from './overview'
-import { EMPTY_CONTEXT } from './schema/types'
-import { ROOT_ID, type GroupNode, type TreeState } from './types'
+import { EMPTY_CONTEXT } from '../schema/types'
+import { ROOT_ID, type GroupNode, type TreeState } from '../core/types'
 
 import type { ReadinessContext } from './readiness'
 

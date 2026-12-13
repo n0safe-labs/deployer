@@ -26,9 +26,9 @@ import {
     useExtendPreview,
     useReleasePreviews,
 } from '@/domains/releases/hooks'
-import { useTree } from '@/domains/tree/store'
-import { AppLink } from '@/lib/app-link'
-import { useNow } from '@/lib/use-now'
+import { useTree } from '@/domains/tree/core/store'
+import { AppLink } from '@/lib/nav/app-link'
+import { useNow } from '@/lib/state/use-now'
 import { ReleasesPreviews, ReleasesReleaseId } from '@/routes'
 
 import { PreviewInheritedSummary } from './inherited-summary'

@@ -4,17 +4,17 @@ import { useEffect, useState, type SyntheticEvent } from 'react'
 
 import { FormSheet, InlineAlert } from '@deployer/ui/dashboard'
 
-import { PROFILES } from '@/domains/topology/primitive-profile'
-import { setComponentRunner } from '@/domains/topology/state'
-import { useProjectTopology } from '@/domains/topology/store'
-import { primitiveInfo } from '@/domains/topology/types'
+import { PROFILES } from '@/domains/topology/core/primitive-profile'
+import { setComponentRunner } from '@/domains/topology/core/state'
+import { useProjectTopology } from '@/domains/topology/core/store'
+import { primitiveInfo } from '@/domains/topology/core/types'
 
 import {
     defaultRunner,
     normalizeRunner,
     runnerProblems,
     type RunnerDecl,
-} from '../runner'
+} from '../models/runner'
 
 import { RunnerEditor } from './runner-editor'
 

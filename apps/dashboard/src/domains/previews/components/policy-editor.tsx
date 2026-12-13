@@ -9,8 +9,8 @@ import {
     previewProblems,
     previewSafeMode,
     resolvePreviewDefaults,
-} from '../../tree/previews'
-import { resolveSetting } from '../../tree/settings'
+} from '../../tree/settings-previews/previews'
+import { resolveSetting } from '../../tree/settings-previews/settings'
 
 import { ChoiceSelect, type Choice } from './fields'
 import { SourceLine } from './source-line'
@@ -20,9 +20,9 @@ import type {
     PreviewProtection,
     PreviewSecrets,
     PreviewTtl,
-} from '../../tree/previews'
-import type { TreeState } from '../../tree/types'
-import type { PreviewWriter } from '../use-preview-writer'
+} from '../../tree/settings-previews/previews'
+import type { TreeState } from '../../tree/core/types'
+import type { PreviewWriter } from '../hooks/use-preview-writer'
 
 const TTL_OPTIONS: readonly Choice<PreviewTtl>[] = [
     { value: '6h', label: '6 hours' },

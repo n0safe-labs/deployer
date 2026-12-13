@@ -18,7 +18,7 @@ import {
     useSetCapacity,
     useUpdateNode,
 } from '@/domains/fleet/hooks'
-import { labelsPatch, labelsToText } from '@/domains/fleet/label-patch'
+import { labelsPatch, labelsToText } from '@/domains/fleet/models/label-patch'
 
 type Parsed = { ok: true; value: number | null } | { ok: false }
 
